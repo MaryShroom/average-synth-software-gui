@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cfloat>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <set>
@@ -188,6 +189,11 @@ struct Synth {
     bool muted = false;
     float volume = 0.8f;                       // 0.0 - 1.0
     int velocity = 102;                        // MIDI 1-127 (102/127 is about 0.8, same as before)
+    bool strike_velocity = true;               // mouse: click height on a key sets the velocity
+    int  last_velocity   = 0;                  // velocity of the most recent note, shown in the footer for testing
+    static constexpr int MOUSE_ID = 1000;
+    int mouse_key = -1;
+    int piano_recenter = 3;                  // frames left to scroll the piano to the current octave
     static constexpr int base_note = 60;       // C4
     std::unordered_map<int, int> held;         // SDL scancode -> MIDI note actually started
     ma_device* device = nullptr;
@@ -224,12 +230,19 @@ struct Synth {
 
     void apply_volume() { ma_device_set_master_volume(device, muted ? 0.0f : volume * volume); }
 
-    void note_on(int scancode, int semitone) {
-        int note = base_note + octave_shift * 12 + semitone;
+    // Start MIDI note `note` (0-127), remembered under `id` so the matching release stops the same note
+    void start_note(int id, int note, int vel = -1) {
         if (note < 0 || note > 127) return;
+        const int v = std::clamp(vel > 0 ? vel : velocity, 1, 127);   // -1 means "use the slider"
         std::lock_guard<std::mutex> lock(g_mutex);
-        held[scancode] = note;
-        tsf_note_on(g_sf, preset, note, velocity / 127.0f);
+        held[id] = note;
+        last_velocity = v;
+        tsf_note_on(g_sf, preset, note, v / 127.0f);
+    }
+
+    // Computer keyboard: semitone 0-16 above the current octave's C
+    void note_on(int scancode, int semitone, int vel = -1) {
+        start_note(scancode, base_note + octave_shift * 12 + semitone, vel);
     }
 
     void note_off(int scancode) {
@@ -247,9 +260,10 @@ struct Synth {
     }
 
     void change_octave(int delta) {
-        int next = std::clamp(octave_shift + delta, -4, 4);
+        int next = std::clamp(octave_shift + delta, -5, 5);
         if (next == octave_shift) return;
         octave_shift = next;
+        piano_recenter = 3;
         status = "Octave " + std::to_string(octave_shift);
     }
 
@@ -370,6 +384,140 @@ struct Stats {
     }
 };
 
+// Clickable piano covering every note TinySoundFont can play: MIDI 0..127 (C-1 .. G9), in a scrollable strip.
+// The 17 notes the computer keyboard plays right now are tinted and carry their key letter.
+static void draw_piano(Synth& s, float keys_h) {
+    static const char* note_name[12] = {"C","Db","D","Eb","E","F","Gb","G","Ab","A","Bb","B"};
+    static const char* comp_key[17]  = {"A","W","S","E","D","F","T","G","Y","H","U","J","K","O","L","P",";"};
+                                       // ^ same order as key_to_semitone
+    auto is_black = [](int n) { const int pc = n % 12; return pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10; };
+
+    int white_idx[128], whites = 0;                         // black keys are never adjacent, so note n-1 is
+    for (int n = 0; n < 128; ++n)                           // always white when n is black
+        white_idx[n] = is_black(n) ? -1 : whites++;         // 75 white keys in total
+
+    const float ww   = std::round(ImGui::GetFontSize() * 2.8f);     // white key width (36 px at the default font)
+    const float bw   = std::round(ww * 0.66f), bh = keys_h * 0.6f;  // black key size
+    const int   low  = Synth::base_note + s.octave_shift * 12;      // note played by computer key "A"
+    const int   high = std::min(low + 16, 127);                     // note played by ";" (clamped at the top)
+
+    if (ImGui::BeginChild("piano", ImVec2(0, keys_h + ImGui::GetStyle().ScrollbarSize), ImGuiChildFlags_None,
+                          ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+
+        // Wider window than the keyboard: push it right by half the spare space so it sits centred.
+        // When the keyboard is wider, the offset is 0 and the scrollbar takes over as before.
+        const float spare = ImGui::GetContentRegionAvail().x - whites * ww;
+        if (spare > 0.0f) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::floor(spare * 0.5f));
+
+        const ImVec2 p0   = ImGui::GetCursorScreenPos();    // top-left of the whole keyboard (moves as it scrolls)
+        const ImVec2 wmin = ImGui::GetWindowPos();
+        const ImVec2 wsz  = ImGui::GetWindowSize();
+        const ImVec2 wmax(wmin.x + wsz.x, wmin.y + wsz.y);  // visible part of the piano
+
+        ImGui::InvisibleButton("##keys", ImVec2(whites * ww, keys_h));   // owns the mouse for the whole keyboard
+        const bool active  = ImGui::IsItemActive();         // pressed on the piano and still held
+        const bool hovered = ImGui::IsItemHovered();
+
+        // ---- Scrolling: mouse wheel pans sideways; octave changes recentre on the computer-keyboard keys ----
+        const ImGuiIO& io = ImGui::GetIO();
+        if (ImGui::IsWindowHovered() && io.MouseWheel != 0.0f)
+            ImGui::SetScrollX(ImGui::GetScrollX() - io.MouseWheel * ww * 3.0f);
+        if (s.piano_recenter > 0) {
+            const float x0 = white_idx[low] * ww, x1 = (white_idx[high] + 1) * ww;   // low and high are always white
+            ImGui::SetScrollX((x0 + x1) * 0.5f - ImGui::GetWindowWidth() * 0.5f);
+            --s.piano_recenter;
+        }
+
+        // ---- Key geometry and hit testing ----
+        auto rect = [&](int n, ImVec2& a, ImVec2& b) {
+            if (!is_black(n)) {
+                a = ImVec2(p0.x + white_idx[n] * ww, p0.y);
+                b = ImVec2(a.x + ww, p0.y + keys_h);
+            } else {                                        // centred on the seam after white key n-1
+                const float cx = p0.x + (white_idx[n - 1] + 1) * ww;
+                a = ImVec2(cx - bw * 0.5f, p0.y);
+                b = ImVec2(cx + bw * 0.5f, p0.y + bh);
+            }
+        };
+        auto key_at = [&](ImVec2 m) -> int {
+            if (m.x < wmin.x || m.x >= wmax.x) return -1;   // outside the visible piano, don't hit unseen keys
+            for (int pass = 1; pass >= 0; --pass)           // black keys first, they sit on top
+                for (int n = 0; n < 128; ++n) {
+                    if (is_black(n) != (pass == 1)) continue;
+                    ImVec2 a, b; rect(n, a, b);
+                    if (m.x >= a.x && m.x < b.x && m.y >= a.y && m.y < b.y) return n;
+                }
+            return -1;
+        };
+
+        // ---- Mouse -> notes (also handles dragging from key to key) ----
+        const ImVec2 mouse  = ImGui::GetMousePos();
+        const int    target = active ? key_at(mouse) : -1;
+        if (target != s.mouse_key) {                        // only act when the key under the mouse changes
+            if (s.mouse_key >= 0) s.note_off(Synth::MOUSE_ID);
+            if (target >= 0) {
+                int vel = -1;                               // -1 = use the Velocity slider as is
+                if (s.strike_velocity) {                    // lower on the key = harder
+                    ImVec2 a, b; rect(target, a, b);
+                    const float t = std::clamp((mouse.y - a.y) / (b.y - a.y), 0.0f, 1.0f);
+                    vel = std::max(1, (int)(s.velocity * (0.25f + 0.75f * t)));
+                }
+                s.start_note(Synth::MOUSE_ID, target, vel);
+            }
+            s.mouse_key = target;
+        }
+
+        // ---- Which keys are sounding (mouse or computer keyboard) ----
+        bool pressed[128] = {};
+        for (const auto& kv : s.held)
+            if (kv.second >= 0 && kv.second < 128) pressed[kv.second] = true;
+        const int hover = (hovered && !active) ? key_at(mouse) : -1;
+
+        // ---- Draw: white keys first, black keys on top ----
+        ImDrawList*  dl    = ImGui::GetWindowDrawList();
+        const ImVec2 cmin  = dl->GetClipRectMin(), cmax = dl->GetClipRectMax();
+        const float  fs    = ImGui::GetFontSize();
+        const float  small = fs * 0.75f;                    // note names are drawn smaller so "Gb-1" fits a black key
+        ImFont*      font  = ImGui::GetFont();
+
+        for (int pass = 0; pass < 2; ++pass)
+            for (int n = 0; n < 128; ++n) {
+                const bool black = is_black(n);
+                if (black != (pass == 1)) continue;
+                ImVec2 a, b; rect(n, a, b);
+                if (b.x < cmin.x || a.x > cmax.x) continue; // off screen
+                a.x += 1; b.x -= 1;                         // 1px gap between keys
+
+                const int  sem      = n - low;
+                const bool in_range = sem >= 0 && sem <= 16;    // played by the computer keyboard right now
+
+                ImU32 fill = black ? (in_range ? IM_COL32(48, 56, 84, 255)    : IM_COL32(30, 30, 34, 255))
+                                   : (in_range ? IM_COL32(214, 228, 250, 255) : IM_COL32(240, 240, 235, 255));
+                if (n == hover)  fill = black ? IM_COL32(70, 70, 84, 255)  : IM_COL32(200, 215, 240, 255);
+                if (pressed[n])  fill = IM_COL32(90, 150, 230, 255);
+
+                dl->AddRectFilled(a, b, fill, 3.0f, ImDrawFlags_RoundCornersBottom);
+                dl->AddRect(a, b, IM_COL32(15, 15, 18, 255), 3.0f, ImDrawFlags_RoundCornersBottom);
+
+                // Note name at the bottom of every key: Db5, D5, ...
+                char name[8];
+                std::snprintf(name, sizeof(name), "%s%d", note_name[n % 12], n / 12 - 1);
+                const ImVec2 ns = font->CalcTextSizeA(small, FLT_MAX, 0.0f, name);
+                const float  ny = b.y - ns.y - 3.0f;
+                dl->AddText(font, small, ImVec2((a.x + b.x - ns.x) * 0.5f, ny),
+                            black ? IM_COL32(190, 190, 196, 255) : IM_COL32(90, 90, 95, 255), name);
+
+                // Computer key letter, just above the note name, only on the keys it plays
+                if (in_range) {
+                    const ImVec2 ls = ImGui::CalcTextSize(comp_key[sem]);
+                    dl->AddText(ImVec2((a.x + b.x - ls.x) * 0.5f, ny - fs - 1.0f),
+                                black ? IM_COL32(140, 190, 255, 255) : IM_COL32(30, 80, 170, 255), comp_key[sem]);
+                }
+            }
+    }
+    ImGui::EndChild();
+}
+
 static void draw_ui(Synth& s, const Stats& st) {
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(0, 0));
@@ -382,18 +530,22 @@ static void draw_ui(Synth& s, const Stats& st) {
     const float S = gs.ItemSpacing.y;
     const float T = ImGui::GetTextLineHeight();
     const float F = ImGui::GetFrameHeight();
-    const float label_w = ImGui::CalcTextSize("Instrument:").x + gs.ItemSpacing.x;   // widest label
+    const float label_w = ImGui::CalcTextSize("SoundFont|Instrument:").x + gs.ItemSpacing.x;   // widest label
+    const float dropdown_w = ImGui::CalcTextSize("12345678901234567890").x + gs.ItemSpacing.x;
+    const float pad = gs.FramePadding.x * 2;
 
     // Same order as the footer below. Every item adds its height plus one S after it,
     // except the last one, which needs no trailing gap.
     const float footer_h = S        // gap after the child
-                        + (T + S)   // status line
+                        + (F + S)   // status line / panic button
                         + S         // separator
                         + (F + S)   // DSP progress bar
                         + T;  // held notes line / CPU / memory line
+    const float keys_h  = ImGui::GetFontSize() * 7.0f;     // key height (91 px at the default font)
+    const float piano_h = keys_h + gs.ScrollbarSize;
 
     // ---- Main area ----
-    if (ImGui::BeginChild("main", ImVec2(0, -footer_h), ImGuiChildFlags_None)) {
+    if (ImGui::BeginChild("main", ImVec2(0, -(footer_h + piano_h + S)), ImGuiChildFlags_None)) {
         // ---- Header/Title ----
         ImGui::Text("Average Synth Software");
         ImGui::Separator();
@@ -402,9 +554,9 @@ static void draw_ui(Synth& s, const Stats& st) {
 
         // ---- SoundFonts ----
         ImGui::AlignTextToFramePadding();
-        ImGui::Text("SoundFont:");
+        ImGui::Text("SoundFont|Instrument:");
         ImGui::SameLine(label_w);
-        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::SetNextItemWidth(dropdown_w);
         if (ImGui::BeginCombo("##soundfont", current.c_str())) {
             for (int i = 0; i < (int)s.fonts.size(); ++i) {
                 const bool selected = (i == s.font_index);
@@ -416,10 +568,8 @@ static void draw_ui(Synth& s, const Stats& st) {
         }
 
         // ---- Instruments ----
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Instrument:");
-        ImGui::SameLine(label_w);
-        ImGui::SetNextItemWidth(-FLT_MIN);                        // label is hidden by "##", so full width is safe
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-FLT_MIN);
 
         const char* preview = (s.preset >= 0 && s.preset < (int)s.preset_names.size())
                             ? s.preset_names[s.preset].c_str() : "?";
@@ -447,16 +597,12 @@ static void draw_ui(Synth& s, const Stats& st) {
         ImGui::SameLine(label_w);
 
         // Fixed button widths so the row never jumps ("Unmute" is the widest label)
-        const float pad = gs.FramePadding.x * 2;
         const float mute_w = ImGui::CalcTextSize("Unmute").x + pad;
-        const float panic_w = ImGui::CalcTextSize("Panic").x + pad;
         const float gap = gs.ItemSpacing.x;
-
-        ImGui::SetNextItemWidth(-(mute_w + panic_w + gap * 2));   // leave room for the two buttons
         float vol_pct = s.volume * 100.0f;
 
         if (s.muted) ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.5f);
-        ImGui::SetNextItemWidth(-(mute_w + panic_w + gap * 2));
+        ImGui::SetNextItemWidth(-(mute_w + gap));
 
         if (ImGui::SliderFloat("##volume", &vol_pct, 0.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) {
             s.volume = vol_pct / 100.0f;
@@ -465,6 +611,7 @@ static void draw_ui(Synth& s, const Stats& st) {
 
         if (s.muted) ImGui::PopStyleVar();
 
+        // ---- Mute ----
         ImGui::SameLine();
         const bool was_muted = s.muted;                           // capture BEFORE the click can change it
         if (was_muted) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.20f, 0.20f, 1.0f));
@@ -472,24 +619,27 @@ static void draw_ui(Synth& s, const Stats& st) {
             s.toggle_mute();
         if (was_muted) ImGui::PopStyleColor();
 
-        ImGui::SameLine();
-        if (ImGui::Button("Panic", ImVec2(panic_w, 0)))
-            s.panic();
-
         // ---- Velocity ----
         ImGui::AlignTextToFramePadding();
         ImGui::Text("Velocity:");
         ImGui::SameLine(label_w);
-        ImGui::SetNextItemWidth(-FLT_MIN);
+
+        const float chk_w = ImGui::GetFrameHeight() + gs.ItemInnerSpacing.x + ImGui::CalcTextSize("By height").x;
+        ImGui::SetNextItemWidth(-(chk_w + gap));                  // leave room for the checkbox
         ImGui::SliderInt("##velocity", &s.velocity, 1, 127, "%d", ImGuiSliderFlags_AlwaysClamp);
+
+        ImGui::SameLine();
+        ImGui::Checkbox("By height", &s.strike_velocity);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Mouse only: click lower on a piano key to play harder.\nThe slider sets the maximum.");
 
         // ---- Octave ----
         ImGui::AlignTextToFramePadding();
-        ImGui::Text("Octave:");
+        ImGui::Text("Keyboard Octave:");
         ImGui::SameLine(label_w);
 
         const float bw = ImGui::GetFrameHeight() * 1.5f;           // fixed width, so the row doesn't jump around
-        ImGui::BeginDisabled(s.octave_shift <= -4);                // grey out at the limit
+        ImGui::BeginDisabled(s.octave_shift <= -5);                // grey out at the limit
         if (ImGui::Button("-", ImVec2(bw, 0))) s.change_octave(-1);
         ImGui::EndDisabled();
 
@@ -497,7 +647,7 @@ static void draw_ui(Synth& s, const Stats& st) {
         ImGui::Text("%+d", s.octave_shift);                        // +0, +1, -2 ...
         ImGui::SameLine();
 
-        ImGui::BeginDisabled(s.octave_shift >= 4);
+        ImGui::BeginDisabled(s.octave_shift >= 5);
         if (ImGui::Button("+", ImVec2(bw, 0))) s.change_octave(+1);
         ImGui::EndDisabled();
 
@@ -506,13 +656,30 @@ static void draw_ui(Synth& s, const Stats& st) {
     }
     ImGui::EndChild();
 
+    // ---- Piano ----
+    draw_piano(s, keys_h);
+
     // ---- Footer ----
+    ImGui::AlignTextToFramePadding();
     ImGui::Text("%s", s.status.c_str());
+
+    // ---- Panic (right side) ----
+    const float panic_w = ImGui::CalcTextSize("Panic").x + pad;
+
+    ImGui::SameLine(0.0f, 0.0f);
+    float availWidth = ImGui::GetContentRegionAvail().x;
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + availWidth - panic_w);
+
+    if (ImGui::Button("Panic", ImVec2(panic_w, 0)))
+        s.panic();
+
     ImGui::Separator();
     char dsp[32];
     std::snprintf(dsp, sizeof(dsp), "DSP %.0f%%", g_dsp_load.load() * 100.0f);
     ImGui::ProgressBar(g_dsp_load, ImVec2(-FLT_MIN, 0), dsp);
     ImGui::TextDisabled("Held notes: %d |", (int)s.held.size());
+    ImGui::SameLine();
+    ImGui::TextDisabled("Velocity: %d |", s.last_velocity);
     ImGui::SameLine();
     ImGui::TextDisabled("CPU: %.1f%% |", st.cpu_percent);
     ImGui::SameLine();
@@ -568,8 +735,9 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     SDL_Window* window = SDL_CreateWindow("ASS - Average Synth Software",
-        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 360,
+        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 340,
         SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
+    SDL_SetWindowMinimumSize(window, 600, 340);
     SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1,
         SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_ACCELERATED) : nullptr;
     if (!window || !renderer) {

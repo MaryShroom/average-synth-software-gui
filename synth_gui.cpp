@@ -150,7 +150,7 @@ static bool switch_soundfont(const std::string& path) {
         tsf_close(fresh);
         return false;
     }
-    tsf_set_output(fresh, TSF_MONO, SAMPLE_RATE, 0.0f);
+    tsf_set_output(fresh, TSF_STEREO_INTERLEAVED, SAMPLE_RATE, 0.0f);
 
     tsf* old;
     {
@@ -173,11 +173,20 @@ static const std::unordered_map<int, int> key_to_semitone = {
 
 // Audio processing
 static std::atomic<float> g_dsp_load{0.0f};   // 0..1, fraction of the buffer time spent rendering
+static std::atomic<bool> g_mono{false};       // true: both speakers get the same signal
+
 static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 frameCount) {
     auto t0 = std::chrono::steady_clock::now();
+    float* out = static_cast<float*>(pOutput);          // stereo interleaved: L R L R ...
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        tsf_render_float(g_sf, static_cast<float*>(pOutput), (int)frameCount, 0);
+        tsf_render_float(g_sf, out, (int)frameCount, 0);
+    }
+    if (g_mono.load()) {                                // downmix; 0.5 keeps the loudness equal to stereo centre
+        for (ma_uint32 i = 0; i < frameCount; ++i) {
+            const float m = (out[2 * i] + out[2 * i + 1]) * 0.5f;
+            out[2 * i] = out[2 * i + 1] = m;
+        }
     }
     double used   = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     double budget = frameCount / (double)SAMPLE_RATE;
@@ -193,7 +202,6 @@ struct Synth {
     int octave_shift = 0;                      // in octaves
     bool muted = false;
     float volume = 0.8f;                       // 0.0 - 1.0
-    int velocity = 102;                        // MIDI 1-127 (102/127 is about 0.8, same as before)
     bool strike_velocity = true;               // mouse: click height on a key sets the velocity
     int  last_velocity   = 0;                  // velocity of the most recent note, shown in the footer for testing
     static constexpr int MOUSE_ID = 1000;
@@ -203,7 +211,15 @@ struct Synth {
 
     static constexpr int NUM_CHANNELS = 16;
     int channel = 0;                           // selected channel 0-15 (shown as 1-16)
-    int ch_preset[NUM_CHANNELS] = {};          // each channel's instrument; preset == ch_preset[channel]
+
+    struct ChannelCfg {
+        int   preset   = 0;        // instrument (preset index)
+        float volume   = 1.0f;     // 0..1
+        float pan      = 0.0f;     // -1 = left, 0 = centre, +1 = right
+        int   velocity = 102;      // MIDI 1-127 for this channel
+    };
+    ChannelCfg ch[NUM_CHANNELS];
+    ChannelCfg& cur() { return ch[channel]; }   // the selected channel's settings
 
     struct Held { int note; int channel; };    // what a held key actually started
     std::unordered_map<int, Held> held;        // id (scancode / MOUSE_ID) -> note + channel
@@ -213,16 +229,42 @@ struct Synth {
     std::string preset_name;
     std::vector<std::string> preset_names;
 
-    // Caller must hold g_mutex. (Re)creates all 16 TSF channels with their instruments.
-    void apply_channels_locked() {
-        for (int c = 0; c < NUM_CHANNELS; ++c)
-            tsf_channel_set_presetindex(g_sf, c, ch_preset[c]);
+    // Caller must hold g_mutex.
+    void apply_pan_locked(int c) {
+        const float pan01 = g_mono.load() ? 0.5f : 0.5f + 0.5f * ch[c].pan;   // TSF pan: 0 = left .. 1 = right
+        tsf_channel_set_pan(g_sf, c, pan01);
+    }
+    void apply_channels_locked() {              // after a soundfont load or tsf_reset, all channel state is gone
+        for (int c = 0; c < NUM_CHANNELS; ++c) {
+            tsf_channel_set_presetindex(g_sf, c, ch[c].preset);
+            tsf_channel_set_volume(g_sf, c, ch[c].volume * ch[c].volume);
+            apply_pan_locked(c);
+        }
+    }
+
+    void set_channel_volume(float v) {
+        cur().volume = std::clamp(v, 0.0f, 1.0f);
+        std::lock_guard<std::mutex> lock(g_mutex);
+        tsf_channel_set_volume(g_sf, channel, cur().volume * cur().volume);
+    }
+    void set_channel_pan(float p) {
+        cur().pan = std::clamp(p, -1.0f, 1.0f);
+        std::lock_guard<std::mutex> lock(g_mutex);
+        apply_pan_locked(channel);
+    }
+    void set_mono(bool m) {
+        g_mono = m;
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            for (int c = 0; c < NUM_CHANNELS; ++c) apply_pan_locked(c);   // mono forces the centre
+        }
+        status = m ? "Mono" : "Stereo";
     }
 
     void select_channel(int c) {
         if (c < 0 || c >= NUM_CHANNELS || c == channel) return;
         channel = c;                           // no all_notes_off(): held notes keep their own channel
-        preset = ch_preset[c];
+        preset = ch[c].preset;
         refresh_preset_name();
         status = "Channel " + std::to_string(c + 1) + ": " + preset_name;
     }
@@ -244,7 +286,7 @@ struct Synth {
         if (index < 0 || index >= preset_count || index == preset) return;
         all_notes_off();
         preset = index;
-        ch_preset[channel] = index;
+        ch[channel].preset = index;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             tsf_channel_set_presetindex(g_sf, channel, index);
@@ -264,7 +306,7 @@ struct Synth {
     // Start MIDI note `note` (0-127), remembered under `id` so the matching release stops the same note
     void start_note(int id, int note, int vel = -1) {
         if (note < 0 || note > 127) return;
-        const int v = std::clamp(vel > 0 ? vel : velocity, 1, 127);   // -1 means "use the slider"
+        const int v = std::clamp(vel > 0 ? vel : cur().velocity, 1, 127);   // -1 means "use the slider"
         std::lock_guard<std::mutex> lock(g_mutex);
 
         auto old = held.find(id);                                     // same id still holding a note? release it first
@@ -328,7 +370,7 @@ struct Synth {
                 preset = tsf_get_presetindex(g_sf, 0, 0);   // back to GM piano
                 if (preset < 0) preset = 0;
                 preset_count = tsf_get_presetcount(g_sf);   // differs per font
-                for (int& p : ch_preset) p = preset;       // every channel back to the new font's default instrument
+                for (auto& c : ch) c.preset = preset;       // every channel back to the new font's default instrument
                 apply_channels_locked();
             }
             refresh_preset_name();
@@ -499,7 +541,7 @@ static void draw_piano(Synth& s, float keys_h) {
                 if (s.strike_velocity) {                    // lower on the key = harder
                     ImVec2 a, b; rect(target, a, b);
                     const float t = std::clamp((mouse.y - a.y) / (b.y - a.y), 0.0f, 1.0f);
-                    vel = std::max(1, (int)(s.velocity * (0.25f + 0.75f * t)));
+                    vel = std::max(1, (int)(s.cur().velocity * (0.25f + 0.75f * t)));
                 }
                 s.start_note(Synth::MOUSE_ID, target, vel);
             }
@@ -557,6 +599,14 @@ static void draw_piano(Synth& s, float keys_h) {
     ImGui::EndChild();
 }
 
+// Double click
+static bool double_click_reset(bool& pending) {
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) pending = true;
+    if (!pending) return false;
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) pending = false;
+    return true;
+}
+
 static void draw_ui(Synth& s, const Stats& st) {
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(0, 0));
@@ -569,8 +619,7 @@ static void draw_ui(Synth& s, const Stats& st) {
     const float S = gs.ItemSpacing.y;
     const float T = ImGui::GetTextLineHeight();
     const float F = ImGui::GetFrameHeight();
-    const float label_w = ImGui::CalcTextSize("SoundFont|Instrument:").x + gs.ItemSpacing.x;   // widest label
-    const float dropdown_w = ImGui::CalcTextSize("12345678901234567890").x + gs.ItemSpacing.x;
+    const float label_w = ImGui::CalcTextSize("12345678901234567890").x + gs.ItemSpacing.x;   // widest label
     const float pad = gs.FramePadding.x * 2;
 
     // Same order as the footer below. Every item adds its height plus one S after it,
@@ -597,36 +646,14 @@ static void draw_ui(Synth& s, const Stats& st) {
 
         ImGui::Separator();
 
-        // ---- Channel ----
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Channel:");
-        ImGui::SameLine(label_w);
-        ImGui::SetNextItemWidth(ImGui::CalcTextSize("00").x + gs.FramePadding.x * 2 + F);   // number + arrow only
-
-        char ch_label[16];
-        std::snprintf(ch_label, sizeof(ch_label), "%d", s.channel + 1);
-        if (ImGui::BeginCombo("##channel", ch_label)) {
-            for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
-                const int p = s.ch_preset[c];
-                char item[200];                                   // "3  041  Violin": the popup shows every channel's instrument
-                std::snprintf(item, sizeof(item), "%2d  %s", c + 1,
-                            p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?");
-                if (ImGui::Selectable(item, c == s.channel)) s.select_channel(c);
-                if (c == s.channel) ImGui::SetItemDefaultFocus();
-            }
-            ImGui::EndCombo();
-        }
-        ImGui::SameLine();
-        ImGui::TextDisabled("(each channel keeps its own instrument)");
-
         // SoundFont dropdown
         const std::string current = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : "(custom)";
 
         // ---- SoundFonts ----
         ImGui::AlignTextToFramePadding();
-        ImGui::Text("SoundFont|Instrument:");
+        ImGui::Text("SoundFont:");
         ImGui::SameLine(label_w);
-        ImGui::SetNextItemWidth(dropdown_w);
+        ImGui::SetNextItemWidth(-FLT_MIN);
         if (ImGui::BeginCombo("##soundfont", current.c_str())) {
             for (int i = 0; i < (int)s.fonts.size(); ++i) {
                 const bool selected = (i == s.font_index);
@@ -637,33 +664,9 @@ static void draw_ui(Synth& s, const Stats& st) {
             ImGui::EndCombo();
         }
 
-        // ---- Instruments ----
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(-FLT_MIN);
-
-        const char* preview = (s.preset >= 0 && s.preset < (int)s.preset_names.size())
-                            ? s.preset_names[s.preset].c_str() : "?";
-
-        static ImGuiTextFilter inst_filter;                       // static: keeps its text between frames
-        if (ImGui::BeginCombo("##instrument", preview, ImGuiComboFlags_HeightLarge)) {
-            if (ImGui::IsWindowAppearing()) {                     // first frame the popup is open
-                inst_filter.Clear();
-                ImGui::SetKeyboardFocusHere();                    // focus the search box
-            }
-            inst_filter.Draw("##filter", -FLT_MIN);
-            for (int i = 0; i < (int)s.preset_names.size(); ++i) {
-                if (!inst_filter.PassFilter(s.preset_names[i].c_str())) continue;
-                const bool selected = (i == s.preset);
-                if (ImGui::Selectable(s.preset_names[i].c_str(), selected))
-                    s.select_preset(i);
-                if (selected) ImGui::SetItemDefaultFocus();
-            }
-            ImGui::EndCombo();
-        }
-
-        // ---- Volume ----
+        // ---- Master Volume ----
         ImGui::AlignTextToFramePadding();
-        ImGui::Text("Volume:");
+        ImGui::Text("Master Volume:");
         ImGui::SameLine(label_w);
 
         // Fixed button widths so the row never jumps ("Unmute" is the widest label)
@@ -689,14 +692,102 @@ static void draw_ui(Synth& s, const Stats& st) {
             s.toggle_mute();
         if (was_muted) ImGui::PopStyleColor();
 
-        // ---- Velocity ----
+        ImGui::Separator();
+
+        // ---- Channel ----
         ImGui::AlignTextToFramePadding();
-        ImGui::Text("Velocity:");
+        ImGui::Text("Channel:");
+        ImGui::SameLine(label_w);
+        ImGui::SetNextItemWidth(ImGui::CalcTextSize("00").x + gs.FramePadding.x * 2 + F);   // number + arrow only
+
+        char ch_label[16];
+        std::snprintf(ch_label, sizeof(ch_label), "%d", s.channel + 1);
+        if (ImGui::BeginCombo("##channel", ch_label)) {
+            for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+                const int p = s.ch[c].preset;
+                char item[200];                                   // "3  041  Violin": the popup shows every channel's instrument
+                std::snprintf(item, sizeof(item), "%2d  %s", c + 1,
+                            p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?");
+                if (ImGui::Selectable(item, c == s.channel)) s.select_channel(c);
+                if (c == s.channel) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("(each channel keeps its own instrument)");
+
+        // ---- Channel Instrument ----
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Ch %d instrument:", s.channel + 1);
+        ImGui::SameLine(label_w);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        const char* preview = (s.preset >= 0 && s.preset < (int)s.preset_names.size())
+                            ? s.preset_names[s.preset].c_str() : "?";
+
+        static ImGuiTextFilter inst_filter;                       // static: keeps its text between frames
+        if (ImGui::BeginCombo("##instrument", preview, ImGuiComboFlags_HeightLarge)) {
+            if (ImGui::IsWindowAppearing()) {                     // first frame the popup is open
+                inst_filter.Clear();
+                ImGui::SetKeyboardFocusHere();                    // focus the search box
+            }
+            inst_filter.Draw("##filter", -FLT_MIN);
+            for (int i = 0; i < (int)s.preset_names.size(); ++i) {
+                if (!inst_filter.PassFilter(s.preset_names[i].c_str())) continue;
+                const bool selected = (i == s.preset);
+                if (ImGui::Selectable(s.preset_names[i].c_str(), selected))
+                    s.select_preset(i);
+                if (selected) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+
+        // ---- Channel volume ----
+        static bool rst_vol = false;
+        const Synth::ChannelCfg def{};
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Ch %d volume:", s.channel + 1);
+        ImGui::SameLine(label_w);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        float cvol = s.cur().volume * 100.0f;
+        if (ImGui::SliderFloat("##chvol", &cvol, 0.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
+            s.set_channel_volume(cvol / 100.0f);
+        if (double_click_reset(rst_vol)) s.set_channel_volume(def.volume);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Double-click to reset to 100%%.");
+
+        // ---- Channel pan + Mono ----
+        static bool rst_pan = false;
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Ch %d pan:", s.channel + 1);
+        ImGui::SameLine(label_w);
+
+        bool mono = g_mono.load();
+        const float mono_w = ImGui::GetFrameHeight() + gs.ItemInnerSpacing.x + ImGui::CalcTextSize("Mono").x;
+
+        ImGui::BeginDisabled(mono);                                   // pan has no effect in mono
+        ImGui::SetNextItemWidth(-(mono_w + gap));
+        float pan = s.cur().pan * 100.0f;
+        if (ImGui::SliderFloat("##pan", &pan, -100.0f, 100.0f, "%.0f", ImGuiSliderFlags_AlwaysClamp))
+            s.set_channel_pan(pan / 100.0f);
+        if (double_click_reset(rst_pan)) s.set_channel_pan(def.pan);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Negative = left, positive = right.\nDouble-click to centre.");
+        ImGui::EndDisabled();
+
+        ImGui::SameLine();
+        if (ImGui::Checkbox("Mono", &mono)) s.set_mono(mono);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Mono: both speakers get the same signal (pan is ignored).\nStereo: pan places each channel between left and right.");
+
+        // ---- Velocity ----
+        static bool rst_vel = false;
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Ch %d velocity:", s.channel + 1);
         ImGui::SameLine(label_w);
 
         const float chk_w = ImGui::GetFrameHeight() + gs.ItemInnerSpacing.x + ImGui::CalcTextSize("By height").x;
         ImGui::SetNextItemWidth(-(chk_w + gap));                  // leave room for the checkbox
-        ImGui::SliderInt("##velocity", &s.velocity, 1, 127, "%d", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderInt("##velocity", &s.cur().velocity, 1, 127, "%d", ImGuiSliderFlags_AlwaysClamp);
+        if (double_click_reset(rst_vel)) s.cur().velocity = def.velocity;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Double-click to reset to %d.", def.velocity);
 
         ImGui::SameLine();
         ImGui::Checkbox("By height", &s.strike_velocity);
@@ -786,7 +877,7 @@ int main(int argc, char* argv[]) {
         if (g_sf) tsf_close(g_sf);
         return 1;
     }
-    tsf_set_output(g_sf, TSF_MONO, SAMPLE_RATE, 0.0f);
+    tsf_set_output(g_sf, TSF_STEREO_INTERLEAVED, SAMPLE_RATE, 0.0f);
 
     for (size_t i = 0; i < synth.fonts.size(); ++i) {
         std::error_code ec;
@@ -798,7 +889,7 @@ int main(int argc, char* argv[]) {
     synth.refresh_preset_name();
     synth.rebuild_preset_names();
 
-    for (int& p : synth.ch_preset) p = synth.preset;
+    for (auto& c : synth.ch) c.preset = synth.preset;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         synth.apply_channels_locked();
@@ -811,7 +902,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     SDL_Window* window = SDL_CreateWindow("ASS - Average Synth Software",
-        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 360,
+        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 400,
         SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
     SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1,
         SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_ACCELERATED) : nullptr;
@@ -823,7 +914,7 @@ int main(int argc, char* argv[]) {
         tsf_close(g_sf);
         return 1;
     }
-    SDL_SetWindowMinimumSize(window, 600, 360);
+    SDL_SetWindowMinimumSize(window, 600, 390);
 
     // Dear ImGui
     IMGUI_CHECKVERSION();
@@ -837,7 +928,7 @@ int main(int argc, char* argv[]) {
     // miniaudio playback
     ma_device_config config = ma_device_config_init(ma_device_type_playback);
     config.playback.format    = ma_format_f32;
-    config.playback.channels  = 1;
+    config.playback.channels  = 2;
     config.sampleRate         = SAMPLE_RATE;
     config.dataCallback       = data_callback;
     config.periodSizeInFrames = 256;          // lower latency

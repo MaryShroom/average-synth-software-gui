@@ -1,0 +1,77 @@
+// Everything the GUI thread owns: settings per channel, held notes, status text, and the operations on them.
+// The audio thread only ever touches g_sf (see audio.h), always under g_mutex.
+#pragma once
+
+#include <filesystem>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+struct Synth {
+    std::vector<fs::path> fonts;
+    int font_index = -1;
+    int preset_count = 0;
+    int octave_shift = 0;                      // in octaves
+    bool muted = false;
+    float volume = 0.8f;                       // 0.0 - 1.0
+    bool strike_velocity = true;               // mouse: click height on a key sets the velocity
+    int  last_velocity   = 0;                  // velocity of the most recent note, shown in the footer for testing
+    static constexpr int MOUSE_ID = 1000;
+    int mouse_key = -1;
+    int piano_recenter = 3;                    // frames left to scroll the piano to the current octave
+    static constexpr int base_note = 60;       // C4
+
+    static constexpr int NUM_CHANNELS = 16;
+    int channel = 0;                           // selected channel 0-15 (shown as 1-16)
+
+    bool show_piano = true;
+
+    struct ChannelCfg {
+        int   preset   = 0;        // instrument (preset index): the only copy, use cur().preset
+        float volume   = 1.0f;     // 0..1
+        float pan      = 0.0f;     // -1 = left, 0 = centre, +1 = right
+        int   velocity = 102;      // MIDI 1-127 for this channel
+    };
+    ChannelCfg ch[NUM_CHANNELS];
+    ChannelCfg& cur() { return ch[channel]; }   // the selected channel's settings
+
+    struct Held { int note; int channel; };    // what a held key actually started
+    std::unordered_map<int, Held> held;        // id (scancode / MOUSE_ID) -> note + channel
+
+    std::string status = "Ready";
+    std::string preset_name;                   // name of the selected channel's instrument
+    std::vector<std::string> preset_names;     // "000  Name" for every preset of the loaded font
+
+    // ---- channel settings ----
+    void apply_pan_locked(int c);              // caller must hold g_mutex
+    void apply_channels_locked();              // same: after a soundfont load or tsf_reset, all channel state is gone
+    void set_channel_volume(float v);
+    void set_channel_pan(float p);
+    void set_mono(bool m);
+    void select_channel(int c);
+
+    // ---- instruments and soundfonts ----
+    void on_font_loaded();                     // after switch_soundfont() succeeded: reset instruments, refresh names
+    void rebuild_preset_names();
+    void refresh_preset_name();
+    void select_preset(int index);             // one entry point for the dropdown and the Left/Right keys
+    void change_preset(int delta);
+    void change_soundfont(int delta);
+    void select_soundfont(int next);
+
+    // ---- notes ----
+    void start_note(int id, int note, int vel = -1);
+    void note_on(int scancode, int semitone, int vel = -1);
+    void note_off(int scancode);
+    void all_notes_off();
+    void channel_notes_off(int c);
+    void panic();
+
+    // ---- global ----
+    void change_octave(int delta);
+    void apply_volume();
+    void change_volume(float delta);
+    void toggle_mute();
+};

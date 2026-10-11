@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.14)
-project(ASSGUI LANGUAGES CXX C)
+project(AverageSynthSoftware LANGUAGES CXX C)
+
+# Without a build type CMake compiles with no optimisation at all, which makes ImGui and the synth several times
+# slower. Default to Release unless -DCMAKE_BUILD_TYPE=... was given.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -59,14 +65,22 @@ else()
     target_link_libraries(imgui PUBLIC ${SDL2_LIBRARIES})
 endif()
 
-add_executable(ASSGUI synth_gui.cpp)
+add_executable(AverageSynthSoftwareGUI
+    synth_gui.cpp
+    audio.cpp
+    soundfonts.cpp
+    synth.cpp
+    input.cpp
+    piano.cpp
+    ui.cpp
+)
 
-target_include_directories(ASSGUI PRIVATE
+target_include_directories(AverageSynthSoftwareGUI PRIVATE
     ${miniaudio_SOURCE_DIR}
     ${tinysoundfont_SOURCE_DIR}
 )
 
-target_link_libraries(ASSGUI PRIVATE
+target_link_libraries(AverageSynthSoftwareGUI PRIVATE
     imgui
     Threads::Threads
     ${CMAKE_DL_LIBS}

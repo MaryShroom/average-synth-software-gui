@@ -1,0 +1,206 @@
+#include "synth.h"
+
+#include "audio.h"
+#include "tsf.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <iterator>
+
+// ---------------------------------------------------------------- channel settings
+
+// Caller must hold g_mutex.
+void Synth::apply_pan_locked(int c) {
+    const float pan01 = g_mono.load() ? 0.5f : 0.5f + 0.5f * ch[c].pan;   // TSF pan: 0 = left .. 1 = right
+    tsf_channel_set_pan(g_sf, c, pan01);
+}
+
+void Synth::apply_channels_locked() {
+    for (int c = 0; c < NUM_CHANNELS; ++c) {
+        tsf_channel_set_presetindex(g_sf, c, ch[c].preset);
+        tsf_channel_set_volume(g_sf, c, ch[c].volume * ch[c].volume);
+        apply_pan_locked(c);
+    }
+}
+
+void Synth::set_channel_volume(float v) {
+    cur().volume = std::clamp(v, 0.0f, 1.0f);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    tsf_channel_set_volume(g_sf, channel, cur().volume * cur().volume);
+}
+
+void Synth::set_channel_pan(float p) {
+    cur().pan = std::clamp(p, -1.0f, 1.0f);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    apply_pan_locked(channel);
+}
+
+void Synth::set_mono(bool m) {
+    g_mono = m;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        for (int c = 0; c < NUM_CHANNELS; ++c) apply_pan_locked(c);   // mono forces the centre
+    }
+    status = m ? "Mono" : "Stereo";
+}
+
+void Synth::select_channel(int c) {
+    if (c < 0 || c >= NUM_CHANNELS || c == channel) return;
+    channel = c;                               // no all_notes_off(): held notes keep their own channel
+    refresh_preset_name();
+    status = "Channel " + std::to_string(c + 1) + ": " + preset_name;
+}
+
+// ---------------------------------------------------------------- instruments and soundfonts
+
+// Call right after switch_soundfont() succeeded (also for the first load at startup).
+// Every channel goes back to the new font's default instrument; volume, pan and velocity are kept.
+void Synth::on_font_loaded() {
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        int def = tsf_get_presetindex(g_sf, 0, 0);   // GM piano, if the font has one
+        if (def < 0) def = 0;
+        preset_count = tsf_get_presetcount(g_sf);    // differs per font
+        for (auto& c : ch) c.preset = def;
+        apply_channels_locked();
+    }
+    refresh_preset_name();                           // both take the lock themselves
+    rebuild_preset_names();
+}
+
+// Cached so the UI never calls into TSF every frame.
+void Synth::rebuild_preset_names() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    preset_names.clear();
+    for (int i = 0; i < preset_count; ++i) {
+        const char* n = tsf_get_presetname(g_sf, i);
+        char buf[160];
+        std::snprintf(buf, sizeof(buf), "%03d  %s", i, n ? n : "?");
+        preset_names.push_back(buf);
+    }
+}
+
+void Synth::refresh_preset_name() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const char* n = tsf_get_presetname(g_sf, cur().preset);
+    preset_name = n ? n : "?";
+}
+
+void Synth::select_preset(int index) {
+    if (index < 0 || index >= preset_count || index == cur().preset) return;
+    channel_notes_off(channel);
+    cur().preset = index;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        tsf_channel_set_presetindex(g_sf, channel, index);
+    }
+    refresh_preset_name();
+    status = "Instrument " + std::to_string(index) + ": " + preset_name;
+}
+
+void Synth::change_preset(int delta) {
+    select_preset((cur().preset + delta + preset_count) % preset_count);
+}
+
+void Synth::change_soundfont(int delta) {
+    int n = (int)fonts.size();
+    if (font_index < 0 ? n < 1 : n < 2) return;
+
+    int next = (font_index < 0) ? (delta > 0 ? 0 : n - 1)
+                                : (font_index + delta + n) % n;
+    select_soundfont(next);
+}
+
+// Load fonts[next] (used by Up/Down and the GUI dropdown)
+void Synth::select_soundfont(int next) {
+    if (next < 0 || next >= (int)fonts.size() || next == font_index) return;
+
+    all_notes_off();
+    if (switch_soundfont(fonts[next].string())) {
+        font_index = next;
+        on_font_loaded();
+        status = "Loaded " + fonts[next].filename().string();
+    } else {
+        status = "Failed to load " + fonts[next].filename().string() + ", keeping current soundfont";
+    }
+}
+
+// ---------------------------------------------------------------- notes
+
+// Start MIDI note `note` (0-127), remembered under `id` so the matching release stops the same note
+void Synth::start_note(int id, int note, int vel) {
+    if (note < 0 || note > 127) return;
+    const int v = std::clamp(vel > 0 ? vel : cur().velocity, 1, 127);   // -1 means "use the slider"
+    std::lock_guard<std::mutex> lock(g_mutex);
+
+    auto old = held.find(id);                                     // same id still holding a note? release it first
+    if (old != held.end())
+        tsf_channel_note_off(g_sf, old->second.channel, old->second.note);
+
+    held[id] = Held{note, channel};
+    last_velocity = v;
+    tsf_channel_note_on(g_sf, channel, note, v / 127.0f);
+}
+
+// Computer keyboard: semitone 0-16 above the current octave's C
+void Synth::note_on(int scancode, int semitone, int vel) {
+    start_note(scancode, base_note + octave_shift * 12 + semitone, vel);
+}
+
+void Synth::note_off(int scancode) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto h = held.find(scancode);
+    if (h == held.end()) return;               // release the same note we started
+    tsf_channel_note_off(g_sf, h->second.channel, h->second.note);
+    held.erase(h);
+}
+
+void Synth::all_notes_off() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    tsf_note_off_all(g_sf);
+    held.clear();
+}
+
+void Synth::channel_notes_off(int c) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    tsf_channel_note_off_all(g_sf, c);
+    for (auto it = held.begin(); it != held.end(); )
+        it = (it->second.channel == c) ? held.erase(it) : std::next(it);
+}
+
+// Hard stop: unlike all_notes_off(), long release tails don't keep ringing
+void Synth::panic() {
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        tsf_reset(g_sf);                       // as far as I know, ends every voice almost immediately
+        apply_channels_locked();               // tsf_reset drops the channels, so recreate them
+        held.clear();
+    }
+    status = "Panic: all sound stopped";
+}
+
+// ---------------------------------------------------------------- global
+
+void Synth::change_octave(int delta) {
+    int next = std::clamp(octave_shift + delta, -5, 5);
+    if (next == octave_shift) return;
+    octave_shift = next;
+    piano_recenter = 3;
+    status = "Octave " + std::to_string(octave_shift);
+}
+
+void Synth::apply_volume() {
+    audio_set_master_volume(muted ? 0.0f : volume * volume);
+}
+
+void Synth::change_volume(float delta) {
+    volume = std::clamp(volume + delta, 0.0f, 1.0f);
+    apply_volume();
+    status = "Volume " + std::to_string((int)(volume * 100.0f + 0.5f)) + "%";
+}
+
+void Synth::toggle_mute() {
+    muted = !muted;
+    apply_volume();
+    status = muted ? "Muted" : "Unmuted";
+}

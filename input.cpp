@@ -1,0 +1,47 @@
+#include "input.h"
+
+#include "synth.h"
+
+#include <unordered_map>
+
+// Keyboard mapping: SDL scancode (physical key, layout independent) -> semitone offset from C
+static const std::unordered_map<int, int> key_to_semitone = {
+    {SDL_SCANCODE_A, 0},  {SDL_SCANCODE_W, 1},  {SDL_SCANCODE_S, 2},  {SDL_SCANCODE_E, 3},
+    {SDL_SCANCODE_D, 4},  {SDL_SCANCODE_F, 5},  {SDL_SCANCODE_T, 6},  {SDL_SCANCODE_G, 7},
+    {SDL_SCANCODE_Y, 8},  {SDL_SCANCODE_H, 9},  {SDL_SCANCODE_U, 10}, {SDL_SCANCODE_J, 11},
+    {SDL_SCANCODE_K, 12}, {SDL_SCANCODE_O, 13}, {SDL_SCANCODE_L, 14}, {SDL_SCANCODE_P, 15},
+    {SDL_SCANCODE_SEMICOLON, 16},
+};
+
+// Input handling: returns false when the app should quit
+bool handle_key(Synth& s, const SDL_KeyboardEvent& k) {
+    const int sc = k.keysym.scancode;
+    const bool down = (k.type == SDL_KEYDOWN);
+
+    if (down && sc == SDL_SCANCODE_ESCAPE) return false;
+
+    // Piano keys: releases must always go through, even if ImGui grabbed the keyboard meanwhile
+    auto it = key_to_semitone.find(sc);
+    if (it != key_to_semitone.end()) {
+        if (down) { if (!k.repeat) s.note_on(sc, it->second); }
+        else s.note_off(sc);
+        return true;
+    }
+
+    if (!down || k.repeat) return true;
+
+    switch (sc) {
+        case SDL_SCANCODE_Z:     s.change_octave(-1);     break;
+        case SDL_SCANCODE_X:     s.change_octave(+1);     break;
+        case SDL_SCANCODE_LEFT:  s.change_preset(-1);     break;
+        case SDL_SCANCODE_RIGHT: s.change_preset(+1);     break;
+        case SDL_SCANCODE_UP:    s.change_soundfont(+1);  break;
+        case SDL_SCANCODE_DOWN:  s.change_soundfont(-1);  break;
+        case SDL_SCANCODE_MINUS: s.change_volume(-0.05f); break;
+        case SDL_SCANCODE_EQUALS:s.change_volume(+0.05f); break;
+        case SDL_SCANCODE_M:     s.toggle_mute();         break;
+        case SDL_SCANCODE_SPACE: s.panic();               break;
+        default: break;
+    }
+    return true;
+}

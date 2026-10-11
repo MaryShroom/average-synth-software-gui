@@ -1,22 +1,27 @@
-// Average Synth Software (GUI): SDL2 (window + input) + Dear ImGui (UI) + TinySoundFont (SoundFont) + miniaudio (output)
+// ASS - Average Synth Software (GUI)
+// SDL2 (window + input) + Dear ImGui (UI) + TinySoundFont (SoundFonts) + miniaudio (audio output)
 //
-// Build:  see CMakeLists.txt   (mkdir -p build && cd build && cmake .. && make)
-// Needs:  libsdl2-dev (miniaudio, TinySoundFont and ImGui are downloaded by CMake)
+// Build:  mkdir -p build && cd build && cmake .. && make      (see CMakeLists.txt)
+// Needs:  libsdl2-dev  (miniaudio, TinySoundFont and ImGui are fetched by CMake)
 // Run:    ./build/ASSGUI [soundfont path or name fragment]
-//         With no argument, the first soundfont found is loaded (system folders first);
-//         switch soundfonts afterwards from the dropdown (or Up / Down).
-//         Any .sf2 placed in an "sf2" folder next to this file is listed too.
-//         If no soundfont is found anywhere, the bundled TimGM6mb.sf2 (next to this file) is used.
 //
-// Keys:   A W S E D F T G Y H U J K O L P ;  = piano keys (C4 upward)
-//         Z / X = octave down / up     Left / Right = previous / next instrument
-//         Up / Down = previous / next soundfont
-//         - / = : volume down / up
-//         M = mute  Space = panic (stop all sound)
-//         Esc = quit
+// SoundFonts
+//   Searched in the system folders first, then in an "sf2" folder next to this file; all are listed in the dropdown.
+//   With no argument the first one found is loaded. If none is found, the bundled TimGM6mb.sf2 is used.
 //
-// Note: SDL only receives keys while the window is focused (unlike evdev).
-//       No "input" group is needed any more.
+// Keyboard (the window must be focused)
+//   A W S E D F T G Y H U J K O L P ;   piano keys (C4 upward at octave 0)
+//   Z / X          octave down / up (-5 .. +5)
+//   Left / Right   previous / next instrument (on the selected channel)
+//   Up / Down      previous / next soundfont
+//   - / =          volume down / up
+//   M              mute          Space   panic (stop all sound)          Esc   quit
+//
+// Mouse
+//   Click or drag on the piano to play; the wheel scrolls it. With "By height" on, lower on a key = harder.
+//   The Channel dropdown selects one of 16 channels, and each channel keeps its own instrument.
+//
+// Note: SDL only receives keys while the window is focused (unlike evdev), so no "input" group is needed.
 
 #include <iostream>
 #include <string>
@@ -195,11 +200,32 @@ struct Synth {
     int mouse_key = -1;
     int piano_recenter = 3;                  // frames left to scroll the piano to the current octave
     static constexpr int base_note = 60;       // C4
-    std::unordered_map<int, int> held;         // SDL scancode -> MIDI note actually started
+
+    static constexpr int NUM_CHANNELS = 16;
+    int channel = 0;                           // selected channel 0-15 (shown as 1-16)
+    int ch_preset[NUM_CHANNELS] = {};          // each channel's instrument; preset == ch_preset[channel]
+
+    struct Held { int note; int channel; };    // what a held key actually started
+    std::unordered_map<int, Held> held;        // id (scancode / MOUSE_ID) -> note + channel
+
     ma_device* device = nullptr;
     std::string status = "Ready";
     std::string preset_name;
     std::vector<std::string> preset_names;
+
+    // Caller must hold g_mutex. (Re)creates all 16 TSF channels with their instruments.
+    void apply_channels_locked() {
+        for (int c = 0; c < NUM_CHANNELS; ++c)
+            tsf_channel_set_presetindex(g_sf, c, ch_preset[c]);
+    }
+
+    void select_channel(int c) {
+        if (c < 0 || c >= NUM_CHANNELS || c == channel) return;
+        channel = c;                           // no all_notes_off(): held notes keep their own channel
+        preset = ch_preset[c];
+        refresh_preset_name();
+        status = "Channel " + std::to_string(c + 1) + ": " + preset_name;
+    }
 
     // Rebuild after the soundfont changes. Cached so the UI never calls into TSF every frame.
     void rebuild_preset_names() {
@@ -216,8 +242,13 @@ struct Synth {
     // One entry point for the dropdown and the Left/Right keys
     void select_preset(int index) {
         if (index < 0 || index >= preset_count || index == preset) return;
-        all_notes_off();                       // old notes belong to the old instrument
+        all_notes_off();
         preset = index;
+        ch_preset[channel] = index;
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            tsf_channel_set_presetindex(g_sf, channel, index);
+        }
         refresh_preset_name();
         status = "Instrument " + std::to_string(preset) + ": " + preset_name;
     }
@@ -235,9 +266,14 @@ struct Synth {
         if (note < 0 || note > 127) return;
         const int v = std::clamp(vel > 0 ? vel : velocity, 1, 127);   // -1 means "use the slider"
         std::lock_guard<std::mutex> lock(g_mutex);
-        held[id] = note;
+
+        auto old = held.find(id);                                     // same id still holding a note? release it first
+        if (old != held.end())
+            tsf_channel_note_off(g_sf, old->second.channel, old->second.note);
+
+        held[id] = Held{note, channel};
         last_velocity = v;
-        tsf_note_on(g_sf, preset, note, v / 127.0f);
+        tsf_channel_note_on(g_sf, channel, note, v / 127.0f);
     }
 
     // Computer keyboard: semitone 0-16 above the current octave's C
@@ -249,7 +285,7 @@ struct Synth {
         std::lock_guard<std::mutex> lock(g_mutex);
         auto h = held.find(scancode);
         if (h == held.end()) return;           // release the same note we started
-        tsf_note_off(g_sf, preset, h->second);
+        tsf_channel_note_off(g_sf, h->second.channel, h->second.note);
         held.erase(h);
     }
 
@@ -292,6 +328,8 @@ struct Synth {
                 preset = tsf_get_presetindex(g_sf, 0, 0);   // back to GM piano
                 if (preset < 0) preset = 0;
                 preset_count = tsf_get_presetcount(g_sf);   // differs per font
+                for (int& p : ch_preset) p = preset;       // every channel back to the new font's default instrument
+                apply_channels_locked();
             }
             refresh_preset_name();
             rebuild_preset_names();
@@ -318,6 +356,7 @@ struct Synth {
         {
             std::lock_guard<std::mutex> lock(g_mutex);
             tsf_reset(g_sf);                   // as far as I know, ends every voice almost immediately
+            apply_channels_locked();                   // tsf_reset drops the channels, so recreate them
             held.clear();
         }
         status = "Panic: all sound stopped";
@@ -470,7 +509,7 @@ static void draw_piano(Synth& s, float keys_h) {
         // ---- Which keys are sounding (mouse or computer keyboard) ----
         bool pressed[128] = {};
         for (const auto& kv : s.held)
-            if (kv.second >= 0 && kv.second < 128) pressed[kv.second] = true;
+            if (kv.second.note >= 0 && kv.second.note < 128) pressed[kv.second.note] = true;
         const int hover = (hovered && !active) ? key_at(mouse) : -1;
 
         // ---- Draw: white keys first, black keys on top ----
@@ -548,7 +587,38 @@ static void draw_ui(Synth& s, const Stats& st) {
     if (ImGui::BeginChild("main", ImVec2(0, -(footer_h + piano_h + S)), ImGuiChildFlags_None)) {
         // ---- Header/Title ----
         ImGui::Text("Average Synth Software");
+
+        char fps[16];
+        std::snprintf(fps, sizeof(fps), "%.0f FPS", io.Framerate);
+        ImGui::SameLine(0.0f, 0.0f);
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
+                            std::max(0.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(fps).x));
+        ImGui::TextDisabled("%s", fps);
+
         ImGui::Separator();
+
+        // ---- Channel ----
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Channel:");
+        ImGui::SameLine(label_w);
+        ImGui::SetNextItemWidth(ImGui::CalcTextSize("00").x + gs.FramePadding.x * 2 + F);   // number + arrow only
+
+        char ch_label[16];
+        std::snprintf(ch_label, sizeof(ch_label), "%d", s.channel + 1);
+        if (ImGui::BeginCombo("##channel", ch_label)) {
+            for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+                const int p = s.ch_preset[c];
+                char item[200];                                   // "3  041  Violin": the popup shows every channel's instrument
+                std::snprintf(item, sizeof(item), "%2d  %s", c + 1,
+                            p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?");
+                if (ImGui::Selectable(item, c == s.channel)) s.select_channel(c);
+                if (c == s.channel) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("(each channel keeps its own instrument)");
+
         // SoundFont dropdown
         const std::string current = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : "(custom)";
 
@@ -728,6 +798,12 @@ int main(int argc, char* argv[]) {
     synth.refresh_preset_name();
     synth.rebuild_preset_names();
 
+    for (int& p : synth.ch_preset) p = synth.preset;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        synth.apply_channels_locked();
+    }
+
     // SDL + window
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         std::cerr << "SDL_Init failed: " << SDL_GetError() << "\n";
@@ -735,9 +811,8 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     SDL_Window* window = SDL_CreateWindow("ASS - Average Synth Software",
-        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 340,
+        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 360,
         SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
-    SDL_SetWindowMinimumSize(window, 600, 340);
     SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1,
         SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_ACCELERATED) : nullptr;
     if (!window || !renderer) {
@@ -748,6 +823,7 @@ int main(int argc, char* argv[]) {
         tsf_close(g_sf);
         return 1;
     }
+    SDL_SetWindowMinimumSize(window, 600, 360);
 
     // Dear ImGui
     IMGUI_CHECKVERSION();

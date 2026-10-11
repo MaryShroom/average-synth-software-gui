@@ -19,7 +19,10 @@
 //
 // Mouse
 //   Click or drag on the piano to play; the wheel scrolls it. With "By height" on, lower on a key = harder.
-//   The Channel dropdown selects one of 16 channels, and each channel keeps its own instrument.
+//   Channel dropdown: 16 channels, each with its own instrument, volume, pan and velocity.
+//   Mono tick-box: both speakers play the same signal.
+//   Hide/Show button: the piano.
+//   Double-click a channel slider to reset it.
 //
 // Note: SDL only receives keys while the window is focused (unlike evdev), so no "input" group is needed.
 
@@ -35,6 +38,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <set>
+#include <iterator>
 
 #include <atomic>
 #include <chrono>
@@ -212,6 +216,8 @@ struct Synth {
     static constexpr int NUM_CHANNELS = 16;
     int channel = 0;                           // selected channel 0-15 (shown as 1-16)
 
+    bool show_piano = true;
+
     struct ChannelCfg {
         int   preset   = 0;        // instrument (preset index)
         float volume   = 1.0f;     // 0..1
@@ -284,7 +290,7 @@ struct Synth {
     // One entry point for the dropdown and the Left/Right keys
     void select_preset(int index) {
         if (index < 0 || index >= preset_count || index == preset) return;
-        all_notes_off();
+        channel_notes_off(channel);
         preset = index;
         ch[channel].preset = index;
         {
@@ -335,6 +341,13 @@ struct Synth {
         std::lock_guard<std::mutex> lock(g_mutex);
         tsf_note_off_all(g_sf);
         held.clear();
+    }
+
+    void channel_notes_off(int c) {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        tsf_channel_note_off_all(g_sf, c);
+        for (auto it = held.begin(); it != held.end(); )
+            it = (it->second.channel == c) ? held.erase(it) : std::next(it);
     }
 
     void change_octave(int delta) {
@@ -599,7 +612,7 @@ static void draw_piano(Synth& s, float keys_h) {
     ImGui::EndChild();
 }
 
-// Double click
+// Double-click on the slider just drawn = reset it (re-applied every frame while the button is held).
 static bool double_click_reset(bool& pending) {
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) pending = true;
     if (!pending) return false;
@@ -619,12 +632,14 @@ static void draw_ui(Synth& s, const Stats& st) {
     const float S = gs.ItemSpacing.y;
     const float T = ImGui::GetTextLineHeight();
     const float F = ImGui::GetFrameHeight();
-    const float label_w = ImGui::CalcTextSize("12345678901234567890").x + gs.ItemSpacing.x;   // widest label
+    const float label_w = ImGui::CalcTextSize("12345678901234567").x + gs.ItemSpacing.x;   // widest label
     const float pad = gs.FramePadding.x * 2;
 
     // Same order as the footer below. Every item adds its height plus one S after it,
     // except the last one, which needs no trailing gap.
     const float footer_h = S        // gap after the child
+                        + S         // separator
+                        + (F + S)   // octave / toggle button
                         + (F + S)   // status line / panic button
                         + S         // separator
                         + (F + S)   // DSP progress bar
@@ -633,7 +648,9 @@ static void draw_ui(Synth& s, const Stats& st) {
     const float piano_h = keys_h + gs.ScrollbarSize;
 
     // ---- Main area ----
-    if (ImGui::BeginChild("main", ImVec2(0, -(footer_h + piano_h + S)), ImGuiChildFlags_None)) {
+    const bool show_piano = s.show_piano;
+    const float piano_total = show_piano ? piano_h + S : 0.0f;
+    if (ImGui::BeginChild("main", ImVec2(0, -(footer_h + piano_total)), ImGuiChildFlags_None)) {
         // ---- Header/Title ----
         ImGui::Text("Average Synth Software");
 
@@ -714,7 +731,7 @@ static void draw_ui(Synth& s, const Stats& st) {
             ImGui::EndCombo();
         }
         ImGui::SameLine();
-        ImGui::TextDisabled("(each channel keeps its own instrument)");
+        ImGui::TextDisabled("(each channel keeps its own settings)");
 
         // ---- Channel Instrument ----
         ImGui::AlignTextToFramePadding();
@@ -794,31 +811,43 @@ static void draw_ui(Synth& s, const Stats& st) {
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Mouse only: click lower on a piano key to play harder.\nThe slider sets the maximum.");
 
-        // ---- Octave ----
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Keyboard Octave:");
-        ImGui::SameLine(label_w);
-
-        const float bw = ImGui::GetFrameHeight() * 1.5f;           // fixed width, so the row doesn't jump around
-        ImGui::BeginDisabled(s.octave_shift <= -5);                // grey out at the limit
-        if (ImGui::Button("-", ImVec2(bw, 0))) s.change_octave(-1);
-        ImGui::EndDisabled();
-
-        ImGui::SameLine();
-        ImGui::Text("%+d", s.octave_shift);                        // +0, +1, -2 ...
-        ImGui::SameLine();
-
-        ImGui::BeginDisabled(s.octave_shift >= 5);
-        if (ImGui::Button("+", ImVec2(bw, 0))) s.change_octave(+1);
-        ImGui::EndDisabled();
-
-        ImGui::SameLine();
-        ImGui::TextDisabled("(lowest key: C%d)", 4 + s.octave_shift);   // base_note 60 is C4
     }
     ImGui::EndChild();
 
+    ImGui::Separator();
+    // ---- Octave ----
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("Keyboard Octave:");
+    ImGui::SameLine(label_w);
+
+    const float bw = ImGui::GetFrameHeight() * 1.5f;           // fixed width, so the row doesn't jump around
+    ImGui::BeginDisabled(s.octave_shift <= -5);                // grey out at the limit
+    if (ImGui::Button("-", ImVec2(bw, 0))) s.change_octave(-1);
+    ImGui::EndDisabled();
+
+    ImGui::SameLine();
+    ImGui::Text("%+d", s.octave_shift);                        // +0, +1, -2 ...
+    ImGui::SameLine();
+
+    ImGui::BeginDisabled(s.octave_shift >= 5);
+    if (ImGui::Button("+", ImVec2(bw, 0))) s.change_octave(+1);
+    ImGui::EndDisabled();
+
+    ImGui::SameLine();
+    ImGui::TextDisabled("(lowest key: C%d)", 4 + s.octave_shift);   // base_note 60 is C4
+
+    // ---- Hide Piano ----
+    const float tog_w = std::max(ImGui::CalcTextSize("Hide").x, ImGui::CalcTextSize("Show").x) + pad;
+    ImGui::SameLine(0.0f, 0.0f);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - tog_w));
+    if (ImGui::Button(s.show_piano ? "Hide###pianotoggle" : "Show###pianotoggle", ImVec2(tog_w, 0))) {
+        s.show_piano = !s.show_piano;
+        if (s.show_piano) s.piano_recenter = 3;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show or hide the piano.");
+
     // ---- Piano ----
-    draw_piano(s, keys_h);
+    if (show_piano) draw_piano(s, keys_h);
 
     // ---- Footer ----
     ImGui::AlignTextToFramePadding();
@@ -902,7 +931,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     SDL_Window* window = SDL_CreateWindow("ASS - Average Synth Software",
-        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 400,
+        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 420,
         SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
     SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1,
         SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_ACCELERATED) : nullptr;
@@ -914,7 +943,7 @@ int main(int argc, char* argv[]) {
         tsf_close(g_sf);
         return 1;
     }
-    SDL_SetWindowMinimumSize(window, 600, 390);
+    SDL_SetWindowMinimumSize(window, 600, 410);
 
     // Dear ImGui
     IMGUI_CHECKVERSION();

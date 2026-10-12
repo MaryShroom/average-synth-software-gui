@@ -9,6 +9,7 @@
 #include <cfloat>
 #include <cstdio>
 #include <string>
+#include <cmath>
 
 // Double-click on the slider just drawn = reset it (re-applied every frame while the button is held).
 static bool double_click_reset(bool& pending) {
@@ -16,6 +17,73 @@ static bool double_click_reset(bool& pending) {
     if (!pending) return false;
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) pending = false;
     return true;
+}
+
+static float meter_pos(float peak) {                  // linear peak -> 0..1 on a -60..0 dB scale
+    if (peak <= 0.001f) return 0.0f;
+    return std::clamp((20.0f * std::log10(peak) + 60.0f) / 60.0f, 0.0f, 1.0f);
+}
+
+constexpr float BAR_W = 6.0f, BAR_GAP = 2.0f;
+constexpr float BARS_W = 2 * BAR_W + BAR_GAP;
+
+// Two vertical bars (left, right), top-left corner at p, h tall. Draws only, doesn't move the cursor.
+static void draw_level_bars(ImVec2 p, float l, float r, float h) {
+    const float pad = 3.0f, bh = h - 2 * pad;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float v[2] = { meter_pos(l), meter_pos(r) };
+    for (int i = 0; i < 2; ++i) {
+        const ImVec2 a(p.x + i * (BAR_W + BAR_GAP), p.y + pad), b(a.x + BAR_W, a.y + bh);
+        dl->AddRectFilled(a, b, IM_COL32(15, 15, 18, 255));
+        const ImU32 col = v[i] > 0.9f ? IM_COL32(230, 70, 60, 255)
+        : v[i] > 0.7f ? IM_COL32(230, 200, 60, 255) : IM_COL32(70, 200, 110, 255);
+        dl->AddRectFilled(ImVec2(a.x, b.y - bh * v[i]), b, col);
+    }
+}
+
+// Draws txt inside the Selectable that was just submitted: pad_l from its left edge, centred vertically.
+static void item_text(const char* txt, float pad_l = 10.0f) {
+    const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
+    const float y = mn.y + (mx.y - mn.y - ImGui::GetTextLineHeight()) * 0.5f;
+    ImGui::GetWindowDrawList()->AddText(ImVec2(mn.x + pad_l, y), ImGui::GetColorU32(ImGuiCol_Text), txt);
+}
+
+static void draw_channel_list(Synth& s) {
+    const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY;   // no borders at all
+    if (!ImGui::BeginTable("##channels", 2, tf, ImVec2(0, 0))) return;
+    const float ch_w = ImGui::CalcTextSize("Channel 16").x + BARS_W + ImGui::GetStyle().CellPadding.x * 2 + 28.0f;
+    ImGui::TableSetupColumn("Channel", ImGuiTableColumnFlags_WidthFixed, ch_w);
+    ImGui::TableSetupColumn("Instrument", ImGuiTableColumnFlags_WidthStretch);
+
+    const float row_h = ImGui::GetFrameHeight() * 4.0f;
+
+    for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+        ImGui::PushID(c);
+        ImGui::TableNextRow();
+
+        // Column 1: "Channel N" with the two level bars at the right end of the same cell
+        ImGui::TableNextColumn();
+        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImColor::HSV(c / 16.0f, 0.5f, 0.45f));
+        char num[24]; std::snprintf(num, sizeof num, "Channel %d", c + 1);
+        if (ImGui::Selectable("##channel", c == s.channel, ImGuiSelectableFlags_None, ImVec2(0, row_h)))
+            s.select_channel(c);
+        item_text(num, 14.0f);
+        const ImVec2 rmin = ImGui::GetItemRectMin(), rmax = ImGui::GetItemRectMax();
+        draw_level_bars(ImVec2(rmax.x - BARS_W - 8.0f, rmin.y),
+                        g_level[c][0].load(), g_level[c][1].load(), rmax.y - rmin.y);
+
+        // Column 2: instrument; clicking selects the channel, but with no hover highlight
+        ImGui::TableNextColumn();
+        const int p = s.ch[c].preset;
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_HeaderActive,  ImVec4(0, 0, 0, 0));
+        if (ImGui::Selectable("##instrument", false, ImGuiSelectableFlags_None, ImVec2(0, row_h)))
+            s.select_channel(c);
+        item_text(p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?");
+        ImGui::PopStyleColor(2);
+        ImGui::PopID();
+    }
+    ImGui::EndTable();
 }
 
 void draw_ui(Synth& s, const Stats& st) {
@@ -209,6 +277,14 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::Checkbox("By height", &s.strike_velocity);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Mouse only: click lower on a piano key to play harder.\nThe slider sets the maximum.");
+
+        // ---- Tabs ----
+        ImGui::Spacing();
+        if (ImGui::BeginTabBar("##tabs")) {
+            if (ImGui::BeginTabItem("Channels")) { draw_channel_list(s); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Notes"))    { /* phase 3 */         ImGui::EndTabItem(); }
+            ImGui::EndTabBar();
+        }
 
     }
     ImGui::EndChild();

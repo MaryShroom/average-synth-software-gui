@@ -11,7 +11,10 @@ struct tsf;                                  // TinySoundFont's opaque type
 constexpr int SAMPLE_RATE = 44100;
 
 // Shared with the audio thread: g_sf must only be touched while holding g_mutex
-extern tsf* g_sf;
+constexpr int AUDIO_CHANNELS = 16;
+extern tsf* g_sf[AUDIO_CHANNELS];
+extern std::atomic<float> g_level[AUDIO_CHANNELS][2];
+bool meters_active();
 extern std::mutex g_mutex;
 extern std::atomic<float> g_dsp_load;        // 0..1, fraction of the buffer time spent rendering
 extern std::atomic<bool>  g_mono;            // true: both speakers get the same signal

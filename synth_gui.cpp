@@ -97,7 +97,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     SDL_Window* window = SDL_CreateWindow("Average Synth Software",
-        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 420,
+        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 520,
         SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
     SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1,
         SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_ACCELERATED) : nullptr;
@@ -109,7 +109,7 @@ int main(int argc, char* argv[]) {
         unload_soundfont();
         return 1;
     }
-    SDL_SetWindowMinimumSize(window, 600, 410);
+    SDL_SetWindowMinimumSize(window, 600, 500);
 
     // Dear ImGui
     IMGUI_CHECKVERSION();
@@ -155,7 +155,8 @@ int main(int argc, char* argv[]) {
         const bool busy = !minimized &&
                           (!SDL_TICKS_PASSED(SDL_GetTicks(), active_until) ||
                            ImGui::IsAnyMouseDown() ||          // dragging a slider or playing the piano
-                           synth.piano_recenter > 0);          // piano still scrolling into place
+                           synth.piano_recenter > 0 ||
+                           meters_active());                 // bars still moving
 
         SDL_Event e;
         bool got = busy ? SDL_PollEvent(&e) != 0 : SDL_WaitEventTimeout(&e, IDLE_WAIT_MS) != 0;

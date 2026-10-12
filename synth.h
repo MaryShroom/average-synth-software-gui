@@ -6,6 +6,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include "audio.h"
 
 namespace fs = std::filesystem;
 
@@ -23,7 +24,7 @@ struct Synth {
     int piano_recenter = 3;                    // frames left to scroll the piano to the current octave
     static constexpr int base_note = 60;       // C4
 
-    static constexpr int NUM_CHANNELS = 16;
+    static constexpr int NUM_CHANNELS = AUDIO_CHANNELS;
     int channel = 0;                           // selected channel 0-15 (shown as 1-16)
 
     bool show_piano = true;

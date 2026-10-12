@@ -12,13 +12,13 @@
 // Caller must hold g_mutex.
 void Synth::apply_pan_locked(int c) {
     const float pan01 = g_mono.load() ? 0.5f : 0.5f + 0.5f * ch[c].pan;   // TSF pan: 0 = left .. 1 = right
-    tsf_channel_set_pan(g_sf, c, pan01);
+    tsf_channel_set_pan(g_sf[c], c, pan01);
 }
 
 void Synth::apply_channels_locked() {
     for (int c = 0; c < NUM_CHANNELS; ++c) {
-        tsf_channel_set_presetindex(g_sf, c, ch[c].preset);
-        tsf_channel_set_volume(g_sf, c, ch[c].volume * ch[c].volume);
+        tsf_channel_set_presetindex(g_sf[c], c, ch[c].preset);
+        tsf_channel_set_volume(g_sf[c], c, ch[c].volume * ch[c].volume);
         apply_pan_locked(c);
     }
 }
@@ -26,7 +26,7 @@ void Synth::apply_channels_locked() {
 void Synth::set_channel_volume(float v) {
     cur().volume = std::clamp(v, 0.0f, 1.0f);
     std::lock_guard<std::mutex> lock(g_mutex);
-    tsf_channel_set_volume(g_sf, channel, cur().volume * cur().volume);
+    tsf_channel_set_volume(g_sf[channel], channel, cur().volume * cur().volume);
 }
 
 void Synth::set_channel_pan(float p) {
@@ -58,9 +58,9 @@ void Synth::select_channel(int c) {
 void Synth::on_font_loaded() {
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        int def = tsf_get_presetindex(g_sf, 0, 0);   // GM piano, if the font has one
+        int def = tsf_get_presetindex(g_sf[0], 0, 0);   // GM piano, if the font has one
         if (def < 0) def = 0;
-        preset_count = tsf_get_presetcount(g_sf);    // differs per font
+        preset_count = tsf_get_presetcount(g_sf[0]);    // differs per font
         for (auto& c : ch) c.preset = def;
         apply_channels_locked();
     }
@@ -73,7 +73,7 @@ void Synth::rebuild_preset_names() {
     std::lock_guard<std::mutex> lock(g_mutex);
     preset_names.clear();
     for (int i = 0; i < preset_count; ++i) {
-        const char* n = tsf_get_presetname(g_sf, i);
+        const char* n = tsf_get_presetname(g_sf[0], i);
         char buf[160];
         std::snprintf(buf, sizeof(buf), "%03d  %s", i, n ? n : "?");
         preset_names.push_back(buf);
@@ -82,7 +82,7 @@ void Synth::rebuild_preset_names() {
 
 void Synth::refresh_preset_name() {
     std::lock_guard<std::mutex> lock(g_mutex);
-    const char* n = tsf_get_presetname(g_sf, cur().preset);
+    const char* n = tsf_get_presetname(g_sf[0], cur().preset);
     preset_name = n ? n : "?";
 }
 
@@ -92,7 +92,7 @@ void Synth::select_preset(int index) {
     cur().preset = index;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        tsf_channel_set_presetindex(g_sf, channel, index);
+        tsf_channel_set_presetindex(g_sf[channel], channel, index);
     }
     refresh_preset_name();
     status = "Instrument " + std::to_string(index) + ": " + preset_name;
@@ -135,11 +135,11 @@ void Synth::start_note(int id, int note, int vel) {
 
     auto old = held.find(id);                                     // same id still holding a note? release it first
     if (old != held.end())
-        tsf_channel_note_off(g_sf, old->second.channel, old->second.note);
+        tsf_channel_note_off(g_sf[old->second.channel], old->second.channel, old->second.note);
 
     held[id] = Held{note, channel};
     last_velocity = v;
-    tsf_channel_note_on(g_sf, channel, note, v / 127.0f);
+    tsf_channel_note_on(g_sf[channel], channel, note, v / 127.0f);
 }
 
 // Computer keyboard: semitone 0-16 above the current octave's C
@@ -151,19 +151,19 @@ void Synth::note_off(int scancode) {
     std::lock_guard<std::mutex> lock(g_mutex);
     auto h = held.find(scancode);
     if (h == held.end()) return;               // release the same note we started
-    tsf_channel_note_off(g_sf, h->second.channel, h->second.note);
+    tsf_channel_note_off(g_sf[h->second.channel], h->second.channel, h->second.note);
     held.erase(h);
 }
 
 void Synth::all_notes_off() {
     std::lock_guard<std::mutex> lock(g_mutex);
-    tsf_note_off_all(g_sf);
+    for (int c = 0; c < NUM_CHANNELS; ++c) tsf_note_off_all(g_sf[c]);
     held.clear();
 }
 
 void Synth::channel_notes_off(int c) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    tsf_channel_note_off_all(g_sf, c);
+    tsf_channel_note_off_all(g_sf[c], c);
     for (auto it = held.begin(); it != held.end(); )
         it = (it->second.channel == c) ? held.erase(it) : std::next(it);
 }
@@ -172,7 +172,7 @@ void Synth::channel_notes_off(int c) {
 void Synth::panic() {
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        tsf_reset(g_sf);                       // as far as I know, ends every voice almost immediately
+        for (int c = 0; c < NUM_CHANNELS; ++c) tsf_reset(g_sf[c]);
         apply_channels_locked();               // tsf_reset drops the channels, so recreate them
         held.clear();
     }

@@ -1,0 +1,217 @@
+// ASS - Average Synth Software (GUI)
+// SDL2 (window + input) + Dear ImGui (UI) + TinySoundFont (SoundFonts) + miniaudio (audio output)
+//
+// Build:  mkdir -p build && cd build && cmake .. && make      (see CMakeLists.txt)
+// Needs:  libsdl2-dev  (miniaudio, TinySoundFont and ImGui are fetched by CMake)
+// Run:    ./build/AverageSynthSoftwareGUI [soundfont path or name fragment]
+//
+// Files
+//   synth_gui.cpp   this file: start-up, the window and the main loop
+//   synth.h/.cpp    Synth: channels, notes, instruments, volume (all the "what the synth does")
+//   audio.h/.cpp    TinySoundFont instance + miniaudio output device + audio callback
+//   soundfonts.*    finding .sf2 files
+//   input.*         computer keyboard -> notes and shortcuts
+//   ui.*, piano.*   the Dear ImGui window and the piano
+//   stats.h         CPU / memory / FPS readout
+//
+// SoundFonts
+//   Searched in the system folders first, then in an "sf2" folder next to these files; all are listed in the dropdown.
+//   With no argument the first one found is loaded. If none is found, the bundled TimGM6mb.sf2 is used.
+//
+// Keyboard (the window must be focused)
+//   A W S E D F T G Y H U J K O L P ;   piano keys (C4 upward at octave 0)
+//   Z / X          octave down / up (-5 .. +5)
+//   Left / Right   previous / next instrument (on the selected channel)
+//   Up / Down      previous / next soundfont
+//   - / =          volume down / up
+//   M              mute          Space   panic (stop all sound)          Esc   quit
+//
+// Mouse
+//   Click or drag on the piano to play; the wheel scrolls it. With "By height" on, lower on a key = harder.
+//   Channel dropdown: 16 channels, each with its own instrument, volume, pan and velocity.
+//   Mono tick-box: both speakers play the same signal.
+//   Hide/Show button: the piano.
+//   Double-click a channel slider to reset it.
+//
+// CPU: the window is only redrawn when something happens (input, or 10 times a second for the readouts), so the
+// FPS counter shows how often it was really drawn. A minimised window is not drawn at all.
+//
+// Note: SDL only receives keys while the window is focused (unlike evdev), so no "input" group is needed.
+
+#include <iostream>
+#include <string>
+
+#include <SDL.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#include "imgui.h"
+#include "imgui_impl_sdl2.h"
+#include "imgui_impl_sdlrenderer2.h"
+
+#include "audio.h"
+#include "input.h"
+#include "soundfonts.h"
+#include "stats.h"
+#include "synth.h"
+#include "ui.h"
+
+int main(int argc, char* argv[]) {
+    std::cout << "Initializing Average Synth Software...\n";
+
+    // SoundFont: everything found on the system is listed in the GUI dropdown
+    Synth synth;
+    synth.fonts = find_soundfonts();          // system folders, then the local sf2 folder
+    if (synth.fonts.empty()) {
+        fs::path fallback = find_default_soundfont();
+        if (!fallback.empty()) {
+            std::cout << "No soundfonts found, using bundled " << fallback.string() << "\n";
+            synth.fonts.push_back(fallback);
+        }
+    }
+    std::string sf_path = pick_startup_soundfont(argc, argv, synth.fonts);
+    if (sf_path.empty()) {
+        std::cerr << "No .sf2 files found in the usual soundfont folders "
+                     "(/usr/share/sounds/sf2, /usr/share/soundfonts, ~/.local/share/soundfonts, ~/.soundfonts)\n"
+                     "or in an sf2 folder next to synth_gui.cpp, and the bundled TimGM6mb.sf2 "
+                     "(also next to synth_gui.cpp) is missing.\n"
+                     "You can also pass a path: ./AverageSynthSoftwareGUI /path/to/font.sf2\n";
+        return 1;
+    }
+    if (!switch_soundfont(sf_path)) {
+        std::cerr << "Could not load SoundFont (or it has no presets): " << sf_path << "\n";
+        return 1;
+    }
+
+    for (size_t i = 0; i < synth.fonts.size(); ++i) {
+        std::error_code ec;
+        if (fs::equivalent(synth.fonts[i], sf_path, ec)) { synth.font_index = (int)i; break; }
+    }
+    synth.on_font_loaded();                   // instruments, channel state, name lists
+
+    // SDL + window
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+        std::cerr << "SDL_Init failed: " << SDL_GetError() << "\n";
+        unload_soundfont();
+        return 1;
+    }
+    SDL_Window* window = SDL_CreateWindow("Average Synth Software",
+        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 520,
+        SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
+    SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1,
+        SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_ACCELERATED) : nullptr;
+    if (!window || !renderer) {
+        std::cerr << "SDL window/renderer failed: " << SDL_GetError() << "\n";
+        if (renderer) SDL_DestroyRenderer(renderer);
+        if (window) SDL_DestroyWindow(window);
+        SDL_Quit();
+        unload_soundfont();
+        return 1;
+    }
+    SDL_SetWindowMinimumSize(window, 600, 500);
+
+    // Dear ImGui
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;                 // don't write imgui.ini next to the binary
+    ImGui::StyleColorsDark();
+    ImGui_ImplSDL2_InitForSDLRenderer(window, renderer);
+    ImGui_ImplSDLRenderer2_Init(renderer);
+
+    // miniaudio playback
+    if (!audio_open()) {
+        std::cerr << "Failed to initialize audio output device.\n";
+        ImGui_ImplSDLRenderer2_Shutdown();
+        ImGui_ImplSDL2_Shutdown();
+        ImGui::DestroyContext();
+        SDL_DestroyRenderer(renderer);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        unload_soundfont();
+        return 1;
+    }
+    synth.apply_volume();
+    audio_start();
+
+    // The audio thread already exists and keeps its priority. Make this (GUI) thread a little less important,
+    // so when the CPU is busy the audio callback is served first. nice is per thread on Linux.
+    (void)setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 5);
+
+    std::cout << "Average Synth Software is running...\n";
+
+    Stats stats;
+
+    // Main loop, drawn on demand: at full speed (vsync) while something is happening, otherwise only every
+    // IDLE_WAIT_MS so the DSP/CPU readouts stay alive. The thread sleeps inside SDL_WaitEventTimeout in between.
+    constexpr Uint32 IDLE_WAIT_MS = 100;      // idle redraw interval (10 per second)
+    constexpr Uint32 ACTIVE_MS    = 300;      // keep drawing at full speed this long after any event
+    Uint32 active_until = SDL_GetTicks() + ACTIVE_MS;
+
+    bool running = true;
+    while (running) {
+        const bool minimized = (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0;
+        const bool busy = !minimized &&
+                          (!SDL_TICKS_PASSED(SDL_GetTicks(), active_until) ||
+                           ImGui::IsAnyMouseDown() ||          // dragging a slider or playing the piano
+                           synth.piano_recenter > 0 ||
+                           meters_active() ||                  // bars still moving
+                           g_transport_running.load());
+
+        SDL_Event e;
+        bool got = busy ? SDL_PollEvent(&e) != 0 : SDL_WaitEventTimeout(&e, IDLE_WAIT_MS) != 0;
+        while (got) {
+            active_until = SDL_GetTicks() + ACTIVE_MS;
+            ImGui_ImplSDL2_ProcessEvent(&e);
+
+            switch (e.type) {
+                case SDL_QUIT:
+                    running = false;
+                    break;
+                case SDL_KEYDOWN:
+                case SDL_KEYUP:
+                    // Let ImGui keep keystrokes when a text field is active (key-ups still pass, see handle_key)
+                    if (e.type == SDL_KEYDOWN && io.WantTextInput) break;
+                    if (!handle_key(synth, e.key)) running = false;
+                    break;
+                case SDL_WINDOWEVENT:
+                    // Key-up events never arrive after focus is lost, so cut the notes to avoid stuck sound
+                    if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) synth.all_notes_off();
+                    break;
+                default:
+                    break;
+            }
+            got = SDL_PollEvent(&e) != 0;
+        }
+        if (!running) break;
+        if (minimized) continue;              // nothing to see, just keep waiting for events
+
+        stats.update();
+        ImGui_ImplSDLRenderer2_NewFrame();
+        ImGui_ImplSDL2_NewFrame();
+        ImGui::NewFrame();
+        draw_ui(synth, stats);
+        ImGui::Render();
+
+        SDL_SetRenderDrawColor(renderer, 20, 20, 24, 255);
+        SDL_RenderClear(renderer);
+        ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
+        SDL_RenderPresent(renderer);          // vsync paces the busy loop
+        stats.frame_drawn();
+    }
+
+    // Cleanup
+    std::cout << "\nClosing...\n";
+    audio_close();                            // stop audio before freeing the soundfont
+    ImGui_ImplSDLRenderer2_Shutdown();
+    ImGui_ImplSDL2_Shutdown();
+    ImGui::DestroyContext();
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    unload_soundfont();
+
+    std::cout << "Closed.\n";
+    return 0;
+}

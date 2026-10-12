@@ -145,6 +145,8 @@ void draw_ui(Synth& s, const Stats& st) {
     ImGui::Begin("ASS", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
 
+    s.poll_transport();
+
     // Space to keep free at the bottom
     const ImGuiStyle& gs = ImGui::GetStyle();
     const float S = gs.ItemSpacing.y;
@@ -330,19 +332,29 @@ void draw_ui(Synth& s, const Stats& st) {
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Mouse only: click lower on a piano key to play harder.\nThe slider sets the maximum.");
 
-        // ---- Record ----
+        // ---- Transport ----
         const bool rec = s.recording;
-        const float rec_w = std::max(ImGui::CalcTextSize("Rec").x, ImGui::CalcTextSize("Stop").x) + pad;
+        const bool running = g_transport_running.load();
+        const float btn_w = std::max({ ImGui::CalcTextSize("Rec").x, ImGui::CalcTextSize("Stop").x, ImGui::CalcTextSize("Play").x }) + pad;
+
+        ImGui::BeginDisabled(rec);                                     // while recording, only the Rec button stops
+        if (ImGui::Button(running ? "Stop###play" : "Play###play", ImVec2(btn_w, 0))) {
+            if (running) s.stop_transport(); else s.start_playback();
+        }
+        ImGui::EndDisabled();
+
+        ImGui::SameLine();
         if (rec) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.20f, 0.20f, 1.0f));
-        if (ImGui::Button(rec ? "Stop###rec" : "Rec###rec", ImVec2(rec_w, 0))) {
+        if (ImGui::Button(rec ? "Stop###rec" : "Rec###rec", ImVec2(btn_w, 0))) {
             if (rec) s.stop_transport(); else s.start_recording();
         }
         if (rec) ImGui::PopStyleColor();
+
         ImGui::SameLine();
         const double secs = g_song_pos.load() / (double)SAMPLE_RATE;
         ImGui::Text("%d:%06.3f", (int)(secs / 60.0), std::fmod(secs, 60.0));
         ImGui::SameLine();
-        ImGui::TextDisabled("(records the selected channel)");
+        ImGui::TextDisabled("(Rec records the selected channel and plays earlier takes)");
 
         // ---- Tabs ----
         ImGui::Spacing();

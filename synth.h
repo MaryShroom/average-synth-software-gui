@@ -65,6 +65,9 @@ struct Synth {
     void close_note(const Held& h);            // caller must hold g_mutex: gives a recorded note its length
     void start_recording();
     void stop_transport();
+    void start_playback();
+    void poll_transport();                     // call every frame: stops the transport when playback ends
+    void build_events_locked();                // caller must hold g_mutex
 
     // ---- channel settings ----
     void apply_pan_locked(int c);              // caller must hold g_mutex

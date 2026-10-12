@@ -218,6 +218,7 @@ void Synth::toggle_mute() {
     status = muted ? "Muted" : "Unmuted";
 }
 
+// ---------------------------------------------------------------- record/playback
 // Caller must hold g_mutex. Called whenever a held note ends, so a recorded note gets its length.
 void Synth::close_note(const Held& h) {
     if (h.rec_index < 0) return;
@@ -228,7 +229,7 @@ void Synth::close_note(const Held& h) {
 void Synth::start_recording() {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (recording) return;
-    if (!g_transport_running.load()) g_song_pos = 0;
+    if (!g_transport_running.load()) { g_song_pos = 0; build_events_locked(); }
     g_transport_running = true;
     recording = true;
     status = "Recording...";
@@ -236,7 +237,14 @@ void Synth::start_recording() {
 
 void Synth::stop_transport() {
     std::lock_guard<std::mutex> lock(g_mutex);
+    const bool was_recording = recording;
     for (auto& kv : held) { close_note(kv.second); kv.second.rec_index = -1; }   // keys still down: end their notes now
+    if (!g_events.empty()) {                              // playback was active: release what it started
+        for (int c = 0; c < NUM_CHANNELS; ++c) tsf_note_off_all(g_sf[c]);
+        g_events.clear();
+        g_next_event = 0;
+        held.clear();
+    }
     recording = false;
     g_transport_running = false;
     g_song_pos = 0;
@@ -247,5 +255,39 @@ void Synth::stop_transport() {
                   [](const NoteEvent& a, const NoteEvent& b) { return a.start < b.start; });
         total += t.notes.size();
     }
-    status = "Stopped (" + std::to_string(total) + " notes recorded in total)";
+
+    status = was_recording ? "Stopped (" + std::to_string(total) + " notes recorded in total)" : "Stopped";
+}
+
+// Caller holds g_mutex. Snapshot of all finished notes as on/off events for the audio thread.
+void Synth::build_events_locked() {
+    g_events.clear();
+    for (int c = 0; c < NUM_CHANNELS; ++c)
+        for (const NoteEvent& n : tracks[c].notes) {
+            if (n.length < 0) continue;
+            g_events.push_back({ n.start,            c, n.note, n.velocity, true  });
+            g_events.push_back({ n.start + n.length, c, n.note, n.velocity, false });
+        }
+        std::sort(g_events.begin(), g_events.end(), [](const PlayEvent& a, const PlayEvent& b) {
+            return a.frame != b.frame ? a.frame < b.frame : a.on < b.on;      // offs first, so repeated notes retrigger
+        });
+    g_next_event = 0;
+    g_playback_finished = false;
+}
+
+void Synth::start_playback() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_transport_running.load()) return;
+    build_events_locked();
+    if (g_events.empty()) { status = "Nothing recorded yet"; return; }
+    g_song_pos = 0;
+    g_transport_running = true;
+    status = "Playing...";
+}
+
+void Synth::poll_transport() {
+    if (g_transport_running.load() && !recording && g_playback_finished.load()) {
+        stop_transport();
+        status = "Finished playing";
+    }
 }

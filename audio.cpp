@@ -15,8 +15,11 @@ std::atomic<float> g_level[AUDIO_CHANNELS][2];
 std::mutex g_mutex;
 std::atomic<int64_t> g_song_pos{0};
 std::atomic<bool>    g_transport_running{false};
-std::atomic<float>   g_dsp_load{0.0f};
-std::atomic<bool>    g_mono{false};
+std::vector<PlayEvent> g_events;
+size_t g_next_event = 0;
+std::atomic<bool>  g_playback_finished{false};
+std::atomic<float> g_dsp_load{0.0f};
+std::atomic<bool>  g_mono{false};
 
 static ma_device g_device;
 static bool g_device_ready = false;
@@ -58,41 +61,62 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
 
     constexpr ma_uint32 MAX_CHUNK = 4096;
     static float scratch[2 * MAX_CHUNK];
+    float peak[AUDIO_CHANNELS][2] = {};                 // loudest sample per channel in this callback
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         std::fill(out, out + 2 * (size_t)frameCount, 0.0f);
-        for (ma_uint32 done = 0; done < frameCount; done += MAX_CHUNK) {
-            const int n = (int)std::min<ma_uint32>(MAX_CHUNK, frameCount - done);
+
+        const bool running = g_transport_running.load();
+        const int64_t base = g_song_pos.load();         // position at the start of this callback
+
+        for (ma_uint32 done = 0; done < frameCount; ) {
+            ma_uint32 n = std::min<ma_uint32>(MAX_CHUNK, frameCount - done);
+
+            if (running) {                              // fire due events, then render up to the next one
+                const int64_t pos = base + done;
+                while (g_next_event < g_events.size() && g_events[g_next_event].frame <= pos) {
+                    const PlayEvent& e = g_events[g_next_event++];
+                    if (e.on) tsf_channel_note_on(g_sf[e.channel], e.channel, e.note, e.velocity / 127.0f);
+                    else      tsf_channel_note_off(g_sf[e.channel], e.channel, e.note);
+                    if (g_next_event == g_events.size()) g_playback_finished = true;
+                }
+                if (g_next_event < g_events.size())
+                    n = (ma_uint32)std::min<int64_t>(n, g_events[g_next_event].frame - pos);   // always >= 1 here
+            }
+
             float* dst = out + 2 * (size_t)done;
             for (int c = 0; c < AUDIO_CHANNELS; ++c) {
-                float pl = 0.0f, pr = 0.0f;
-                if (tsf_active_voice_count(g_sf[c]) > 0) {        // idle channels cost almost nothing
-                    tsf_render_float(g_sf[c], scratch, n, 0);
-                    for (int i = 0; i < n; ++i) {
-                        const float l = scratch[2 * i], r = scratch[2 * i + 1];
-                        pl = std::max(pl, std::fabs(l));  pr = std::max(pr, std::fabs(r));
-                        dst[2 * i] += l;  dst[2 * i + 1] += r;
-                    }
+                if (tsf_active_voice_count(g_sf[c]) == 0) continue;      // idle channels cost almost nothing
+                tsf_render_float(g_sf[c], scratch, (int)n, 0);
+                for (ma_uint32 i = 0; i < n; ++i) {
+                    const float l = scratch[2 * i], r = scratch[2 * i + 1];
+                    peak[c][0] = std::max(peak[c][0], std::fabs(l));
+                    peak[c][1] = std::max(peak[c][1], std::fabs(r));
+                    dst[2 * i] += l;  dst[2 * i + 1] += r;
                 }
-                const float fall = 0.92f;                          // instant attack, slow fall
-                const float nl = std::max(pl, g_level[c][0].load() * fall);
-                const float nr = std::max(pr, g_level[c][1].load() * fall);
-                g_level[c][0] = nl < 0.0005f ? 0.0f : nl;          // snap to 0 so the UI can go idle again
-                g_level[c][1] = nr < 0.0005f ? 0.0f : nr;
             }
+            done += n;
         }
+
+        const float fall = 0.92f;                       // meters: instant attack, slow fall, once per callback
+        for (int c = 0; c < AUDIO_CHANNELS; ++c)
+            for (int k = 0; k < 2; ++k) {
+                const float v = std::max(peak[c][k], g_level[c][k].load() * fall);
+                g_level[c][k] = v < 0.0005f ? 0.0f : v;  // snap to 0 so the UI can go idle again
+            }
+
+            if (running) g_song_pos += frameCount;          // inside the lock, so Stop can't race with it
     }
 
-    if (g_mono.load()) {                                // downmix; 0.5 keeps the loudness equal to stereo centre
+    if (g_mono.load()) {
         for (ma_uint32 i = 0; i < frameCount; ++i) {
             const float m = (out[2 * i] + out[2 * i + 1]) * 0.5f;
             out[2 * i] = out[2 * i + 1] = m;
         }
     }
-    if (g_transport_running.load()) g_song_pos += frameCount;      // the audio clock drives the timeline
     double used   = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     double budget = frameCount / (double)SAMPLE_RATE;
-    g_dsp_load = 0.9f * g_dsp_load.load() + 0.1f * (float)(used / budget);   // smoothed
+    g_dsp_load = 0.9f * g_dsp_load.load() + 0.1f * (float)(used / budget);
 }
 
 bool audio_open() {

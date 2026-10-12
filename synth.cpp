@@ -234,12 +234,6 @@ void Synth::start_recording() {
     status = "Recording...";
 }
 
-// Any channel armed: only armed ones record. Nothing armed: whichever channel is selected records.
-bool Synth::records(int c) const {
-    for (const auto& t : tracks) if (t.armed) return tracks[c].armed;
-    return c == channel;
-}
-
 void Synth::stop_transport() {
     std::lock_guard<std::mutex> lock(g_mutex);
     for (auto& kv : held) { close_note(kv.second); kv.second.rec_index = -1; }   // keys still down: end their notes now

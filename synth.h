@@ -6,9 +6,22 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <cstdint>
 #include "audio.h"
 
 namespace fs = std::filesystem;
+
+// One recorded note. Times are in audio frames (SAMPLE_RATE per second) from the transport start.
+struct NoteEvent {
+    int64_t start;
+    int64_t length;       // -1 while the key is still down
+    int     note;
+    int     velocity;
+};
+struct Track {
+    bool armed = false;                  // records notes played on this channel
+    std::vector<NoteEvent> notes;
+};
 
 struct Synth {
     std::vector<fs::path> fonts;
@@ -38,12 +51,20 @@ struct Synth {
     ChannelCfg ch[NUM_CHANNELS];
     ChannelCfg& cur() { return ch[channel]; }   // the selected channel's settings
 
-    struct Held { int note; int channel; };    // what a held key actually started
+    Track tracks[NUM_CHANNELS];                // recorded notes per channel (GUI thread only)
+    bool recording = false;
+
+    struct Held { int note; int channel; int rec_index = -1; };   // rec_index: this key's open recorded note
     std::unordered_map<int, Held> held;        // id (scancode / MOUSE_ID) -> note + channel
 
     std::string status = "Ready";
     std::string preset_name;                   // name of the selected channel's instrument
     std::vector<std::string> preset_names;     // "000  Name" for every preset of the loaded font
+
+    // ---- recording ----
+    void close_note(const Held& h);            // caller must hold g_mutex: gives a recorded note its length
+    void start_recording();
+    void stop_transport();
 
     // ---- channel settings ----
     void apply_pan_locked(int c);              // caller must hold g_mutex

@@ -134,10 +134,18 @@ void Synth::start_note(int id, int note, int vel) {
     std::lock_guard<std::mutex> lock(g_mutex);
 
     auto old = held.find(id);                                     // same id still holding a note? release it first
-    if (old != held.end())
+    if (old != held.end()) {
         tsf_channel_note_off(g_sf[old->second.channel], old->second.channel, old->second.note);
+        close_note(old->second);
+    }
 
-    held[id] = Held{note, channel};
+    int rec_index = -1;
+    if (recording && tracks[channel].armed) {
+        tracks[channel].notes.push_back(NoteEvent{ g_song_pos.load(), -1, note, v });
+        rec_index = (int)tracks[channel].notes.size() - 1;
+    }
+    held[id] = Held{note, channel, rec_index};
+
     last_velocity = v;
     tsf_channel_note_on(g_sf[channel], channel, note, v / 127.0f);
 }
@@ -152,20 +160,24 @@ void Synth::note_off(int scancode) {
     auto h = held.find(scancode);
     if (h == held.end()) return;               // release the same note we started
     tsf_channel_note_off(g_sf[h->second.channel], h->second.channel, h->second.note);
+    close_note(h->second);
     held.erase(h);
 }
 
 void Synth::all_notes_off() {
     std::lock_guard<std::mutex> lock(g_mutex);
     for (int c = 0; c < NUM_CHANNELS; ++c) tsf_note_off_all(g_sf[c]);
+    for (auto& kv : held) close_note(kv.second);
     held.clear();
 }
 
 void Synth::channel_notes_off(int c) {
     std::lock_guard<std::mutex> lock(g_mutex);
     tsf_channel_note_off_all(g_sf[c], c);
-    for (auto it = held.begin(); it != held.end(); )
-        it = (it->second.channel == c) ? held.erase(it) : std::next(it);
+    for (auto it = held.begin(); it != held.end(); ) {
+        if (it->second.channel == c) { close_note(it->second); it = held.erase(it); }
+        else ++it;
+    }
 }
 
 // Hard stop: unlike all_notes_off(), long release tails don't keep ringing
@@ -174,6 +186,7 @@ void Synth::panic() {
         std::lock_guard<std::mutex> lock(g_mutex);
         for (int c = 0; c < NUM_CHANNELS; ++c) tsf_reset(g_sf[c]);
         apply_channels_locked();               // tsf_reset drops the channels, so recreate them
+        for (auto& kv : held) close_note(kv.second);
         held.clear();
     }
     status = "Panic: all sound stopped";
@@ -203,4 +216,39 @@ void Synth::toggle_mute() {
     muted = !muted;
     apply_volume();
     status = muted ? "Muted" : "Unmuted";
+}
+
+// Caller must hold g_mutex. Called whenever a held note ends, so a recorded note gets its length.
+void Synth::close_note(const Held& h) {
+    if (h.rec_index < 0) return;
+    NoteEvent& n = tracks[h.channel].notes[h.rec_index];
+    n.length = std::max<int64_t>(1, g_song_pos.load() - n.start);
+}
+
+void Synth::start_recording() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (recording) return;
+    bool any_armed = false;
+    for (const auto& t : tracks) any_armed = any_armed || t.armed;
+    if (!any_armed) tracks[channel].armed = true;        // nothing armed: record the selected channel
+    if (!g_transport_running.load()) g_song_pos = 0;
+    g_transport_running = true;
+    recording = true;
+    status = "Recording...";
+}
+
+void Synth::stop_transport() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    for (auto& kv : held) { close_note(kv.second); kv.second.rec_index = -1; }   // keys still down: end their notes now
+    recording = false;
+    g_transport_running = false;
+    g_song_pos = 0;
+
+    size_t total = 0;
+    for (auto& t : tracks) {                              // overdubs append out of order, so sort (no open notes left)
+        std::sort(t.notes.begin(), t.notes.end(),
+                  [](const NoteEvent& a, const NoteEvent& b) { return a.start < b.start; });
+        total += t.notes.size();
+    }
+    status = "Stopped (" + std::to_string(total) + " notes recorded in total)";
 }

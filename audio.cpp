@@ -13,8 +13,10 @@
 tsf* g_sf[AUDIO_CHANNELS] = {};
 std::atomic<float> g_level[AUDIO_CHANNELS][2];
 std::mutex g_mutex;
-std::atomic<float> g_dsp_load{0.0f};
-std::atomic<bool>  g_mono{false};
+std::atomic<int64_t> g_song_pos{0};
+std::atomic<bool>    g_transport_running{false};
+std::atomic<float>   g_dsp_load{0.0f};
+std::atomic<bool>    g_mono{false};
 
 static ma_device g_device;
 static bool g_device_ready = false;
@@ -87,6 +89,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             out[2 * i] = out[2 * i + 1] = m;
         }
     }
+    if (g_transport_running.load()) g_song_pos += frameCount;      // the audio clock drives the timeline
     double used   = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     double budget = frameCount / (double)SAMPLE_RATE;
     g_dsp_load = 0.9f * g_dsp_load.load() + 0.1f * (float)(used / budget);   // smoothed

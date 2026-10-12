@@ -5,6 +5,7 @@
 #include <atomic>
 #include <mutex>
 #include <string>
+#include <cstdint>
 
 struct tsf;                                  // TinySoundFont's opaque type
 
@@ -16,8 +17,10 @@ extern tsf* g_sf[AUDIO_CHANNELS];
 extern std::atomic<float> g_level[AUDIO_CHANNELS][2];
 bool meters_active();
 extern std::mutex g_mutex;
-extern std::atomic<float> g_dsp_load;        // 0..1, fraction of the buffer time spent rendering
-extern std::atomic<bool>  g_mono;            // true: both speakers get the same signal
+extern std::atomic<int64_t> g_song_pos;         // transport clock: frames since the transport started
+extern std::atomic<bool>    g_transport_running;
+extern std::atomic<float>   g_dsp_load;        // 0..1, fraction of the buffer time spent rendering
+extern std::atomic<bool>    g_mono;            // true: both speakers get the same signal
 
 // Load a soundfont and swap it in (also used for the first load). Returns false and keeps the old one on failure.
 bool switch_soundfont(const std::string& path);

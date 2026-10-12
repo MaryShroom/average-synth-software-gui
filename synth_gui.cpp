@@ -156,7 +156,8 @@ int main(int argc, char* argv[]) {
                           (!SDL_TICKS_PASSED(SDL_GetTicks(), active_until) ||
                            ImGui::IsAnyMouseDown() ||          // dragging a slider or playing the piano
                            synth.piano_recenter > 0 ||
-                           meters_active());                 // bars still moving
+                           meters_active() ||                  // bars still moving
+                           g_transport_running.load());
 
         SDL_Event e;
         bool got = busy ? SDL_PollEvent(&e) != 0 : SDL_WaitEventTimeout(&e, IDLE_WAIT_MS) != 0;

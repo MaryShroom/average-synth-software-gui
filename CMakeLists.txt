@@ -73,6 +73,7 @@ add_executable(AverageSynthSoftwareGUI
     input.cpp
     piano.cpp
     ui.cpp
+    project.cpp
 )
 
 target_include_directories(AverageSynthSoftwareGUI PRIVATE

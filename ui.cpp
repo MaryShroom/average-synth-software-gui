@@ -4,12 +4,14 @@
 #include "piano.h"
 #include "synth.h"
 #include "imgui.h"
+#include "project.h"
 
 #include <algorithm>
 #include <cfloat>
 #include <cstdio>
 #include <string>
 #include <cmath>
+#include <vector>
 
 // Double-click on the slider just drawn = reset it (re-applied every frame while the button is held).
 static bool double_click_reset(bool& pending) {
@@ -372,6 +374,71 @@ static void draw_piano_roll(Synth& s) {
     ImGui::EndChild();
 }
 
+static void draw_project_tab(Synth& s) {
+    static const std::string dir = project_dir().string();
+    static char name[64] = "untitled";
+    static std::vector<std::string> files;
+    static bool need_scan = true;
+    static int  pick = -1;
+    const bool locked = g_transport_running.load();
+
+    if (need_scan) {
+        files = list_projects();
+        need_scan = false;
+        if (pick >= (int)files.size()) pick = -1;
+    }
+
+    ImGui::TextDisabled("Folder: %s", dir.c_str());
+    ImGui::Spacing();
+
+    ImGui::BeginDisabled(locked);
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("Name:");
+    ImGui::SameLine(70.0f);
+    ImGui::SetNextItemWidth(220.0f);
+    ImGui::InputText("##pname", name, sizeof name);
+    ImGui::SameLine();
+    if (ImGui::Button("Save")) {
+        std::string m;  save_project(s, name, m);
+        s.status = m;  need_scan = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Export .mid")) {
+        std::string m;  export_midi(s, name, m);
+        s.status = m;
+    }
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("Open:");
+    ImGui::SameLine(70.0f);
+    ImGui::SetNextItemWidth(220.0f);
+    const char* preview = pick >= 0 ? files[pick].c_str() : "(choose a project)";
+    if (ImGui::BeginCombo("##open", preview)) {
+        for (int i = 0; i < (int)files.size(); ++i)
+            if (ImGui::Selectable(files[i].c_str(), i == pick)) {
+                pick = i;
+                std::snprintf(name, sizeof name, "%s", files[i].c_str());     // so Save overwrites what you opened
+            }
+            ImGui::EndCombo();
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(pick < 0);
+    if (ImGui::Button("Open")) {
+        std::string m;  load_project(s, files[pick], m);
+        s.status = m;
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Refresh")) need_scan = true;
+
+    ImGui::EndDisabled();
+
+    ImGui::Spacing();
+    if (locked) ImGui::TextDisabled("Stop playing or recording to save or open.");
+    else        ImGui::TextDisabled("Save overwrites a file with the same name. The result shows in the status line below.");
+}
+
 void draw_ui(Synth& s, const Stats& st) {
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(0, 0));
@@ -611,6 +678,7 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::BeginTabItem("Channels")) { draw_channel_list(s); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Piano Roll")) { draw_piano_roll(s); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Notes"))    { draw_notes_tab(s); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Project"))  { draw_project_tab(s); ImGui::EndTabItem(); }
             ImGui::EndTabBar();
         }
 

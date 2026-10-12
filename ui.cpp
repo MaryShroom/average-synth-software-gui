@@ -50,11 +50,10 @@ static void item_text(const char* txt, float pad_l = 10.0f) {
 
 static void draw_channel_list(Synth& s) {
     const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY;   // no borders at all
-    if (!ImGui::BeginTable("##channels", 3, tf, ImVec2(0, 0))) return;
+    if (!ImGui::BeginTable("##channels", 2, tf, ImVec2(0, 0))) return;
     const float ch_w = ImGui::CalcTextSize("Channel 16").x + BARS_W + ImGui::GetStyle().CellPadding.x * 2 + 28.0f;
     ImGui::TableSetupColumn("Channel", ImGuiTableColumnFlags_WidthFixed, ch_w);
     ImGui::TableSetupColumn("Instrument", ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn("Rec", ImGuiTableColumnFlags_WidthFixed, 44.0f);
 
     const float row_h = ImGui::GetFrameHeight() * 4.0f;
 
@@ -82,11 +81,6 @@ static void draw_channel_list(Synth& s) {
             s.select_channel(c);
         item_text(p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?");
         ImGui::PopStyleColor(2);
-
-        // Column 3: arm this channel for recording
-        ImGui::TableNextColumn();
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (row_h - ImGui::GetFrameHeight()) * 0.5f);
-        ImGui::Checkbox("##arm", &s.tracks[c].armed);
 
         ImGui::PopID();
     }
@@ -336,7 +330,7 @@ void draw_ui(Synth& s, const Stats& st) {
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Mouse only: click lower on a piano key to play harder.\nThe slider sets the maximum.");
 
-        // ---- Transport ----
+        // ---- Record ----
         const bool rec = s.recording;
         const float rec_w = std::max(ImGui::CalcTextSize("Rec").x, ImGui::CalcTextSize("Stop").x) + pad;
         if (rec) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.20f, 0.20f, 1.0f));
@@ -348,7 +342,7 @@ void draw_ui(Synth& s, const Stats& st) {
         const double secs = g_song_pos.load() / (double)SAMPLE_RATE;
         ImGui::Text("%d:%06.3f", (int)(secs / 60.0), std::fmod(secs, 60.0));
         ImGui::SameLine();
-        ImGui::TextDisabled("(records the armed channels; none armed = the selected one)");
+        ImGui::TextDisabled("(records the selected channel)");
 
         // ---- Tabs ----
         ImGui::Spacing();

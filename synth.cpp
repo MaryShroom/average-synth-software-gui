@@ -140,7 +140,7 @@ void Synth::start_note(int id, int note, int vel) {
     }
 
     int rec_index = -1;
-    if (recording && tracks[channel].armed) {
+    if (recording) {
         tracks[channel].notes.push_back(NoteEvent{ g_song_pos.load(), -1, note, v });
         rec_index = (int)tracks[channel].notes.size() - 1;
     }
@@ -228,13 +228,16 @@ void Synth::close_note(const Held& h) {
 void Synth::start_recording() {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (recording) return;
-    bool any_armed = false;
-    for (const auto& t : tracks) any_armed = any_armed || t.armed;
-    if (!any_armed) tracks[channel].armed = true;        // nothing armed: record the selected channel
     if (!g_transport_running.load()) g_song_pos = 0;
     g_transport_running = true;
     recording = true;
     status = "Recording...";
+}
+
+// Any channel armed: only armed ones record. Nothing armed: whichever channel is selected records.
+bool Synth::records(int c) const {
+    for (const auto& t : tracks) if (t.armed) return tracks[c].armed;
+    return c == channel;
 }
 
 void Synth::stop_transport() {

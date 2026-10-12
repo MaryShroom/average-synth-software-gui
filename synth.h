@@ -64,6 +64,7 @@ struct Synth {
     // ---- recording ----
     void close_note(const Held& h);            // caller must hold g_mutex: gives a recorded note its length
     void start_recording();
+    bool records(int c) const;                 // should notes on channel c be recorded right now?
     void stop_transport();
 
     // ---- channel settings ----

@@ -11,7 +11,7 @@
 
 // Caller must hold g_mutex.
 void Synth::apply_pan_locked(int c) {
-    const float pan01 = g_mono.load() ? 0.5f : 0.5f + 0.5f * ch[c].pan;   // TSF pan: 0 = left .. 1 = right
+    const float pan01 = g_ch_mono[c].load() ? 0.5f : 0.5f + 0.5f * ch[c].pan;   // TSF pan: 0 = left .. 1 = right
     tsf_channel_set_pan(g_sf[c], c, pan01);
 }
 
@@ -36,12 +36,12 @@ void Synth::set_channel_pan(float p) {
 }
 
 void Synth::set_mono(bool m) {
-    g_mono = m;
+    g_ch_mono[channel] = m;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        for (int c = 0; c < NUM_CHANNELS; ++c) apply_pan_locked(c);   // mono forces the centre
+        apply_pan_locked(channel);                          // mono forces the centre pan for this channel
     }
-    status = m ? "Mono" : "Stereo";
+    status = "Channel " + std::to_string(channel + 1) + (m ? ": Mono" : ": Stereo");
 }
 
 void Synth::select_channel(int c) {
@@ -141,7 +141,7 @@ void Synth::start_note(int id, int note, int vel) {
 
     int rec_index = -1;
     if (recording) {
-        tracks[channel].notes.push_back(NoteEvent{ g_song_pos.load(), -1, note, v });
+        tracks[channel].notes.push_back(NoteEvent{ frames_to_ticks(g_song_pos.load(), g_bpm.load()), -1, note, v });
         rec_index = (int)tracks[channel].notes.size() - 1;
     }
     held[id] = Held{note, channel, rec_index};
@@ -223,7 +223,7 @@ void Synth::toggle_mute() {
 void Synth::close_note(const Held& h) {
     if (h.rec_index < 0) return;
     NoteEvent& n = tracks[h.channel].notes[h.rec_index];
-    n.length = std::max<int64_t>(1, g_song_pos.load() - n.start);
+    n.length = std::max<int64_t>(1, frames_to_ticks(g_song_pos.load(), g_bpm.load()) - n.start);
 }
 
 void Synth::start_recording() {
@@ -265,8 +265,9 @@ void Synth::build_events_locked() {
     for (int c = 0; c < NUM_CHANNELS; ++c)
         for (const NoteEvent& n : tracks[c].notes) {
             if (n.length < 0) continue;
-            g_events.push_back({ n.start,            c, n.note, n.velocity, true  });
-            g_events.push_back({ n.start + n.length, c, n.note, n.velocity, false });
+            const double bpm = g_bpm.load();
+            g_events.push_back({ ticks_to_frames(n.start, bpm),            c, n.note, n.velocity, true  });
+            g_events.push_back({ ticks_to_frames(n.start + n.length, bpm), c, n.note, n.velocity, false });
         }
         std::sort(g_events.begin(), g_events.end(), [](const PlayEvent& a, const PlayEvent& b) {
             return a.frame != b.frame ? a.frame < b.frame : a.on < b.on;      // offs first, so repeated notes retrigger
@@ -290,4 +291,11 @@ void Synth::poll_transport() {
         stop_transport();
         status = "Finished playing";
     }
+}
+
+void Synth::set_bpm(double bpm) {
+    if (g_transport_running.load()) return;               // events are built when playback starts
+    g_bpm = std::clamp(bpm, 20.0, 300.0);
+    status = "Tempo " + std::to_string((int)(g_bpm.load() * 10.0 + 0.5) / 10) + "." +
+    std::to_string((int)(g_bpm.load() * 10.0 + 0.5) % 10) + " BPM";
 }

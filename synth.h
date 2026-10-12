@@ -11,10 +11,10 @@
 
 namespace fs = std::filesystem;
 
-// One recorded note. Times are in audio frames (SAMPLE_RATE per second) from the transport start.
+// One recorded note. Times are in ticks (PPQ per quarter note), so they follow the tempo.
 struct NoteEvent {
     int64_t start;
-    int64_t length;       // -1 while the key is still down
+    int64_t length;       // ticks; -1 while the key is still down
     int     note;
     int     velocity;
 };
@@ -99,4 +99,5 @@ struct Synth {
     void apply_volume();
     void change_volume(float delta);
     void toggle_mute();
+    void set_bpm(double bpm);                  // only while the transport is stopped
 };

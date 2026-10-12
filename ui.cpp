@@ -89,9 +89,14 @@ static void draw_channel_list(Synth& s) {
 
 static const char* NOTE_NAMES[12] = { "C","C#","D","D#","E","F","F#","G","G#","A","A#","B" };
 
-static void fmt_time(char* buf, size_t n, int64_t frames) {          // frames -> m:ss.mmm
-    const double secs = frames / (double)SAMPLE_RATE;
+static void fmt_time(char* buf, size_t n, int64_t ticks) {            // ticks -> m:ss.mmm at the current tempo
+    const double secs = ticks_to_frames(ticks, g_bpm.load()) / (double)SAMPLE_RATE;
     std::snprintf(buf, n, "%d:%06.3f", (int)(secs / 60.0), std::fmod(secs, 60.0));
+}
+
+static void fmt_pos(char* buf, size_t n, int64_t ticks) {             // bar.beat.tick (bar and beat start at 1)
+    const int64_t beat = ticks / PPQ;
+    std::snprintf(buf, n, "%d.%d.%03d", (int)(beat / BEATS_PER_BAR) + 1, (int)(beat % BEATS_PER_BAR) + 1, (int)(ticks % PPQ));
 }
 
 static void draw_notes_tab(Synth& s) {
@@ -111,11 +116,12 @@ static void draw_notes_tab(Synth& s) {
         ImGui::SetTooltip("Disabled while recording or while a key is held.");
 
     const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV;
-    if (!ImGui::BeginTable("##notes", 4, tf, ImVec2(0, 0))) return;
-    ImGui::TableSetupScrollFreeze(0, 1);                              // header stays visible
+    if (!ImGui::BeginTable("##notes", 5, tf, ImVec2(0, 0))) return;
+    ImGui::TableSetupScrollFreeze(0, 1);
+    ImGui::TableSetupColumn("Bar.Beat.Tick");
     ImGui::TableSetupColumn("Time");
     ImGui::TableSetupColumn("Note");
-    ImGui::TableSetupColumn("Length");
+    ImGui::TableSetupColumn("Length (beats)");
     ImGui::TableSetupColumn("Velocity");
     ImGui::TableHeadersRow();
 
@@ -126,11 +132,12 @@ static void draw_notes_tab(Synth& s) {
             const NoteEvent& n = t.notes[i];
             char buf[32];
             ImGui::TableNextRow();
+            ImGui::TableNextColumn(); fmt_pos(buf, sizeof buf, n.start);  ImGui::TextUnformatted(buf);
             ImGui::TableNextColumn(); fmt_time(buf, sizeof buf, n.start); ImGui::TextUnformatted(buf);
             ImGui::TableNextColumn(); ImGui::Text("%s%d", NOTE_NAMES[n.note % 12], n.note / 12 - 1);   // 60 = C4
             ImGui::TableNextColumn();
             if (n.length < 0) ImGui::TextDisabled("held...");
-            else { fmt_time(buf, sizeof buf, n.length); ImGui::TextUnformatted(buf); }
+            else ImGui::Text("%.2f", n.length / (double)PPQ);
             ImGui::TableNextColumn(); ImGui::Text("%d", n.velocity);
         }
     }
@@ -298,7 +305,7 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::Text("Ch %d pan:", s.channel + 1);
         ImGui::SameLine(label_w);
 
-        bool mono = g_mono.load();
+        bool mono = g_ch_mono[s.channel].load();
         const float mono_w = ImGui::GetFrameHeight() + gs.ItemInnerSpacing.x + ImGui::CalcTextSize("Mono").x;
 
         ImGui::BeginDisabled(mono);                                   // pan has no effect in mono
@@ -313,7 +320,7 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::SameLine();
         if (ImGui::Checkbox("Mono", &mono)) s.set_mono(mono);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Mono: both speakers get the same signal (pan is ignored).\nStereo: pan places each channel between left and right.");
+            ImGui::SetTooltip("Mono: both speakers get the same signal from this channel (pan is ignored).\nStereo: pan places this channel between left and right.");
 
         // ---- Velocity ----
         static bool rst_vel = false;
@@ -352,9 +359,24 @@ void draw_ui(Synth& s, const Stats& st) {
 
         ImGui::SameLine();
         const double secs = g_song_pos.load() / (double)SAMPLE_RATE;
-        ImGui::Text("%d:%06.3f", (int)(secs / 60.0), std::fmod(secs, 60.0));
+        const int64_t cur_beat = frames_to_ticks(g_song_pos.load(), g_bpm.load()) / PPQ;
+        const float x0 = ImGui::GetCursorPosX();
+        ImGui::Text("%d:%06.3f  %d.%d", (int)(secs / 60.0), std::fmod(secs, 60.0),
+                    (int)(cur_beat / BEATS_PER_BAR) + 1, (int)(cur_beat % BEATS_PER_BAR) + 1);
+        ImGui::SameLine(x0 + ImGui::CalcTextSize("0:00.000  000.0").x);   // fixed width, so the tempo box doesn't shift
+
+        ImGui::BeginDisabled(running);                                 // tempo is locked while playing or recording
+        float bpm = (float)g_bpm.load();
+        ImGui::SetNextItemWidth(ImGui::CalcTextSize("000.0 BPM").x + gs.FramePadding.x * 2 + 8.0f);
+        if (ImGui::DragFloat("##bpm", &bpm, 0.5f, 20.0f, 300.0f, "%.1f BPM", ImGuiSliderFlags_AlwaysClamp))
+            s.set_bpm(bpm);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("Tempo: drag, or Ctrl+click to type a value.\nLocked while playing or recording.");
+
         ImGui::SameLine();
-        ImGui::TextDisabled("(Rec records the selected channel and plays earlier takes)");
+        bool met = g_metronome.load();
+        if (ImGui::Checkbox("Metronome", &met)) g_metronome = met;
 
         // ---- Tabs ----
         ImGui::Spacing();

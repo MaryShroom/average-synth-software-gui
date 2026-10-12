@@ -15,11 +15,13 @@ std::atomic<float> g_level[AUDIO_CHANNELS][2];
 std::mutex g_mutex;
 std::atomic<int64_t> g_song_pos{0};
 std::atomic<bool>    g_transport_running{false};
+std::atomic<double>  g_bpm{120.0};
+std::atomic<bool>    g_metronome{false};
 std::vector<PlayEvent> g_events;
 size_t g_next_event = 0;
 std::atomic<bool>  g_playback_finished{false};
 std::atomic<float> g_dsp_load{0.0f};
-std::atomic<bool>  g_mono{false};
+std::atomic<bool>  g_ch_mono[AUDIO_CHANNELS];
 
 static ma_device g_device;
 static bool g_device_ready = false;
@@ -62,12 +64,14 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
     constexpr ma_uint32 MAX_CHUNK = 4096;
     static float scratch[2 * MAX_CHUNK];
     float peak[AUDIO_CHANNELS][2] = {};                 // loudest sample per channel in this callback
+    bool running = false;
+    int64_t base = 0;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         std::fill(out, out + 2 * (size_t)frameCount, 0.0f);
 
-        const bool running = g_transport_running.load();
-        const int64_t base = g_song_pos.load();         // position at the start of this callback
+        running = g_transport_running.load();
+        base = g_song_pos.load();                       // position at the start of this callback
 
         for (ma_uint32 done = 0; done < frameCount; ) {
             ma_uint32 n = std::min<ma_uint32>(MAX_CHUNK, frameCount - done);
@@ -88,6 +92,11 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             for (int c = 0; c < AUDIO_CHANNELS; ++c) {
                 if (tsf_active_voice_count(g_sf[c]) == 0) continue;      // idle channels cost almost nothing
                 tsf_render_float(g_sf[c], scratch, (int)n, 0);
+                if (g_ch_mono[c].load())                                   // per-channel downmix
+                    for (ma_uint32 i = 0; i < n; ++i) {
+                        const float m = 0.5f * (scratch[2 * i] + scratch[2 * i + 1]);
+                        scratch[2 * i] = scratch[2 * i + 1] = m;
+                    }
                 for (ma_uint32 i = 0; i < n; ++i) {
                     const float l = scratch[2 * i], r = scratch[2 * i + 1];
                     peak[c][0] = std::max(peak[c][0], std::fabs(l));
@@ -108,12 +117,35 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             if (running) g_song_pos += frameCount;          // inside the lock, so Stop can't race with it
     }
 
-    if (g_mono.load()) {
+    // Metronome: a short click on every beat, accented on beat 1 of the bar. Mixed after the channels,
+    // so it isn't in the level meters. The master volume and mute still apply.
+    static int64_t last_beat = -1;
+    static int click_pos = 1 << 30;                     // samples since the click started (huge = silent)
+    static float click_hz = 1000.0f;
+    if (!running) {
+        last_beat = -1;
+    } else {
+        const bool met = g_metronome.load();
+        const double spb = 60.0 * SAMPLE_RATE / g_bpm.load();           // frames per beat
+        constexpr int CLICK_LEN = SAMPLE_RATE / 25;                     // 40 ms
         for (ma_uint32 i = 0; i < frameCount; ++i) {
-            const float m = (out[2 * i] + out[2 * i + 1]) * 0.5f;
-            out[2 * i] = out[2 * i + 1] = m;
+            const int64_t beat = (int64_t)((base + i) / spb);
+            if (beat != last_beat) {
+                last_beat = beat;
+                click_pos = 0;
+                click_hz = (beat % BEATS_PER_BAR == 0) ? 1600.0f : 1000.0f;
+            }
+            if (click_pos < CLICK_LEN) {
+                if (met) {
+                    const float env = 1.0f - (float)click_pos / CLICK_LEN;
+                    const float s = 0.25f * env * env * std::sin(6.2831853f * click_hz * click_pos / SAMPLE_RATE);
+                    out[2 * i] += s;  out[2 * i + 1] += s;
+                }
+                ++click_pos;
+            }
         }
     }
+
     double used   = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     double budget = frameCount / (double)SAMPLE_RATE;
     g_dsp_load = 0.9f * g_dsp_load.load() + 0.1f * (float)(used / budget);

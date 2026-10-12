@@ -7,10 +7,20 @@
 #include <string>
 #include <cstdint>
 #include <vector>
+#include <cmath>
 
 struct tsf;                                  // TinySoundFont's opaque type
 
 constexpr int SAMPLE_RATE = 44100;
+constexpr int PPQ = 960;                       // ticks per quarter note: notes are stored in ticks
+constexpr int BEATS_PER_BAR = 4;               // 4/4 for now
+
+inline int64_t frames_to_ticks(int64_t frames, double bpm) {
+    return (int64_t)std::llround(frames * bpm * PPQ / (60.0 * SAMPLE_RATE));
+}
+inline int64_t ticks_to_frames(int64_t ticks, double bpm) {
+    return (int64_t)std::llround(ticks * 60.0 * SAMPLE_RATE / (bpm * PPQ));
+}
 
 // Shared with the audio thread: g_sf must only be touched while holding g_mutex
 constexpr int AUDIO_CHANNELS = 16;
@@ -20,6 +30,8 @@ bool meters_active();
 extern std::mutex g_mutex;
 extern std::atomic<int64_t> g_song_pos;         // transport clock: frames since the transport started
 extern std::atomic<bool>    g_transport_running;
+extern std::atomic<double>  g_bpm;              // tempo; only changed while the transport is stopped
+extern std::atomic<bool>    g_metronome;
 
 struct PlayEvent { int64_t frame; int channel; int note; int velocity; bool on; };
 extern std::vector<PlayEvent> g_events;           // sorted by frame; guarded by g_mutex
@@ -27,7 +39,7 @@ extern size_t g_next_event;                       // next event to fire; guarded
 extern std::atomic<bool> g_playback_finished;     // the audio thread fired the last event
 
 extern std::atomic<float> g_dsp_load;        // 0..1, fraction of the buffer time spent rendering
-extern std::atomic<bool>  g_mono;            // true: both speakers get the same signal
+extern std::atomic<bool> g_ch_mono[AUDIO_CHANNELS];   // true: this channel plays the same signal on both speakers
 
 // Load a soundfont and swap it in (also used for the first load). Returns false and keeps the old one on failure.
 bool switch_soundfont(const std::string& path);

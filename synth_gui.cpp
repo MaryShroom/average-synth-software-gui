@@ -1,4 +1,4 @@
-// ASS - Average Synth Software (GUI)
+// Average Synth Software (GUI)
 // SDL2 (window + input) + Dear ImGui (UI) + TinySoundFont (SoundFonts) + miniaudio (audio output)
 //
 // Build:  mkdir -p build && cd build && cmake .. && make      (see CMakeLists.txt)

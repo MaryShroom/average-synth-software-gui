@@ -93,6 +93,57 @@ static void draw_channel_list(Synth& s) {
     ImGui::EndTable();
 }
 
+static const char* NOTE_NAMES[12] = { "C","C#","D","D#","E","F","F#","G","G#","A","A#","B" };
+
+static void fmt_time(char* buf, size_t n, int64_t frames) {          // frames -> m:ss.mmm
+    const double secs = frames / (double)SAMPLE_RATE;
+    std::snprintf(buf, n, "%d:%06.3f", (int)(secs / 60.0), std::fmod(secs, 60.0));
+}
+
+static void draw_notes_tab(Synth& s) {
+    Track& t = s.tracks[s.channel];
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("Channel %d: %d notes", s.channel + 1, (int)t.notes.size());
+    ImGui::SameLine();
+    const bool can_clear = !s.recording && s.held.empty() && !t.notes.empty();   // open notes point into this vector
+    ImGui::BeginDisabled(!can_clear);
+    if (ImGui::Button("Clear")) {
+        t.notes.clear();
+        s.status = "Cleared channel " + std::to_string(s.channel + 1);
+    }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip("Disabled while recording or while a key is held.");
+
+    const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV;
+    if (!ImGui::BeginTable("##notes", 4, tf, ImVec2(0, 0))) return;
+    ImGui::TableSetupScrollFreeze(0, 1);                              // header stays visible
+    ImGui::TableSetupColumn("Time");
+    ImGui::TableSetupColumn("Note");
+    ImGui::TableSetupColumn("Length");
+    ImGui::TableSetupColumn("Velocity");
+    ImGui::TableHeadersRow();
+
+    ImGuiListClipper clip;                                            // only draws the visible rows
+    clip.Begin((int)t.notes.size());
+    while (clip.Step()) {
+        for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i) {
+            const NoteEvent& n = t.notes[i];
+            char buf[32];
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn(); fmt_time(buf, sizeof buf, n.start); ImGui::TextUnformatted(buf);
+            ImGui::TableNextColumn(); ImGui::Text("%s%d", NOTE_NAMES[n.note % 12], n.note / 12 - 1);   // 60 = C4
+            ImGui::TableNextColumn();
+            if (n.length < 0) ImGui::TextDisabled("held...");
+            else { fmt_time(buf, sizeof buf, n.length); ImGui::TextUnformatted(buf); }
+            ImGui::TableNextColumn(); ImGui::Text("%d", n.velocity);
+        }
+    }
+    clip.End();
+    ImGui::EndTable();
+}
+
 void draw_ui(Synth& s, const Stats& st) {
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(0, 0));
@@ -303,7 +354,7 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::Spacing();
         if (ImGui::BeginTabBar("##tabs")) {
             if (ImGui::BeginTabItem("Channels")) { draw_channel_list(s); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Notes"))    { /* phase 3 */         ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Notes"))    { draw_notes_tab(s); ImGui::EndTabItem(); }
             ImGui::EndTabBar();
         }
 

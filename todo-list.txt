@@ -1,6 +1,7 @@
 // Major
 
 // Minor
+* UI bug, one pixel shifted to left in piano roll's note
 * Overdub timing
 * Clock and note timing
 * Piano didn't light up during playback

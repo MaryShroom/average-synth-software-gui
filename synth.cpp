@@ -127,6 +127,12 @@ void Synth::select_soundfont(int next) {
 
 // ---------------------------------------------------------------- notes
 
+// Caller holds g_mutex. Where a key press belongs on the timeline: the clock now, minus the output latency.
+// What you hear (and so what you play along to) is that much later than the clock.
+static int64_t record_pos_frames() {
+    return std::max<int64_t>(0, song_pos_now_locked() - (int64_t)g_latency_ms.load() * SAMPLE_RATE / 1000);
+}
+
 // Start MIDI note `note` (0-127), remembered under `id` so the matching release stops the same note
 void Synth::start_note(int id, int note, int vel) {
     if (note < 0 || note > 127) return;
@@ -141,7 +147,7 @@ void Synth::start_note(int id, int note, int vel) {
 
     int rec_index = -1;
     if (recording) {
-        tracks[channel].notes.push_back(NoteEvent{ frames_to_ticks(g_song_pos.load(), g_bpm.load()), -1, note, v });
+        tracks[channel].notes.push_back(NoteEvent{ frames_to_ticks(record_pos_frames(), g_bpm.load()), -1, note, v });
         rec_index = (int)tracks[channel].notes.size() - 1;
     }
     held[id] = Held{note, channel, rec_index};
@@ -169,6 +175,7 @@ void Synth::all_notes_off() {
     for (int c = 0; c < NUM_CHANNELS; ++c) tsf_note_off_all(g_sf[c]);
     for (auto& kv : held) close_note(kv.second);
     held.clear();
+    clear_play_marks();
 }
 
 void Synth::channel_notes_off(int c) {
@@ -188,6 +195,7 @@ void Synth::panic() {
         apply_channels_locked();               // tsf_reset drops the channels, so recreate them
         for (auto& kv : held) close_note(kv.second);
         held.clear();
+        clear_play_marks();
     }
     status = "Panic: all sound stopped";
 }
@@ -223,7 +231,7 @@ void Synth::toggle_mute() {
 void Synth::close_note(const Held& h) {
     if (h.rec_index < 0) return;
     NoteEvent& n = tracks[h.channel].notes[h.rec_index];
-    n.length = std::max<int64_t>(1, frames_to_ticks(g_song_pos.load(), g_bpm.load()) - n.start);
+    n.length = std::max<int64_t>(1, frames_to_ticks(record_pos_frames(), g_bpm.load()) - n.start);
 }
 
 void Synth::start_recording() {
@@ -247,6 +255,7 @@ void Synth::stop_transport() {
     }
     recording = false;
     g_transport_running = false;
+    clear_play_marks();
     g_song_pos = 0;
 
     size_t total = 0;

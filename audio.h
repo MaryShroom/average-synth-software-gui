@@ -41,6 +41,11 @@ extern std::atomic<bool> g_playback_finished;     // the audio thread fired the 
 extern std::atomic<float> g_dsp_load;        // 0..1, fraction of the buffer time spent rendering
 extern std::atomic<bool> g_ch_mono[AUDIO_CHANNELS];   // true: this channel plays the same signal on both speakers
 
+extern std::atomic<int> g_latency_ms;                  // output-latency compensation for recorded notes
+extern std::atomic<uint16_t> g_playing[128];           // per MIDI note: bit c set while playback sounds it on channel c
+void clear_play_marks();
+int64_t song_pos_now_locked();                         // caller holds g_mutex; finer than the buffer size
+
 // Load a soundfont and swap it in (also used for the first load). Returns false and keeps the old one on failure.
 bool switch_soundfont(const std::string& path);
 void unload_soundfont();                     // call after audio_close()

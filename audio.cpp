@@ -23,8 +23,24 @@ std::atomic<bool>  g_playback_finished{false};
 std::atomic<float> g_dsp_load{0.0f};
 std::atomic<bool>  g_ch_mono[AUDIO_CHANNELS];
 
+std::atomic<int> g_latency_ms{20};
+std::atomic<uint16_t> g_playing[128];
+static std::chrono::steady_clock::time_point g_stamp = std::chrono::steady_clock::now();   // clock last advanced (g_mutex)
+static int g_stamp_period = 256;                                                           // frames in that callback
+
+void clear_play_marks() { for (auto& m : g_playing) m.store(0); }
+
 static ma_device g_device;
 static bool g_device_ready = false;
+
+// Caller holds g_mutex. The song clock only moves once per audio buffer; add the wall-clock time since the last
+// buffer so a key press can be stamped more finely than that (bounded, in case the callback stalls).
+int64_t song_pos_now_locked() {
+    const int64_t base = g_song_pos.load();
+    if (!g_transport_running.load()) return base;
+    const double since = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_stamp).count();
+    return base + std::clamp<int64_t>((int64_t)(since * SAMPLE_RATE), 0, 2 * g_stamp_period);
+}
 
 // Swap soundfont at runtime
 bool switch_soundfont(const std::string& path) {
@@ -80,8 +96,13 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 const int64_t pos = base + done;
                 while (g_next_event < g_events.size() && g_events[g_next_event].frame <= pos) {
                     const PlayEvent& e = g_events[g_next_event++];
-                    if (e.on) tsf_channel_note_on(g_sf[e.channel], e.channel, e.note, e.velocity / 127.0f);
-                    else      tsf_channel_note_off(g_sf[e.channel], e.channel, e.note);
+                    if (e.on) {
+                        tsf_channel_note_on(g_sf[e.channel], e.channel, e.note, e.velocity / 127.0f);
+                        g_playing[e.note].fetch_or((uint16_t)(1u << e.channel));
+                    } else {
+                        tsf_channel_note_off(g_sf[e.channel], e.channel, e.note);
+                        g_playing[e.note].fetch_and((uint16_t)~(1u << e.channel));
+                    }
                     if (g_next_event == g_events.size()) g_playback_finished = true;
                 }
                 if (g_next_event < g_events.size())
@@ -115,6 +136,8 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             }
 
             if (running) g_song_pos += frameCount;          // inside the lock, so Stop can't race with it
+            g_stamp = std::chrono::steady_clock::now();     // every callback, so the stamp is fresh when the transport starts
+            g_stamp_period = (int)frameCount;
     }
 
     // Metronome: a short click on every beat, accented on beat 1 of the bar. Mixed after the channels,
@@ -159,6 +182,8 @@ bool audio_open() {
     config.dataCallback       = data_callback;
     config.periodSizeInFrames = 256;          // lower latency
     if (ma_device_init(nullptr, &config, &g_device) != MA_SUCCESS) return false;
+    const double buf_frames = (double)g_device.playback.internalPeriodSizeInFrames * g_device.playback.internalPeriods;
+    g_latency_ms = std::clamp((int)std::lround(1000.0 * buf_frames / std::max<ma_uint32>(1, g_device.playback.internalSampleRate)), 0, 250);
     g_device_ready = true;
     return true;
 }

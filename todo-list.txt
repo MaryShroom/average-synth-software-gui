@@ -4,7 +4,6 @@
 * UI bug, one pixel shifted to left in piano roll's note
 * Overdub timing
 * Clock and note timing
-* Piano didn't light up during playback
 * Playback tempo only apply to whole song, no tempo changes inside song
 * Metonome didn't mute when master volume muted
 * Piano roll only show one channel at a time, ghost note for other channels would be nice

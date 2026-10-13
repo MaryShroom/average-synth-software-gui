@@ -99,8 +99,7 @@ int main(int argc, char* argv[]) {
     SDL_Window* window = SDL_CreateWindow("Average Synth Software",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 600,
         SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
-    SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1,
-        SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_ACCELERATED) : nullptr;
+    SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED) : nullptr;
     if (!window || !renderer) {
         std::cerr << "SDL window/renderer failed: " << SDL_GetError() << "\n";
         if (renderer) SDL_DestroyRenderer(renderer);
@@ -143,13 +142,15 @@ int main(int argc, char* argv[]) {
 
     Stats stats;
 
-    // Main loop, drawn on demand: at full speed (vsync) while something is happening, otherwise only every
+    // Main loop, drawn on demand: at full speed (about 60 fps) while something is happening, otherwise only every
     // IDLE_WAIT_MS so the DSP/CPU readouts stay alive. The thread sleeps inside SDL_WaitEventTimeout in between.
     constexpr Uint32 IDLE_WAIT_MS = 100;      // idle redraw interval (10 per second)
     constexpr Uint32 ACTIVE_MS    = 300;      // keep drawing at full speed this long after any event
     Uint32 active_until = SDL_GetTicks() + ACTIVE_MS;
 
     bool running = true;
+    constexpr Uint32 FRAME_MS = 16;           // while busy: draw at most ~60 frames per second
+    Uint32 last_draw = 0;
     while (running) {
         const bool minimized = (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0;
         const bool busy = !minimized &&
@@ -160,7 +161,7 @@ int main(int argc, char* argv[]) {
                            g_transport_running.load());
 
         SDL_Event e;
-        bool got = busy ? SDL_PollEvent(&e) != 0 : SDL_WaitEventTimeout(&e, IDLE_WAIT_MS) != 0;
+        bool got = SDL_WaitEventTimeout(&e, busy ? 1 : IDLE_WAIT_MS) != 0;
         while (got) {
             active_until = SDL_GetTicks() + ACTIVE_MS;
             ImGui_ImplSDL2_ProcessEvent(&e);
@@ -188,6 +189,8 @@ int main(int argc, char* argv[]) {
         }
         if (!running) break;
         if (minimized) continue;              // nothing to see, just keep waiting for events
+        if (busy && SDL_GetTicks() - last_draw < FRAME_MS) continue;     // between frames: go back to listening for keys
+        last_draw = SDL_GetTicks();
 
         stats.update();
         ImGui_ImplSDLRenderer2_NewFrame();
@@ -199,7 +202,7 @@ int main(int argc, char* argv[]) {
         SDL_SetRenderDrawColor(renderer, 20, 20, 24, 255);
         SDL_RenderClear(renderer);
         ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
-        SDL_RenderPresent(renderer);          // vsync paces the busy loop
+        SDL_RenderPresent(renderer);          // paced by FRAME_MS, not vsync
         stats.frame_drawn();
     }
 

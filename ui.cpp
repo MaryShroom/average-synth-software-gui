@@ -486,6 +486,22 @@ static void draw_project_tab(Synth& s) {
     else        ImGui::TextDisabled("Save writes to the current project. The result shows in the status line below.");
 }
 
+static void draw_settings_tab() {
+    int ms = g_latency_ms.load();
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("Latency compensation:");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(180.0f);
+    if (ImGui::SliderInt("##latency", &ms, 0, 250, "%d ms", ImGuiSliderFlags_AlwaysClamp)) g_latency_ms = ms;
+    ImGui::Spacing();
+    ImGui::TextWrapped("What you hear is a little later than the song clock, so notes you play along to the metronome or "
+    "to earlier takes are recorded a bit late. This moves recorded notes earlier by that amount.\n\n"
+    "To tune it: record a part, then record a second part on the same notes while the first plays back. "
+    "In the Piano Roll the two should start together. If the new notes sit late, raise the value; "
+    "if they sit early, lower it. The starting value is the audio buffer size, but PipeWire or "
+    "PulseAudio often add more.");
+}
+
 void draw_ui(Synth& s, const Stats& st) {
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(0, 0));
@@ -736,6 +752,7 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::BeginTabItem("Piano Roll")) { draw_piano_roll(s); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Notes"))    { draw_notes_tab(s); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Project"))  { draw_project_tab(s); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Settings")) { draw_settings_tab(); ImGui::EndTabItem(); }
             ImGui::EndTabBar();
         }
 

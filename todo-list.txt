@@ -1,9 +1,7 @@
 // Major
 
 // Minor
-* Playback tempo only apply to whole song, no tempo changes inside song
-* Metronome mute when master volume muted
-* Piano roll only show one channel at a time, ghost note for other channels would be nice
+* Metronome bar.beat ovelaps with BPM when reach 1000.0 and above
 * Adding or moving a note makes no sound
 * No undo/redo , no multi-select, no copy, no paste
 * No seeking ruler in piano roll
@@ -16,11 +14,21 @@
 * When unfocus window during playback, it stopped all notes (this should be work only when recording/live play)
 * Change window name to add poject name
 * Check if soundfont available when opening existing project that uses that soundfont
+* Optimize UI especially in piano roll
+* Refactor README.md and synth_gui.cpp header
 
 // Features
+* Add overall audio level bars
 * Add playhead setting maybe
+* Transpose
+* Sustain button
+* Pitch bend and Modulation (layout like joystick controller)
+* Help tab/window that shows keyboard layout
 * Expot to other audio source
 * Import from MIDI
 * Proper MIDI channel instument allocation
 * Mute per channel - put in Channel column in Channels tab
 * Adjustable Metronome beats
+* Performance Pads on Num Pads
+* Channel rack
+* Perhaps splash screen/loading screen when changing soundfont

@@ -15,8 +15,72 @@ std::atomic<float> g_level[AUDIO_CHANNELS][2];
 std::mutex g_mutex;
 std::atomic<int64_t> g_song_pos{0};
 std::atomic<bool>    g_transport_running{false};
-std::atomic<double>  g_bpm{120.0};
 std::atomic<bool>    g_metronome{false};
+std::atomic<float>   g_metro_vol{0.8f};
+static std::atomic<float> g_master{0.64f};           // master gain, applied in the callback (see audio_set_master_volume)
+
+// ---------------------------------------------------------------- tempo map
+std::vector<TempoPoint> g_tempo = { { 0, 120.0 } };
+static std::vector<double> g_tempo_frames = { 0.0 };   // frame at which each point starts (cumulative)
+
+static double frames_per_tick(double bpm) { return 60.0 * SAMPLE_RATE / (bpm * PPQ); }
+
+static void tempo_rebuild() {
+    g_tempo_frames.assign(g_tempo.size(), 0.0);
+    for (size_t i = 1; i < g_tempo.size(); ++i)
+        g_tempo_frames[i] = g_tempo_frames[i - 1] + (double)(g_tempo[i].tick - g_tempo[i - 1].tick) * frames_per_tick(g_tempo[i - 1].bpm);
+}
+
+void tempo_reset(double bpm) {
+    g_tempo.assign(1, TempoPoint{ 0, std::clamp(bpm, 20.0, 300.0) });
+    tempo_rebuild();
+}
+
+void tempo_set(int64_t tick, double bpm) {
+    bpm = std::clamp(bpm, 20.0, 300.0);
+    tick = std::max<int64_t>(0, tick);
+    auto it = std::lower_bound(g_tempo.begin(), g_tempo.end(), tick,
+                               [](const TempoPoint& p, int64_t t) { return p.tick < t; });
+    if (it != g_tempo.end() && it->tick == tick) it->bpm = bpm;
+    else g_tempo.insert(it, TempoPoint{ tick, bpm });
+    tempo_rebuild();
+}
+
+bool tempo_remove(int64_t tick) {
+    if (tick <= 0) return false;
+    auto it = std::lower_bound(g_tempo.begin(), g_tempo.end(), tick,
+                               [](const TempoPoint& p, int64_t t) { return p.tick < t; });
+    if (it == g_tempo.end() || it->tick != tick) return false;
+    g_tempo.erase(it);
+    tempo_rebuild();
+    return true;
+}
+
+// Index of the last point that starts at or before the tick.
+static size_t tempo_index_ticks(double ticks) {
+    size_t lo = 0, hi = g_tempo.size();                    // first point that starts after `ticks`, minus one
+    while (hi - lo > 1) {
+        const size_t mid = (lo + hi) / 2;
+        if ((double)g_tempo[mid].tick <= ticks) lo = mid; else hi = mid;
+    }
+    return lo;
+}
+
+double tempo_at(int64_t tick) { return g_tempo[tempo_index_ticks((double)tick)].bpm; }
+
+double tempo_frames_d(double ticks) {
+    const size_t i = tempo_index_ticks(ticks);
+    return g_tempo_frames[i] + (ticks - (double)g_tempo[i].tick) * frames_per_tick(g_tempo[i].bpm);
+}
+
+double tempo_ticks_d(double frames) {
+    size_t lo = 0, hi = g_tempo_frames.size();
+    while (hi - lo > 1) {
+        const size_t mid = (lo + hi) / 2;
+        if (g_tempo_frames[mid] <= frames) lo = mid; else hi = mid;
+    }
+    return (double)g_tempo[lo].tick + (frames - g_tempo_frames[lo]) / frames_per_tick(g_tempo[lo].bpm);
+}
 std::vector<PlayEvent> g_events;
 size_t g_next_event = 0;
 std::atomic<bool>  g_playback_finished{false};
@@ -130,6 +194,49 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             done += n;
         }
 
+        // Master volume / mute: applied here (not by the device) so the metronome below is not affected by it.
+        // Ramped across the block so a volume change doesn't click.
+        static float gain = -1.0f;
+        const float target = g_master.load();
+        if (gain < 0.0f) gain = target;
+        if (gain != 1.0f || target != 1.0f)
+            for (ma_uint32 i = 0; i < frameCount; ++i) {
+                const float g = gain + (target - gain) * (float)(i + 1) / (float)frameCount;
+                out[2 * i] *= g;  out[2 * i + 1] *= g;
+            }
+        gain = target;
+
+        // Metronome: a short click on every beat, accented on beat 1 of the bar. Mixed after the master gain, so the
+        // master volume and mute don't touch it (it has its own volume), and it isn't in the level meters.
+        // Beats follow the tempo map. Inside the lock because the map may be edited as soon as the transport stops.
+        static int64_t last_beat = -1;
+        static int click_pos = 1 << 30;                 // samples since the click started (huge = silent)
+        static float click_hz = 1000.0f;
+        if (!running) {
+            last_beat = -1;
+        } else {
+            const bool met = g_metronome.load();
+            const float mv = g_metro_vol.load();
+            const float amp = 0.30f * mv * mv;
+            constexpr int CLICK_LEN = SAMPLE_RATE / 25;                 // 40 ms
+            for (ma_uint32 i = 0; i < frameCount; ++i) {
+                const int64_t beat = (int64_t)std::floor(tempo_ticks_d((double)(base + i)) / PPQ + 1e-9);
+                if (beat != last_beat) {
+                    last_beat = beat;
+                    click_pos = 0;
+                    click_hz = (beat % BEATS_PER_BAR == 0) ? 1600.0f : 1000.0f;
+                }
+                if (click_pos < CLICK_LEN) {
+                    if (met) {
+                        const float env = 1.0f - (float)click_pos / CLICK_LEN;
+                        const float s = amp * env * env * std::sin(6.2831853f * click_hz * click_pos / SAMPLE_RATE);
+                        out[2 * i] += s;  out[2 * i + 1] += s;
+                    }
+                    ++click_pos;
+                }
+            }
+        }
+
         const float fall = 0.92f;                       // meters: instant attack, slow fall, once per callback
         for (int c = 0; c < AUDIO_CHANNELS; ++c)
             for (int k = 0; k < 2; ++k) {
@@ -140,35 +247,6 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
         if (running) g_song_pos += frameCount;          // inside the lock, so Stop can't race with it
         g_stamp = std::chrono::steady_clock::now();     // every callback, so the stamp is fresh when the transport starts
         g_stamp_period = (int)frameCount;
-    }
-
-    // Metronome: a short click on every beat, accented on beat 1 of the bar. Mixed after the channels,
-    // so it isn't in the level meters. The master volume and mute still apply.
-    static int64_t last_beat = -1;
-    static int click_pos = 1 << 30;                     // samples since the click started (huge = silent)
-    static float click_hz = 1000.0f;
-    if (!running) {
-        last_beat = -1;
-    } else {
-        const bool met = g_metronome.load();
-        const double spb = 60.0 * SAMPLE_RATE / g_bpm.load();           // frames per beat
-        constexpr int CLICK_LEN = SAMPLE_RATE / 25;                     // 40 ms
-        for (ma_uint32 i = 0; i < frameCount; ++i) {
-            const int64_t beat = (int64_t)((base + i) / spb);
-            if (beat != last_beat) {
-                last_beat = beat;
-                click_pos = 0;
-                click_hz = (beat % BEATS_PER_BAR == 0) ? 1600.0f : 1000.0f;
-            }
-            if (click_pos < CLICK_LEN) {
-                if (met) {
-                    const float env = 1.0f - (float)click_pos / CLICK_LEN;
-                    const float s = 0.25f * env * env * std::sin(6.2831853f * click_hz * click_pos / SAMPLE_RATE);
-                    out[2 * i] += s;  out[2 * i + 1] += s;
-                }
-                ++click_pos;
-            }
-        }
     }
 
     double used   = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -204,5 +282,5 @@ void audio_close() {
 }
 
 void audio_set_master_volume(float v) {
-    if (g_device_ready) ma_device_set_master_volume(&g_device, v);
+    g_master = std::clamp(v, 0.0f, 1.0f);       // picked up by the next audio callback
 }

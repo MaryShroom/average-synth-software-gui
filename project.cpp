@@ -34,7 +34,9 @@ bool save_project(Synth& s, const fs::path& path_in, std::string& msg) {
         if (!f) { msg = "Can't write to " + tmp.string(); return false; }
         f << std::setprecision(9);
         f << "ASSPROJ 1\n";
-        f << "bpm " << g_bpm.load() << "\n";
+        f << "bpm " << g_tempo[0].bpm << "\n";                       // starting tempo
+        for (size_t i = 1; i < g_tempo.size(); ++i)                   // tempo changes inside the song
+            f << "tempo " << g_tempo[i].tick << ' ' << g_tempo[i].bpm << "\n";
         f << "font " << (s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("-")) << "\n";
         for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
             f << "ch " << c << ' ' << s.ch[c].preset << ' ' << s.ch[c].volume << ' ' << s.ch[c].pan << ' '
@@ -72,6 +74,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     // Parse everything first, so a bad file never leaves the synth half-loaded.
     struct Cfg { int preset = 0; float volume = 1.0f, pan = 0.0f; int velocity = 102; bool mono = false; };
     double bpm = 120.0;
+    std::vector<TempoPoint> changes;                                 // "tempo <tick> <bpm>" lines (older files have none)
     std::string font;
     Cfg cfg[Synth::NUM_CHANNELS];
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS];
@@ -83,6 +86,9 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         in >> key;
         if (key == "bpm") {
             in >> bpm;
+        } else if (key == "tempo") {
+            TempoPoint tp{};
+            if (in >> tp.tick >> tp.bpm && tp.tick > 0) changes.push_back(tp);
         } else if (key == "font") {
             std::getline(in >> std::ws, font);
         } else if (key == "ch") {
@@ -125,7 +131,11 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
 
         if (!found) extra = " (soundfont " + font + " not found, kept the current one)";
     }
-    g_bpm = std::clamp(bpm, 20.0, 300.0);
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);                   // the audio thread reads the tempo map
+        tempo_reset(bpm);
+        for (const TempoPoint& tp : changes) tempo_set(tp.tick, tp.bpm);
+    }
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         s.ch[c].preset   = std::clamp(cfg[c].preset, 0, std::max(0, s.preset_count - 1));
         s.ch[c].volume   = std::clamp(cfg[c].volume, 0.0f, 1.0f);
@@ -186,9 +196,15 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg) {
     // Track 0: tempo and time signature
     {
         std::vector<uint8_t> t;
-        const uint32_t us = (uint32_t)std::llround(60000000.0 / g_bpm.load());      // microseconds per quarter note
-        put_meta(t, 0x51, { (uint8_t)(us >> 16), (uint8_t)(us >> 8), (uint8_t)us });
+        auto put_tempo = [&](int64_t delta, double bpm) {
+            const uint32_t us = (uint32_t)std::llround(60000000.0 / bpm);      // microseconds per quarter note
+            put_vlq(t, (uint32_t)delta);  t.push_back(0xFF);  t.push_back(0x51);  t.push_back(3);
+            t.push_back((uint8_t)(us >> 16));  t.push_back((uint8_t)(us >> 8));  t.push_back((uint8_t)us);
+        };
+        put_tempo(0, g_tempo[0].bpm);
         put_meta(t, 0x58, { (uint8_t)BEATS_PER_BAR, 2, 24, 8 });
+        for (size_t i = 1; i < g_tempo.size(); ++i)                            // tempo changes, delta-timed
+            put_tempo(g_tempo[i].tick - g_tempo[i - 1].tick, g_tempo[i].bpm);
         put_meta(t, 0x2F, {});
         tracks.push_back(std::move(t));
     }

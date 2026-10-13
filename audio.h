@@ -15,12 +15,21 @@ constexpr int SAMPLE_RATE = 44100;
 constexpr int PPQ = 960;                       // ticks per quarter note: notes are stored in ticks
 constexpr int BEATS_PER_BAR = 4;               // 4/4 for now
 
-inline int64_t frames_to_ticks(int64_t frames, double bpm) {
-    return (int64_t)std::llround(frames * bpm * PPQ / (60.0 * SAMPLE_RATE));
-}
-inline int64_t ticks_to_frames(int64_t ticks, double bpm) {
-    return (int64_t)std::llround(ticks * 60.0 * SAMPLE_RATE / (bpm * PPQ));
-}
+// ---- tempo map ----
+// Notes are stored in ticks; the tempo map turns ticks into audio frames and back. It is piecewise constant:
+// g_tempo[i] is in force from its tick until the next point. g_tempo[0].tick is always 0 (the starting tempo).
+// Edit it only while the transport is stopped and with g_mutex held (Synth::set_tempo_at does that). The GUI thread
+// reads it freely (it is also the only editor); the audio thread reads it under g_mutex, and only while running.
+struct TempoPoint { int64_t tick; double bpm; };
+extern std::vector<TempoPoint> g_tempo;
+void    tempo_reset(double bpm);                  // a single point at tick 0
+void    tempo_set(int64_t tick, double bpm);      // add a change, or replace the one at that tick (tick 0 = start tempo)
+bool    tempo_remove(int64_t tick);               // false for tick 0 or when there is no change there
+double  tempo_at(int64_t tick);                   // bpm in force at this tick
+double  tempo_frames_d(double ticks);             // ticks -> frames, fractional
+double  tempo_ticks_d(double frames);             // frames -> ticks, fractional
+inline int64_t ticks_to_frames(int64_t ticks) { return (int64_t)std::llround(tempo_frames_d((double)ticks)); }
+inline int64_t frames_to_ticks(int64_t frames) { return (int64_t)std::llround(tempo_ticks_d((double)frames)); }
 
 // Shared with the audio thread: g_sf must only be touched while holding g_mutex
 constexpr int AUDIO_CHANNELS = 16;
@@ -30,7 +39,6 @@ bool meters_active();
 extern std::mutex g_mutex;
 extern std::atomic<int64_t> g_song_pos;         // transport clock: frames since the transport started
 extern std::atomic<bool>    g_transport_running;
-extern std::atomic<double>  g_bpm;              // tempo; only changed while the transport is stopped
 extern std::atomic<bool>    g_metronome;
 
 struct PlayEvent { int64_t frame; int channel; int note; int velocity; bool on; };
@@ -55,4 +63,5 @@ void unload_soundfont();                     // call after audio_close()
 bool audio_open();                           // open the default output device (stereo, 256-frame periods)
 bool audio_start();
 void audio_close();                          // stops the callback, so g_sf can be freed afterwards
-void audio_set_master_volume(float v);       // 0..1, linear
+void audio_set_master_volume(float v);       // 0..1, linear; applied to the instruments only, not to the metronome
+extern std::atomic<float> g_metro_vol;       // 0..1, metronome loudness (independent of the master volume and mute)

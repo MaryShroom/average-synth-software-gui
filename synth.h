@@ -99,5 +99,7 @@ struct Synth {
     void apply_volume();
     void change_volume(float delta);
     void toggle_mute();
-    void set_bpm(double bpm);                  // only while the transport is stopped
+    void set_bpm(double bpm);                  // starting tempo; only while the transport is stopped
+    void set_tempo_at(int64_t tick, double bpm);   // tempo change inside the song (tick 0 = the starting tempo)
+    void remove_tempo_at(int64_t tick);
 };

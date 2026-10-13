@@ -147,7 +147,7 @@ void Synth::start_note(int id, int note, int vel) {
 
     int rec_index = -1;
     if (recording) {
-        tracks[channel].notes.push_back(NoteEvent{ frames_to_ticks(record_pos_frames(), g_bpm.load()), -1, note, v });
+        tracks[channel].notes.push_back(NoteEvent{ frames_to_ticks(record_pos_frames()), -1, note, v });
         rec_index = (int)tracks[channel].notes.size() - 1;
     }
     held[id] = Held{note, channel, rec_index};
@@ -231,7 +231,7 @@ void Synth::toggle_mute() {
 void Synth::close_note(const Held& h) {
     if (h.rec_index < 0) return;
     NoteEvent& n = tracks[h.channel].notes[h.rec_index];
-    n.length = std::max<int64_t>(1, frames_to_ticks(record_pos_frames(), g_bpm.load()) - n.start);
+    n.length = std::max<int64_t>(1, frames_to_ticks(record_pos_frames()) - n.start);
 }
 
 void Synth::start_recording() {
@@ -275,9 +275,8 @@ void Synth::build_events_locked() {
     for (int c = 0; c < NUM_CHANNELS; ++c)
         for (const NoteEvent& n : tracks[c].notes) {
             if (n.length < 0) continue;
-            const double bpm = g_bpm.load();
-            g_events.push_back({ ticks_to_frames(n.start, bpm),            c, n.note, n.velocity, true  });
-            g_events.push_back({ ticks_to_frames(n.start + n.length, bpm), c, n.note, n.velocity, false });
+            g_events.push_back({ ticks_to_frames(n.start),            c, n.note, n.velocity, true  });
+            g_events.push_back({ ticks_to_frames(n.start + n.length), c, n.note, n.velocity, false });
         }
 
     std::sort(g_events.begin(), g_events.end(), [](const PlayEvent& a, const PlayEvent& b) {
@@ -305,9 +304,27 @@ void Synth::poll_transport() {
     }
 }
 
-void Synth::set_bpm(double bpm) {
-    if (g_transport_running.load()) return;               // events are built when playback starts
-    g_bpm = std::clamp(bpm, 20.0, 300.0);
-    status = "Tempo " + std::to_string((int)(g_bpm.load() * 10.0 + 0.5) / 10) + "." +
-    std::to_string((int)(g_bpm.load() * 10.0 + 0.5) % 10) + " BPM";
+// Tempo edits: only while stopped (the events for playback are built when it starts), and under g_mutex because the
+// audio thread reads the tempo map for the metronome while running.
+static std::string bpm_text(double bpm) {
+    char b[24];
+    std::snprintf(b, sizeof b, "%.1f", bpm);
+    return b;
+}
+
+void Synth::set_bpm(double bpm) {                         // the starting tempo (tick 0)
+    set_tempo_at(0, bpm);
+}
+
+void Synth::set_tempo_at(int64_t tick, double bpm) {      // tick 0 = starting tempo; anything else adds or edits a change
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_transport_running.load()) return;
+    tempo_set(tick, bpm);
+    status = "Tempo " + bpm_text(tempo_at(tick)) + " BPM";
+}
+
+void Synth::remove_tempo_at(int64_t tick) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_transport_running.load()) return;
+    if (tempo_remove(tick)) status = "Tempo change removed";
 }

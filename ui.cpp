@@ -110,11 +110,11 @@ static void draw_channel_list(Synth& s) {
     static bool    pv_dragging = false;    // a drag started on a preview: pan instead of selecting
     static int64_t pv_origin   = 0;        // pv_start when the mouse went down on a preview
     static float   pv_wheel    = 0.0f;     // Shift+wheel seen over a preview in the last frame, applied before the rows are drawn
-    constexpr float LEAD = 0.25f;          // while playing, the playhead moves to 25% of the width, then the view follows
+    constexpr float LEAD = 0.25f;          // while playing, the playhead moves to 75% of the width, then the view follows
 
     const bool running = g_transport_running.load();
     const int bar_ticks = PPQ * BEATS_PER_BAR;
-    const int64_t cur_tick = running ? frames_to_ticks(g_song_pos.load(), g_bpm.load()) : -1;
+    const int64_t cur_tick = running ? frames_to_ticks(g_song_pos.load()) : -1;
     if (was_running && !running) pv_start = 0;                             // stopped: back to the start
     was_running = running;
     const float tick_px = pv_ppb / PPQ;
@@ -218,8 +218,8 @@ static void draw_channel_list(Synth& s) {
 
 static const char* NOTE_NAMES[12] = { "C","C#","D","D#","E","F","F#","G","G#","A","A#","B" };
 
-static void fmt_time(char* buf, size_t n, int64_t ticks) {            // ticks -> m:ss.mmm at the current tempo
-    const double secs = ticks_to_frames(ticks, g_bpm.load()) / (double)SAMPLE_RATE;
+static void fmt_time(char* buf, size_t n, int64_t ticks) {            // ticks -> m:ss.mmm, following the tempo map
+    const double secs = ticks_to_frames(ticks) / (double)SAMPLE_RATE;
     std::snprintf(buf, n, "%d:%06.3f", (int)(secs / 60.0), std::fmod(secs, 60.0));
 }
 
@@ -308,6 +308,7 @@ static void draw_piano_roll(Synth& s) {
     static int     drag_mode = 0;             // 1 = move, 2 = resize
     static bool    drag_new  = false;         // the note was just created by this click
     static int64_t drag_dt   = 0;             // move: ticks between the mouse and the note start
+    static bool    ghost     = true;          // faint notes of the other channels
 
     const ImGuiIO& io = ImGui::GetIO();
     Track& t = s.tracks[s.channel];
@@ -337,14 +338,17 @@ static void draw_piano_roll(Synth& s) {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("Move every note's start and length to the nearest snap step.");
     ImGui::SameLine();
+    ImGui::Checkbox("Ghost notes", &ghost);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show the other channels' notes faintly, in their channel colour.\nThey can't be edited from here.");
+    ImGui::SameLine();
     ImGui::TextDisabled("(?)");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Click: add a note (drag right to lengthen)\nDrag a note: move it\nDrag its right edge: resize\n"
-        "Right-click a note: delete\nCtrl+wheel: zoom\nShows the selected channel only.");
+        "Right-click a note: delete\nCtrl+wheel: zoom\nOnly the selected channel is editable; the others show as ghosts.");
     if (!can_edit) { ImGui::SameLine(); ImGui::TextDisabled("locked while playing"); }
 
     // ---- canvas size ----
-    const int64_t cur_tick = frames_to_ticks(g_song_pos.load(), g_bpm.load());
+    const int64_t cur_tick = frames_to_ticks(g_song_pos.load());
     const int bar_ticks = PPQ * BEATS_PER_BAR;
     int64_t end_tick = running ? cur_tick : 0;
     for (const NoteEvent& n : t.notes) end_tick = std::max(end_tick, n.start + std::max<int64_t>(n.length, 0));
@@ -446,6 +450,23 @@ static void draw_piano_roll(Synth& s) {
         dl->AddLine(ImVec2(x, row0_y), ImVec2(x, row0_y + 128 * ROLL_ROW_H), col);
     }
 
+    // ---- draw: ghost notes (other channels, behind the selected one) ----
+    if (ghost) {
+        for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+            if (c == s.channel) continue;
+            const ImU32 gfill = ImColor::HSV(c / 16.0f, 0.50f, 0.85f, 0.32f);
+            for (const NoteEvent& n : s.tracks[c].notes) {
+                const float x0 = x_tick0 + n.start * tick_px;
+                if (x0 > x_r && !s.recording) break;                      // tracks are sorted by start, except while recording
+                const float x1 = x0 + std::max(3.0f, note_len(n) * tick_px) + 1.0f;
+                if (x1 < x_l || x0 > x_r) continue;
+                const float y0 = row0_y + (127 - n.note) * ROLL_ROW_H;
+                if (y0 + ROLL_ROW_H < view_min.y || y0 > view_max.y) continue;
+                dl->AddRectFilled(ImVec2(x0, y0 + 1), ImVec2(x1, y0 + ROLL_ROW_H - 1), gfill, 2.0f);
+            }
+        }
+    }
+
     // ---- draw: notes ----
     const float hue = s.channel / 16.0f;                                  // same colour as the channel list
     for (int i = 0; i < (int)t.notes.size(); ++i) {
@@ -476,6 +497,13 @@ static void draw_piano_roll(Synth& s) {
         char b[16];  std::snprintf(b, sizeof b, "%d", (int)(k / bar_ticks) + 1);
         dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_min.y + ROLL_RULER_H), IM_COL32(120, 120, 135, 255));
         dl->AddText(ImVec2(x + 4.0f, view_min.y + 2.0f), IM_COL32(200, 200, 210, 255), b);
+    }
+    for (const TempoPoint& tp : g_tempo) {                                // tempo changes: orange tick and the new BPM
+        const float x = x_tick0 + tp.tick * tick_px;
+        if (x < x_l - 60.0f || x > x_r) continue;
+        char b[16];  std::snprintf(b, sizeof b, "%.4g", tp.bpm);
+        dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_min.y + ROLL_RULER_H), IM_COL32(255, 160, 60, 255), 2.0f);
+        dl->AddText(ImVec2(x + (tp.tick % bar_ticks == 0 ? 30.0f : 6.0f), view_min.y + 2.0f), IM_COL32(255, 170, 70, 255), b);
     }
     dl->PopClipRect();
 
@@ -609,6 +637,69 @@ static void draw_project_tab(Synth& s) {
     else        ImGui::TextDisabled("Save writes to the current project. The result shows in the status line below.");
 }
 
+// ---------------------------------------------------------------- tempo tab
+
+static void draw_tempo_tab(Synth& s) {
+    static int   add_bar  = 2;
+    static int   add_beat = 1;
+    static float add_bpm  = 120.0f;
+    const bool locked = g_transport_running.load();
+
+    ImGui::TextWrapped("The tempo can change inside the song. Each row takes over at its position and lasts until the next row. "
+                       "Notes are stored in beats, so a change moves everything after it in time, not in beats.");
+    if (locked) ImGui::TextDisabled("Locked while playing or recording.");
+    ImGui::BeginDisabled(locked);
+
+    const ImGuiStyle& gs = ImGui::GetStyle();
+    const std::vector<TempoPoint> pts = g_tempo;                          // a copy: the buttons below edit g_tempo
+    const float add_h = ImGui::GetFrameHeightWithSpacing() + gs.ItemSpacing.y;
+    if (ImGui::BeginTable("##tempo", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV,
+                          ImVec2(0, -add_h))) {
+        ImGui::TableSetupScrollFreeze(0, 1);
+        ImGui::TableSetupColumn("Position (bar.beat.tick)", ImGuiTableColumnFlags_WidthFixed, 190.0f);
+        ImGui::TableSetupColumn("Tempo", ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn("##remove", ImGuiTableColumnFlags_WidthFixed, 80.0f);
+        ImGui::TableHeadersRow();
+        for (size_t i = 0; i < pts.size(); ++i) {
+            ImGui::PushID((int)i);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            if (i == 0) ImGui::TextUnformatted("Start");
+            else { char b[32]; fmt_pos(b, sizeof b, pts[i].tick); ImGui::TextUnformatted(b); }
+            ImGui::TableNextColumn();
+            float v = (float)pts[i].bpm;
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::DragFloat("##bpm", &v, 0.5f, 20.0f, 300.0f, "%.1f BPM", ImGuiSliderFlags_AlwaysClamp))
+                s.set_tempo_at(pts[i].tick, v);
+            ImGui::TableNextColumn();
+            if (i > 0 && ImGui::Button("Remove")) s.remove_tempo_at(pts[i].tick);
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("Add a change at bar");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(90.0f);
+    ImGui::InputInt("##addbar", &add_bar, 1, 4);
+    ImGui::SameLine();
+    ImGui::Text("beat");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(90.0f);
+    ImGui::InputInt("##addbeat", &add_beat, 1, 1);
+    add_bar  = std::max(1, add_bar);
+    add_beat = std::clamp(add_beat, 1, BEATS_PER_BAR);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(110.0f);
+    ImGui::DragFloat("##addbpm", &add_bpm, 0.5f, 20.0f, 300.0f, "%.1f BPM", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SameLine();
+    if (ImGui::Button("Add")) s.set_tempo_at((int64_t)((add_bar - 1) * BEATS_PER_BAR + (add_beat - 1)) * PPQ, add_bpm);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bar 1 beat 1 changes the starting tempo. An existing change at that spot is replaced.");
+    ImGui::EndDisabled();
+}
+
 static void draw_settings_tab() {
     int ms = g_latency_ms.load();
     ImGui::AlignTextToFramePadding();
@@ -623,6 +714,19 @@ static void draw_settings_tab() {
     "In the Piano Roll the two should start together. If the new notes sit late, raise the value; "
     "if they sit early, lower it. The starting value is the audio buffer size, but PipeWire or "
     "PulseAudio often add more.");
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    float mv = g_metro_vol.load() * 100.0f;
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("Metronome volume:");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(180.0f);
+    if (ImGui::SliderFloat("##metvol", &mv, 0.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) g_metro_vol = mv / 100.0f;
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("The metronome ignores the master volume and Mute, so you can record silently to the click.");
+    ImGui::PopStyleColor();
 }
 
 void draw_ui(Synth& s, const Stats& st) {
@@ -849,20 +953,20 @@ void draw_ui(Synth& s, const Stats& st) {
 
         ImGui::SameLine();
         const double secs = g_song_pos.load() / (double)SAMPLE_RATE;
-        const int64_t cur_beat = frames_to_ticks(g_song_pos.load(), g_bpm.load()) / PPQ;
+        const int64_t cur_beat = frames_to_ticks(g_song_pos.load()) / PPQ;
         const float x0 = ImGui::GetCursorPosX();
         ImGui::Text("%d:%06.3f  %d.%d", (int)(secs / 60.0), std::fmod(secs, 60.0),
                     (int)(cur_beat / BEATS_PER_BAR) + 1, (int)(cur_beat % BEATS_PER_BAR) + 1);
         ImGui::SameLine(x0 + ImGui::CalcTextSize("0:00.000  000.0").x);   // fixed width, so the tempo box doesn't shift
 
         ImGui::BeginDisabled(running);                                 // tempo is locked while playing or recording
-        float bpm = (float)g_bpm.load();
+        float bpm = (float)g_tempo[0].bpm;
         ImGui::SetNextItemWidth(ImGui::CalcTextSize("000.0 BPM").x + gs.FramePadding.x * 2 + 8.0f);
         if (ImGui::DragFloat("##bpm", &bpm, 0.5f, 20.0f, 300.0f, "%.1f BPM", ImGuiSliderFlags_AlwaysClamp))
             s.set_bpm(bpm);
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("Tempo: drag, or Ctrl+click to type a value.\nLocked while playing or recording.");
+            ImGui::SetTooltip("Starting tempo: drag, or Ctrl+click to type a value.\nTempo changes inside the song are in the Tempo tab.\nLocked while playing or recording.");
 
         ImGui::SameLine();
         bool met = g_metronome.load();
@@ -874,6 +978,7 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::BeginTabItem("Channels")) { draw_channel_list(s); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Piano Roll")) { draw_piano_roll(s); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Notes"))    { draw_notes_tab(s); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Tempo"))    { draw_tempo_tab(s); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Project"))  { draw_project_tab(s); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Settings")) { draw_settings_tab(); ImGui::EndTabItem(); }
             ImGui::EndTabBar();

@@ -1,0 +1,27 @@
+// Major
+* Refactor UI for more simplicity
+
+// Minor
+* Overdub timing
+* Clock and note timing
+* Piano didn't light up during playback
+* Playback tempo only apply to whole song, no tempo changes inside song
+* Metonome didn't mute when master volume muted
+* Piano roll only show one channel at a time, ghost note for other channels would be nice
+* Adding or moving a note makes no sound
+* No undo/redo , no multi-select, no copy, no paste
+* No seeking ruler in piano roll
+* MIDI instruments stores only used soundfont. If playback in other MIDI player without proper soundfont, it will fall back to whatever soundfont available
+* MIDI channel 9/10 should be a drum, I don't know why
+* When save, it override existing file without asking
+* There is no unsaved-changes warning
+* No autosave, prefered autosave in temp file
+* Master volume isn't stored in project file
+* Missing soundfont notify when open project without its soundfont
+* When unfocus window during playback, it stopped all notes (this should be work only when recording/live play)
+
+// Features
+* Import from MIDI
+* Proper MIDI channel instument allocation
+* Replace Instrument column with piano roll preview in Channels tab
+* Mute per channel - put in Channel column in Channels tab

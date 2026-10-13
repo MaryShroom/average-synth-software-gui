@@ -170,6 +170,8 @@ int main(int argc, char* argv[]) {
                     running = false;
                     break;
                 case SDL_KEYDOWN:
+                    if (e.type == SDL_KEYDOWN &&
+                        (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))) break;
                 case SDL_KEYUP:
                     // Let ImGui keep keystrokes when a text field is active (key-ups still pass, see handle_key)
                     if (e.type == SDL_KEYDOWN && io.WantTextInput) break;

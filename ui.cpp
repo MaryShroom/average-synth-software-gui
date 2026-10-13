@@ -4,11 +4,15 @@
 #include "piano.h"
 #include "synth.h"
 #include "imgui.h"
+#include "imfilebrowser.h"
 #include "project.h"
 
 #include <algorithm>
 #include <cfloat>
 #include <cstdio>
+#include <cassert>
+#include <cstdint>
+#include <iterator>
 #include <string>
 #include <cmath>
 #include <vector>
@@ -374,69 +378,112 @@ static void draw_piano_roll(Synth& s) {
     ImGui::EndChild();
 }
 
-static void draw_project_tab(Synth& s) {
-    static const std::string dir = project_dir().string();
-    static char name[64] = "untitled";
-    static std::vector<std::string> files;
-    static bool need_scan = true;
-    static int  pick = -1;
-    const bool locked = g_transport_running.load();
+// ---------------------------------------------------------------- project tab (in-app file browser)
 
-    if (need_scan) {
-        files = list_projects();
-        need_scan = false;
-        if (pick >= (int)files.size()) pick = -1;
+static ImGui::FileBrowser fb_open(ImGuiFileBrowserFlags_CloseOnEsc);
+static ImGui::FileBrowser fb_save(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir |
+ImGuiFileBrowserFlags_CloseOnEsc);
+static ImGui::FileBrowser fb_midi(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir |
+ImGuiFileBrowserFlags_CloseOnEsc);
+
+static fs::path current_project;          // the file "Save" writes to; empty = never saved or opened
+static fs::path pending_path;             // a save target that already exists, waiting for "Replace?"
+static bool     pending_is_midi = false;
+
+static void open_browser(ImGui::FileBrowser& fb, const char* title, const std::string& ext,
+                         const fs::path& dir, const std::string& name = "") {
+    fb.SetTitle(title);
+    fb.SetWindowSize(520, 330);
+    fb.SetTypeFilters({ ext });
+    fb.SetDirectory(dir);
+    if (!name.empty()) fb.SetInputName(name);                 // only for the "save" browsers
+    fb.Open();
+}
+
+static void do_save(Synth& s, const fs::path& p, bool midi) {
+    std::string m;
+    if (midi) export_midi(s, p, m);
+    else if (save_project(s, p, m)) current_project = p;
+    s.status = m;
+}
+
+// Adds the extension if the user left it off, and asks before replacing an existing file.
+static void request_save(Synth& s, fs::path p, bool midi) {
+    const char* ext = midi ? ".mid" : ".asproj";
+    if (p.extension() != ext) p += ext;
+    std::error_code ec;
+    if (fs::exists(p, ec)) {
+        pending_path = p;
+        pending_is_midi = midi;
+        ImGui::OpenPopup("Replace file?");
+    } else {
+        do_save(s, p, midi);
+    }
+}
+
+// Call once per frame at the top level of the window (not inside a child).
+static void draw_file_dialogs(Synth& s) {
+    fb_open.Display();
+    fb_save.Display();
+    fb_midi.Display();
+
+    if (fb_open.HasSelected()) {
+        const fs::path p = fb_open.GetSelected();
+        fb_open.ClearSelected();
+        std::string m;
+        if (load_project(s, p, m)) current_project = p;
+        s.status = m;
+    }
+    if (fb_save.HasSelected()) {
+        const fs::path p = fb_save.GetSelected();
+        fb_save.ClearSelected();
+        request_save(s, p, false);
+    }
+    if (fb_midi.HasSelected()) {
+        const fs::path p = fb_midi.GetSelected();
+        fb_midi.ClearSelected();
+        request_save(s, p, true);
     }
 
-    ImGui::TextDisabled("Folder: %s", dir.c_str());
+    if (ImGui::BeginPopupModal("Replace file?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text("%s already exists.", pending_path.filename().string().c_str());
+        ImGui::Text("Replace it?");
+        ImGui::Spacing();
+        if (ImGui::Button("Replace", ImVec2(100, 0))) { do_save(s, pending_path, pending_is_midi); ImGui::CloseCurrentPopup(); }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(100, 0))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+}
+
+static void draw_project_tab(Synth& s) {
+    static const fs::path default_dir = project_dir();         // ~/AverageSynthSoftware, created once
+    const bool locked = g_transport_running.load();
+    const fs::path dir = current_project.empty() ? default_dir : current_project.parent_path();
+    const std::string stem = current_project.empty() ? "untitled" : current_project.stem().string();
+
+    ImGui::Text("Project: %s", current_project.empty() ? "(not saved yet)" : current_project.filename().string().c_str());
     ImGui::Spacing();
 
     ImGui::BeginDisabled(locked);
-
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Name:");
-    ImGui::SameLine(70.0f);
-    ImGui::SetNextItemWidth(220.0f);
-    ImGui::InputText("##pname", name, sizeof name);
+    if (ImGui::Button("Open..."))
+        open_browser(fb_open, "Open project", ".asproj", dir);
     ImGui::SameLine();
     if (ImGui::Button("Save")) {
-        std::string m;  save_project(s, name, m);
-        s.status = m;  need_scan = true;
+        if (!current_project.empty()) { std::string m; save_project(s, current_project, m); s.status = m; }
+        else open_browser(fb_save, "Save project", ".asproj", dir, stem + ".asproj");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Export .mid")) {
-        std::string m;  export_midi(s, name, m);
-        s.status = m;
-    }
-
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Open:");
-    ImGui::SameLine(70.0f);
-    ImGui::SetNextItemWidth(220.0f);
-    const char* preview = pick >= 0 ? files[pick].c_str() : "(choose a project)";
-    if (ImGui::BeginCombo("##open", preview)) {
-        for (int i = 0; i < (int)files.size(); ++i)
-            if (ImGui::Selectable(files[i].c_str(), i == pick)) {
-                pick = i;
-                std::snprintf(name, sizeof name, "%s", files[i].c_str());     // so Save overwrites what you opened
-            }
-            ImGui::EndCombo();
-    }
+    if (ImGui::Button("Save As..."))
+        open_browser(fb_save, "Save project as", ".asproj", dir, stem + ".asproj");
     ImGui::SameLine();
-    ImGui::BeginDisabled(pick < 0);
-    if (ImGui::Button("Open")) {
-        std::string m;  load_project(s, files[pick], m);
-        s.status = m;
-    }
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    if (ImGui::Button("Refresh")) need_scan = true;
-
+    if (ImGui::Button("Export .mid..."))
+        open_browser(fb_midi, "Export MIDI", ".mid", dir, stem + ".mid");
     ImGui::EndDisabled();
 
     ImGui::Spacing();
     if (locked) ImGui::TextDisabled("Stop playing or recording to save or open.");
-    else        ImGui::TextDisabled("Save overwrites a file with the same name. The result shows in the status line below.");
+    else        ImGui::TextDisabled("Save writes to the current project. The result shows in the status line below.");
 }
 
 void draw_ui(Synth& s, const Stats& st) {
@@ -745,6 +792,9 @@ void draw_ui(Synth& s, const Stats& st) {
     ImGui::TextDisabled("CPU: %.1f%% |", st.cpu_percent);
     ImGui::SameLine();
     ImGui::TextDisabled("Memory: %.1f MB", st.rss_mb);
+
+    // ---- File Dialog ----
+    draw_file_dialogs(s);
 
     ImGui::End();
 }

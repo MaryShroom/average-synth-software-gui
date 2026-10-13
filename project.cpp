@@ -12,8 +12,6 @@
 #include <iomanip>
 #include <sstream>
 
-static const char* EXT = ".asproj";
-
 fs::path project_dir() {
     const char* home = std::getenv("HOME");
     fs::path dir = fs::path(home ? home : ".") / "AverageSynthSoftware";
@@ -22,36 +20,15 @@ fs::path project_dir() {
     return dir;
 }
 
-// File name only: letters, digits, space, - _ . ; anything else (like / ) becomes _
-static std::string clean_name(const std::string& raw) {
-    std::string out;
-    for (char ch : raw)
-        out += (std::isalnum((unsigned char)ch) || ch == '-' || ch == '_' || ch == ' ' || ch == '.') ? ch : '_';
-    const size_t b = out.find_first_not_of(" .");
-    if (b == std::string::npos) return "";
-    out = out.substr(b);
-    while (!out.empty() && (out.back() == ' ' || out.back() == '.')) out.pop_back();
-    return out;
-}
-
-std::vector<std::string> list_projects() {
-    std::vector<std::string> names;
-    std::error_code ec;
-    for (const auto& e : fs::directory_iterator(project_dir(), ec))
-        if (e.is_regular_file(ec) && e.path().extension() == EXT) names.push_back(e.path().stem().string());
-        std::sort(names.begin(), names.end());
-    return names;
-}
-
 // ---------------------------------------------------------------- project file
 
-bool save_project(Synth& s, const std::string& raw, std::string& msg) {
-    const std::string name = clean_name(raw);
-    if (name.empty())                 { msg = "Type a project name first"; return false; }
-    if (g_transport_running.load())   { msg = "Stop playing or recording first"; return false; }
+bool save_project(Synth& s, const fs::path& path_in, std::string& msg) {
+    if (g_transport_running.load()) { msg = "Stop playing or recording first"; return false; }
 
-    const fs::path path = project_dir() / (name + EXT);
-    const fs::path tmp  = project_dir() / (name + EXT + ".tmp");     // write aside, then rename: no half-written files
+    fs::path path = path_in;
+    if (path.extension() != ".asproj") path += ".asproj";
+    fs::path tmp = path;                                             // write aside, then rename: no half-written files
+    tmp += ".tmp";
     {
         std::ofstream f(tmp);
         if (!f) { msg = "Can't write to " + tmp.string(); return false; }
@@ -74,7 +51,7 @@ bool save_project(Synth& s, const std::string& raw, std::string& msg) {
         f << "end\n";
         f.flush();
         if (!f) { msg = "Write failed (disk full?)"; return false; }
-        msg = "Saved " + name + EXT + " (" + std::to_string(total) + " notes)";
+        msg = "Saved " + path.filename().string() + " (" + std::to_string(total) + " notes)";
     }
     std::error_code ec;
     fs::rename(tmp, path, ec);
@@ -82,13 +59,11 @@ bool save_project(Synth& s, const std::string& raw, std::string& msg) {
     return true;
 }
 
-bool load_project(Synth& s, const std::string& raw, std::string& msg) {
-    const std::string name = clean_name(raw);
-    if (name.empty())                 { msg = "Choose a project first"; return false; }
-    if (g_transport_running.load())   { msg = "Stop playing or recording first"; return false; }
+bool load_project(Synth& s, const fs::path& path, std::string& msg) {
+    if (g_transport_running.load()) { msg = "Stop playing or recording first"; return false; }
 
-    std::ifstream f(project_dir() / (name + EXT));
-    if (!f) { msg = "Can't open " + name + EXT; return false; }
+    std::ifstream f(path);
+    if (!f) { msg = "Can't open " + path.filename().string(); return false; }
 
     std::string line;
     if (!std::getline(f, line) || line != "ASSPROJ 1") { msg = "Not a project file (or made by a newer version)"; return false; }
@@ -169,7 +144,7 @@ bool load_project(Synth& s, const std::string& raw, std::string& msg) {
                          [](const NoteEvent& a, const NoteEvent& b) { return a.start < b.start; });
         total += s.tracks[c].notes.size();
     }
-    msg = "Loaded " + name + EXT + " (" + std::to_string(total) + " notes)" + extra;
+    msg = "Loaded " + path.filename().string() + " (" + std::to_string(total) + " notes)" + extra;
     return true;
 }
 
@@ -188,10 +163,10 @@ static void put_meta(std::vector<uint8_t>& b, uint8_t type, const std::vector<ui
     b.insert(b.end(), data.begin(), data.end());
 }
 
-bool export_midi(Synth& s, const std::string& raw, std::string& msg) {
-    const std::string name = clean_name(raw);
-    if (name.empty())                 { msg = "Type a name first"; return false; }
-    if (g_transport_running.load())   { msg = "Stop playing or recording first"; return false; }
+bool export_midi(Synth& s, const fs::path& path_in, std::string& msg) {
+    if (g_transport_running.load()) { msg = "Stop playing or recording first"; return false; }
+    fs::path path = path_in;
+    if (path.extension() != ".mid") path += ".mid";
 
     // Instrument -> General MIDI program number (only if the preset sits in bank 0; otherwise no program change)
     int program[Synth::NUM_CHANNELS];
@@ -259,11 +234,10 @@ bool export_midi(Synth& s, const std::string& raw, std::string& msg) {
         out.insert(out.end(), t.begin(), t.end());
     }
 
-    const fs::path path = project_dir() / (name + ".mid");
     std::ofstream f(path, std::ios::binary);
     f.write(reinterpret_cast<const char*>(out.data()), (std::streamsize)out.size());
     f.flush();
     if (!f) { msg = "Couldn't write " + path.string(); return false; }
-    msg = "Exported " + name + ".mid (" + std::to_string(total) + " notes)";
+    msg = "Exported " + path.filename().string() + " (" + std::to_string(total) + " notes)";
     return true;
 }

@@ -91,10 +91,15 @@ void draw_piano(Synth& s, float keys_h) {
             s.mouse_key = target;
         }
 
-        // ---- Which keys are sounding (mouse or computer keyboard) ----
-        bool pressed[128] = {};
-        for (const auto& kv : s.held)
-            if (kv.second.note >= 0 && kv.second.note < 128) pressed[kv.second.note] = true;
+        // ---- Which keys are sounding: keys you hold (mouse / computer keyboard) and notes played back ----
+        int lit[128];                                       // channel that owns the lit key, -1 = not lit
+        for (int n = 0; n < 128; ++n) {
+            lit[n] = -1;
+            const uint16_t m = g_playing[n].load(std::memory_order_relaxed);
+            for (int c = 0; c < AUDIO_CHANNELS && m; ++c) if (m & (1u << c)) { lit[n] = c; break; }
+        }
+        for (const auto& kv : s.held)                       // your own keys win
+            if (kv.second.note >= 0 && kv.second.note < 128) lit[kv.second.note] = kv.second.channel;
         const int hover = (hovered && !active) ? key_at(mouse) : -1;
 
         // ---- Draw: white keys first, black keys on top ----
@@ -118,7 +123,7 @@ void draw_piano(Synth& s, float keys_h) {
                 ImU32 fill = black ? (in_range ? IM_COL32(48, 56, 84, 255)    : IM_COL32(30, 30, 34, 255))
                                    : (in_range ? IM_COL32(214, 228, 250, 255) : IM_COL32(240, 240, 235, 255));
                 if (n == hover)  fill = black ? IM_COL32(70, 70, 84, 255)  : IM_COL32(200, 215, 240, 255);
-                if (pressed[n])  fill = IM_COL32(90, 150, 230, 255);
+                if (lit[n] >= 0) fill = ImColor::HSV(lit[n] / 16.0f, 0.60f, black ? 0.80f : 0.95f);   // channel colour
 
                 dl->AddRectFilled(a, b, fill, 3.0f, ImDrawFlags_RoundCornersBottom);
                 dl->AddRect(a, b, IM_COL32(15, 15, 18, 255), 3.0f, ImDrawFlags_RoundCornersBottom);

@@ -932,8 +932,9 @@ void draw_ui(Synth& s, const Stats& st) {
         s.panic();
 
     ImGui::Separator();
-    char dsp[32];
-    std::snprintf(dsp, sizeof(dsp), "DSP %.0f%%", g_dsp_load.load() * 100.0f);
+    char dsp[64];
+    std::snprintf(dsp, sizeof(dsp), "DSP %.0f%%   peak %.0f%%   late blocks %d",
+                  g_dsp_load.load() * 100.0f, g_dsp_peak.load() * 100.0f, g_late_blocks.load());
     ImGui::ProgressBar(g_dsp_load, ImVec2(-FLT_MIN, 0), dsp);
     ImGui::TextDisabled("Held notes: %d |", (int)s.held.size());
     ImGui::SameLine();

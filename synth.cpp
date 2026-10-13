@@ -237,6 +237,7 @@ void Synth::close_note(const Held& h) {
 void Synth::start_recording() {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (recording) return;
+    g_late_blocks = 0;
     if (!g_transport_running.load()) { g_song_pos = 0; build_events_locked(); }
     g_transport_running = true;
     recording = true;
@@ -292,6 +293,7 @@ void Synth::start_playback() {
     build_events_locked();
     if (g_events.empty()) { status = "Nothing recorded yet"; return; }
     g_song_pos = 0;
+    g_late_blocks = 0;
     g_transport_running = true;
     status = "Playing...";
 }

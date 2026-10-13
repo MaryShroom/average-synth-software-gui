@@ -21,6 +21,8 @@ std::vector<PlayEvent> g_events;
 size_t g_next_event = 0;
 std::atomic<bool>  g_playback_finished{false};
 std::atomic<float> g_dsp_load{0.0f};
+std::atomic<float> g_dsp_peak{0.0f};
+std::atomic<int>   g_late_blocks{0};
 std::atomic<bool>  g_ch_mono[AUDIO_CHANNELS];
 
 std::atomic<int> g_latency_ms{20};
@@ -172,6 +174,9 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
     double used   = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     double budget = frameCount / (double)SAMPLE_RATE;
     g_dsp_load = 0.9f * g_dsp_load.load() + 0.1f * (float)(used / budget);
+    const float load = (float)(used / budget);
+    g_dsp_peak = std::max(load, g_dsp_peak.load() * 0.995f);      // falls about 40% per second
+    if (load > 1.0f) ++g_late_blocks;                             // took longer than the audio it made: a dropout risk
 }
 
 bool audio_open() {

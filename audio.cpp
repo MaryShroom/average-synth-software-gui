@@ -135,9 +135,9 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 g_level[c][k] = v < 0.0005f ? 0.0f : v;  // snap to 0 so the UI can go idle again
             }
 
-            if (running) g_song_pos += frameCount;          // inside the lock, so Stop can't race with it
-            g_stamp = std::chrono::steady_clock::now();     // every callback, so the stamp is fresh when the transport starts
-            g_stamp_period = (int)frameCount;
+        if (running) g_song_pos += frameCount;          // inside the lock, so Stop can't race with it
+        g_stamp = std::chrono::steady_clock::now();     // every callback, so the stamp is fresh when the transport starts
+        g_stamp_period = (int)frameCount;
     }
 
     // Metronome: a short click on every beat, accented on beat 1 of the bar. Mixed after the channels,

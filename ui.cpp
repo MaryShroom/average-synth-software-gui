@@ -328,7 +328,7 @@ static void draw_piano_roll(Synth& s) {
     for (int i = 0; i < (int)t.notes.size(); ++i) {
         const NoteEvent& n = t.notes[i];
         const float x0 = x_tick0 + n.start * tick_px;
-        const float x1 = x0 + std::max(3.0f, note_len(n) * tick_px);
+        const float x1 = x0 + std::max(3.0f, note_len(n) * tick_px) + 1.0f;
         if (x1 < x_l || x0 > x_r) continue;
         const float y0 = row0_y + (127 - n.note) * ROLL_ROW_H;
         const ImU32 fill = ImColor::HSV(hue, 0.55f, 0.45f + 0.5f * n.velocity / 127.0f);

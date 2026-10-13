@@ -46,7 +46,8 @@ bool save_project(Synth& s, const fs::path& path_in, std::string& msg) {
             f << "track " << c << ' ' << count << "\n";
             for (const NoteEvent& n : s.tracks[c].notes)
                 if (n.length > 0) f << n.start << ' ' << n.length << ' ' << n.note << ' ' << n.velocity << "\n";
-                total += count;
+
+            total += count;
         }
         f << "end\n";
         f.flush();
@@ -121,7 +122,8 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 found = true;
                 break;
             }
-            if (!found) extra = " (soundfont " + font + " not found, kept the current one)";
+
+        if (!found) extra = " (soundfont " + font + " not found, kept the current one)";
     }
     g_bpm = std::clamp(bpm, 20.0, 300.0);
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {

@@ -19,7 +19,6 @@ struct NoteEvent {
     int     velocity;
 };
 struct Track {
-    bool armed = false;                  // records notes played on this channel
     std::vector<NoteEvent> notes;
 };
 

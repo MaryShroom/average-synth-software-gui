@@ -278,9 +278,10 @@ void Synth::build_events_locked() {
             g_events.push_back({ ticks_to_frames(n.start, bpm),            c, n.note, n.velocity, true  });
             g_events.push_back({ ticks_to_frames(n.start + n.length, bpm), c, n.note, n.velocity, false });
         }
-        std::sort(g_events.begin(), g_events.end(), [](const PlayEvent& a, const PlayEvent& b) {
-            return a.frame != b.frame ? a.frame < b.frame : a.on < b.on;      // offs first, so repeated notes retrigger
-        });
+
+    std::sort(g_events.begin(), g_events.end(), [](const PlayEvent& a, const PlayEvent& b) {
+        return a.frame != b.frame ? a.frame < b.frame : a.on < b.on;      // offs first, so repeated notes retrigger
+    });
     g_next_event = 0;
     g_playback_finished = false;
 }

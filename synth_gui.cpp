@@ -156,7 +156,7 @@ int main(int argc, char* argv[]) {
         const bool busy = !minimized &&
                           (!SDL_TICKS_PASSED(SDL_GetTicks(), active_until) ||
                            ImGui::IsAnyMouseDown() ||          // dragging a slider or playing the piano
-                           synth.piano_recenter > 0 ||
+                           (synth.show_piano && synth.piano_recenter > 0) ||
                            meters_active() ||                  // bars still moving
                            g_transport_running.load());
 

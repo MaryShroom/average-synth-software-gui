@@ -601,6 +601,13 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::SameLine();
         ImGui::TextDisabled("(each channel keeps its own settings)");
 
+        const float mix_w = std::max(ImGui::CalcTextSize("Show mix").x, ImGui::CalcTextSize("Hide mix").x) + pad;
+        ImGui::SameLine(0.0f, 0.0f);
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - mix_w));
+        if (ImGui::Button(s.show_mix ? "Hide mix###mix" : "Show mix###mix", ImVec2(mix_w, 0)))
+            s.show_mix = !s.show_mix;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show or hide this channel's volume, pan and velocity.");
+
         // ---- Channel Instrument ----
         ImGui::AlignTextToFramePadding();
         ImGui::Text("Ch %d instrument:", s.channel + 1);
@@ -627,58 +634,61 @@ void draw_ui(Synth& s, const Stats& st) {
             ImGui::EndCombo();
         }
 
-        // ---- Channel volume ----
-        static bool rst_vol = false;
-        const Synth::ChannelCfg def{};
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Ch %d volume:", s.channel + 1);
-        ImGui::SameLine(label_w);
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        float cvol = s.cur().volume * 100.0f;
-        if (ImGui::SliderFloat("##chvol", &cvol, 0.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
-            s.set_channel_volume(cvol / 100.0f);
-        if (double_click_reset(rst_vol)) s.set_channel_volume(def.volume);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Double-click to reset to 100%%.");
+        if (s.show_mix) {
+            // ---- Channel volume ----
+            static bool rst_vol = false;
+            const Synth::ChannelCfg def{};
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("Ch %d volume:", s.channel + 1);
+            ImGui::SameLine(label_w);
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            float cvol = s.cur().volume * 100.0f;
+            if (ImGui::SliderFloat("##chvol", &cvol, 0.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
+                s.set_channel_volume(cvol / 100.0f);
+            if (double_click_reset(rst_vol)) s.set_channel_volume(def.volume);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Double-click to reset to 100%%.");
 
-        // ---- Channel pan + Mono ----
-        static bool rst_pan = false;
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Ch %d pan:", s.channel + 1);
-        ImGui::SameLine(label_w);
+            // ---- Channel pan + Mono ----
+            static bool rst_pan = false;
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("Ch %d pan:", s.channel + 1);
+            ImGui::SameLine(label_w);
 
-        bool mono = g_ch_mono[s.channel].load();
-        const float mono_w = ImGui::GetFrameHeight() + gs.ItemInnerSpacing.x + ImGui::CalcTextSize("Mono").x;
+            bool mono = g_ch_mono[s.channel].load();
+            const float mono_w = ImGui::GetFrameHeight() + gs.ItemInnerSpacing.x + ImGui::CalcTextSize("Mono").x;
 
-        ImGui::BeginDisabled(mono);                                   // pan has no effect in mono
-        ImGui::SetNextItemWidth(-(mono_w + gap));
-        float pan = s.cur().pan * 100.0f;
-        if (ImGui::SliderFloat("##pan", &pan, -100.0f, 100.0f, "%.0f", ImGuiSliderFlags_AlwaysClamp))
-            s.set_channel_pan(pan / 100.0f);
-        if (double_click_reset(rst_pan)) s.set_channel_pan(def.pan);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Negative = left, positive = right.\nDouble-click to centre.");
-        ImGui::EndDisabled();
+            ImGui::BeginDisabled(mono);                                   // pan has no effect in mono
+            ImGui::SetNextItemWidth(-(mono_w + gap));
+            float pan = s.cur().pan * 100.0f;
+            if (ImGui::SliderFloat("##pan", &pan, -100.0f, 100.0f, "%.0f", ImGuiSliderFlags_AlwaysClamp))
+                s.set_channel_pan(pan / 100.0f);
+            if (double_click_reset(rst_pan)) s.set_channel_pan(def.pan);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Negative = left, positive = right.\nDouble-click to centre.");
+            ImGui::EndDisabled();
 
-        ImGui::SameLine();
-        if (ImGui::Checkbox("Mono", &mono)) s.set_mono(mono);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Mono: both speakers get the same signal from this channel (pan is ignored).\nStereo: pan places this channel between left and right.");
+            ImGui::SameLine();
+            if (ImGui::Checkbox("Mono", &mono)) s.set_mono(mono);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Mono: both speakers get the same signal from this channel (pan is ignored).\nStereo: pan places this channel between left and right.");
 
-        // ---- Velocity ----
-        static bool rst_vel = false;
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Ch %d velocity:", s.channel + 1);
-        ImGui::SameLine(label_w);
+            // ---- Velocity ----
+            static bool rst_vel = false;
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("Ch %d velocity:", s.channel + 1);
+            ImGui::SameLine(label_w);
 
-        const float chk_w = ImGui::GetFrameHeight() + gs.ItemInnerSpacing.x + ImGui::CalcTextSize("By height").x;
-        ImGui::SetNextItemWidth(-(chk_w + gap));                  // leave room for the checkbox
-        ImGui::SliderInt("##velocity", &s.cur().velocity, 1, 127, "%d", ImGuiSliderFlags_AlwaysClamp);
-        if (double_click_reset(rst_vel)) s.cur().velocity = def.velocity;
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Double-click to reset to %d.", def.velocity);
+            const float chk_w = ImGui::GetFrameHeight() + gs.ItemInnerSpacing.x + ImGui::CalcTextSize("By height").x;
+            ImGui::SetNextItemWidth(-(chk_w + gap));                  // leave room for the checkbox
+            ImGui::SliderInt("##velocity", &s.cur().velocity, 1, 127, "%d", ImGuiSliderFlags_AlwaysClamp);
+            if (double_click_reset(rst_vel)) s.cur().velocity = def.velocity;
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Double-click to reset to %d.", def.velocity);
 
-        ImGui::SameLine();
-        ImGui::Checkbox("By height", &s.strike_velocity);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Mouse only: click lower on a piano key to play harder.\nThe slider sets the maximum.");
+            ImGui::SameLine();
+            ImGui::Checkbox("By height", &s.strike_velocity);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Mouse only: click lower on a piano key to play harder.\nThe slider sets the maximum.");
+
+        }
 
         // ---- Transport ----
         const bool rec = s.recording;
@@ -755,10 +765,10 @@ void draw_ui(Synth& s, const Stats& st) {
     ImGui::TextDisabled("(lowest key: C%d)", 4 + s.octave_shift);   // base_note 60 is C4
 
     // ---- Hide Piano ----
-    const float tog_w = std::max(ImGui::CalcTextSize("Hide").x, ImGui::CalcTextSize("Show").x) + pad;
+    const float tog_w = std::max(ImGui::CalcTextSize("Hide piano").x, ImGui::CalcTextSize("Show piano").x) + pad;
     ImGui::SameLine(0.0f, 0.0f);
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - tog_w));
-    if (ImGui::Button(s.show_piano ? "Hide###pianotoggle" : "Show###pianotoggle", ImVec2(tog_w, 0))) {
+    if (ImGui::Button(s.show_piano ? "Hide piano###pianotoggle" : "Show piano###pianotoggle", ImVec2(tog_w, 0))) {
         s.show_piano = !s.show_piano;
         if (s.show_piano) s.piano_recenter = 3;
     }

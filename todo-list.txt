@@ -1,5 +1,4 @@
 // Major
-* Refactor UI for more simplicity
 
 // Minor
 * Overdub timing
@@ -13,14 +12,16 @@
 * No seeking ruler in piano roll
 * MIDI instruments stores only used soundfont. If playback in other MIDI player without proper soundfont, it will fall back to whatever soundfont available
 * MIDI channel 9/10 should be a drum, I don't know why
-* When save, it override existing file without asking
 * There is no unsaved-changes warning
 * No autosave, prefered autosave in temp file
 * Master volume isn't stored in project file
 * Missing soundfont notify when open project without its soundfont
 * When unfocus window during playback, it stopped all notes (this should be work only when recording/live play)
+* Change window name to add poject name
+* Check if soundfont available when opening existing project that uses that soundfont
 
 // Features
+* Expot to other audio source
 * Import from MIDI
 * Proper MIDI channel instument allocation
 * Replace Instrument column with piano roll preview in Channels tab

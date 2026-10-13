@@ -40,7 +40,8 @@ struct Synth {
     static constexpr int NUM_CHANNELS = AUDIO_CHANNELS;
     int channel = 0;                           // selected channel 0-15 (shown as 1-16)
 
-    bool show_piano = true;
+    bool show_piano = false;                   // hidden at startup: the Show button brings it back
+    bool show_mix   = false;                   // the selected channel's volume / pan / velocity rows
 
     struct ChannelCfg {
         int   preset   = 0;        // instrument (preset index): the only copy, use cur().preset

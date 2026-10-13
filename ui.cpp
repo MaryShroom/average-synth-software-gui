@@ -109,7 +109,8 @@ static void draw_channel_list(Synth& s) {
     static bool    was_running = false;
     static bool    pv_dragging = false;    // a drag started on a preview: pan instead of selecting
     static int64_t pv_origin   = 0;        // pv_start when the mouse went down on a preview
-    constexpr float LEAD = 0.25f;          // while playing, the playhead moves to 75% of the width, then the view follows
+    static float   pv_wheel    = 0.0f;     // Shift+wheel seen over a preview in the last frame, applied before the rows are drawn
+    constexpr float LEAD = 0.25f;          // while playing, the playhead moves to 25% of the width, then the view follows
 
     const bool running = g_transport_running.load();
     const int bar_ticks = PPQ * BEATS_PER_BAR;
@@ -147,6 +148,11 @@ static void draw_channel_list(Synth& s) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
     }
 
+    if (pv_wheel != 0.0f) {                                                // Shift + wheel: one notch = 60 px, wheel up = earlier
+        if (!running) pv_start = std::clamp<int64_t>(pv_start - (int64_t)std::llround(pv_wheel * 60.0f / tick_px), 0, end_tick);
+        pv_wheel = 0.0f;
+    }
+
     const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY;   // no borders at all
     if (!ImGui::BeginTable("##channels", 2, tf, ImVec2(0, 0))) return;
     const float ch_w = ImGui::CalcTextSize("Channel 16").x + BARS_W + ImGui::GetStyle().CellPadding.x * 2 + 28.0f;
@@ -163,10 +169,18 @@ static void draw_channel_list(Synth& s) {
         ImGui::TableNextColumn();
         ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImColor::HSV(c / 16.0f, 0.5f, 0.45f));
         char num[24]; std::snprintf(num, sizeof num, "Channel %d", c + 1);
-        if (ImGui::Selectable("##channel", c == s.channel, ImGuiSelectableFlags_None, ImVec2(0, row_h)))
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));       // the blue bar marks the selection
+        ImGui::PushStyleColor(ImGuiCol_HeaderActive,  ImVec4(0, 0, 0, 0));
+        if (ImGui::Selectable("##channel", false, ImGuiSelectableFlags_None, ImVec2(0, row_h)))
             s.select_channel(c);
+        ImGui::PopStyleColor(2);
         item_text(num, 14.0f);
         const ImVec2 rmin = ImGui::GetItemRectMin(), rmax = ImGui::GetItemRectMax();
+        if (c == s.channel) {                                              // selected channel: light-blue bar on the left edge
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const float bx = std::max(rmin.x, dl->GetClipRectMin().x);     // the item rect starts left of the visible cell
+            dl->AddRectFilled(ImVec2(bx, rmin.y), ImVec2(bx + 5.0f, rmax.y), IM_COL32(120, 200, 255, 255));
+        }
         draw_level_bars(ImVec2(rmax.x - BARS_W - 8.0f, rmin.y),
                         g_level[c][0].load(), g_level[c][1].load(), rmax.y - rmin.y);
 
@@ -185,6 +199,11 @@ static void draw_channel_list(Synth& s) {
         if (ImGui::IsItemActivated()) pv_origin = pv_start;                // remember where the view was when the mouse went down
         if (!running && ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) pv_dragging = true;
         if (clicked && !pv_dragging) s.select_channel(c);                  // a drag is a pan, not a click
+        if (ImGui::IsItemHovered()) {                                      // Shift + wheel over a preview scrolls them sideways
+            const ImGuiIO& io = ImGui::GetIO();
+            const float wheel = io.MouseWheelH != 0.0f ? io.MouseWheelH : (io.KeyShift ? io.MouseWheel : 0.0f);
+            if (wheel != 0.0f) pv_wheel += wheel;
+        }
         draw_channel_preview(s, c, p0, w, row_h, pv_start, tick_px, cur_tick);
 
         const int p = s.ch[c].preset;                                      // instrument name, small and dim, in the corner

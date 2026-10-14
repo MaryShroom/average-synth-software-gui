@@ -235,10 +235,18 @@ void Synth::close_note(const Held& h) {
 }
 
 void Synth::start_recording() {
-    std::lock_guard<std::mutex> lock(g_mutex);
     if (recording) return;
+    const bool fresh = !g_transport_running.load();        // starting from stopped: playback events for the overdub
+    std::vector<PlayEvent> ev;
+    if (fresh) ev = build_events();                        // before the lock, like start_playback
+    std::lock_guard<std::mutex> lock(g_mutex);
     g_late_blocks = 0;
-    if (!g_transport_running.load()) { g_song_pos = 0; build_events_locked(); }
+    if (fresh) {
+        g_song_pos = 0;
+        g_events.swap(ev);
+        g_next_event = 0;
+        g_playback_finished = false;
+    }
     g_transport_running = true;
     recording = true;
     status = "Recording...";
@@ -269,28 +277,35 @@ void Synth::stop_transport() {
     status = was_recording ? "Stopped (" + std::to_string(total) + " notes recorded in total)" : "Stopped";
 }
 
-// Caller holds g_mutex. Snapshot of all finished notes as on/off events for the audio thread.
-void Synth::build_events_locked() {
-    g_events.clear();
+// Snapshot of all finished notes as on/off events for the audio thread. It only reads GUI-thread data (the tracks and
+// the tempo map), so it needs no lock: for a huge song this takes tens of milliseconds, and the audio thread must not wait.
+std::vector<PlayEvent> Synth::build_events() {
+    size_t count = 0;
+    for (const Track& t : tracks) count += t.notes.size();
+    std::vector<PlayEvent> ev;
+    ev.reserve(2 * count);
     for (int c = 0; c < NUM_CHANNELS; ++c)
         for (const NoteEvent& n : tracks[c].notes) {
             if (n.length < 0) continue;
-            g_events.push_back({ ticks_to_frames(n.start),            c, n.note, n.velocity, true  });
-            g_events.push_back({ ticks_to_frames(n.start + n.length), c, n.note, n.velocity, false });
+            ev.push_back({ ticks_to_frames(n.start),            c, n.note, n.velocity, true  });
+            ev.push_back({ ticks_to_frames(n.start + n.length), c, n.note, n.velocity, false });
         }
 
-    std::sort(g_events.begin(), g_events.end(), [](const PlayEvent& a, const PlayEvent& b) {
+    std::sort(ev.begin(), ev.end(), [](const PlayEvent& a, const PlayEvent& b) {
         return a.frame != b.frame ? a.frame < b.frame : a.on < b.on;      // offs first, so repeated notes retrigger
     });
-    g_next_event = 0;
-    g_playback_finished = false;
+    return ev;
 }
 
 void Synth::start_playback() {
+    if (g_transport_running.load()) return;
+    std::vector<PlayEvent> ev = build_events();            // before the lock; declared first so the old list is freed after it
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_transport_running.load()) return;
-    build_events_locked();
-    if (g_events.empty()) { status = "Nothing recorded yet"; return; }
+    if (ev.empty()) { status = "Nothing recorded yet"; return; }
+    g_events.swap(ev);                                     // O(1): the audio thread only waits for this
+    g_next_event = 0;
+    g_playback_finished = false;
     g_song_pos = 0;
     g_late_blocks = 0;
     g_transport_running = true;

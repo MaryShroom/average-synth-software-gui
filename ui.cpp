@@ -955,9 +955,12 @@ void draw_ui(Synth& s, const Stats& st) {
         const double secs = g_song_pos.load() / (double)SAMPLE_RATE;
         const int64_t cur_beat = frames_to_ticks(g_song_pos.load()) / PPQ;
         const float x0 = ImGui::GetCursorPosX();
-        ImGui::Text("%d:%06.3f  %d.%d", (int)(secs / 60.0), std::fmod(secs, 60.0),
-                    (int)(cur_beat / BEATS_PER_BAR) + 1, (int)(cur_beat % BEATS_PER_BAR) + 1);
-        ImGui::SameLine(x0 + ImGui::CalcTextSize("0:00.000  000.0").x);   // fixed width, so the tempo box doesn't shift
+        char pos[48];
+        std::snprintf(pos, sizeof pos, "%d:%06.3f  %d.%d", (int)(secs / 60.0), std::fmod(secs, 60.0),
+                      (int)(cur_beat / BEATS_PER_BAR) + 1, (int)(cur_beat % BEATS_PER_BAR) + 1);
+        ImGui::TextUnformatted(pos);
+        // Fixed width so the tempo box doesn't shift, but never narrower than the text itself (bar 1000+, minutes 10+)
+        ImGui::SameLine(x0 + std::max(ImGui::CalcTextSize("00:00.000  0000.0").x, ImGui::CalcTextSize(pos).x + gs.ItemSpacing.x));
 
         ImGui::BeginDisabled(running);                                 // tempo is locked while playing or recording
         float bpm = (float)g_tempo[0].bpm;

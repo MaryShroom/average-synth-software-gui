@@ -1,7 +1,6 @@
 // Major
 
 // Minor
-* Metronome bar.beat ovelaps with BPM when reach 1000.0 and above
 * Adding or moving a note makes no sound
 * No undo/redo , no multi-select, no copy, no paste
 * No seeking ruler in piano roll

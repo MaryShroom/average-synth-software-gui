@@ -67,7 +67,7 @@ struct Synth {
     void stop_transport();
     void start_playback();
     void poll_transport();                     // call every frame: stops the transport when playback ends
-    void build_events_locked();                // caller must hold g_mutex
+    std::vector<PlayEvent> build_events();     // no lock needed: only reads the tracks and the tempo map
 
     // ---- channel settings ----
     void apply_pan_locked(int c);              // caller must hold g_mutex

@@ -4,6 +4,7 @@
 * Adding or moving a note makes no sound
 * No undo/redo , no multi-select, no copy, no paste
 * No seeking ruler in piano roll
+* Disable piano if not used
 * MIDI instruments stores only used soundfont. If playback in other MIDI player without proper soundfont, it will fall back to whatever soundfont available
 * MIDI channel 9/10 should be a drum, I don't know why
 * There is no unsaved-changes warning

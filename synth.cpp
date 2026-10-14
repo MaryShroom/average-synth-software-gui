@@ -239,13 +239,16 @@ void Synth::start_recording() {
     const bool fresh = !g_transport_running.load();        // starting from stopped: playback events for the overdub
     std::vector<PlayEvent> ev;
     if (fresh) ev = build_events();                        // before the lock, like start_playback
+    for (int c = 0; c < NUM_CHANNELS; ++c) rec_before[c] = tracks[c].notes;   // for undo; kept only if the channel changes
+    const int64_t start_frame = ticks_to_frames(play_from);
     std::lock_guard<std::mutex> lock(g_mutex);
     g_late_blocks = 0;
     if (fresh) {
-        g_song_pos = 0;
+        g_song_pos = start_frame;
         g_events.swap(ev);
-        g_next_event = 0;
-        g_playback_finished = false;
+        g_next_event = std::lower_bound(g_events.begin(), g_events.end(), start_frame,
+                                        [](const PlayEvent& e, int64_t f) { return e.frame < f; }) - g_events.begin();
+                                        g_playback_finished = false;
     }
     g_transport_running = true;
     recording = true;
@@ -265,7 +268,18 @@ void Synth::stop_transport() {
     recording = false;
     g_transport_running = false;
     clear_play_marks();
-    g_song_pos = 0;
+    g_song_pos = ticks_to_frames(play_from);              // back to the start position
+    if (was_recording) {                                  // one undo step per channel that got new notes
+        for (int c = 0; c < NUM_CHANNELS; ++c) {
+            if (tracks[c].notes.size() != rec_before[c].size()) {
+                undo_stack.push_back({ c, std::move(rec_before[c]) });
+                redo_stack.clear();
+            }
+            rec_before[c].clear();
+            rec_before[c].shrink_to_fit();
+        }
+        trim_history();
+    }
 
     size_t total = 0;
     for (auto& t : tracks) {                              // overdubs append out of order, so sort (no open notes left)
@@ -300,13 +314,17 @@ std::vector<PlayEvent> Synth::build_events() {
 void Synth::start_playback() {
     if (g_transport_running.load()) return;
     std::vector<PlayEvent> ev = build_events();            // before the lock; declared first so the old list is freed after it
+    if (ev.empty()) { status = "Nothing recorded yet"; return; }
+    const int64_t start_frame = ticks_to_frames(play_from);
+    const size_t first = std::lower_bound(ev.begin(), ev.end(), start_frame,
+                                          [](const PlayEvent& e, int64_t f) { return e.frame < f; }) - ev.begin();
+    if (first >= ev.size()) { status = "Nothing to play after the start position"; return; }
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_transport_running.load()) return;
-    if (ev.empty()) { status = "Nothing recorded yet"; return; }
     g_events.swap(ev);                                     // O(1): the audio thread only waits for this
-    g_next_event = 0;
+    g_next_event = first;                                  // notes that began before the start position are skipped
     g_playback_finished = false;
-    g_song_pos = 0;
+    g_song_pos = start_frame;
     g_late_blocks = 0;
     g_transport_running = true;
     status = "Playing...";
@@ -342,4 +360,139 @@ void Synth::remove_tempo_at(int64_t tick) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_transport_running.load()) return;
     if (tempo_remove(tick)) status = "Tempo change removed";
+}
+
+// ---------------------------------------------------------------- editing: history, selection, clipboard, seek
+
+// Only GUI-thread data is touched below (the tracks, the stacks), so no lock is needed. Editing is locked while the
+// transport runs, which is also why held notes can't be pointing into a track that is being changed.
+
+static constexpr size_t MAX_UNDO_STEPS = 100;
+static constexpr size_t MAX_UNDO_NOTES = 1500000;          // total notes kept in snapshots (about 48 MB)
+
+void Synth::trim_history() {
+    size_t total = 0;
+    for (const Snapshot& e : undo_stack) total += e.notes.size();
+    while (!undo_stack.empty() && (undo_stack.size() > MAX_UNDO_STEPS || total > MAX_UNDO_NOTES)) {
+        total -= undo_stack.front().notes.size();
+        undo_stack.pop_front();
+    }
+}
+
+void Synth::push_undo(int c) {
+    undo_stack.push_back({ c, tracks[c].notes });
+    redo_stack.clear();                                    // a new edit ends the redo chain
+    trim_history();
+}
+
+void Synth::clear_history() {
+    undo_stack.clear();
+    redo_stack.clear();
+}
+
+// Swaps the top of `from` with the channel's current notes and pushes the current notes onto `to`.
+static void swap_step(Synth& s, std::deque<Synth::Snapshot>& from, std::deque<Synth::Snapshot>& to) {
+    Synth::Snapshot e = std::move(from.back());
+    from.pop_back();
+    to.push_back({ e.channel, std::move(s.tracks[e.channel].notes) });
+    s.tracks[e.channel].notes = std::move(e.notes);
+    s.select_channel(e.channel);                           // show the channel that changed
+}
+
+void Synth::undo() {
+    if (undo_stack.empty() || g_transport_running.load()) return;
+    swap_step(*this, undo_stack, redo_stack);
+    status = "Undo";
+}
+
+void Synth::redo() {
+    if (redo_stack.empty() || g_transport_running.load()) return;
+    swap_step(*this, redo_stack, undo_stack);
+    status = "Redo";
+}
+
+void Synth::select_all() {
+    for (NoteEvent& n : tracks[channel].notes) n.selected = true;
+}
+
+void Synth::select_none() {
+    for (NoteEvent& n : tracks[channel].notes) n.selected = false;
+}
+
+void Synth::copy_selection(bool cut) {
+    if (cut && g_transport_running.load()) return;
+    std::vector<NoteEvent> got;
+    for (const NoteEvent& n : tracks[channel].notes) if (n.selected && n.length > 0) got.push_back(n);
+    if (got.empty()) return;
+    int64_t first = got[0].start;
+    for (const NoteEvent& n : got) first = std::min(first, n.start);
+    for (NoteEvent& n : got) { n.start -= first; n.selected = false; }
+    clipboard = std::move(got);
+    status = (cut ? "Cut " : "Copied ") + std::to_string(clipboard.size()) + " notes";
+    if (cut) delete_selected();
+}
+
+void Synth::paste() {
+    if (clipboard.empty() || g_transport_running.load()) return;
+    push_undo(channel);
+    std::vector<NoteEvent>& v = tracks[channel].notes;
+    for (NoteEvent& n : v) n.selected = false;
+    for (const NoteEvent& c : clipboard) {
+        NoteEvent e = c;
+        e.start += play_from;                              // at the start position (click the ruler to set it)
+        e.selected = true;                                 // so the pasted notes can be dragged straight away
+        v.push_back(e);
+    }
+    std::stable_sort(v.begin(), v.end(), [](const NoteEvent& a, const NoteEvent& b) { return a.start < b.start; });
+    status = "Pasted " + std::to_string(clipboard.size()) + " notes";
+}
+
+void Synth::delete_selected() {
+    if (g_transport_running.load()) return;
+    std::vector<NoteEvent>& v = tracks[channel].notes;
+    const auto is_sel = [](const NoteEvent& n) { return n.selected; };
+    if (std::none_of(v.begin(), v.end(), is_sel)) return;
+    push_undo(channel);
+    const size_t before = v.size();
+    v.erase(std::remove_if(v.begin(), v.end(), is_sel), v.end());
+    status = "Deleted " + std::to_string(before - v.size()) + " notes";
+}
+
+// The start position: Play and Rec begin here, Stop comes back here. While playing it is also a jump.
+void Synth::seek(int64_t tick) {
+    if (recording) return;
+    play_from = std::max<int64_t>(0, tick);
+    const int64_t f = ticks_to_frames(play_from);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_transport_running.load()) { g_song_pos = f; return; }
+
+    for (int n = 0; n < 128; ++n) {                        // playing: let go of what sounds now, then continue from f
+        const uint16_t m = g_playing[n].load();
+        if (!m) continue;
+        for (int c = 0; c < NUM_CHANNELS; ++c)
+            if (m & (1u << c)) tsf_channel_note_off(g_sf[c], c, n);
+    }
+    clear_play_marks();
+    g_song_pos = f;
+    g_next_event = std::lower_bound(g_events.begin(), g_events.end(), f,
+                                    [](const PlayEvent& e, int64_t fr) { return e.frame < fr; }) - g_events.begin();
+    if (g_next_event >= g_events.size()) g_playback_finished = true;      // jumped past the end
+}
+
+// Piano roll: hear a note while it is being added or moved. Plays on the selected channel until audition_off().
+void Synth::audition_on(int note, int vel) {
+    if (note < 0 || note > 127) return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_transport_running.load()) return;
+    if (aud_note >= 0) tsf_channel_note_off(g_sf[aud_ch], aud_ch, aud_note);
+    aud_note = note;
+    aud_ch   = channel;
+    tsf_channel_note_on(g_sf[channel], channel, note, std::clamp(vel, 1, 127) / 127.0f);
+}
+
+void Synth::audition_off() {
+    if (aud_note < 0) return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    tsf_channel_note_off(g_sf[aud_ch], aud_ch, aud_note);
+    aud_note = -1;
 }

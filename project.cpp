@@ -156,6 +156,8 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                          [](const NoteEvent& a, const NoteEvent& b) { return a.start < b.start; });
         total += s.tracks[c].notes.size();
     }
+    s.clear_history();                                              // a new project starts with a clean undo history
+    s.play_from = 0;
     msg = "Loaded " + path.filename().string() + " (" + std::to_string(total) + " notes)" + extra;
     return true;
 }

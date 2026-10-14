@@ -237,6 +237,7 @@ static void draw_notes_tab(Synth& s) {
     const bool can_clear = !s.recording && s.held.empty() && !t.notes.empty();   // open notes point into this vector
     ImGui::BeginDisabled(!can_clear);
     if (ImGui::Button("Clear")) {
+        s.push_undo(s.channel);
         t.notes.clear();
         s.status = "Cleared channel " + std::to_string(s.channel + 1);
     }
@@ -302,20 +303,49 @@ static void quantize_track(Track& t, int step) {
 static void draw_piano_roll(Synth& s) {
     static const char* SNAP_NAMES[] = { "1/4", "1/8", "1/16", "1/32", "Off" };
     static const int   SNAP_TICKS[] = { PPQ, PPQ / 2, PPQ / 4, PPQ / 8, 1 };
-    static int     snap_idx  = 2;             // 1/16
-    static float   ppb       = 80.0f;         // pixels per beat (zoom)
-    static int     drag_note = -1;            // index of the note being edited
-    static int     drag_mode = 0;             // 1 = move, 2 = resize
-    static bool    drag_new  = false;         // the note was just created by this click
-    static int64_t drag_dt   = 0;             // move: ticks between the mouse and the note start
-    static bool    ghost     = true;          // faint notes of the other channels
+    static int     snap_idx    = 2;           // 1/16
+    static float   ppb         = 80.0f;       // pixels per beat (zoom)
+    static int     drag_note   = -1;          // the note the mouse went down on (-1 = no drag)
+    static int     drag_mode   = 0;           // 1 = move, 2 = resize
+    static bool    drag_new    = false;       // the note was just created by this click
+    static bool    drag_pushed = false;       // this drag has already saved its undo step
+    static int64_t drag_dt     = 0;           // move: ticks between the mouse and the note start
+    static std::vector<int>       drag_idx;   // the notes this drag changes: the selection
+    static std::vector<NoteEvent> drag_orig;  // ... as they were when the mouse went down
+    static NoteEvent drag_anchor{};           // the note under the mouse
+    static int     aud_pitch   = -1;          // pitch being auditioned
+    static bool    marquee     = false;       // Shift+drag on empty space: rubber-band selection
+    static bool    marq_add    = false;       // Ctrl held: add to the selection instead of replacing it
+    static float   marq_t0 = 0, marq_p0 = 0;  // marquee start: ticks, pitch (note n spans n .. n+1)
+    static bool    seek_drag   = false;       // the mouse went down on the ruler
+    static bool    ghost       = true;        // faint notes of the other channels
+    static int     pending     = 0;           // 1 = undo, 2 = redo (from the buttons, done at the start of the next frame)
 
     const ImGuiIO& io = ImGui::GetIO();
-    Track& t = s.tracks[s.channel];
     const bool running  = g_transport_running.load();
     const bool can_edit = !running;
+
+    // ---- shortcuts (before anything holds a reference to a track: undo can change the selected channel) ----
+    if (can_edit && drag_note < 0 && !marquee && !io.WantTextInput) {
+        int cmd = pending;
+        if (io.KeyCtrl) {
+            if (ImGui::IsKeyPressed(ImGuiKey_Z)) cmd = io.KeyShift ? 2 : 1;
+            if (ImGui::IsKeyPressed(ImGuiKey_Y)) cmd = 2;
+            if (ImGui::IsKeyPressed(ImGuiKey_C, false)) s.copy_selection(false);
+            if (ImGui::IsKeyPressed(ImGuiKey_X, false)) s.copy_selection(true);
+            if (ImGui::IsKeyPressed(ImGuiKey_V, false)) s.paste();
+            if (ImGui::IsKeyPressed(ImGuiKey_A, false)) s.select_all();
+            if (ImGui::IsKeyPressed(ImGuiKey_D, false)) s.select_none();
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_Delete) || ImGui::IsKeyPressed(ImGuiKey_Backspace)) s.delete_selected();
+        if (cmd == 1) s.undo(); else if (cmd == 2) s.redo();
+    }
+    pending = 0;
+
+    Track& t = s.tracks[s.channel];
     const int  step     = SNAP_TICKS[snap_idx];
-    if (!can_edit || drag_note >= (int)t.notes.size()) drag_note = -1;
+    if (!can_edit) { drag_note = -1; marquee = false; }
+    if (drag_note >= (int)t.notes.size()) drag_note = -1;
 
     // ---- controls ----
     ImGui::AlignTextToFramePadding();
@@ -331,6 +361,7 @@ static void draw_piano_roll(Synth& s) {
     ImGui::SameLine();
     ImGui::BeginDisabled(!can_edit || t.notes.empty() || step <= 1);
     if (ImGui::Button("Quantize")) {
+        s.push_undo(s.channel);
         quantize_track(t, step);
         s.status = "Quantized channel " + std::to_string(s.channel + 1) + " to " + SNAP_NAMES[snap_idx];
     }
@@ -338,13 +369,30 @@ static void draw_piano_roll(Synth& s) {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("Move every note's start and length to the nearest snap step.");
     ImGui::SameLine();
+    ImGui::BeginDisabled(!can_edit || s.undo_stack.empty());
+    if (ImGui::Button("Undo")) pending = 1;
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!can_edit || s.redo_stack.empty());
+    if (ImGui::Button("Redo")) pending = 2;
+    ImGui::EndDisabled();
+    ImGui::SameLine();
     ImGui::Checkbox("Ghost notes", &ghost);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show the other channels' notes faintly, in their channel colour.\nThey can't be edited from here.");
     ImGui::SameLine();
     ImGui::TextDisabled("(?)");
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Click: add a note (drag right to lengthen)\nDrag a note: move it\nDrag its right edge: resize\n"
-        "Right-click a note: delete\nCtrl+wheel: zoom\nOnly the selected channel is editable; the others show as ghosts.");
+        ImGui::SetTooltip("Click empty space: add a note (drag right to lengthen)\n"
+                          "Drag a note: move it (all selected notes move together)\n"
+                          "Drag its right edge: resize\n"
+                          "Click a note: select it. Ctrl+click: add to / remove from the selection\n"
+                          "Shift+drag on empty space: select a box (with Ctrl: add to the selection)\n"
+                          "Right-click a note: delete it\n"
+                          "Ctrl+A select all, Ctrl+D select none, Delete delete selected\n"
+                          "Ctrl+C copy, Ctrl+X cut, Ctrl+V paste at the start position\n"
+                          "Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo\n"
+                          "Click or drag on the ruler: set the start position (Play, Rec and Paste use it; works while playing)\n"
+                          "Ctrl+wheel: zoom");
     if (!can_edit) { ImGui::SameLine(); ImGui::TextDisabled("locked while playing"); }
 
     // ---- canvas size ----
@@ -381,7 +429,9 @@ static void draw_piano_roll(Synth& s) {
     const float  mx = mp.x - x_tick0;
     const int64_t m_tick = (int64_t)std::floor(mx / tick_px);
     const int m_note = std::clamp(127 - (int)std::floor((mp.y - row0_y) / ROLL_ROW_H), 0, 127);
-    const bool in_area = hovered && mp.x > x_l && mp.y > view_min.y + ROLL_RULER_H;
+    const float m_pitch = 128.0f - (mp.y - row0_y) / ROLL_ROW_H;          // note n spans n .. n+1
+    const bool in_area  = hovered && mp.x > x_l && mp.y > view_min.y + ROLL_RULER_H;
+    const bool in_ruler = hovered && mp.x > x_l && mp.y >= view_min.y && mp.y < view_min.y + ROLL_RULER_H;
 
     if (hovered && io.KeyCtrl && io.MouseWheel != 0.0f)
         ppb = std::clamp(ppb * (io.MouseWheel > 0 ? 1.15f : 1.0f / 1.15f), 20.0f, 300.0f);
@@ -398,19 +448,60 @@ static void draw_piano_roll(Synth& s) {
         }
     }
 
+    // ---- autoscroll: while dragging near (or past) the edge of the view, the view follows the mouse ----
+    if ((drag_note >= 0 || marquee || seek_drag) && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {
+        const float zone = 28.0f, max_speed = 900.0f;                     // edge band in pixels; pixels per second at full tilt
+        auto tilt = [&](float pos, float lo, float hi) {                  // -1 .. +1: how far into the band, towards lo or hi
+            if (pos < lo + zone) return -std::min(1.0f, (lo + zone - pos) / zone);
+            if (pos > hi - zone) return  std::min(1.0f, (pos - (hi - zone)) / zone);
+            return 0.0f;
+        };
+        const float tx = tilt(mp.x, x_l, view_max.x);
+        const float ty = tilt(mp.y, view_min.y + ROLL_RULER_H, view_max.y - ImGui::GetStyle().ScrollbarSize);
+        if (tx != 0.0f) ImGui::SetScrollX(std::max(0.0f, ImGui::GetScrollX() + tx * max_speed * io.DeltaTime));
+        if (ty != 0.0f && !seek_drag) ImGui::SetScrollY(std::max(0.0f, ImGui::GetScrollY() + ty * max_speed * io.DeltaTime));
+    }
+
+    // ---- seeking: click or drag on the ruler sets the start position (and jumps, while playing) ----
+    if (in_ruler) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    if (in_ruler && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !s.recording) seek_drag = true;
+    if (seek_drag) {
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && !s.recording) {
+            const int64_t tk = snap_round(m_tick, step);
+            if (tk != s.play_from || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) s.seek(tk);
+        } else seek_drag = false;
+    }
+
     // ---- editing ----
     if (can_edit && in_area) {
         if (hit >= 0) ImGui::SetMouseCursor(edge ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_Hand);
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-            if (hit >= 0) {
-                drag_note = hit;  drag_mode = edge ? 2 : 1;  drag_new = false;
+            if (hit >= 0 && io.KeyCtrl) {
+                t.notes[hit].selected = !t.notes[hit].selected;           // Ctrl+click: toggle, no drag
+            } else if (hit >= 0) {
+                if (!t.notes[hit].selected) { s.select_none(); t.notes[hit].selected = true; }
+                drag_note = hit;  drag_mode = edge ? 2 : 1;  drag_new = false;  drag_pushed = false;
                 drag_dt = m_tick - t.notes[hit].start;
+                drag_idx.clear();  drag_orig.clear();                     // the whole selection moves with it
+                for (int i = 0; i < (int)t.notes.size(); ++i)
+                    if (t.notes[i].selected) { drag_idx.push_back(i); drag_orig.push_back(t.notes[i]); }
+                drag_anchor = t.notes[hit];
+                s.audition_on(drag_anchor.note, drag_anchor.velocity);  aud_pitch = drag_anchor.note;
+            } else if (io.KeyShift) {
+                marquee = true;  marq_add = io.KeyCtrl;
+                marq_t0 = mx / tick_px;  marq_p0 = m_pitch;
             } else {
-                t.notes.push_back(NoteEvent{ snap_floor(m_tick, step), step, m_note, s.cur().velocity });
-                drag_note = (int)t.notes.size() - 1;  drag_mode = 2;  drag_new = true;
+                s.push_undo(s.channel);
+                s.select_none();
+                t.notes.push_back(NoteEvent{ snap_floor(m_tick, step), step, m_note, s.cur().velocity, true });
+                drag_note = (int)t.notes.size() - 1;  drag_mode = 2;  drag_new = true;  drag_pushed = true;
+                drag_idx.assign(1, drag_note);  drag_orig.assign(1, t.notes.back());
+                drag_anchor = t.notes.back();
+                s.audition_on(m_note, s.cur().velocity);  aud_pitch = m_note;
             }
         }
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && hit >= 0) {
+            s.push_undo(s.channel);
             t.notes.erase(t.notes.begin() + hit);
             drag_note = -1;
             hit = -1;
@@ -418,15 +509,46 @@ static void draw_piano_roll(Synth& s) {
     }
     if (drag_note >= 0) {
         if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-            NoteEvent& n = t.notes[drag_note];
             if (drag_new || ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {   // existing notes wait for a real drag
-                if (drag_mode == 1) { n.start = snap_round(m_tick - drag_dt, step);  n.note = m_note; }
-                else                { n.length = std::max<int64_t>(step, snap_round(m_tick, step) - n.start); }
+                if (!drag_pushed) { s.push_undo(s.channel); drag_pushed = true; }    // saved just before the first change
+                if (drag_mode == 1) {                                                // move the whole selection
+                    int64_t dt = snap_round(m_tick - drag_dt, step) - drag_anchor.start;
+                    int dn = m_note - drag_anchor.note;
+                    int64_t first = INT64_MAX;  int lo = 127, hi = 0;
+                    for (const NoteEvent& o : drag_orig) { first = std::min(first, o.start);  lo = std::min(lo, o.note);  hi = std::max(hi, o.note); }
+                    dt = std::max(dt, -first);                                       // nothing before tick 0
+                    dn = std::clamp(dn, -lo, 127 - hi);                              // nothing outside 0..127
+                    for (size_t k = 0; k < drag_idx.size(); ++k) {
+                        t.notes[drag_idx[k]].start = drag_orig[k].start + dt;
+                        t.notes[drag_idx[k]].note  = drag_orig[k].note + dn;
+                    }
+                    if (drag_anchor.note + dn != aud_pitch) { aud_pitch = drag_anchor.note + dn; s.audition_on(aud_pitch, drag_anchor.velocity); }
+                } else {                                                             // resize the whole selection
+                    const int64_t dl_ = std::max<int64_t>(step, snap_round(m_tick, step) - drag_anchor.start) - drag_anchor.length;
+                    for (size_t k = 0; k < drag_idx.size(); ++k)
+                        t.notes[drag_idx[k]].length = std::max<int64_t>(step, drag_orig[k].length + dl_);
+                }
             }
         } else {
+            s.audition_off();  aud_pitch = -1;
+            if (!drag_pushed && !drag_new && !io.KeyCtrl && drag_idx.size() > 1) {   // plain click on one of several: keep only it
+                s.select_none();
+                t.notes[drag_note].selected = true;
+            }
             drag_note = -1;
-            sort_track(t);                                                // keep the Notes tab in time order
+            sort_track(t);                                                // keep the Notes tab in time order (selection travels along)
         }
+    }
+    if (marquee && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {          // finish the box: select what it touches
+        const float t1 = mx / tick_px;
+        const float ta = std::min(marq_t0, t1), tb = std::max(marq_t0, t1);
+        const float pa = std::min(marq_p0, m_pitch), pb = std::max(marq_p0, m_pitch);
+        if (!marq_add) s.select_none();
+        for (NoteEvent& n : t.notes) {
+            const float ns = (float)n.start, ne = (float)(n.start + std::max<int64_t>(n.length, 1));
+            if (ne >= ta && ns <= tb && n.note + 1 > pa && n.note < pb) n.selected = true;
+        }
+        marquee = false;
     }
 
     // ---- draw: rows ----
@@ -451,37 +573,77 @@ static void draw_piano_roll(Synth& s) {
     }
 
     // ---- draw: ghost notes (other channels, behind the selected one) ----
+    // Kept cheap on purpose, since it can be hundreds of thousands of notes: tracks are sorted by start, so a binary search
+    // finds the first note that can reach the view (notes longer than 32 bars that start before it are not shown); rows
+    // outside the view are skipped; notes that touch on the same pitch are drawn as one bar; no rounded corners; and
+    // there is a limit on the number of bars per frame.
     if (ghost) {
-        for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+        const int64_t left_tick  = (int64_t)std::floor((x_l - x_tick0) / tick_px) - 32 * bar_ticks;
+        const int64_t right_tick = (int64_t)std::ceil((x_r - x_tick0) / tick_px);
+        int budget = 6000;
+        for (int c = 0; c < Synth::NUM_CHANNELS && budget > 0; ++c) {
             if (c == s.channel) continue;
+            const std::vector<NoteEvent>& v = s.tracks[c].notes;
+            if (v.empty()) continue;
             const ImU32 gfill = ImColor::HSV(c / 16.0f, 0.50f, 0.85f, 0.32f);
-            for (const NoteEvent& n : s.tracks[c].notes) {
-                const float x0 = x_tick0 + n.start * tick_px;
-                if (x0 > x_r && !s.recording) break;                      // tracks are sorted by start, except while recording
-                const float x1 = x0 + std::max(3.0f, note_len(n) * tick_px) + 1.0f;
-                if (x1 < x_l || x0 > x_r) continue;
+            float run0[128], run1[128];                                   // the bar being built on each pitch
+            for (int k = 0; k < 128; ++k) run1[k] = -1.0e9f;
+            auto flush = [&](int p) {
+                if (run1[p] < -1.0e8f) return;
+                const float y0 = row0_y + (127 - p) * ROLL_ROW_H;
+                dl->AddRectFilled(ImVec2(run0[p], y0 + 1), ImVec2(run1[p], y0 + ROLL_ROW_H - 1), gfill);
+                run1[p] = -1.0e9f;
+                --budget;
+            };
+            size_t i = 0;
+            if (!s.recording)                                             // while recording, a track may be out of order
+                i = std::lower_bound(v.begin(), v.end(), left_tick,
+                                     [](const NoteEvent& n, int64_t tk) { return n.start < tk; }) - v.begin();
+            for (; i < v.size() && budget > 0; ++i) {
+                const NoteEvent& n = v[i];
+                if (n.start > right_tick && !s.recording) break;
                 const float y0 = row0_y + (127 - n.note) * ROLL_ROW_H;
                 if (y0 + ROLL_ROW_H < view_min.y || y0 > view_max.y) continue;
-                dl->AddRectFilled(ImVec2(x0, y0 + 1), ImVec2(x1, y0 + ROLL_ROW_H - 1), gfill, 2.0f);
+                const float x0 = x_tick0 + n.start * tick_px;
+                const float x1 = x0 + std::max(2.0f, note_len(n) * tick_px);
+                if (x1 < x_l || x0 > x_r) continue;
+                if (run1[n.note] > -1.0e8f && x0 <= run1[n.note] + 1.0f) { run1[n.note] = std::max(run1[n.note], x1); continue; }
+                flush(n.note);
+                run0[n.note] = x0;  run1[n.note] = x1;
             }
+            for (int p = 0; p < 128; ++p) flush(p);
         }
     }
 
-    // ---- draw: notes ----
+    // ---- draw: notes (selected ones are brighter, with a white outline) ----
     const float hue = s.channel / 16.0f;                                  // same colour as the channel list
     for (int i = 0; i < (int)t.notes.size(); ++i) {
         const NoteEvent& n = t.notes[i];
         const float x0 = x_tick0 + n.start * tick_px;
+        if (x0 > x_r && !s.recording && drag_note < 0) break;             // sorted by start (not while recording or dragging)
         const float x1 = x0 + std::max(3.0f, note_len(n) * tick_px) + 1.0f;
         if (x1 < x_l || x0 > x_r) continue;
         const float y0 = row0_y + (127 - n.note) * ROLL_ROW_H;
-        const ImU32 fill = ImColor::HSV(hue, 0.55f, 0.45f + 0.5f * n.velocity / 127.0f);
+        if (y0 + ROLL_ROW_H < view_min.y || y0 > view_max.y) continue;
+        const ImU32 fill = n.selected ? ImColor::HSV(hue, 0.30f, 1.0f)
+                                      : ImColor::HSV(hue, 0.55f, 0.45f + 0.5f * n.velocity / 127.0f);
         dl->AddRectFilled(ImVec2(x0, y0 + 1), ImVec2(x1, y0 + ROLL_ROW_H - 1), fill, 2.0f);
         dl->AddRect(ImVec2(x0, y0 + 1), ImVec2(x1, y0 + ROLL_ROW_H - 1),
-                    i == drag_note ? IM_COL32(255, 255, 255, 255) : IM_COL32(0, 0, 0, 160), 2.0f);
+                    n.selected ? IM_COL32(255, 255, 255, 255) : IM_COL32(0, 0, 0, 160), 2.0f);
     }
 
-    // ---- draw: playhead (and keep it in view) ----
+    // ---- draw: the selection box ----
+    if (marquee) {
+        const float xa = x_tick0 + marq_t0 * tick_px, ya = row0_y + (128.0f - marq_p0) * ROLL_ROW_H;
+        dl->AddRectFilled(ImVec2(xa, ya), mp, IM_COL32(120, 200, 255, 40));
+        dl->AddRect(ImVec2(xa, ya), mp, IM_COL32(120, 200, 255, 220));
+    }
+
+    // ---- draw: start position (blue) and playhead (red, and keep it in view) ----
+    if (s.play_from > 0) {
+        const float x = x_tick0 + s.play_from * tick_px;
+        dl->AddLine(ImVec2(x, row0_y), ImVec2(x, row0_y + 128 * ROLL_ROW_H), IM_COL32(90, 170, 255, 200), 1.0f);
+    }
     if (running) {
         const float x = x_tick0 + cur_tick * tick_px;
         dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_max.y), IM_COL32(230, 70, 60, 255), 2.0f);
@@ -504,6 +666,10 @@ static void draw_piano_roll(Synth& s) {
         char b[16];  std::snprintf(b, sizeof b, "%.4g", tp.bpm);
         dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_min.y + ROLL_RULER_H), IM_COL32(255, 160, 60, 255), 2.0f);
         dl->AddText(ImVec2(x + (tp.tick % bar_ticks == 0 ? 30.0f : 6.0f), view_min.y + 2.0f), IM_COL32(255, 170, 70, 255), b);
+    }
+    {                                                                     // start position marker
+        const float x = x_tick0 + s.play_from * tick_px, y = view_min.y + ROLL_RULER_H;
+        dl->AddTriangleFilled(ImVec2(x - 5.0f, y - 10.0f), ImVec2(x + 5.0f, y - 10.0f), ImVec2(x, y - 1.0f), IM_COL32(90, 170, 255, 255));
     }
     dl->PopClipRect();
 

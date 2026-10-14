@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <vector>
 #include <cstdint>
+#include <deque>
 #include "audio.h"
 
 namespace fs = std::filesystem;
@@ -17,7 +18,9 @@ struct NoteEvent {
     int64_t length;       // ticks; -1 while the key is still down
     int     note;
     int     velocity;
+    bool    selected = false;     // piano roll selection (not saved in the project)
 };
+
 struct Track {
     std::vector<NoteEvent> notes;
 };
@@ -56,6 +59,28 @@ struct Synth {
 
     struct Held { int note; int channel; int rec_index = -1; };   // rec_index: this key's open recorded note
     std::unordered_map<int, Held> held;        // id (scancode / MOUSE_ID) -> note + channel
+
+    // ---- editing: undo / redo, selection, clipboard, start position ----
+    struct Snapshot { int channel; std::vector<NoteEvent> notes; };   // one channel's notes as they were before an edit
+    std::deque<Snapshot> undo_stack, redo_stack;
+    std::vector<NoteEvent> clipboard;          // copied notes; start times are relative to the earliest one
+    int64_t play_from = 0;                     // ticks: where Play / Rec start (set by clicking the piano roll ruler)
+    std::vector<NoteEvent> rec_before[16];     // each channel's notes when recording began, for one undo step per channel
+    int aud_note = -1, aud_ch = 0;             // the note being auditioned from the piano roll (-1 = none)
+
+    void trim_history();
+    void push_undo(int c);                     // call BEFORE changing channel c's notes
+    void undo();
+    void redo();
+    void clear_history();
+    void select_all();
+    void select_none();
+    void copy_selection(bool cut);
+    void paste();
+    void delete_selected();
+    void seek(int64_t tick);                   // move the start position (and the playhead, if playing)
+    void audition_on(int note, int vel);       // piano roll: hear a note while you add or move it
+    void audition_off();
 
     std::string status = "Ready";
     std::string preset_name;                   // name of the selected channel's instrument

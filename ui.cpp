@@ -1259,6 +1259,31 @@ void draw_ui(Synth& s, const Stats& st) {
     ImGui::SameLine();
     ImGui::TextDisabled("(lowest key: C%d)", 4 + s.octave_shift);   // base_note 60 is C4
 
+    // ---- keyboard keys on/off indicator (Tab, or click it) ----
+    ImGui::SameLine(0.0f, 16.0f);
+    {
+        const float fh = ImGui::GetFrameHeight();
+        const float w  = fh * 0.8f + ImGui::CalcTextSize("Keys off").x;
+        const ImVec2 p0 = ImGui::GetCursorScreenPos();
+        if (ImGui::InvisibleButton("##keystoggle", ImVec2(w, fh))) {
+            s.keys_enabled = !s.keys_enabled;
+            if (!s.keys_enabled) s.release_keyboard_notes();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Computer-keyboard piano keys (A W S E D F ...).\nTab or click: turn them on / off. The on-screen piano always works.");
+        ImDrawList* idl = ImGui::GetWindowDrawList();
+        const ImVec2 c(p0.x + fh * 0.35f, p0.y + fh * 0.5f);
+        const float  r = fh * 0.2f;
+        if (s.keys_enabled) {
+            idl->AddCircleFilled(c, r * 1.7f, IM_COL32(100, 255, 30, 55));      // soft glow
+            idl->AddCircleFilled(c, r,        IM_COL32(100, 255, 30, 255));     // lime green
+        } else {
+            idl->AddCircleFilled(c, r, IM_COL32(85, 85, 92, 255));              // dull grey
+        }
+        idl->AddText(ImVec2(p0.x + fh * 0.8f, p0.y + (fh - ImGui::GetTextLineHeight()) * 0.5f),
+                     s.keys_enabled ? IM_COL32(210, 255, 190, 255) : IM_COL32(140, 140, 150, 255),
+                     s.keys_enabled ? "Keys on" : "Keys off");
+    }
+
     // ---- Hide Piano ----
     const float tog_w = std::max(ImGui::CalcTextSize("Hide piano").x, ImGui::CalcTextSize("Show piano").x) + pad;
     ImGui::SameLine(0.0f, 0.0f);

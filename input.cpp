@@ -26,7 +26,7 @@ bool handle_key(Synth& s, const SDL_KeyboardEvent& k) {
     // Piano keys: releases must always go through, even if ImGui grabbed the keyboard meanwhile
     auto it = key_to_semitone.find(sc);
     if (it != key_to_semitone.end()) {
-        if (down) { if (!k.repeat) s.note_on(sc, it->second); }
+        if (down) { if (!k.repeat && s.keys_enabled) s.note_on(sc, it->second); }
         else s.note_off(sc);
         return true;
     }
@@ -44,7 +44,16 @@ bool handle_key(Synth& s, const SDL_KeyboardEvent& k) {
         case SDL_SCANCODE_EQUALS:s.change_volume(+0.05f); break;
         case SDL_SCANCODE_M:     s.toggle_mute();         break;
         case SDL_SCANCODE_SPACE: s.panic();               break;
+        case SDL_SCANCODE_TAB:
+            s.keys_enabled = !s.keys_enabled;
+            if (!s.keys_enabled) s.release_keyboard_notes();
+            s.status = s.keys_enabled ? "Keyboard piano keys on" : "Keyboard piano keys off (Tab to turn them on)";
+            break;
         default: break;
     }
     return true;
+}
+
+void Synth::release_keyboard_notes() {
+    for (const auto& kv : key_to_semitone) note_off(kv.first);
 }

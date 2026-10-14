@@ -31,6 +31,7 @@ struct Synth {
     int font_index = -1;
     int preset_count = 0;
     int octave_shift = 0;                      // in octaves
+    bool keys_enabled = true;                  // computer-keyboard piano keys on/off (Tab toggles)
     bool muted = false;
     float volume = 0.8f;                       // 0.0 - 1.0
     bool strike_velocity = true;               // mouse: click height on a key sets the velocity
@@ -121,6 +122,7 @@ struct Synth {
     void all_notes_off();
     void channel_notes_off(int c);
     void panic();
+    void release_keyboard_notes();             // end every note held from the computer keyboard
 
     // ---- global ----
     void change_octave(int delta);

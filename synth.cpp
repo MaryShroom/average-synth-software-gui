@@ -412,11 +412,11 @@ void Synth::redo() {
 }
 
 void Synth::select_all() {
-    for (NoteEvent& n : tracks[channel].notes) n.selected = true;
+    for (NoteEvent& n : tracks[channel].notes) { n.selected = true;  n.pasted = false; }
 }
 
 void Synth::select_none() {
-    for (NoteEvent& n : tracks[channel].notes) n.selected = false;
+    for (NoteEvent& n : tracks[channel].notes) { n.selected = false;  n.pasted = false; }
 }
 
 void Synth::copy_selection(bool cut) {
@@ -425,22 +425,26 @@ void Synth::copy_selection(bool cut) {
     for (const NoteEvent& n : tracks[channel].notes) if (n.selected && n.length > 0) got.push_back(n);
     if (got.empty()) return;
     int64_t first = got[0].start;
-    for (const NoteEvent& n : got) first = std::min(first, n.start);
-    for (NoteEvent& n : got) { n.start -= first; n.selected = false; }
+    int64_t last = 0;
+    for (const NoteEvent& n : got) { first = std::min(first, n.start);  last = std::max(last, n.start + n.length); }
+    for (NoteEvent& n : got) { n.start -= first; n.selected = false; n.pasted = false; }
+    clip_origin = first;                                   // remembered so paste can go back to the original place
+    clip_span   = last - first;
     clipboard = std::move(got);
     status = (cut ? "Cut " : "Copied ") + std::to_string(clipboard.size()) + " notes";
     if (cut) delete_selected();
 }
 
-void Synth::paste() {
+void Synth::paste(int64_t at) {
     if (clipboard.empty() || g_transport_running.load()) return;
     push_undo(channel);
     std::vector<NoteEvent>& v = tracks[channel].notes;
-    for (NoteEvent& n : v) n.selected = false;
+    for (NoteEvent& n : v) { n.selected = false;  n.pasted = false; }   // an earlier paste turns back to normal
     for (const NoteEvent& c : clipboard) {
         NoteEvent e = c;
-        e.start += play_from;                              // at the start position (click the ruler to set it)
+        e.start += std::max<int64_t>(0, at);
         e.selected = true;                                 // so the pasted notes can be dragged straight away
+        e.pasted   = true;                                 // and drawn green, to tell them from the originals
         v.push_back(e);
     }
     std::stable_sort(v.begin(), v.end(), [](const NoteEvent& a, const NoteEvent& b) { return a.start < b.start; });

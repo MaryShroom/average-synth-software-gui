@@ -91,7 +91,7 @@ static void draw_channel_preview(const Synth& s, int c, ImVec2 p0, float w, floa
         const float y0 = top + (hi - n.note) * nh;
         const bool sounding = cur_tick >= 0 && cur_tick >= n.start && (n.length < 0 || cur_tick < n.start + n.length);
         const ImU32 fill = sounding ? ImColor::HSV(hue, 0.25f, 1.0f)
-        : ImColor::HSV(hue, 0.55f, 0.45f + 0.5f * n.velocity / 127.0f);
+        : ImColor::HSV(hue, 0.80f, 0.55f + 0.45f * n.velocity / 127.0f);
         dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y0 + std::max(1.0f, nh - 1.0f)), fill);
     }
 
@@ -167,7 +167,7 @@ static void draw_channel_list(Synth& s) {
 
         // Column 1: "Channel N" with the two level bars at the right end of the same cell
         ImGui::TableNextColumn();
-        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImColor::HSV(c / 16.0f, 0.5f, 0.45f));
+        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImColor::HSV(c / 16.0f, 0.75f, 0.62f));
         char num[24]; std::snprintf(num, sizeof num, "Channel %d", c + 1);
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));       // the blue bar marks the selection
         ImGui::PushStyleColor(ImGuiCol_HeaderActive,  ImVec4(0, 0, 0, 0));
@@ -320,6 +320,7 @@ static void draw_piano_roll(Synth& s) {
     static bool    seek_drag   = false;       // the mouse went down on the ruler
     static bool    ghost       = true;        // faint notes of the other channels
     static int     pending     = 0;           // 1 = undo, 2 = redo (from the buttons, done at the start of the next frame)
+    static int64_t view_l = 0, view_r = 0;    // the ticks in view (from the previous frame): where Ctrl+V pastes
 
     const ImGuiIO& io = ImGui::GetIO();
     const bool running  = g_transport_running.load();
@@ -333,7 +334,11 @@ static void draw_piano_roll(Synth& s) {
             if (ImGui::IsKeyPressed(ImGuiKey_Y)) cmd = 2;
             if (ImGui::IsKeyPressed(ImGuiKey_C, false)) s.copy_selection(false);
             if (ImGui::IsKeyPressed(ImGuiKey_X, false)) s.copy_selection(true);
-            if (ImGui::IsKeyPressed(ImGuiKey_V, false)) s.paste();
+            if (ImGui::IsKeyPressed(ImGuiKey_V, false)) {
+                // Where the copied notes came from, if any of that is in view; otherwise the first beat in view
+                const bool origin_in_view = s.clip_origin + s.clip_span >= view_l && s.clip_origin <= view_r;
+                s.paste(origin_in_view ? s.clip_origin : (view_l + PPQ - 1) / PPQ * PPQ);
+            }
             if (ImGui::IsKeyPressed(ImGuiKey_A, false)) s.select_all();
             if (ImGui::IsKeyPressed(ImGuiKey_D, false)) s.select_none();
         }
@@ -389,9 +394,9 @@ static void draw_piano_roll(Synth& s) {
                           "Shift+drag on empty space: select a box (with Ctrl: add to the selection)\n"
                           "Right-click a note: delete it\n"
                           "Ctrl+A select all, Ctrl+D select none, Delete delete selected\n"
-                          "Ctrl+C copy, Ctrl+X cut, Ctrl+V paste at the start position\n"
+                          "Ctrl+C copy, Ctrl+X cut, Ctrl+V paste (where they came from if that is in view, else at the left edge of the view)\n"
                           "Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo\n"
-                          "Click or drag on the ruler: set the start position (Play, Rec and Paste use it; works while playing)\n"
+                          "Click or drag on the ruler: set the start position (Play and Rec begin there; works while playing)\n"
                           "Ctrl+wheel: zoom");
     if (!can_edit) { ImGui::SameLine(); ImGui::TextDisabled("locked while playing"); }
 
@@ -478,6 +483,7 @@ static void draw_piano_roll(Synth& s) {
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             if (hit >= 0 && io.KeyCtrl) {
                 t.notes[hit].selected = !t.notes[hit].selected;           // Ctrl+click: toggle, no drag
+                t.notes[hit].pasted   = false;
             } else if (hit >= 0) {
                 if (!t.notes[hit].selected) { s.select_none(); t.notes[hit].selected = true; }
                 drag_note = hit;  drag_mode = edge ? 2 : 1;  drag_new = false;  drag_pushed = false;
@@ -565,6 +571,7 @@ static void draw_piano_roll(Synth& s) {
     if (grid * tick_px < 6.0f) grid = PPQ;                                // too dense: beats only
     const int64_t t_first = std::max<int64_t>(0, (int64_t)std::floor((x_l - x_tick0) / tick_px));
     const int64_t t_last  = std::min<int64_t>(total_ticks, (int64_t)std::ceil((x_r - x_tick0) / tick_px));
+    view_l = t_first;  view_r = t_last;
     for (int64_t k = t_first / grid * grid; k <= t_last; k += grid) {
         const float x = x_tick0 + k * tick_px;
         const ImU32 col = (k % bar_ticks == 0) ? IM_COL32(120, 120, 135, 255)
@@ -625,11 +632,14 @@ static void draw_piano_roll(Synth& s) {
         if (x1 < x_l || x0 > x_r) continue;
         const float y0 = row0_y + (127 - n.note) * ROLL_ROW_H;
         if (y0 + ROLL_ROW_H < view_min.y || y0 > view_max.y) continue;
-        const ImU32 fill = n.selected ? ImColor::HSV(hue, 0.30f, 1.0f)
-                                      : ImColor::HSV(hue, 0.55f, 0.45f + 0.5f * n.velocity / 127.0f);
+        ImU32 fill = ImColor::HSV(hue, 0.80f, 0.55f + 0.45f * n.velocity / 127.0f);
+        ImU32 line = IM_COL32(0, 0, 0, 160);
+        if (n.selected) {                                                 // selected: nearly white; just pasted: green
+            fill = n.pasted ? ImColor::HSV(0.38f, 0.55f, 1.0f) : ImColor::HSV(hue, 0.4f, 1.0f);
+            line = n.pasted ? IM_COL32(190, 255, 205, 255)     : IM_COL32(255, 255, 255, 255);
+        }
         dl->AddRectFilled(ImVec2(x0, y0 + 1), ImVec2(x1, y0 + ROLL_ROW_H - 1), fill, 2.0f);
-        dl->AddRect(ImVec2(x0, y0 + 1), ImVec2(x1, y0 + ROLL_ROW_H - 1),
-                    n.selected ? IM_COL32(255, 255, 255, 255) : IM_COL32(0, 0, 0, 160), 2.0f);
+        dl->AddRect(ImVec2(x0, y0 + 1), ImVec2(x1, y0 + ROLL_ROW_H - 1), line, 2.0f);
     }
 
     // ---- draw: the selection box ----

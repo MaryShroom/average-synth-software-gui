@@ -321,10 +321,21 @@ static void draw_piano_roll(Synth& s) {
     static bool    ghost       = true;        // faint notes of the other channels
     static int     pending     = 0;           // 1 = undo, 2 = redo (from the buttons, done at the start of the next frame)
     static int64_t view_l = 0, view_r = 0;    // the ticks in view (from the previous frame): where Ctrl+V pastes
+    static int     view_lo = 0, view_hi = 127;   // the pitches in view (same idea)
+    static bool    pencil      = true;        // true: click on empty space adds a note; false: cursor mode (select)
 
     const ImGuiIO& io = ImGui::GetIO();
     const bool running  = g_transport_running.load();
     const bool can_edit = !running;
+
+    auto do_paste = [&]() {                   // where the copied notes came from if that is in view, else into the view
+        const bool origin_in_view = s.clip_origin + s.clip_span >= view_l && s.clip_origin <= view_r;
+        int shift = 0;
+        if (s.clip_hi < view_lo || s.clip_lo > view_hi)
+            shift = (view_lo + view_hi) / 2 - (s.clip_lo + s.clip_hi) / 2;
+        shift = std::clamp(shift, -s.clip_lo, 127 - s.clip_hi);
+        s.paste(origin_in_view ? s.clip_origin : (view_l + PPQ - 1) / PPQ * PPQ, shift);
+    };
 
     // ---- shortcuts (before anything holds a reference to a track: undo can change the selected channel) ----
     if (can_edit && drag_note < 0 && !marquee && !io.WantTextInput) {
@@ -334,11 +345,7 @@ static void draw_piano_roll(Synth& s) {
             if (ImGui::IsKeyPressed(ImGuiKey_Y)) cmd = 2;
             if (ImGui::IsKeyPressed(ImGuiKey_C, false)) s.copy_selection(false);
             if (ImGui::IsKeyPressed(ImGuiKey_X, false)) s.copy_selection(true);
-            if (ImGui::IsKeyPressed(ImGuiKey_V, false)) {
-                // Where the copied notes came from, if any of that is in view; otherwise the first beat in view
-                const bool origin_in_view = s.clip_origin + s.clip_span >= view_l && s.clip_origin <= view_r;
-                s.paste(origin_in_view ? s.clip_origin : (view_l + PPQ - 1) / PPQ * PPQ);
-            }
+            if (ImGui::IsKeyPressed(ImGuiKey_V, false)) do_paste();
             if (ImGui::IsKeyPressed(ImGuiKey_A, false)) s.select_all();
             if (ImGui::IsKeyPressed(ImGuiKey_D, false)) s.select_none();
         }
@@ -353,6 +360,10 @@ static void draw_piano_roll(Synth& s) {
     if (drag_note >= (int)t.notes.size()) drag_note = -1;
 
     // ---- controls ----
+    bool any_sel = false;
+    const bool cursor_mode = (!pencil) != io.KeyShift;    // the mode in effect: the chosen one, swapped while Shift is held
+    for (const NoteEvent& n : t.notes) if (n.selected) { any_sel = true; break; }
+
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Snap:");
     ImGui::SameLine();
@@ -374,27 +385,85 @@ static void draw_piano_roll(Synth& s) {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("Move every note's start and length to the nearest snap step.");
     ImGui::SameLine();
+    ImGui::Checkbox("Ghost notes", &ghost);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show the other channels' notes faintly, in their channel colour.\nThey can't be edited from here.");
+
+    // second row: edit buttons and the mode
+    auto tip = [](const char* text) {
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", text);
+    };
     ImGui::BeginDisabled(!can_edit || s.undo_stack.empty());
     if (ImGui::Button("Undo")) pending = 1;
     ImGui::EndDisabled();
+    tip("Ctrl+Z");
     ImGui::SameLine();
     ImGui::BeginDisabled(!can_edit || s.redo_stack.empty());
     if (ImGui::Button("Redo")) pending = 2;
     ImGui::EndDisabled();
+    tip("Ctrl+Y or Ctrl+Shift+Z");
+
     ImGui::SameLine();
-    ImGui::Checkbox("Ghost notes", &ghost);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show the other channels' notes faintly, in their channel colour.\nThey can't be edited from here.");
+    ImGui::TextDisabled("|");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!can_edit || !any_sel);
+    if (ImGui::Button("Cut")) s.copy_selection(true);
+    ImGui::EndDisabled();
+    tip("Copy the selected notes and remove them (Ctrl+X).");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!can_edit || !any_sel);
+    if (ImGui::Button("Copy")) s.copy_selection(false);
+    ImGui::EndDisabled();
+    tip("Copy the selected notes (Ctrl+C).");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!can_edit || s.clipboard.empty());
+    if (ImGui::Button("Paste")) do_paste();
+    ImGui::EndDisabled();
+    tip("Paste where they came from, or into the current view if that is scrolled out of sight (Ctrl+V).");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!can_edit || !any_sel);
+    if (ImGui::Button("Delete")) s.delete_selected();
+    ImGui::EndDisabled();
+    tip("Delete the selected notes (Delete or Backspace).");
+
+    ImGui::SameLine();
+    ImGui::TextDisabled("|");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!can_edit || t.notes.empty());
+    if (ImGui::Button("All")) s.select_all();
+    ImGui::EndDisabled();
+    tip("Select every note in this channel (Ctrl+A).");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!can_edit || !any_sel);
+    if (ImGui::Button("Deselect")) s.select_none();
+    ImGui::EndDisabled();
+    tip("Clear the selection (Ctrl+D).");
+
+    ImGui::SameLine();
+    ImGui::TextDisabled("|");
+    auto mode_button = [&](const char* label, bool active, const char* text) {
+        if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        const bool clicked = ImGui::Button(label);
+        if (active) ImGui::PopStyleColor();
+        tip(text);
+        return clicked;
+    };
+    ImGui::SameLine();
+    if (mode_button("Pencil", !cursor_mode, "Pencil mode: click on empty space to write a note (drag right to lengthen).\nHold Shift to use the other mode.")) pencil = true;
+    ImGui::SameLine();
+    if (mode_button("Cursor", cursor_mode, "Cursor mode: click on empty space to deselect, drag to select a box.\nNotes can still be moved, resized and right-click deleted.\nHold Shift to use the other mode.")) pencil = false;
+
     ImGui::SameLine();
     ImGui::TextDisabled("(?)");
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Click empty space: add a note (drag right to lengthen)\n"
+        ImGui::SetTooltip("Pencil mode: click empty space to add a note (drag right to lengthen)\n"
+                          "Cursor mode: click empty space to deselect, drag to select a box (Ctrl: add to the selection)\n"
                           "Drag a note: move it (all selected notes move together)\n"
                           "Drag its right edge: resize\n"
                           "Click a note: select it. Ctrl+click: add to / remove from the selection\n"
-                          "Shift+drag on empty space: select a box (with Ctrl: add to the selection)\n"
+                          "Hold Shift: use the other mode while it is held (Pencil <-> Cursor)\n"
                           "Right-click a note: delete it\n"
                           "Ctrl+A select all, Ctrl+D select none, Delete delete selected\n"
-                          "Ctrl+C copy, Ctrl+X cut, Ctrl+V paste (where they came from if that is in view, else at the left edge of the view)\n"
+                          "Ctrl+C copy, Ctrl+X cut, Ctrl+V paste\n"
                           "Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo\n"
                           "Click or drag on the ruler: set the start position (Play and Rec begin there; works while playing)\n"
                           "Ctrl+wheel: zoom");
@@ -493,7 +562,7 @@ static void draw_piano_roll(Synth& s) {
                     if (t.notes[i].selected) { drag_idx.push_back(i); drag_orig.push_back(t.notes[i]); }
                 drag_anchor = t.notes[hit];
                 s.audition_on(drag_anchor.note, drag_anchor.velocity);  aud_pitch = drag_anchor.note;
-            } else if (io.KeyShift) {
+            } else if (cursor_mode) {
                 marquee = true;  marq_add = io.KeyCtrl;
                 marq_t0 = mx / tick_px;  marq_p0 = m_pitch;
             } else {
@@ -572,6 +641,8 @@ static void draw_piano_roll(Synth& s) {
     const int64_t t_first = std::max<int64_t>(0, (int64_t)std::floor((x_l - x_tick0) / tick_px));
     const int64_t t_last  = std::min<int64_t>(total_ticks, (int64_t)std::ceil((x_r - x_tick0) / tick_px));
     view_l = t_first;  view_r = t_last;
+    view_hi = std::clamp(127 - (int)std::floor((view_min.y + ROLL_RULER_H - row0_y) / ROLL_ROW_H), 0, 127);
+    view_lo = std::clamp(127 - (int)std::floor((view_max.y - ImGui::GetStyle().ScrollbarSize - row0_y) / ROLL_ROW_H), 0, 127);
     for (int64_t k = t_first / grid * grid; k <= t_last; k += grid) {
         const float x = x_tick0 + k * tick_px;
         const ImU32 col = (k % bar_ticks == 0) ? IM_COL32(120, 120, 135, 255)

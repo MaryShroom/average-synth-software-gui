@@ -430,12 +430,14 @@ void Synth::copy_selection(bool cut) {
     for (NoteEvent& n : got) { n.start -= first; n.selected = false; n.pasted = false; }
     clip_origin = first;                                   // remembered so paste can go back to the original place
     clip_span   = last - first;
+    clip_lo = 127;  clip_hi = 0;
+    for (const NoteEvent& n : got) { clip_lo = std::min(clip_lo, n.note);  clip_hi = std::max(clip_hi, n.note); }
     clipboard = std::move(got);
     status = (cut ? "Cut " : "Copied ") + std::to_string(clipboard.size()) + " notes";
     if (cut) delete_selected();
 }
 
-void Synth::paste(int64_t at) {
+void Synth::paste(int64_t at, int shift) {
     if (clipboard.empty() || g_transport_running.load()) return;
     push_undo(channel);
     std::vector<NoteEvent>& v = tracks[channel].notes;
@@ -443,6 +445,7 @@ void Synth::paste(int64_t at) {
     for (const NoteEvent& c : clipboard) {
         NoteEvent e = c;
         e.start += std::max<int64_t>(0, at);
+        e.note   = std::clamp(e.note + shift, 0, 127);     // moved into view if the original rows are scrolled out of sight
         e.selected = true;                                 // so the pasted notes can be dragged straight away
         e.pasted   = true;                                 // and drawn green, to tell them from the originals
         v.push_back(e);

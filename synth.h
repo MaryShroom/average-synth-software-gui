@@ -66,6 +66,7 @@ struct Synth {
     std::deque<Snapshot> undo_stack, redo_stack;
     std::vector<NoteEvent> clipboard;          // copied notes; start times are relative to the earliest one
     int64_t clip_origin = 0, clip_span = 0;    // where the copied notes were (earliest start) and how long they stretch
+    int     clip_lo = 0, clip_hi = 0;          // lowest and highest copied pitch
     int64_t play_from = 0;                     // ticks: where Play / Rec start (set by clicking the piano roll ruler)
     std::vector<NoteEvent> rec_before[16];     // each channel's notes when recording began, for one undo step per channel
     int aud_note = -1, aud_ch = 0;             // the note being auditioned from the piano roll (-1 = none)
@@ -78,7 +79,7 @@ struct Synth {
     void select_all();
     void select_none();
     void copy_selection(bool cut);
-    void paste(int64_t at);                    // at = tick of the earliest pasted note
+    void paste(int64_t at, int shift = 0);     // at = tick of the earliest pasted note, shift = semitones to move them
     void delete_selected();
     void seek(int64_t tick);                   // move the start position (and the playhead, if playing)
     void audition_on(int note, int vel);       // piano roll: hear a note while you add or move it

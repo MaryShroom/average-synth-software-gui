@@ -13,6 +13,8 @@
 #include <sstream>
 #include <chrono>
 #include <functional>
+#include <cstring>
+#include <future>
 
 fs::path project_dir() {
     const char* home = std::getenv("HOME");
@@ -23,34 +25,70 @@ fs::path project_dir() {
 }
 
 // ---------------------------------------------------------------- project file
-// The text of a project file. Used for saving, for the autosave, and (hashed) to tell whether anything changed.
-static void write_project(const Synth& s, std::ostream& f, size_t& total) {
+// A copy of everything a project file holds. The autosave is written from a copy by a background thread, so the GUI
+// can keep editing while it runs (the live data must never be read from two threads at once).
+struct ProjectData {
+    std::vector<TempoPoint> tempo;
+    std::string font;                                  // file name of the soundfont, "-" = none
+    struct Ch { int preset; float volume, pan; int velocity; int mono; } ch[Synth::NUM_CHANNELS];
+    std::vector<NoteEvent> notes[Synth::NUM_CHANNELS]; // only notes that are long enough to be saved
+    std::string origin;                                // autosave only: the project file this work belongs to
+};
+
+static ProjectData take_snapshot(const Synth& s) {
+    ProjectData d;
+    d.tempo = g_tempo;
+    d.font  = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("-");
+    for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+        d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0 };
+        for (const NoteEvent& n : s.tracks[c].notes) if (n.length > 0) d.notes[c].push_back(n);
+    }
+    return d;
+}
+
+// The text of a project file. Used for saving and for the autosave.
+static void write_project(const ProjectData& d, std::ostream& f, size_t& total, bool with_origin = false) {
     f << std::setprecision(9);
     f << "ASSPROJ 1\n";
-    f << "bpm " << g_tempo[0].bpm << "\n";
-    for (size_t i = 1; i < g_tempo.size(); ++i)
-        f << "tempo " << g_tempo[i].tick << ' ' << g_tempo[i].bpm << "\n";
-    f << "font " << (s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("-")) << "\n";
+    if (with_origin) f << "origin " << d.origin << "\n";          // load_project skips lines it does not know
+    f << "bpm " << d.tempo[0].bpm << "\n";                         // starting tempo
+    for (size_t i = 1; i < d.tempo.size(); ++i)                    // tempo changes inside the song
+        f << "tempo " << d.tempo[i].tick << ' ' << d.tempo[i].bpm << "\n";
+    f << "font " << d.font << "\n";
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
-        f << "ch " << c << ' ' << s.ch[c].preset << ' ' << s.ch[c].volume << ' ' << s.ch[c].pan << ' '
-        << s.ch[c].velocity << ' ' << (g_ch_mono[c].load() ? 1 : 0) << "\n";
+        f << "ch " << c << ' ' << d.ch[c].preset << ' ' << d.ch[c].volume << ' ' << d.ch[c].pan << ' '
+        << d.ch[c].velocity << ' ' << d.ch[c].mono << "\n";
     total = 0;
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
-        size_t count = 0;
-        for (const NoteEvent& n : s.tracks[c].notes) if (n.length > 0) ++count;
-        f << "track " << c << ' ' << count << "\n";
-        for (const NoteEvent& n : s.tracks[c].notes)
-            if (n.length > 0) f << n.start << ' ' << n.length << ' ' << n.note << ' ' << n.velocity << "\n";
-        total += count;
+        f << "track " << c << ' ' << d.notes[c].size() << "\n";
+        for (const NoteEvent& n : d.notes[c]) f << n.start << ' ' << n.length << ' ' << n.note << ' ' << n.velocity << "\n";
+        total += d.notes[c].size();
     }
     f << "end\n";
 }
 
+// Has anything a project file holds changed? A hash straight from the live data, no copy and no text: well under a
+// millisecond for 100 000 notes, so the GUI thread can do it twice a second. Keep it in step with write_project().
 uint64_t project_fingerprint(const Synth& s) {
-    std::ostringstream o;
-    size_t total = 0;
-    write_project(s, o, total);
-    return std::hash<std::string>{}(o.str());
+    uint64_t h = 0x9E3779B97F4A7C15ull;
+    auto mix = [&h](uint64_t v) { h = (h ^ v) * 0xFF51AFD7ED558CCDull;  h ^= h >> 32; };
+    auto bits = [](float v) { uint32_t u;  std::memcpy(&u, &v, 4);  return (uint64_t)u; };
+    auto bitsd = [](double v) { uint64_t u;  std::memcpy(&u, &v, 8);  return u; };
+    for (const TempoPoint& tp : g_tempo) { mix((uint64_t)tp.tick);  mix(bitsd(tp.bpm)); }
+    if (s.font_index >= 0) for (char ch : s.fonts[s.font_index].filename().string()) mix((unsigned char)ch);
+    else mix(0xFFFF);
+    for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+        mix((uint64_t)s.ch[c].preset);  mix(bits(s.ch[c].volume));  mix(bits(s.ch[c].pan));
+        mix((uint64_t)s.ch[c].velocity);  mix(g_ch_mono[c].load() ? 1 : 0);
+        uint64_t count = 0;
+        for (const NoteEvent& n : s.tracks[c].notes) {
+            if (n.length <= 0) continue;
+            ++count;
+            mix((uint64_t)n.start);  mix((uint64_t)n.length);  mix(((uint64_t)n.note << 32) | (uint32_t)n.velocity);
+        }
+        mix(0x100000000ull + count);
+    }
+    return h;
 }
 
 void project_mark_clean(Synth& s) { s.saved_fp = project_fingerprint(s);  s.dirty = false; }
@@ -66,7 +104,7 @@ bool save_project(Synth& s, const fs::path& path_in, std::string& msg) {
         std::ofstream f(tmp);
         if (!f) { msg = "Can't write to " + tmp.string(); return false; }
         size_t total = 0;
-        write_project(s, f, total);
+        write_project(take_snapshot(s), f, total);
         f.flush();
         if (!f) { msg = "Write failed (disk full?)"; return false; }
         msg = "Saved " + path.filename().string() + " (" + std::to_string(total) + " notes)";
@@ -182,80 +220,126 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
 }
 
 // ---------------------------------------------------------------- unsaved changes and autosave
-static constexpr int AUTOSAVE_SECS = 30;
-static fs::path g_autosave_file;         // the autosave this session wrote (empty: none yet)
-static uint64_t g_autosave_fp = 0;       // the project state that file holds
+// One hidden file in the project folder, ~/AverageSynthSoftware/.unsaved.autosave, holds the work of the running
+// session. It is written when something changed, at most every AUTOSAVE_SECS, never while playing or recording, and by
+// a background thread. Saving, opening, "New" and a normal exit delete it. If the program dies it stays, and the next
+// start offers to recover it. (The first lines of the file say which project it belongs to.)
 
-static fs::path autosave_target(const Synth& s) {
-    const fs::path dir = s.project_path.empty() ? project_dir() : s.project_path.parent_path();
-    const std::string stem = s.project_path.empty() ? "untitled" : s.project_path.stem().string();
-    return dir / ("." + stem + ".asproj.autosave");
+static constexpr int AUTOSAVE_SECS = 30;
+static bool     g_autosave_wrote = false;   // this session wrote the autosave file (so it may delete it)
+static uint64_t g_autosave_fp = 0;          // the project state that file holds
+static uint64_t g_job_fp = 0;               // ... the state the running write will hold
+static std::future<bool> g_job;             // the background write, valid while one is running or not yet collected
+
+static fs::path autosave_file() { return project_dir() / ".unsaved.autosave"; }
+
+static bool write_autosave(ProjectData d, fs::path target) {     // runs on the worker thread: touches no live data
+    fs::path tmp = target;  tmp += ".part";                      // write aside, then rename, like Save
+    {
+        std::ofstream f(tmp);
+        if (!f) return false;
+        size_t total = 0;
+        write_project(d, f, total, true);
+        f.flush();
+        if (!f) { std::error_code ec; fs::remove(tmp, ec);  return false; }
+    }
+    std::error_code ec;
+    fs::rename(tmp, target, ec);
+    if (ec) { fs::remove(tmp, ec);  return false; }
+    return true;
+}
+
+// Picks up the result of a finished background write (wait = block until it is finished).
+static void autosave_collect(bool wait) {
+    if (!g_job.valid()) return;
+    if (!wait && g_job.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    if (g_job.get()) { g_autosave_wrote = true;  g_autosave_fp = g_job_fp; }
 }
 
 void project_autosave_discard() {
-    if (!g_autosave_file.empty()) { std::error_code ec; fs::remove(g_autosave_file, ec); }
-    g_autosave_file.clear();
+    autosave_collect(true);                                      // never delete while a write is in flight
+    if (g_autosave_wrote) { std::error_code ec; fs::remove(autosave_file(), ec); }
+    g_autosave_wrote = false;
     g_autosave_fp = 0;
 }
 
 void project_tick(Synth& s, bool force) {
     using clk = std::chrono::steady_clock;
     static clk::time_point last_check{}, last_write = clk::now();
+    autosave_collect(false);
     const clk::time_point now = clk::now();
     if (!force && now - last_check < std::chrono::milliseconds(500)) return;
     last_check = now;
 
     const uint64_t fp = project_fingerprint(s);
     s.dirty = fp != s.saved_fp;
-    if (!s.dirty) { project_autosave_discard();  return; }           // saved, or undone back to the saved state
+    if (!s.dirty) { project_autosave_discard();  return; }       // saved, or undone back to the saved state
     if (force || g_transport_running.load()) return;
-    if (fp == g_autosave_fp) return;                                 // the autosave is already up to date
+    if (fp == g_autosave_fp || g_job.valid()) return;            // already up to date, or a write is still running
     if (now - last_write < std::chrono::seconds(AUTOSAVE_SECS)) return;
     last_write = now;
 
-    const fs::path target = autosave_target(s);
-    fs::path tmp = target;  tmp += ".part";                          // write aside, then rename, like Save
-    {
-        std::ofstream f(tmp);
-        if (!f) return;
-        size_t total = 0;
-        write_project(s, f, total);
-        f.flush();
-        if (!f) { std::error_code ec; fs::remove(tmp, ec);  return; }
-    }
-    std::error_code ec;
-    fs::rename(tmp, target, ec);
-    if (ec) { fs::remove(tmp, ec);  return; }
-    if (!g_autosave_file.empty() && g_autosave_file != target) fs::remove(g_autosave_file, ec);   // the project moved
-    g_autosave_file = target;
-    g_autosave_fp = fp;
+    ProjectData d = take_snapshot(s);                            // copied here, on the GUI thread; written over there
+    d.origin = s.project_path.string();
+    g_job_fp = fp;
+    g_job = std::async(std::launch::async, write_autosave, std::move(d), autosave_file());
 }
 
 fs::path project_find_autosave() {
-    fs::path best;
-    fs::file_time_type best_time{};
     std::error_code ec;
-    for (const fs::directory_entry& e : fs::directory_iterator(project_dir(), ec)) {
-        const std::string name = e.path().filename().string();
-        static const std::string suffix = ".asproj.autosave";
-        if (name.size() <= suffix.size() + 1 || name[0] != '.' || name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0) continue;
-        const fs::file_time_type t = e.last_write_time(ec);
-        if (best.empty() || t > best_time) { best = e.path();  best_time = t; }
-    }
-    return best;
+    const fs::path f = autosave_file();
+    return fs::exists(f, ec) ? f : fs::path();
 }
 
 bool project_recover(Synth& s, const fs::path& file, std::string& msg) {
+    std::string origin;                                          // the "origin <path>" line near the top
+    {
+        std::ifstream f(file);
+        std::string line;
+        for (int i = 0; i < 3 && std::getline(f, line); ++i)
+            if (line.rfind("origin ", 0) == 0) origin = line.substr(7);
+    }
+    autosave_collect(true);
+    g_autosave_wrote = false;                                    // load_project() deletes "our" autosave: not the one being recovered
     if (!load_project(s, file, msg)) return false;
-    // ".many.asproj.autosave" belongs to "many.asproj"; the recovered work counts as unsaved changes to it
-    std::string name = file.filename().string();                     // strip the leading dot and the ".autosave"
-    name = name.substr(1, name.size() - 1 - 9);
-    const fs::path original = file.parent_path() / name;
-    s.project_path = name == "untitled.asproj" && !fs::exists(original) ? fs::path() : original;
-    s.saved_fp = 0;  s.dirty = true;
-    g_autosave_file = file;                                          // removed once the project is saved or clean again
+    s.project_path = origin;                                     // empty: it was never saved
+    s.saved_fp = 0;  s.dirty = true;                             // the recovered work counts as unsaved changes
+    g_autosave_wrote = true;                                     // the file is ours now: removed when saved or clean again
     g_autosave_fp = project_fingerprint(s);
-    msg = "Recovered unsaved work" + (s.project_path.empty() ? std::string() : " of " + name) + " - save it to keep it";
+    msg = "Recovered unsaved work" + (origin.empty() ? std::string() : " of " + s.project_path.filename().string()) +
+          " - save it to keep it";
+    return true;
+}
+
+// Empties the song: no notes, 120 bpm, every channel back to the default instrument, volume, pan and velocity.
+// The soundfont, the selected channel and the view stay as they are.
+bool new_project(Synth& s, std::string& msg) {
+    if (g_transport_running.load()) { msg = "Stop playing or recording first"; return false; }
+    s.all_notes_off();
+    int def = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        def = tsf_get_presetindex(g_sf[0], 0, 0);                // GM piano, if the font has one
+        if (def < 0) def = 0;
+        tempo_reset(120.0);
+    }
+    for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+        s.ch[c] = Synth::ChannelCfg{};
+        s.ch[c].preset = def;
+        g_ch_mono[c] = false;
+        s.tracks[c].notes.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        s.apply_channels_locked();
+    }
+    s.refresh_preset_name();
+    s.clear_history();
+    s.play_from = 0;
+    s.project_path.clear();
+    project_mark_clean(s);
+    project_autosave_discard();
+    msg = "New project";
     return true;
 }
 

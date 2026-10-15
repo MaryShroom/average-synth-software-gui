@@ -881,6 +881,8 @@ static ImGui::FileBrowser fb_midi(ImGuiFileBrowserFlags_EnterNewFilename | ImGui
 ImGuiFileBrowserFlags_CloseOnEsc);
 
 static fs::path pending_path;             // a save target that already exists, waiting for "Replace?"
+static bool     pending_new  = false;     // ... or "New" is what waits for it
+static bool     want_new     = false;     // the New button was pressed (handled in draw_file_dialogs, at the top level)
 static bool     pending_is_midi = false;
 static fs::path pending_open;             // a project to open, waiting for "Discard changes?"
 static bool     quit_after_save = false;  // quit dialog > Save on a never-saved project: quit once the Save As finished
@@ -904,6 +906,12 @@ static void do_save(Synth& s, const fs::path& p, bool midi) {
         s.project_path = p;
         if (quit_after_save) { quit_after_save = false;  quit_save_seen = false;  s.quit_now = true; }
     }
+    s.status = m;
+}
+
+static void do_new(Synth& s) {
+    std::string m;
+    new_project(s, m);
     s.status = m;
 }
 
@@ -937,8 +945,14 @@ static void draw_file_dialogs(Synth& s) {
         const fs::path p = fb_open.GetSelected();
         fb_open.ClearSelected();
         project_tick(s, true);                                        // are there unsaved changes right now?
-        if (s.dirty) { pending_open = p;  ImGui::OpenPopup("Discard changes?"); }
+        if (s.dirty) { pending_open = p;  pending_new = false;  ImGui::OpenPopup("Discard changes?"); }
         else open_project(s, p);
+    }
+    if (want_new) {
+        want_new = false;
+        project_tick(s, true);
+        if (s.dirty) { pending_new = true;  ImGui::OpenPopup("Discard changes?"); }
+        else do_new(s);
     }
     if (fb_save.HasSelected()) {
         const fs::path p = fb_save.GetSelected();
@@ -987,9 +1001,14 @@ static void draw_file_dialogs(Synth& s) {
     // Open... while the current project has unsaved changes
     if (ImGui::BeginPopupModal("Discard changes?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::Text("The current project has changes that are not saved.");
-        ImGui::Text("Open %s anyway?", pending_open.filename().string().c_str());
+        if (pending_new) ImGui::Text("Start a new project anyway?");
+        else             ImGui::Text("Open %s anyway?", pending_open.filename().string().c_str());
         ImGui::Spacing();
-        if (ImGui::Button("Open anyway", ImVec2(110, 0))) { open_project(s, pending_open);  ImGui::CloseCurrentPopup(); }
+        if (ImGui::Button(pending_new ? "Start new" : "Open anyway", ImVec2(110, 0))) {
+            if (pending_new) do_new(s);
+            else             open_project(s, pending_open);
+            ImGui::CloseCurrentPopup();
+        }
         ImGui::SameLine();
         if (ImGui::Button("Cancel", ImVec2(110, 0))) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
@@ -1040,6 +1059,8 @@ static void draw_project_tab(Synth& s) {
     ImGui::Spacing();
 
     ImGui::BeginDisabled(locked);
+    if (ImGui::Button("New")) want_new = true;
+    ImGui::SameLine();
     if (ImGui::Button("Open..."))
         open_browser(fb_open, "Open project", ".asproj", dir);
     ImGui::SameLine();

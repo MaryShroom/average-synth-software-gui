@@ -16,5 +16,6 @@ void     project_tick(Synth& s, bool force = false);       // every frame: refre
 fs::path project_find_autosave();                          // newest leftover autosave in the project folder (empty: none)
 bool     project_recover(Synth& s, const fs::path& file, std::string& msg);
 void     project_autosave_discard();                       // delete the autosave this session wrote
+bool     new_project(Synth& s, std::string& msg);          // empty song, default instruments, no file
 bool export_midi (Synth& s, const fs::path& path, std::string& msg, bool copy_font = false);   // adds .mid if missing;
                                                                                                // copy_font: put the soundfont file beside it

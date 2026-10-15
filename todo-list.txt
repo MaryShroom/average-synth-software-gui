@@ -1,14 +1,12 @@
 // Major
 
 // Minor
-* There is no unsaved-changes warning
-* No autosave, prefered autosave in temp file
 * Missing soundfont notify when open project without its soundfont
 * When unfocus window during playback, it stopped all notes (this should be work only when recording/live play)
-* Change window name to add poject name
 * Check if soundfont available when opening existing project that uses that soundfont
 * Optimize UI especially in piano roll
 * saved setting as you change them
+* when press tab, master volume becomes text
 * Refactor README.md and synth_gui.cpp header
 
 // Features

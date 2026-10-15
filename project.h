@@ -3,10 +3,18 @@
 
 #include <string>
 #include <vector>
+#include <cstdint>
 #include "synth.h"
 
 fs::path project_dir();                                    // default folder for the dialogs
 bool save_project(Synth& s, const fs::path& path, std::string& msg);   // adds .asproj if missing
 bool load_project(Synth& s, const fs::path& path, std::string& msg);
+// ---- unsaved changes and autosave ----
+uint64_t project_fingerprint(const Synth& s);              // a hash of everything a .asproj file would contain
+void     project_mark_clean(Synth& s);                     // "what is in memory now is the saved state"
+void     project_tick(Synth& s, bool force = false);       // every frame: refreshes s.dirty, writes the autosave; force = check now
+fs::path project_find_autosave();                          // newest leftover autosave in the project folder (empty: none)
+bool     project_recover(Synth& s, const fs::path& file, std::string& msg);
+void     project_autosave_discard();                       // delete the autosave this session wrote
 bool export_midi (Synth& s, const fs::path& path, std::string& msg, bool copy_font = false);   // adds .mid if missing;
                                                                                                // copy_font: put the soundfont file beside it

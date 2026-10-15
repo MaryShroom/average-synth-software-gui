@@ -87,6 +87,13 @@ struct Synth {
     void audition_on(int note, int vel);       // piano roll: hear a note while you add or move it
     void audition_off();
 
+    // ---- project state: unsaved changes and autosave (see project.cpp) ----
+    fs::path project_path;                     // the file "Save" writes to; empty = never saved or opened
+    uint64_t saved_fp = 0;                     // fingerprint of the project as last saved / loaded / started
+    bool     dirty = false;                    // the project differs from saved_fp (refreshed twice a second)
+    bool     ask_quit = false;                 // the window was closed with unsaved changes: the UI asks what to do
+    bool     quit_now = false;                 // the UI says the program may exit
+    fs::path recover_file;                     // an autosave found at startup, waiting for Recover / Discard
     std::string status = "Ready";
     std::string preset_name;                   // name of the selected channel's instrument
     std::vector<std::string> preset_names;     // "000  Name" for every preset of the loaded font

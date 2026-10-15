@@ -880,9 +880,12 @@ ImGuiFileBrowserFlags_CloseOnEsc);
 static ImGui::FileBrowser fb_midi(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir |
 ImGuiFileBrowserFlags_CloseOnEsc);
 
-static fs::path current_project;          // the file "Save" writes to; empty = never saved or opened
 static fs::path pending_path;             // a save target that already exists, waiting for "Replace?"
 static bool     pending_is_midi = false;
+static fs::path pending_open;             // a project to open, waiting for "Discard changes?"
+static bool     quit_after_save = false;  // quit dialog > Save on a never-saved project: quit once the Save As finished
+static bool     quit_save_seen  = false;  // ... and the Save As browser has been seen open
+static bool     recover_shown   = false;  // the "Recover work?" dialog was opened (once per start)
 
 static void open_browser(ImGui::FileBrowser& fb, const char* title, const std::string& ext,
                          const fs::path& dir, const std::string& name = "") {
@@ -897,7 +900,16 @@ static void open_browser(ImGui::FileBrowser& fb, const char* title, const std::s
 static void do_save(Synth& s, const fs::path& p, bool midi) {
     std::string m;
     if (midi) export_midi(s, p, m, g_prefs.copy_font);
-    else if (save_project(s, p, m)) current_project = p;
+    else if (save_project(s, p, m)) {
+        s.project_path = p;
+        if (quit_after_save) { quit_after_save = false;  quit_save_seen = false;  s.quit_now = true; }
+    }
+    s.status = m;
+}
+
+static void open_project(Synth& s, const fs::path& p) {
+    std::string m;
+    if (load_project(s, p, m)) s.project_path = p;
     s.status = m;
 }
 
@@ -924,9 +936,9 @@ static void draw_file_dialogs(Synth& s) {
     if (fb_open.HasSelected()) {
         const fs::path p = fb_open.GetSelected();
         fb_open.ClearSelected();
-        std::string m;
-        if (load_project(s, p, m)) current_project = p;
-        s.status = m;
+        project_tick(s, true);                                        // are there unsaved changes right now?
+        if (s.dirty) { pending_open = p;  ImGui::OpenPopup("Discard changes?"); }
+        else open_project(s, p);
     }
     if (fb_save.HasSelected()) {
         const fs::path p = fb_save.GetSelected();
@@ -937,6 +949,73 @@ static void draw_file_dialogs(Synth& s) {
         const fs::path p = fb_midi.GetSelected();
         fb_midi.ClearSelected();
         request_save(s, p, true);
+    }
+
+    // quit dialog's "Save" on a never-saved project: forget the quit if the Save As was cancelled
+    if (quit_after_save) {
+        if (fb_save.IsOpened()) quit_save_seen = true;
+        else if (quit_save_seen && !ImGui::IsPopupOpen("Replace file?")) { quit_after_save = false;  quit_save_seen = false; }
+    }
+
+    // window closed (or Esc) with unsaved changes
+    if (s.ask_quit) { s.ask_quit = false;  ImGui::OpenPopup("Unsaved changes"); }
+    if (ImGui::BeginPopupModal("Unsaved changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        const bool running = g_transport_running.load();
+        ImGui::Text("%s has changes that are not saved.", s.project_path.empty() ? "This project" : s.project_path.filename().string().c_str());
+        if (running) ImGui::TextDisabled("Stop playing or recording to save.");
+        ImGui::Spacing();
+        ImGui::BeginDisabled(running);
+        if (ImGui::Button("Save", ImVec2(110, 0))) {
+            if (!s.project_path.empty()) {
+                std::string m;
+                if (save_project(s, s.project_path, m)) s.quit_now = true;
+                s.status = m;
+            } else {
+                quit_after_save = true;  quit_save_seen = false;
+                open_browser(fb_save, "Save project", ".asproj", project_dir(), "untitled.asproj");
+            }
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Don't save", ImVec2(110, 0))) { s.quit_now = true;  ImGui::CloseCurrentPopup(); }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(110, 0))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+
+    // Open... while the current project has unsaved changes
+    if (ImGui::BeginPopupModal("Discard changes?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text("The current project has changes that are not saved.");
+        ImGui::Text("Open %s anyway?", pending_open.filename().string().c_str());
+        ImGui::Spacing();
+        if (ImGui::Button("Open anyway", ImVec2(110, 0))) { open_project(s, pending_open);  ImGui::CloseCurrentPopup(); }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(110, 0))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+
+    // an autosave was left behind by a run that did not end normally
+    if (!s.recover_file.empty() && !recover_shown) { recover_shown = true;  ImGui::OpenPopup("Recover work?"); }
+    if (ImGui::BeginPopupModal("Recover work?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text("The last session did not close normally.");
+        ImGui::Text("Recover the unsaved work from %s ?", s.recover_file.filename().string().c_str());
+        ImGui::Spacing();
+        if (ImGui::Button("Recover", ImVec2(110, 0))) {
+            std::string m;
+            project_recover(s, s.recover_file, m);
+            s.status = m;
+            s.recover_file.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Discard", ImVec2(110, 0))) {
+            std::error_code ec;
+            fs::remove(s.recover_file, ec);
+            s.recover_file.clear();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
     }
 
     if (ImGui::BeginPopupModal("Replace file?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
@@ -953,10 +1032,11 @@ static void draw_file_dialogs(Synth& s) {
 static void draw_project_tab(Synth& s) {
     static const fs::path default_dir = project_dir();         // ~/AverageSynthSoftware, created once
     const bool locked = g_transport_running.load();
-    const fs::path dir = current_project.empty() ? default_dir : current_project.parent_path();
-    const std::string stem = current_project.empty() ? "untitled" : current_project.stem().string();
+    const fs::path dir = s.project_path.empty() ? default_dir : s.project_path.parent_path();
+    const std::string stem = s.project_path.empty() ? "untitled" : s.project_path.stem().string();
 
-    ImGui::Text("Project: %s", current_project.empty() ? "(not saved yet)" : current_project.filename().string().c_str());
+    ImGui::Text("Project: %s%s", s.project_path.empty() ? "(not saved yet)" : s.project_path.filename().string().c_str(),
+                s.dirty ? "  *  unsaved changes" : "");
     ImGui::Spacing();
 
     ImGui::BeginDisabled(locked);
@@ -964,7 +1044,7 @@ static void draw_project_tab(Synth& s) {
         open_browser(fb_open, "Open project", ".asproj", dir);
     ImGui::SameLine();
     if (ImGui::Button("Save")) {
-        if (!current_project.empty()) { std::string m; save_project(s, current_project, m); s.status = m; }
+        if (!s.project_path.empty()) { std::string m; save_project(s, s.project_path, m); s.status = m; }
         else open_browser(fb_save, "Save project", ".asproj", dir, stem + ".asproj");
     }
     ImGui::SameLine();
@@ -1085,6 +1165,7 @@ void draw_ui(Synth& s, const Stats& st) {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
 
     s.poll_transport();
+    project_tick(s);                                                       // unsaved-changes flag and autosave (throttled inside)
 
     // Space to keep free at the bottom
     const ImGuiStyle& gs = ImGui::GetStyle();

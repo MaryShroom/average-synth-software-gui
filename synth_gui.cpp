@@ -57,6 +57,7 @@
 #include "synth.h"
 #include "ui.h"
 #include "prefs.h"
+#include "project.h"
 
 int main(int argc, char* argv[]) {
     std::cout << "Initializing Average Synth Software...\n";
@@ -151,7 +152,14 @@ int main(int argc, char* argv[]) {
     constexpr Uint32 ACTIVE_MS    = 300;      // keep drawing at full speed this long after any event
     Uint32 active_until = SDL_GetTicks() + ACTIVE_MS;
 
+    project_mark_clean(synth);                // what is loaded now counts as saved
+    synth.recover_file = project_find_autosave();   // a leftover autosave: the UI offers to recover it
+
     bool running = true;
+    // Closing the window or pressing Esc: ask first when there are unsaved changes
+    auto request_quit = [&]() { project_tick(synth, true);  if (synth.dirty) synth.ask_quit = true; else running = false; };
+    std::string last_title;
+
     constexpr Uint32 FRAME_MS = 16;           // while busy: draw at most ~60 frames per second
     Uint32 last_draw = 0;
     while (running) {
@@ -171,7 +179,7 @@ int main(int argc, char* argv[]) {
 
             switch (e.type) {
                 case SDL_QUIT:
-                    running = false;
+                    request_quit();
                     break;
                 case SDL_KEYDOWN:
                     if (e.type == SDL_KEYDOWN &&
@@ -179,7 +187,7 @@ int main(int argc, char* argv[]) {
                 case SDL_KEYUP:
                     // Let ImGui keep keystrokes when a text field is active (key-ups still pass, see handle_key)
                     if (e.type == SDL_KEYDOWN && io.WantTextInput) break;
-                    if (!handle_key(synth, e.key)) running = false;
+                    if (!handle_key(synth, e.key)) request_quit();
                     break;
                 case SDL_WINDOWEVENT:
                     // Key-up events never arrive after focus is lost, so cut the notes to avoid stuck sound
@@ -190,6 +198,7 @@ int main(int argc, char* argv[]) {
             }
             got = SDL_PollEvent(&e) != 0;
         }
+        if (synth.quit_now) running = false;  // the UI's "Save" / "Don't save"
         if (!running) break;
         if (minimized) continue;              // nothing to see, just keep waiting for events
         if (busy && SDL_GetTicks() - last_draw < FRAME_MS) continue;     // between frames: go back to listening for keys
@@ -201,6 +210,11 @@ int main(int argc, char* argv[]) {
         ImGui::NewFrame();
         draw_ui(synth, stats);
         ImGui::Render();
+        {   // window title: "* name - Average Synth Software" while there are unsaved changes
+            const std::string title = std::string(synth.dirty ? "* " : "") +
+                (synth.project_path.empty() ? std::string("untitled") : synth.project_path.filename().string()) + " - Average Synth Software";
+            if (title != last_title) { SDL_SetWindowTitle(window, title.c_str());  last_title = title; }
+        }
 
         SDL_SetRenderDrawColor(renderer, 20, 20, 24, 255);
         SDL_RenderClear(renderer);
@@ -211,6 +225,7 @@ int main(int argc, char* argv[]) {
 
     // Cleanup
     std::cout << "\nClosing...\n";
+    project_autosave_discard();               // a normal exit leaves no autosave behind
     prefs_save(synth);
     audio_close();                            // stop audio before freeing the soundfont
     ImGui_ImplSDLRenderer2_Shutdown();

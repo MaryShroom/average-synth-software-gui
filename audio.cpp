@@ -3,6 +3,8 @@
 #include <chrono>
 #include <cmath>
 #include <algorithm>
+#include <cstdio>
+#include <cstring>
 
 #define TSF_IMPLEMENTATION
 #include "tsf.h"
@@ -108,6 +110,74 @@ int64_t song_pos_now_locked() {
     return base + std::clamp<int64_t>((int64_t)(since * SAMPLE_RATE), 0, 2 * g_stamp_period);
 }
 
+// ---- sample names: TinySoundFont drops them after loading, so read the sample headers (shdr) from the .sf2 ourselves ----
+static std::vector<std::pair<uint32_t, std::string>> g_sample_names;   // (start offset, name), sorted by start; guarded by g_mutex
+
+static uint32_t rd32(const unsigned char* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
+
+static std::vector<std::pair<uint32_t, std::string>> read_sample_names(const std::string& path) {
+    std::vector<std::pair<uint32_t, std::string>> out;
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return out;
+    unsigned char h[12];
+    if (std::fread(h, 1, 12, f) == 12 && !std::memcmp(h, "RIFF", 4) && !std::memcmp(h + 8, "sfbk", 4)) {
+        unsigned char c[12];
+        while (std::fread(c, 1, 8, f) == 8) {
+            const uint32_t size = rd32(c + 4), padded = size + (size & 1);
+            if (!std::memcmp(c, "LIST", 4) && size >= 4 && std::fread(c + 8, 1, 4, f) == 4 && !std::memcmp(c + 8, "pdta", 4)) {
+                uint32_t left = size - 4;                               // walk the sub-chunks of pdta
+                while (left >= 8 && std::fread(c, 1, 8, f) == 8) {
+                    const uint32_t ssz = rd32(c + 4), spad = ssz + (ssz & 1);
+                    left -= 8;
+                    if (!std::memcmp(c, "shdr", 4)) {
+                        std::vector<unsigned char> buf(ssz);
+                        if (ssz && std::fread(buf.data(), 1, ssz, f) != ssz) break;
+                        for (uint32_t o = 0; o + 46 <= ssz; o += 46) {   // 46 bytes per sample; the last one is the "EOS" terminator
+                            char nm[21];  std::memcpy(nm, &buf[o], 20);  nm[20] = 0;
+                            std::string name(nm);
+                            while (!name.empty() && (name.back() == ' ' || name.back() == '\t')) name.pop_back();
+                            out.emplace_back(rd32(&buf[o + 20]), name);
+                        }
+                        break;
+                    }
+                    if (spad > left || std::fseek(f, (long)spad, SEEK_CUR) != 0) break;
+                    left -= spad;
+                }
+                break;
+            }
+            if (std::fseek(f, (long)(padded - (!std::memcmp(c, "LIST", 4) && size >= 4 ? 4 : 0)), SEEK_CUR) != 0) break;
+        }
+    }
+    std::fclose(f);
+    if (!out.empty() && out.back().second == "EOS") out.pop_back();
+    std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    return out;
+}
+
+void preset_keys(int preset, PresetKeys& out) {
+    std::memset(&out, 0, sizeof out);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    tsf* f = g_sf[0];
+    if (!f || preset < 0 || preset >= f->presetNum) return;
+    const tsf_preset& p = f->presets[preset];
+    for (int i = 0; i < p.regionNum; ++i) {
+        const tsf_region& r = p.regions[i];
+        // the sample whose data starts at (or, with a start offset, just before) this region's offset
+        const std::string* nm = nullptr;
+        auto it = std::upper_bound(g_sample_names.begin(), g_sample_names.end(), (uint32_t)r.offset,
+                                   [](uint32_t v, const auto& e) { return v < e.first; });
+        if (it != g_sample_names.begin()) nm = &(--it)->second;
+        for (int k = r.lokey; k <= r.hikey && k < 128; ++k) {
+            if (out.avail[k]) continue;                                 // first layer that covers the key names it
+            out.avail[k] = true;
+            if (!nm) continue;
+            int n = 0;
+            for (char ch : *nm) if (ch >= 32 && ch < 127 && n < 23) out.name[k][n++] = ch;
+            out.name[k][n] = 0;
+        }
+    }
+}
+
 // Swap soundfont at runtime
 bool switch_soundfont(const std::string& path) {
     tsf* base = tsf_load_filename(path.c_str());
@@ -120,10 +190,12 @@ bool switch_soundfont(const std::string& path) {
     for (int c = 0; c < AUDIO_CHANNELS; ++c)
         tsf_set_output(fresh[c], TSF_STEREO_INTERLEAVED, SAMPLE_RATE, 0.0f);
 
+    std::vector<std::pair<uint32_t, std::string>> names = read_sample_names(path);
     tsf* old[AUDIO_CHANNELS];
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         for (int c = 0; c < AUDIO_CHANNELS; ++c) { old[c] = g_sf[c]; g_sf[c] = fresh[c]; }
+        g_sample_names.swap(names);
     }
     for (int c = 0; c < AUDIO_CHANNELS; ++c) if (old[c]) tsf_close(old[c]);
     return true;

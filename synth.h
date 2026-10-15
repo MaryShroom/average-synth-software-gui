@@ -6,6 +6,7 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <map>
 #include <cstdint>
 #include <deque>
 #include "audio.h"
@@ -89,6 +90,15 @@ struct Synth {
     std::string status = "Ready";
     std::string preset_name;                   // name of the selected channel's instrument
     std::vector<std::string> preset_names;     // "000  Name" for every preset of the loaded font
+    std::vector<int> preset_bank;              // the bank of every preset (128 = drum kit)
+    bool is_drum_preset(int p) const { return p >= 0 && p < (int)preset_bank.size() && preset_bank[p] == 128; }
+    bool is_drum_channel(int c) const { return is_drum_preset(ch[c].preset); }
+
+    // The keys an instrument provides, with a label for each: the soundfont's own sample name if it has one, else the
+    // General MIDI drum name (keys 35..81), else "Note 1", "Note 2" ... in key order. Cached per preset.
+    struct KeyInfo { bool any = false;  int lo = 127, hi = 0, count = 0;  bool avail[128] = {};  std::string label[128]; };
+    const KeyInfo& key_info(int preset);
+    std::map<int, KeyInfo> key_cache;          // key_info() results; cleared when a soundfont is loaded
 
     // ---- recording ----
     void close_note(const Held& h);            // caller must hold g_mutex: gives a recorded note its length

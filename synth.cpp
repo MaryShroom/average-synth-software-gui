@@ -64,6 +64,7 @@ void Synth::on_font_loaded() {
         for (auto& c : ch) c.preset = def;
         apply_channels_locked();
     }
+    key_cache.clear();
     refresh_preset_name();                           // both take the lock themselves
     rebuild_preset_names();
 }
@@ -82,6 +83,7 @@ void Synth::rebuild_preset_names() {
                 if (i >= 0 && i < (int)bank.size() && !seen[i]) { seen[i] = 1;  bank[i] = b;  --left; }
             }
     }
+    preset_bank = bank;
     std::lock_guard<std::mutex> lock(g_mutex);
     preset_names.clear();
     for (int i = 0; i < preset_count; ++i) {
@@ -92,6 +94,37 @@ void Synth::rebuild_preset_names() {
         else                     std::snprintf(buf, sizeof(buf), "%03d  %s", i, n ? n : "?");
         preset_names.push_back(buf);
     }
+}
+
+// General MIDI percussion names for keys 35..81 (short forms, to fit a narrow column)
+static const char* gm_drum_name(int n) {
+    static const char* NAMES[] = {
+        "Kick 2", "Kick", "Side Stick", "Snare", "Clap", "Snare 2", "Floor Tom L", "Hat Closed", "Floor Tom H", "Hat Pedal",
+        "Tom Low", "Hat Open", "Tom Low-Mid", "Tom Hi-Mid", "Crash 1", "Tom High", "Ride 1", "China", "Ride Bell", "Tambourine",
+        "Splash", "Cowbell", "Crash 2", "Vibraslap", "Ride 2", "Bongo Hi", "Bongo Lo", "Conga Mute", "Conga Hi", "Conga Lo",
+        "Timbale Hi", "Timbale Lo", "Agogo Hi", "Agogo Lo", "Cabasa", "Maracas", "Whistle Short", "Whistle Long", "Guiro Short",
+        "Guiro Long", "Claves", "Wood Block Hi", "Wood Block Lo", "Cuica Mute", "Cuica Open", "Triangle Mute", "Triangle Open" };
+    return (n >= 35 && n <= 81) ? NAMES[n - 35] : nullptr;
+}
+
+const Synth::KeyInfo& Synth::key_info(int preset) {
+    auto it = key_cache.find(preset);
+    if (it != key_cache.end()) return it->second;
+    PresetKeys pk;
+    preset_keys(preset, pk);
+    KeyInfo ki;
+    int unnamed = 0;
+    for (int k = 0; k < 128; ++k) {
+        if (!pk.avail[k]) continue;
+        ki.any = true;  ki.avail[k] = true;  ++ki.count;
+        ki.lo = std::min(ki.lo, k);  ki.hi = std::max(ki.hi, k);
+        const bool junk = pk.name[k][0] == 0;                             // no name in the file
+        const char* gm = gm_drum_name(k);
+        if (!junk)      ki.label[k] = pk.name[k];
+        else if (gm)    ki.label[k] = gm;
+        else            ki.label[k] = "Note " + std::to_string(++unnamed);
+    }
+    return key_cache.emplace(preset, std::move(ki)).first->second;
 }
 
 void Synth::refresh_preset_name() {
@@ -246,6 +279,7 @@ void Synth::close_note(const Held& h) {
     if (h.rec_index < 0) return;
     NoteEvent& n = tracks[h.channel].notes[h.rec_index];
     n.length = std::max<int64_t>(1, frames_to_ticks(record_pos_frames()) - n.start);
+    if (is_drum_preset(ch[h.channel].preset)) n.length = std::min<int64_t>(n.length, PPQ / 4);   // a drum hit is one short step, however long the key was held
 }
 
 void Synth::start_recording() {

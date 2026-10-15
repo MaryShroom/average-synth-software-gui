@@ -58,6 +58,11 @@ int64_t song_pos_now_locked();                         // caller holds g_mutex; 
 
 // Load a soundfont and swap it in (also used for the first load). Returns false and keeps the old one on failure.
 bool switch_soundfont(const std::string& path);
+
+// Which keys an instrument can play, and what the soundfont calls the sample on each one.
+// name[k] is empty when the soundfont gives no usable name. Takes g_mutex itself.
+struct PresetKeys { bool avail[128]; char name[128][24]; };
+void preset_keys(int preset, PresetKeys& out);
 void unload_soundfont();                     // call after audio_close()
 
 bool audio_open();                           // open the default output device (stereo, 256-frame periods)

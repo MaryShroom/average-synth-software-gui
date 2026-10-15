@@ -1,10 +1,8 @@
 // Major
 
 // Minor
-* MIDI channel 9/10 should be a drum, I don't know why
 * There is no unsaved-changes warning
 * No autosave, prefered autosave in temp file
-* Master volume isn't stored in project file
 * Missing soundfont notify when open project without its soundfont
 * When unfocus window during playback, it stopped all notes (this should be work only when recording/live play)
 * Change window name to add poject name
@@ -14,6 +12,7 @@
 * Refactor README.md and synth_gui.cpp header
 
 // Features
+* Sequencer, Performance Pads on Num Pads
 * Add overall audio level bars
 * Add playhead setting maybe
 * Transpose
@@ -25,6 +24,5 @@
 * Proper MIDI channel instument allocation
 * Mute per channel - put in Channel column in Channels tab
 * Adjustable Metronome beats
-* Performance Pads on Num Pads
 * Channel rack
 * Perhaps splash screen/loading screen when changing soundfont

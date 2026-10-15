@@ -801,7 +801,7 @@ static void open_browser(ImGui::FileBrowser& fb, const char* title, const std::s
 
 static void do_save(Synth& s, const fs::path& p, bool midi) {
     std::string m;
-    if (midi) export_midi(s, p, m);
+    if (midi) export_midi(s, p, m, g_prefs.copy_font);
     else if (save_project(s, p, m)) current_project = p;
     s.status = m;
 }
@@ -878,6 +878,11 @@ static void draw_project_tab(Synth& s) {
     ImGui::SameLine();
     if (ImGui::Button("Export .mid..."))
         open_browser(fb_midi, "Export MIDI", ".mid", dir, stem + ".mid");
+    ImGui::SameLine();
+    ImGui::Checkbox("with soundfont", &g_prefs.copy_font);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Also copy the soundfont (.sf2) next to the .mid.\n"
+        "A .mid can't contain the sounds, so another player needs this file to sound the same.");
     ImGui::EndDisabled();
 
     ImGui::Spacing();

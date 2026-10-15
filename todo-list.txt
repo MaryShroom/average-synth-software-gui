@@ -1,7 +1,6 @@
 // Major
 
 // Minor
-* MIDI instruments stores only used soundfont. If playback in other MIDI player without proper soundfont, it will fall back to whatever soundfont available
 * MIDI channel 9/10 should be a drum, I don't know why
 * There is no unsaved-changes warning
 * No autosave, prefered autosave in temp file

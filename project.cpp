@@ -177,21 +177,34 @@ static void put_meta(std::vector<uint8_t>& b, uint8_t type, const std::vector<ui
     b.insert(b.end(), data.begin(), data.end());
 }
 
-bool export_midi(Synth& s, const fs::path& path_in, std::string& msg) {
+bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_font) {
     if (g_transport_running.load()) { msg = "Stop playing or recording first"; return false; }
     fs::path path = path_in;
     if (path.extension() != ".mid") path += ".mid";
 
-    // Instrument -> General MIDI program number (only if the preset sits in bank 0; otherwise no program change)
-    int program[Synth::NUM_CHANNELS];
+    // Instrument -> (bank, program) in the loaded soundfont. One scan of the bank/program table finds all 16.
+    // Reading the preset table needs no lock: it only changes when a soundfont is loaded, and that happens on this thread.
+    int bank[Synth::NUM_CHANNELS], program[Synth::NUM_CHANNELS];
+    std::string inst_name[Synth::NUM_CHANNELS];
     {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
-            program[c] = -1;
-            for (int p = 0; p < 128; ++p)
-                if (tsf_get_presetindex(g_sf[0], 0, p) == s.ch[c].preset) { program[c] = p; break; }
-        }
+        int left = Synth::NUM_CHANNELS;
+        for (int c = 0; c < Synth::NUM_CHANNELS; ++c) { bank[c] = program[c] = -1; }
+        for (int b = 0; b <= 128 && left > 0; ++b)
+            for (int p = 0; p < 128 && left > 0; ++p) {
+                const int idx = tsf_get_presetindex(g_sf[0], b, p);
+                if (idx < 0) continue;
+                for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
+                    if (program[c] < 0 && s.ch[c].preset == idx) { bank[c] = b; program[c] = p; --left; }
+            }
+        const int count = tsf_get_presetcount(g_sf[0]);
+        for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
+            if (s.ch[c].preset >= 0 && s.ch[c].preset < count) {
+                const char* nm = tsf_get_presetname(g_sf[0], s.ch[c].preset);
+                if (nm) inst_name[c] = nm;
+            }
     }
+    const std::string font_name = s.font_index >= 0 && s.font_index < (int)s.fonts.size()
+                                ? s.fonts[s.font_index].filename().string() : std::string();
 
     std::vector<std::vector<uint8_t>> tracks;
 
@@ -205,6 +218,10 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg) {
         };
         put_tempo(0, g_tempo[0].bpm);
         put_meta(t, 0x58, { (uint8_t)BEATS_PER_BAR, 2, 24, 8 });
+        if (!font_name.empty()) {                                              // which soundfont the song was made with
+            const std::string txt = "SoundFont: " + font_name;
+            put_meta(t, 0x01, std::vector<uint8_t>(txt.begin(), txt.end()));
+        }
         for (size_t i = 1; i < g_tempo.size(); ++i)                            // tempo changes, delta-timed
             put_tempo(g_tempo[i].tick - g_tempo[i - 1].tick, g_tempo[i].bpm);
         put_meta(t, 0x2F, {});
@@ -229,7 +246,16 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg) {
         std::vector<uint8_t> t;
         const std::string nm = "Channel " + std::to_string(c + 1);
         put_meta(t, 0x03, std::vector<uint8_t>(nm.begin(), nm.end()));
-        if (program[c] >= 0) { put_vlq(t, 0); t.push_back(0xC0 | c); t.push_back((uint8_t)program[c]); }
+        if (!inst_name[c].empty())                                             // instrument name, for editors and humans
+            put_meta(t, 0x04, std::vector<uint8_t>(inst_name[c].begin(), inst_name[c].end()));
+        if (program[c] >= 0) {
+            if (bank[c] > 0) {                                                 // bank select first: bank 0 is plain General MIDI
+                const uint8_t msb = bank[c] == 128 ? 120 : (uint8_t)bank[c];   // soundfont bank 128 = drum kits = GM2 percussion (120)
+                put_vlq(t, 0); t.push_back(0xB0 | c); t.push_back(0);  t.push_back(msb);   // CC 0   bank MSB
+                put_vlq(t, 0); t.push_back(0xB0 | c); t.push_back(32); t.push_back(0);     // CC 32  bank LSB
+            }
+            put_vlq(t, 0); t.push_back(0xC0 | c); t.push_back((uint8_t)program[c]);
+        }
         int64_t last = 0;
         for (const Ev& e : evs) {
             put_vlq(t, (uint32_t)(e.tick - last));
@@ -259,5 +285,21 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg) {
     f.flush();
     if (!f) { msg = "Couldn't write " + path.string(); return false; }
     msg = "Exported " + path.filename().string() + " (" + std::to_string(total) + " notes)";
+
+    if (copy_font && s.font_index >= 0 && s.font_index < (int)s.fonts.size()) {   // the soundfont, next to the .mid
+        const fs::path src = s.fonts[s.font_index];
+        const fs::path dst = path.parent_path() / src.filename();
+        std::error_code ec;
+        const bool same = fs::equivalent(src, dst, ec);                       // the .mid is saved beside the original
+        ec.clear();
+        const bool there = !same && fs::exists(dst, ec) && fs::file_size(dst, ec) == fs::file_size(src, ec);
+        ec.clear();
+        if (same || there)
+            msg += ", " + src.filename().string() + " already there";
+        else {
+            fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
+            msg += ec ? ", but couldn't copy the soundfont" : ", copied " + src.filename().string();
+        }
+    }
     return true;
 }

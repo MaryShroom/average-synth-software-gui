@@ -38,6 +38,7 @@ void prefs_load() {
         else if (key == "metronome")  g_prefs.metronome  = v != 0;
         else if (key == "latency_ms") g_prefs.latency_ms = std::clamp((int)v, -1, 250);
         else if (key == "keys")       g_prefs.keys       = v != 0;
+        else if (key == "mid_font")   g_prefs.copy_font  = v != 0;
         // unknown keys are skipped, so a newer file still loads in an older build
     }
 }
@@ -72,6 +73,7 @@ void prefs_save(const Synth& s) {
         f << "zoom "       << g_prefs.zoom << "\n";
         f << "ghost "      << (g_prefs.ghost ? 1 : 0) << "\n";
         f << "pencil "     << (g_prefs.pencil ? 1 : 0) << "\n";
+        f << "mid_font "   << (g_prefs.copy_font ? 1 : 0) << "\n";
         if (!f) return;
     }
     fs::rename(tmp, path, ec);

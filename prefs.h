@@ -10,6 +10,7 @@ struct Prefs {
     float zoom     = 80.0f;      // piano roll zoom, pixels per beat
     bool  ghost    = true;       // ghost notes of the other channels
     bool  pencil   = true;       // piano roll mode: true = pencil, false = cursor
+    bool  copy_font = true;      // Project tab: copy the soundfont beside an exported .mid
 
     // Collected from / applied to the live objects at startup and exit.
     float volume     = 0.8f;     // master volume slider

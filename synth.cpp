@@ -70,12 +70,26 @@ void Synth::on_font_loaded() {
 
 // Cached so the UI never calls into TSF every frame.
 void Synth::rebuild_preset_names() {
+    // The bank of every preset, from one scan of the bank/program table (the list itself is in plain file order).
+    // Drum kits live in bank 128 and have ordinary names (Standard, Room, Power ...), so they get a tag to be found by.
+    std::vector<int> bank(std::max(preset_count, 0), 0);
+    {
+        std::vector<char> seen(bank.size(), 0);
+        int left = (int)bank.size();
+        for (int b = 0; b <= 128 && left > 0; ++b)
+            for (int p = 0; p < 128 && left > 0; ++p) {
+                const int i = tsf_get_presetindex(g_sf[0], b, p);
+                if (i >= 0 && i < (int)bank.size() && !seen[i]) { seen[i] = 1;  bank[i] = b;  --left; }
+            }
+    }
     std::lock_guard<std::mutex> lock(g_mutex);
     preset_names.clear();
     for (int i = 0; i < preset_count; ++i) {
         const char* n = tsf_get_presetname(g_sf[0], i);
-        char buf[160];
-        std::snprintf(buf, sizeof(buf), "%03d  %s", i, n ? n : "?");
+        char buf[200];
+        if      (bank[i] == 128) std::snprintf(buf, sizeof(buf), "%03d  [Drum kit] %s", i, n ? n : "?");
+        else if (bank[i] > 0)    std::snprintf(buf, sizeof(buf), "%03d  %s  (bank %d)", i, n ? n : "?", bank[i]);
+        else                     std::snprintf(buf, sizeof(buf), "%03d  %s", i, n ? n : "?");
         preset_names.push_back(buf);
     }
 }

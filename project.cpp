@@ -228,39 +228,72 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
         tracks.push_back(std::move(t));
     }
 
-    size_t total = 0;
+    // Which MIDI channel each of our channels is written to. In General MIDI (and so in nearly every other player),
+    // MIDI channel 10 (our channel 10, index 9) is ALWAYS the drums: its notes pick drum-kit pieces, not pitches.
+    // So drum kits (soundfont bank 128) are written there, and any other instrument that sits on channel 10 here
+    // is moved to a spare MIDI channel instead.
+    bool has[Synth::NUM_CHANNELS], drum[Synth::NUM_CHANNELS], taken[16] = {};
+    int  midi_ch[Synth::NUM_CHANNELS];
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+        has[c] = std::any_of(s.tracks[c].notes.begin(), s.tracks[c].notes.end(), [](const NoteEvent& n) { return n.length > 0; });
+        drum[c] = has[c] && bank[c] == 128;
+        midi_ch[c] = c;
+        if (has[c] && !drum[c] && c != 9) taken[c] = true;
+    }
+    taken[9] = true;                                                          // reserved for the drums
+    std::string notes_msg;
+    for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+        if (drum[c]) { midi_ch[c] = 9; continue; }
+        if (!has[c] || c != 9) continue;
+        int m = 0;
+        while (m < 16 && taken[m]) ++m;
+        if (m < 16) { midi_ch[c] = m;  taken[m] = true;  notes_msg += ", channel 10 moved to MIDI channel " + std::to_string(m + 1); }
+        else notes_msg += ", WARNING: all 16 MIDI channels are in use, so channel 10 will play as drums elsewhere";
+    }
+
+    size_t total = 0;
+    for (int m = 0; m < 16; ++m) {
+        std::vector<int> group;                                               // our channels written to MIDI channel m
+        for (int c = 0; c < Synth::NUM_CHANNELS; ++c) if (has[c] && midi_ch[c] == m) group.push_back(c);
+        if (group.empty()) continue;
+
         struct Ev { int64_t tick; bool on; int note, vel; };
         std::vector<Ev> evs;
-        for (const NoteEvent& n : s.tracks[c].notes) {
-            if (n.length < 1) continue;
-            evs.push_back({ n.start, true, n.note, n.velocity });
-            evs.push_back({ n.start + n.length, false, n.note, 0 });
-        }
-        if (evs.empty()) continue;
-        total += evs.size() / 2;
+        for (int c : group)
+            for (const NoteEvent& n : s.tracks[c].notes) {
+                if (n.length < 1) continue;
+                evs.push_back({ n.start, true, n.note, n.velocity });
+                evs.push_back({ n.start + n.length, false, n.note, 0 });
+            }
+            total += evs.size() / 2;
         std::stable_sort(evs.begin(), evs.end(), [](const Ev& a, const Ev& b) {
             return a.tick != b.tick ? a.tick < b.tick : a.on < b.on;                // note-offs first at the same tick
         });
 
+        const int c0 = group[0];                                              // the first one decides the instrument
+        if (group.size() > 1)                                                 // several drum channels share the one kit channel
+            for (int c : group)
+                if (program[c] != program[c0] && notes_msg.find("drum kits differ") == std::string::npos)
+                    notes_msg += ", drum kits differ (used the kit of channel " + std::to_string(c0 + 1) + ")";
+
         std::vector<uint8_t> t;
-        const std::string nm = "Channel " + std::to_string(c + 1);
+        std::string nm = (m == 9 && drum[c0]) ? "Drums" : "Channel " + std::to_string(c0 + 1);
+        if (m == 9 && drum[c0] && group.size() > 1) nm += " (channels merged)";
         put_meta(t, 0x03, std::vector<uint8_t>(nm.begin(), nm.end()));
-        if (!inst_name[c].empty())                                             // instrument name, for editors and humans
-            put_meta(t, 0x04, std::vector<uint8_t>(inst_name[c].begin(), inst_name[c].end()));
-        if (program[c] >= 0) {
-            if (bank[c] > 0) {                                                 // bank select first: bank 0 is plain General MIDI
-                const uint8_t msb = bank[c] == 128 ? 120 : (uint8_t)bank[c];   // soundfont bank 128 = drum kits = GM2 percussion (120)
-                put_vlq(t, 0); t.push_back(0xB0 | c); t.push_back(0);  t.push_back(msb);   // CC 0   bank MSB
-                put_vlq(t, 0); t.push_back(0xB0 | c); t.push_back(32); t.push_back(0);     // CC 32  bank LSB
-            }
-            put_vlq(t, 0); t.push_back(0xC0 | c); t.push_back((uint8_t)program[c]);
+        if (!inst_name[c0].empty())                                            // instrument name, for editors and humans
+            put_meta(t, 0x04, std::vector<uint8_t>(inst_name[c0].begin(), inst_name[c0].end()));
+        if (program[c0] >= 0) {
+            if (bank[c0] > 0 && bank[c0] < 128) {                              // bank select first: bank 0 is plain General MIDI
+                put_vlq(t, 0); t.push_back(0xB0 | m); t.push_back(0);  t.push_back((uint8_t)bank[c0]);   // CC 0   bank MSB
+                put_vlq(t, 0); t.push_back(0xB0 | m); t.push_back(32); t.push_back(0);                   // CC 32  bank LSB
+            }                                                                  // drum kits: just the program number, on channel 10
+            put_vlq(t, 0); t.push_back(0xC0 | m); t.push_back((uint8_t)program[c0]);
         }
         int64_t last = 0;
         for (const Ev& e : evs) {
             put_vlq(t, (uint32_t)(e.tick - last));
             last = e.tick;
-            t.push_back((e.on ? 0x90 : 0x80) | c);
+            t.push_back((e.on ? 0x90 : 0x80) | m);
             t.push_back((uint8_t)e.note);
             t.push_back((uint8_t)e.vel);
         }
@@ -284,7 +317,7 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
     f.write(reinterpret_cast<const char*>(out.data()), (std::streamsize)out.size());
     f.flush();
     if (!f) { msg = "Couldn't write " + path.string(); return false; }
-    msg = "Exported " + path.filename().string() + " (" + std::to_string(total) + " notes)";
+    msg = "Exported " + path.filename().string() + " (" + std::to_string(total) + " notes)" + notes_msg;
 
     if (copy_font && s.font_index >= 0 && s.font_index < (int)s.fonts.size()) {   // the soundfont, next to the .mid
         const fs::path src = s.fonts[s.font_index];

@@ -6,6 +6,7 @@
 #include "imgui.h"
 #include "imfilebrowser.h"
 #include "project.h"
+#include "prefs.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -303,8 +304,8 @@ static void quantize_track(Track& t, int step) {
 static void draw_piano_roll(Synth& s) {
     static const char* SNAP_NAMES[] = { "1/4", "1/8", "1/16", "1/32", "Off" };
     static const int   SNAP_TICKS[] = { PPQ, PPQ / 2, PPQ / 4, PPQ / 8, 1 };
-    static int     snap_idx    = 2;           // 1/16
-    static float   ppb         = 80.0f;       // pixels per beat (zoom)
+    int&           snap_idx    = g_prefs.snap_idx;   // 1/16 by default; these four live in g_prefs so they are saved
+    float&         ppb         = g_prefs.zoom;       // pixels per beat (zoom)
     static int     drag_note   = -1;          // the note the mouse went down on (-1 = no drag)
     static int     drag_mode   = 0;           // 1 = move, 2 = resize
     static bool    drag_new    = false;       // the note was just created by this click
@@ -318,11 +319,11 @@ static void draw_piano_roll(Synth& s) {
     static bool    marq_add    = false;       // Ctrl held: add to the selection instead of replacing it
     static float   marq_t0 = 0, marq_p0 = 0;  // marquee start: ticks, pitch (note n spans n .. n+1)
     static bool    seek_drag   = false;       // the mouse went down on the ruler
-    static bool    ghost       = true;        // faint notes of the other channels
+    bool&          ghost       = g_prefs.ghost;      // faint notes of the other channels
     static int     pending     = 0;           // 1 = undo, 2 = redo (from the buttons, done at the start of the next frame)
     static int64_t view_l = 0, view_r = 0;    // the ticks in view (from the previous frame): where Ctrl+V pastes
     static int     view_lo = 0, view_hi = 127;   // the pitches in view (same idea)
-    static bool    pencil      = true;        // true: click on empty space adds a note; false: cursor mode (select)
+    bool&          pencil      = g_prefs.pencil;     // true: click on empty space adds a note; false: cursor mode (select)
 
     const ImGuiIO& io = ImGui::GetIO();
     const bool running  = g_transport_running.load();

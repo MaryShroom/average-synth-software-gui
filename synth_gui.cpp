@@ -56,9 +56,11 @@
 #include "stats.h"
 #include "synth.h"
 #include "ui.h"
+#include "prefs.h"
 
 int main(int argc, char* argv[]) {
     std::cout << "Initializing Average Synth Software...\n";
+    prefs_load();
 
     // SoundFont: everything found on the system is listed in the GUI dropdown
     Synth synth;
@@ -131,6 +133,7 @@ int main(int argc, char* argv[]) {
         unload_soundfont();
         return 1;
     }
+    prefs_apply(synth);                       // saved volume, metronome, latency, keyboard toggle
     synth.apply_volume();
     audio_start();
 
@@ -208,6 +211,7 @@ int main(int argc, char* argv[]) {
 
     // Cleanup
     std::cout << "\nClosing...\n";
+    prefs_save(synth);
     audio_close();                            // stop audio before freeing the soundfont
     ImGui_ImplSDLRenderer2_Shutdown();
     ImGui_ImplSDL2_Shutdown();

@@ -1,0 +1,26 @@
+// App preferences: a small text file in ~/.config/average-synth-software/settings.conf (or $XDG_CONFIG_HOME).
+// Read once at startup, written once when the program closes. Not part of any project file.
+#pragma once
+
+#include "synth.h"
+
+struct Prefs {
+    // Kept live here: the piano roll reads and writes these directly.
+    int   snap_idx = 2;          // piano roll snap (index into the Snap list; 2 = 1/16)
+    float zoom     = 80.0f;      // piano roll zoom, pixels per beat
+    bool  ghost    = true;       // ghost notes of the other channels
+    bool  pencil   = true;       // piano roll mode: true = pencil, false = cursor
+
+    // Collected from / applied to the live objects at startup and exit.
+    float volume     = 0.8f;     // master volume slider
+    float metro_vol  = 0.8f;
+    bool  metronome  = false;
+    int   latency_ms = -1;       // -1 = keep the value measured from the audio device
+    bool  keys       = true;     // computer-keyboard piano keys on/off (Tab)
+};
+
+extern Prefs g_prefs;
+
+void prefs_load();                    // fills g_prefs from the file (missing / bad lines keep the defaults)
+void prefs_apply(Synth& s);           // call after audio_open(), before synth.apply_volume()
+void prefs_save(const Synth& s);      // call before audio_close()

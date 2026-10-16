@@ -797,7 +797,8 @@ static void draw_piano_roll(Synth& s) {
     for (float& w : name_w) w = -1.0f;
     for (int i = 0; i < (int)t.notes.size(); ++i) {
         const NoteEvent& n = t.notes[i];
-        const float x0 = std::floor(x_tick0 + n.start * tick_px) + 1.0f;
+        const float drum_shift = 0.2f;                       // pixels: positive = right, negative = left
+        const float x0 = std::floor(x_tick0 + n.start * tick_px) + (drum ? 1.0f + drum_shift : 1.0f);
         if (x0 > x_r && !s.recording && drag_note < 0) break;             // sorted by start (not while recording or dragging)
         const float x1 = drum ? x0 + std::max(3.0f, cell * tick_px - 1.0f)
                       : std::max(x0 + 3.0f, std::floor(x_tick0 + (n.start + note_len(n)) * tick_px) + 1.0f);

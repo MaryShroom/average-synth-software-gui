@@ -3,7 +3,6 @@
 // Minor
 
 // Features
-* Help tab/window that shows keyboard layout
 * Sequencer, Performance Pads on Num Pads
 * Add overall audio level bars
 * Add playhead setting maybe
@@ -16,4 +15,4 @@
 * Mute per channel - put in Channel column in Channels tab
 * Adjustable Metronome beats
 * Channel rack
-* Perhaps splash screen/loading screen when changing soundfont
+* Help tab/window that shows keyboard layout

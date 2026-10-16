@@ -190,7 +190,10 @@ int main(int argc, char* argv[]) {
         bool got = SDL_WaitEventTimeout(&e, busy ? 1 : IDLE_WAIT_MS) != 0;
         while (got) {
             active_until = SDL_GetTicks() + ACTIVE_MS;
-            ImGui_ImplSDL2_ProcessEvent(&e);
+            // Tab belongs to the program (piano keys on/off). Keep it from ImGui, which would use it to jump to the next
+            // slider and open that as a text box. While a text box is already open ImGui still gets it.
+            const bool tab_key = (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && e.key.keysym.scancode == SDL_SCANCODE_TAB;
+            if (!tab_key || io.WantTextInput) ImGui_ImplSDL2_ProcessEvent(&e);
 
             switch (e.type) {
                 case SDL_QUIT:

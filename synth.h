@@ -139,6 +139,7 @@ struct Synth {
     void note_on(int scancode, int semitone, int vel = -1);
     void note_off(int scancode);
     void all_notes_off();
+    void release_held_notes();                 // window lost focus: let go of what the player holds, leave playback alone
     void channel_notes_off(int c);
     void panic();
     void release_keyboard_notes();             // end every note held from the computer keyboard

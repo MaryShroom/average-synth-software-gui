@@ -1,7 +1,6 @@
 // Major
 
 // Minor
-* When unfocus window during playback, it stopped all notes (this should be work only when recording/live play)
 * Optimize UI especially in piano roll
 * saved setting as you change them
 * when press tab, master volume becomes text

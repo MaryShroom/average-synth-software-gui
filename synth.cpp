@@ -217,6 +217,21 @@ void Synth::note_off(int scancode) {
     held.erase(h);
 }
 
+// The window lost the keyboard focus, so the key-up events will never arrive for the keys that are down. Let go of every
+// note the player is holding (computer keyboard, mouse piano, piano-roll preview) and close the notes being recorded.
+// Notes that the transport plays (playback, the metronome) have their own end and keep going.
+void Synth::release_held_notes() {
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        for (auto& kv : held) {
+            tsf_channel_note_off(g_sf[kv.second.channel], kv.second.channel, kv.second.note);
+            close_note(kv.second);
+        }
+        held.clear();
+    }
+    audition_off();                                  // takes the lock itself
+}
+
 void Synth::all_notes_off() {
     std::lock_guard<std::mutex> lock(g_mutex);
     for (int c = 0; c < NUM_CHANNELS; ++c) tsf_note_off_all(g_sf[c]);

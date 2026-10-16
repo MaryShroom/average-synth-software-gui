@@ -205,8 +205,9 @@ int main(int argc, char* argv[]) {
                     if (!handle_key(synth, e.key)) request_quit();
                     break;
                 case SDL_WINDOWEVENT:
-                    // Key-up events never arrive after focus is lost, so cut the notes to avoid stuck sound
-                    if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) synth.all_notes_off();
+                    // Key-up events never arrive after focus is lost: release the notes being played live (and close the
+                    // ones being recorded) so nothing sticks. Playback is not touched.
+                    if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) synth.release_held_notes();
                     break;
                 default:
                     break;

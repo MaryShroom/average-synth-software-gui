@@ -1,9 +1,7 @@
 // Major
 
 // Minor
-* Missing soundfont notify when open project without its soundfont
 * When unfocus window during playback, it stopped all notes (this should be work only when recording/live play)
-* Check if soundfont available when opening existing project that uses that soundfont
 * Optimize UI especially in piano roll
 * saved setting as you change them
 * when press tab, master volume becomes text

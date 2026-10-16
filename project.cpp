@@ -112,6 +112,7 @@ bool save_project(Synth& s, const fs::path& path_in, std::string& msg) {
     std::error_code ec;
     fs::rename(tmp, path, ec);
     if (ec) { msg = "Couldn't finish saving: " + ec.message(); return false; }
+    s.lost_font.clear();                                             // the file now names the soundfont in use
     project_mark_clean(s);                                           // saved: nothing unsaved any more
     project_autosave_discard();                                      // ... so the autosave is not needed
     return true;
@@ -175,6 +176,8 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     // Apply
     s.all_notes_off();
     std::string extra;
+    s.missing_font.clear();
+    s.lost_font.clear();
     if (!font.empty() && font != "-") {
         bool found = false;
         for (size_t i = 0; i < s.fonts.size(); ++i)
@@ -184,7 +187,11 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 break;
             }
 
-        if (!found) extra = " (soundfont " + font + " not found, kept the current one)";
+        if (!found) {                                                      // keep the current font; the project now differs from its file
+            s.missing_font = font;  s.lost_font = font;
+            extra = " - soundfont " + font + " is not installed, using " +
+                    (s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("the current one")) + " instead";
+        }
     }
     {
         std::lock_guard<std::mutex> lock(g_mutex);                   // the audio thread reads the tempo map
@@ -213,7 +220,8 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     }
     s.clear_history();                                              // a new project starts with a clean undo history
     s.play_from = 0;
-    project_mark_clean(s);                                          // what was just loaded is the saved state
+    project_mark_clean(s);                                          // what was just loaded is the saved state ...
+    if (!s.missing_font.empty()) { s.saved_fp = 0;  s.dirty = true; }   // ... unless the soundfont had to be replaced
     project_autosave_discard();
     msg = "Loaded " + path.filename().string() + " (" + std::to_string(total) + " notes)" + extra;
     return true;
@@ -337,6 +345,7 @@ bool new_project(Synth& s, std::string& msg) {
     s.clear_history();
     s.play_from = 0;
     s.project_path.clear();
+    s.lost_font.clear();
     project_mark_clean(s);
     project_autosave_discard();
     msg = "New project";

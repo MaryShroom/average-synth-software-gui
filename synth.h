@@ -94,6 +94,8 @@ struct Synth {
     bool     ask_quit = false;                 // the window was closed with unsaved changes: the UI asks what to do
     bool     quit_now = false;                 // the UI says the program may exit
     fs::path recover_file;                     // an autosave found at startup, waiting for Recover / Discard
+    std::string missing_font;                  // load_project: the soundfont the project asked for is not installed (its name)
+    std::string lost_font;                     // the open project's file still names a soundfont that is not installed (until saved)
     std::string status = "Ready";
     std::string preset_name;                   // name of the selected channel's instrument
     std::vector<std::string> preset_names;     // "000  Name" for every preset of the loaded font

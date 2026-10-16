@@ -883,6 +883,8 @@ ImGuiFileBrowserFlags_CloseOnEsc);
 static fs::path pending_path;             // a save target that already exists, waiting for "Replace?"
 static bool     pending_new  = false;     // ... or "New" is what waits for it
 static bool     want_new     = false;     // the New button was pressed (handled in draw_file_dialogs, at the top level)
+static bool     want_save    = false;     // Save on the open project was pressed (same reason)
+static bool     save_quit    = false;     // ... and the program should quit once it is saved (the quit dialog's Save)
 static bool     pending_is_midi = false;
 static fs::path pending_open;             // a project to open, waiting for "Discard changes?"
 static bool     quit_after_save = false;  // quit dialog > Save on a never-saved project: quit once the Save As finished
@@ -907,6 +909,15 @@ static void do_save(Synth& s, const fs::path& p, bool midi) {
         if (quit_after_save) { quit_after_save = false;  quit_save_seen = false;  s.quit_now = true; }
     }
     s.status = m;
+}
+
+// Writes the open project to its own file (the soundfont check happens before, in draw_file_dialogs).
+static void save_current(Synth& s) {
+    std::string m;
+    const bool ok = save_project(s, s.project_path, m);
+    s.status = m;
+    if (ok && save_quit) s.quit_now = true;
+    save_quit = false;
 }
 
 static void do_new(Synth& s) {
@@ -948,6 +959,25 @@ static void draw_file_dialogs(Synth& s) {
         if (s.dirty) { pending_open = p;  pending_new = false;  ImGui::OpenPopup("Discard changes?"); }
         else open_project(s, p);
     }
+    if (want_save) {
+        want_save = false;
+        if (!s.lost_font.empty()) ImGui::OpenPopup("Replace soundfont?");   // the file names a soundfont this computer lacks
+        else save_current(s);
+    }
+    if (ImGui::BeginPopupModal("Replace soundfont?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        const std::string now = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("the current soundfont");
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28.0f);
+        ImGui::TextWrapped("This project was made with the soundfont \"%s\", which is not installed.", s.lost_font.c_str());
+        ImGui::Spacing();
+        ImGui::TextWrapped("Saving will replace it with \"%s\" in %s.", now.c_str(), s.project_path.filename().string().c_str());
+        ImGui::TextDisabled("Use Save As to keep the original file as it is.");
+        ImGui::PopTextWrapPos();
+        ImGui::Spacing();
+        if (ImGui::Button("Save anyway", ImVec2(110, 0))) { save_current(s);  ImGui::CloseCurrentPopup(); }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(110, 0))) { save_quit = false;  ImGui::CloseCurrentPopup(); }
+        ImGui::EndPopup();
+    }
     if (want_new) {
         want_new = false;
         project_tick(s, true);
@@ -971,6 +1001,23 @@ static void draw_file_dialogs(Synth& s) {
         else if (quit_save_seen && !ImGui::IsPopupOpen("Replace file?")) { quit_after_save = false;  quit_save_seen = false; }
     }
 
+    // a project asked for a soundfont that is not installed: it was opened with the current one instead
+    static std::string font_notice;
+    if (!s.missing_font.empty()) { font_notice = s.missing_font;  s.missing_font.clear();  ImGui::OpenPopup("Soundfont missing"); }
+    if (ImGui::BeginPopupModal("Soundfont missing", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        const std::string now = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("the current soundfont");
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28.0f);
+        ImGui::TextWrapped("This project uses the soundfont \"%s\", which is not installed on this computer.", font_notice.c_str());
+        ImGui::Spacing();
+        ImGui::TextWrapped("It was opened with \"%s\" instead, so the instruments may sound different.", now.c_str());
+        ImGui::Spacing();
+        ImGui::TextDisabled("The project is marked as having unsaved changes. Install the soundfont and open the project again to hear it as it was made.");
+        ImGui::PopTextWrapPos();
+        ImGui::Spacing();
+        if (ImGui::Button("OK", ImVec2(110, 0))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+
     // window closed (or Esc) with unsaved changes
     if (s.ask_quit) { s.ask_quit = false;  ImGui::OpenPopup("Unsaved changes"); }
     if (ImGui::BeginPopupModal("Unsaved changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
@@ -981,9 +1028,7 @@ static void draw_file_dialogs(Synth& s) {
         ImGui::BeginDisabled(running);
         if (ImGui::Button("Save", ImVec2(110, 0))) {
             if (!s.project_path.empty()) {
-                std::string m;
-                if (save_project(s, s.project_path, m)) s.quit_now = true;
-                s.status = m;
+                want_save = true;  save_quit = true;                      // saved (and quit) at the top level, after the soundfont check
             } else {
                 quit_after_save = true;  quit_save_seen = false;
                 open_browser(fb_save, "Save project", ".asproj", project_dir(), "untitled.asproj");
@@ -1065,7 +1110,7 @@ static void draw_project_tab(Synth& s) {
         open_browser(fb_open, "Open project", ".asproj", dir);
     ImGui::SameLine();
     if (ImGui::Button("Save")) {
-        if (!s.project_path.empty()) { std::string m; save_project(s, s.project_path, m); s.status = m; }
+        if (!s.project_path.empty()) want_save = true;
         else open_browser(fb_save, "Save project", ".asproj", dir, stem + ".asproj");
     }
     ImGui::SameLine();

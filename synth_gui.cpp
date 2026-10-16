@@ -1,42 +1,53 @@
 // Average Synth Software (GUI)
 // SDL2 (window + input) + Dear ImGui (UI) + TinySoundFont (SoundFonts) + miniaudio (audio output)
+// A Linux synth and note recorder: play, record into 16 channels, edit in a piano roll / drum grid, save projects.
 //
 // Build:  mkdir -p build && cd build && cmake .. && make      (see CMakeLists.txt)
 // Needs:  libsdl2-dev  (miniaudio, TinySoundFont and ImGui are fetched by CMake)
 // Run:    ./build/AverageSynthSoftwareGUI [soundfont path or name fragment]
 //
 // Files
-//   synth_gui.cpp   this file: start-up, the window and the main loop
-//   synth.h/.cpp    Synth: channels, notes, instruments, volume (all the "what the synth does")
-//   audio.h/.cpp    TinySoundFont instance + miniaudio output device + audio callback
+//   synth_gui.cpp   this file: start-up, the window, the main loop and quit handling
+//   synth.h/.cpp    Synth: channels, notes, instruments, volume, recording and playback state
+//   audio.h/.cpp    TinySoundFont instances + miniaudio output device + audio callback + soundfont key/sample names
 //   soundfonts.*    finding .sf2 files
 //   input.*         computer keyboard -> notes and shortcuts
-//   ui.*, piano.*   the Dear ImGui window and the piano
+//   ui.*, piano.*   the Dear ImGui tabs (Channels, Notes, Piano Roll, Tempo, Project, Settings) and the piano
+//   project.*       .asproj save/load, .mid export, unsaved-changes tracking, autosave and recovery
+//   prefs.*         saved settings (~/.config/average-synth-software/settings.conf)
+//   instance.*      single-instance guard (a second copy shows a message and exits)
 //   stats.h         CPU / memory / FPS readout
 //
 // SoundFonts
 //   Searched in the system folders first, then in an "sf2" folder next to these files; all are listed in the dropdown.
 //   With no argument the first one found is loaded. If none is found, the bundled TimGM6mb.sf2 is used.
 //
+// Projects
+//   Projects (.asproj) live in ~/AverageSynthSoftware by default. While there are unsaved changes a hidden
+//   .unsaved.autosave is written there (at most every 30 s, never while playing or recording) and offered for
+//   recovery at the next start. A project whose soundfont is missing opens with the current one, marked unsaved.
+//
 // Keyboard (the window must be focused)
 //   A W S E D F T G Y H U J K O L P ;   piano keys (C4 upward at octave 0)
 //   Z / X          octave down / up (-5 .. +5)
 //   Left / Right   previous / next instrument (on the selected channel)
-//   Up / Down      previous / next soundfont
+//   Up / Down      next / previous soundfont
 //   - / =          volume down / up
-//   M              mute          Space   panic (stop all sound)          Esc   quit
+//   M              mute          Space   panic (stop all sound)          Esc   quit (asks if unsaved)
+//   Piano roll:    Ctrl+Z undo, Ctrl+Shift+Z / Ctrl+Y redo, Ctrl+C/X/V copy/cut/paste, Ctrl+A/D select all/none, Delete
 //
 // Mouse
 //   Click or drag on the piano to play; the wheel scrolls it. With "By height" on, lower on a key = harder.
-//   Channel dropdown: 16 channels, each with its own instrument, volume, pan and velocity.
-//   Mono tick-box: both speakers play the same signal.
-//   Hide/Show button: the piano.
-//   Double-click a channel slider to reset it.
+//   Channel list: 16 channels, each with its own instrument, volume, pan, velocity and mono/stereo setting.
+//   Piano roll / drum grid: click and drag to add, move and resize notes (snap size is set in the roll).
+//   Double-click a slider to reset it; Ctrl+click to type a value.
 //
 // CPU: the window is only redrawn when something happens (input, or 10 times a second for the readouts), so the
 // FPS counter shows how often it was really drawn. A minimised window is not drawn at all.
 //
 // Note: SDL only receives keys while the window is focused (unlike evdev), so no "input" group is needed.
+//
+// License: free to use for any purpose, no warranty (see README.md).
 
 #include <iostream>
 #include <string>

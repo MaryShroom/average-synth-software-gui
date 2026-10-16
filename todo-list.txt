@@ -1,7 +1,6 @@
 // Major
 
 // Minor
-* Refactor README.md and synth_gui.cpp header
 
 // Features
 * Help tab/window that shows keyboard layout

@@ -1,19 +1,16 @@
 // Major
 
 // Minor
-* Optimize UI especially in piano roll
-* saved setting as you change them
-* when press tab, master volume becomes text
 * Refactor README.md and synth_gui.cpp header
 
 // Features
+* Help tab/window that shows keyboard layout
 * Sequencer, Performance Pads on Num Pads
 * Add overall audio level bars
 * Add playhead setting maybe
 * Transpose
 * Sustain button
 * Pitch bend and Modulation (layout like joystick controller)
-* Help tab/window that shows keyboard layout
 * Expot to other audio source
 * Import from MIDI
 * Proper MIDI channel instument allocation

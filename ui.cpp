@@ -300,6 +300,18 @@ static const char* drum_name(int n) {
     return buf;
 }
 
+// "C4", "C#4" ... for MIDI notes 0..127 (60 = C4, the same numbering as the key labels on the left)
+static const char* note_name(int n) {
+    static char names[128][5];
+    static bool ready = false;
+    if (!ready) {
+        static const char* const PC[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        for (int i = 0; i < 128; ++i) std::snprintf(names[i], sizeof names[i], "%s%d", PC[i % 12], i / 12 - 1);
+        ready = true;
+    }
+    return names[std::clamp(n, 0, 127)];
+}
+
 static bool is_black_key(int n) { const int k = n % 12; return k == 1 || k == 3 || k == 6 || k == 8 || k == 10; }
 
 static int64_t snap_floor(int64_t v, int step) { return v < 0 ? 0 : v / step * step; }
@@ -779,12 +791,16 @@ static void draw_piano_roll(Synth& s) {
 
     // ---- draw: notes (selected ones are brighter, with a white outline) ----
     const float hue = s.channel / 16.0f;                                  // same colour as the channel list
+    ImFont* const name_font = ImGui::GetFont();
+    const float   name_fs   = std::min(ImGui::GetFontSize(), ROLL_ROW_H - 3.0f);   // note names are a little smaller than the row
+    float name_w[128];                                                    // width of each name, measured the first time it is needed
+    for (float& w : name_w) w = -1.0f;
     for (int i = 0; i < (int)t.notes.size(); ++i) {
         const NoteEvent& n = t.notes[i];
         const float x0 = std::floor(x_tick0 + n.start * tick_px) + 1.0f;
         if (x0 > x_r && !s.recording && drag_note < 0) break;             // sorted by start (not while recording or dragging)
-        const float x1 = drum ? x0 + std::max(3.0f, cell * tick_px - 2.0f)
-                              : std::max(x0 + 3.0f, std::floor(x_tick0 + (n.start + note_len(n)) * tick_px));
+        const float x1 = drum ? x0 + std::max(3.0f, cell * tick_px - 1.0f)
+                      : std::max(x0 + 3.0f, std::floor(x_tick0 + (n.start + note_len(n)) * tick_px) + 1.0f);
         if (x1 < x_l || x0 > x_r) continue;
         const float y0 = row0_y + (top_note - n.note) * row_h;
         if (y0 + row_h < view_min.y || y0 > view_max.y) continue;
@@ -794,8 +810,25 @@ static void draw_piano_roll(Synth& s) {
             fill = n.pasted ? ImColor::HSV(0.38f, 0.55f, 1.0f) : ImColor::HSV(hue, 0.4f, 1.0f);
             line = n.pasted ? IM_COL32(190, 255, 205, 255)     : IM_COL32(255, 255, 255, 255);
         }
-        dl->AddRectFilled(ImVec2(x0, y0 + 1), ImVec2(x1, y0 + row_h - 1), fill, 2.0f);
-        dl->AddRect(ImVec2(x0, y0 + 1), ImVec2(x1, y0 + row_h - 1), line, 2.0f);
+        // Plain rectangles: a 1 px border (a filled rectangle, so no anti-aliased outline) and the fill inside it
+        const float ya = y0 + 1.0f, yb = y0 + row_h - 1.0f;
+        dl->AddRectFilled(ImVec2(x0, ya), ImVec2(x1, yb), line);
+        dl->AddRectFilled(ImVec2(x0 + 1.0f, ya + 1.0f), ImVec2(x1 - 1.0f, yb - 1.0f), fill);
+
+        // The note's name at the left edge, when it fits (and only on the piano roll: drum rows are named on the left).
+        // A note that starts left of the view keeps its name at the left edge of what is visible.
+        if (!drum) {
+            const float tx = std::max(x0, x_l) + 3.0f;
+            const char* nm = note_name(n.note);
+            float& w = name_w[n.note];
+            if (w < 0.0f) w = name_font->CalcTextSizeA(name_fs, FLT_MAX, 0.0f, nm).x;
+            if (x1 - tx >= w + 4.0f) {
+                const float r = (float)(fill & 255), g = (float)((fill >> 8) & 255), b = (float)((fill >> 16) & 255);
+                const bool light = 0.299f * r + 0.587f * g + 0.114f * b > 150.0f;       // dark text on light fills, white on dark
+                dl->AddText(name_font, name_fs, ImVec2(tx, y0 + (row_h - name_fs) * 0.5f),
+                            light ? IM_COL32(15, 15, 20, 235) : IM_COL32(255, 255, 255, 235), nm);
+            }
+        }
     }
 
     // ---- draw: the selection box ----

@@ -132,7 +132,6 @@ This project is built on these open-source libraries and resources:
 | miniaudio | Audio output | https://github.com/mackron/miniaudio |
 | imgui-filebrowser (`imfilebrowser.h`) | File open/save dialog | https://github.com/AirGuanZ/imgui-filebrowser |
 | TimGM6mb.sf2 | Bundled fallback SoundFont | https://packages.debian.org/timgm6mb-soundfont |
-| 1mgm.sf2 | Bundled fallback SoundFont | https://musical-artifacts.com/artifacts/6620 |
 
 Drop any `.sf2` file into the `sf2` folder (or a system soundfont folder) and it shows up in the dropdown. On Debian/Ubuntu, `sudo apt install fluid-soundfont-gm` installs a full General MIDI soundfont into `/usr/share/sounds/sf2`.
 

@@ -58,8 +58,17 @@
 #include "ui.h"
 #include "prefs.h"
 #include "project.h"
+#include "instance.h"
 
 int main(int argc, char* argv[]) {
+    // One copy at a time: a second start asks the first to come to the front, tells the user, and ends
+    if (!instance_acquire()) {
+        std::cout << "Average Synth Software is already running.\n";
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Average Synth Software",
+                                 "Average Synth Software is already open.\nThe open window is being brought to the front.", nullptr);
+        return 0;
+    }
+
     std::cout << "Initializing Average Synth Software...\n";
     prefs_load();
 
@@ -162,7 +171,13 @@ int main(int argc, char* argv[]) {
 
     constexpr Uint32 FRAME_MS = 16;           // while busy: draw at most ~60 frames per second
     Uint32 last_draw = 0;
+    Uint32 last_raise_check = 0;
     while (running) {
+        if (SDL_GetTicks() - last_raise_check > 250) {                   // a second copy was started: show this window
+            last_raise_check = SDL_GetTicks();
+            if (instance_raise_requested()) { SDL_ShowWindow(window);  SDL_RestoreWindow(window);  SDL_RaiseWindow(window); }
+        }
+
         const bool minimized = (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0;
         const bool busy = !minimized &&
                           (!SDL_TICKS_PASSED(SDL_GetTicks(), active_until) ||

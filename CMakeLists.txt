@@ -75,6 +75,7 @@ add_executable(AverageSynthSoftwareGUI
     ui.cpp
     project.cpp
     prefs.cpp
+    instance.cpp
 )
 
 target_include_directories(AverageSynthSoftwareGUI PRIVATE

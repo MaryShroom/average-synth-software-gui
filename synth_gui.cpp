@@ -33,7 +33,8 @@
 //   Left / Right   previous / next instrument (on the selected channel)
 //   Up / Down      next / previous soundfont
 //   - / =          volume down / up
-//   M              mute          Space   panic (stop all sound)          Esc   quit (asks if unsaved)
+//   M              mute          Space   panic (stop all sound)
+//   Tab            computer-keyboard piano keys on / off
 //   Piano roll:    Ctrl+Z undo, Ctrl+Shift+Z / Ctrl+Y redo, Ctrl+C/X/V copy/cut/paste, Ctrl+A/D select all/none, Delete
 //
 // Mouse
@@ -211,11 +212,10 @@ int main(int argc, char* argv[]) {
                     request_quit();
                     break;
                 case SDL_KEYDOWN:
-                    if (e.type == SDL_KEYDOWN &&
-                        (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))) break;
-                case SDL_KEYUP:
-                    // Let ImGui keep keystrokes when a text field is active (key-ups still pass, see handle_key)
-                    if (e.type == SDL_KEYDOWN && io.WantTextInput) break;
+                    if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) break;
+                    if (!handle_key(synth, e.key)) request_quit();
+                    break;
+                case SDL_KEYUP:                                   // releases always go through, so a sounding note can end
                     if (!handle_key(synth, e.key)) request_quit();
                     break;
                 case SDL_WINDOWEVENT:

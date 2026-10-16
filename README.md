@@ -13,7 +13,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 - **Piano roll** with snap (1/4, 1/8, 1/16, 1/32 or off), select, copy, cut, paste, delete, undo/redo, quantize and ghost notes from other channels. Note names are drawn inside the notes.
 - **Drum grid** for percussion channels. Rows show the instrument's real sounds, named by sample name, then GM drum name, then "Note x".
 - **Projects** (`.asproj`) that store the notes, tempo, soundfont and every channel's settings. Open, Save, Save As and New are available.
-- **Unsaved-changes protection**: warnings on New, Open and quit, and a hidden autosave file (`~/AverageSynthSoftware/.unsaved.autosave`) that offers to recover your work after a crash.
+- **Unsaved-changes protection**: warnings on New, Open and closing the window, and a hidden autosave file (`~/AverageSynthSoftware/.unsaved.autosave`) that offers to recover your work after a crash.
 - **Missing soundfont handling**: a project that needs a soundfont you don't have still opens with the current one, is marked unsaved, and asks before Save replaces the stored name.
 - **MIDI export** (`.mid`), optionally copying the soundfont next to it.
 - **Latency compensation** setting for recording.
@@ -100,8 +100,8 @@ The window must have focus to receive the keyboard.
 | `Up` / `Down` | Next / previous soundfont |
 | `-` / `=` | Master volume down / up |
 | `M` | Mute / unmute |
+| `Tab` | Turn the computer-keyboard piano keys on / off |
 | `Space` | Panic (stop all sound) |
-| `Esc` | Quit (asks first if there are unsaved changes) |
 
 ### Piano roll (when it has focus)
 
@@ -126,7 +126,7 @@ This project is built on these open-source libraries and resources:
 
 | Component | Used for | Link |
 | :--- | :--- | :--- |
-| SDL2 | Window and keyboard/mouse input | https://github.com/libsdl-org/SDL · https://www.libsdl.org |
+| SDL2 | Window and keyboard/mouse input | https://github.com/libsdl-org/SDL |
 | Dear ImGui (v1.91.9) | User interface | https://github.com/ocornut/imgui |
 | TinySoundFont | SoundFont (`.sf2`) rendering | https://github.com/schellingb/TinySoundFont |
 | miniaudio | Audio output | https://github.com/mackron/miniaudio |
@@ -134,13 +134,7 @@ This project is built on these open-source libraries and resources:
 | TimGM6mb.sf2 | Bundled fallback SoundFont | https://packages.debian.org/timgm6mb-soundfont |
 | 1mgm.sf2 | Bundled fallback SoundFont | https://musical-artifacts.com/artifacts/6620 |
 
-### Find more SoundFonts
-
-Drop any `.sf2` file into the `sf2` folder (or a system soundfont folder) and it shows up in the dropdown.
-
-- Musical Artifacts (community-shared soundfonts): https://musical-artifacts.com/artifacts?formats=sf2
-- MuseScore's soundfont page: https://musescore.org/en/handbook/soundfont
-- Linux package: `sudo apt install fluid-soundfont-gm` (Debian/Ubuntu) installs a full General MIDI soundfont into `/usr/share/sounds/sf2`, which the app searches automatically.
+Drop any `.sf2` file into the `sf2` folder (or a system soundfont folder) and it shows up in the dropdown. On Debian/Ubuntu, `sudo apt install fluid-soundfont-gm` installs a full General MIDI soundfont into `/usr/share/sounds/sf2`.
 
 ## License
 

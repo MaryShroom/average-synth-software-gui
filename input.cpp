@@ -18,7 +18,6 @@ bool handle_key(Synth& s, const SDL_KeyboardEvent& k) {
     const int sc = k.keysym.scancode;
     const bool down = (k.type == SDL_KEYDOWN);
 
-    if (down && sc == SDL_SCANCODE_ESCAPE) return false;
     // Ctrl + key is a shortcut for the GUI (undo, copy, ...), never a piano key or an octave change.
     // Key releases still go through below, so a note that is already sounding can end.
     if (down && (k.keysym.mod & KMOD_CTRL)) return true;

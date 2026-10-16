@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iomanip>
 #include <sstream>
+#include <cmath>
 
 Prefs g_prefs;
 static int g_latency_auto = 20;       // what audio_open() measured, to tell "left alone" from "set by the user"
@@ -28,15 +29,15 @@ void prefs_load() {
         std::string key;
         if (!(in >> key) || key[0] == '#') continue;
         double v = 0;
-        if (!(in >> v)) continue;                                    // no number: ignore the line
-        if      (key == "snap")       g_prefs.snap_idx   = std::clamp((int)v, 0, 4);    // 5 entries in the Snap list
-        else if (key == "zoom")       g_prefs.zoom       = std::clamp((float)v, 20.0f, 300.0f);
+        if (!(in >> v) || !std::isfinite(v)) continue;
+        if      (key == "snap")       g_prefs.snap_idx   = (int)std::clamp(v, 0.0, 4.0);
+        else if (key == "zoom")       g_prefs.zoom       = (float)std::clamp(v, 20.0, 300.0);
         else if (key == "ghost")      g_prefs.ghost      = v != 0;
         else if (key == "pencil")     g_prefs.pencil     = v != 0;
-        else if (key == "volume")     g_prefs.volume     = std::clamp((float)v, 0.0f, 1.0f);
-        else if (key == "metro_vol")  g_prefs.metro_vol  = std::clamp((float)v, 0.0f, 1.0f);
+        else if (key == "volume")     g_prefs.volume     = std::clamp(v, 0.0, 1.0);
+        else if (key == "metro_vol")  g_prefs.metro_vol  = std::clamp(v, 0.0, 1.0);
         else if (key == "metronome")  g_prefs.metronome  = v != 0;
-        else if (key == "latency_ms") g_prefs.latency_ms = std::clamp((int)v, -1, 250);
+        else if (key == "latency_ms") g_prefs.latency_ms = (int)std::clamp(v, -1.0, 250.0);
         else if (key == "keys")       g_prefs.keys       = v != 0;
         else if (key == "mid_font")   g_prefs.copy_font  = v != 0;
         // unknown keys are skipped, so a newer file still loads in an older build

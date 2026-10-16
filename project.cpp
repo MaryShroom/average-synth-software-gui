@@ -136,6 +136,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS];
     bool complete = false;
 
+    constexpr int64_t MAX_TICK = 1'000'000'000'000;      // far beyond any real song; keeps start + length from overflowing
     while (std::getline(f, line)) {
         std::istringstream in(line);
         std::string key;
@@ -144,7 +145,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
             in >> bpm;
         } else if (key == "tempo") {
             TempoPoint tp{};
-            if (in >> tp.tick >> tp.bpm && tp.tick > 0) changes.push_back(tp);
+            if (in >> tp.tick >> tp.bpm && tp.tick > 0 && tp.tick <= MAX_TICK) changes.push_back(tp);
         } else if (key == "font") {
             std::getline(in >> std::ws, font);
         } else if (key == "ch") {
@@ -162,7 +163,8 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 if (!std::getline(f, nl)) { msg = "File ended early"; return false; }
                 std::istringstream ni(nl);
                 if (!(ni >> e.start >> e.length >> e.note >> e.velocity)) { msg = "Bad note line in the file"; return false; }
-                if (e.start < 0 || e.length < 1 || e.note < 0 || e.note > 127) continue;      // skip nonsense, keep the rest
+                if (e.start < 0 || e.start > MAX_TICK || e.length < 1 || e.note < 0 || e.note > 127) continue;
+                e.length = std::min(e.length, MAX_TICK);
                 e.velocity = std::clamp(e.velocity, 1, 127);
                 notes[c].push_back(e);
             }

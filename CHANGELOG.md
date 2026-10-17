@@ -4,6 +4,9 @@ All notable changes to this project are listed here. Newest version first.
 The format follows https://keepachangelog.com and the version numbers follow https://semver.org.
 
 ## [Unreleased]
+### Added
+- Transpose and Tune per channel
+- Knob UI
 
 ## [0.1.0] - 2026-10-17
 ### Added

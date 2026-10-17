@@ -20,6 +20,7 @@ void Synth::apply_channels_locked() {
         tsf_channel_set_presetindex(g_sf[c], c, ch[c].preset);
         tsf_channel_set_volume(g_sf[c], c, ch[c].volume * ch[c].volume);
         apply_pan_locked(c);
+        tsf_channel_set_tuning(g_sf[c], c, ch[c].tune / 100.0f);       // TSF counts tuning in semitones
         update_transpose(c);
     }
 }
@@ -32,6 +33,12 @@ void Synth::update_transpose(int c) {
 int Synth::sound_key(int c, int note) const {
     const int k = note + g_ch_transpose[c].load();
     return (k >= 0 && k <= 127) ? k : -1;
+}
+
+void Synth::set_channel_tune(int cents) {
+    cur().tune = std::clamp(cents, -100, 100);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    tsf_channel_set_tuning(g_sf[channel], channel, cur().tune / 100.0f);
 }
 
 void Synth::set_channel_transpose(int semitones) {

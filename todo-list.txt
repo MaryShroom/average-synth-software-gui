@@ -4,7 +4,6 @@
 
 // Features
 * Mute and Solo per channel inside channels tab
-* Tune (fine pitch, ±100 cents)
 * Pitch bend and Modulation (layout like joystick controller)
 * Expression
 * Sustain button

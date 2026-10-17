@@ -1511,6 +1511,17 @@ void draw_ui(Synth& s, const Stats& st) {
                                        : "Transpose in semitones (-24..+24): changes what you hear,\nthe notes you recorded stay as played.\nDouble-click to reset to 0.");
             ImGui::EndDisabled();
 
+            // ---- Tune Knob ----
+            ImGui::SameLine(0.0f, knob_gap);
+            std::snprintf(lab, sizeof lab, "TUNE");
+            float tune = (float)s.cur().tune;
+            if (s.cur().tune == 0) std::snprintf(txt, sizeof txt, "0");
+            else std::snprintf(txt, sizeof txt, "%+d", s.cur().tune);
+            if (Knob("##tune", lab, &tune, -100.0f, 100.0f, (float)def.tune, txt, knob_d, true, 1.0f))
+                s.set_channel_tune((int)std::lround(tune));
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Fine tuning in cents (100 cents = 1 semitone), -100..+100.\nDouble-click to reset to 0.");
+
             // ---- Mono ----
             ImGui::SameLine(0.0f, knob_gap * 2.0f);
             ImGui::BeginGroup();

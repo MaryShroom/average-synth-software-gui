@@ -7,6 +7,7 @@
 #include "imfilebrowser.h"
 #include "project.h"
 #include "prefs.h"
+#include "version.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -961,9 +962,14 @@ static void do_new(Synth& s) {
 }
 
 static void open_project(Synth& s, const fs::path& p) {
-    std::string m;
-    if (load_project(s, p, m)) s.project_path = p;
-    s.status = m;
+    const int idx = project_font_index(s, p);                      // the file needs another (installed) soundfont: that load is slow
+    if (idx >= 0) {                                                // so show the "Loading ..." box first; the main loop opens it afterwards
+        s.pending_project = p;
+        s.pending_font = idx;
+        s.pending_font_shown = false;
+        return;
+    }
+    project_open(s, p);
 }
 
 // Adds the extension if the user left it off, and asks before replacing an existing file.
@@ -1257,6 +1263,59 @@ static void draw_settings_tab() {
     ImGui::PopStyleColor();
 }
 
+// ---------------------------------------------------------------- start-up screen and "Loading ..." box
+// Cuts the end off and adds "..." until the text is no wider than max_w.
+static std::string fit_text(float size, float max_w, std::string text) {
+    ImFont* f = ImGui::GetFont();
+    while (text.size() > 4 && f->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str()).x > max_w) {
+        text.erase(text.size() - 4);
+        text += "...";
+    }
+    return text;
+}
+
+// Text centred horizontally at y (shortened if it is wider than the window).
+static void centred_text(ImDrawList* dl, float size, float y, ImU32 col, const std::string& text) {
+    const float w = ImGui::GetIO().DisplaySize.x;
+    const std::string t = fit_text(size, w - 40.0f, text);
+    const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, t.c_str());
+    dl->AddText(ImGui::GetFont(), size, ImVec2(std::floor((w - ts.x) * 0.5f), std::floor(y)), col, t.c_str());
+}
+
+void draw_splash(const std::string& line) {
+    ImDrawList* dl = ImGui::GetBackgroundDrawList();
+    const ImVec2 sz = ImGui::GetIO().DisplaySize;
+    const float  fs = ImGui::GetFontSize();
+    const float  top = std::floor(sz.y * 0.14f);
+    centred_text(dl, fs * 2.2f, top, IM_COL32(235, 235, 240, 255), APP_NAME);
+    centred_text(dl, fs * 1.1f, top + fs * 2.2f + 6.0f, IM_COL32(140, 140, 150, 255), std::string("version ") + APP_VERSION);
+    const float ry = std::floor(top + fs * 2.2f + fs * 1.1f + 22.0f);                     // thin rule under the title
+    dl->AddLine(ImVec2(std::floor(sz.x * 0.3f), ry), ImVec2(std::floor(sz.x * 0.7f), ry), IM_COL32(70, 70, 80, 255));
+    centred_text(dl, fs * 1.3f, std::floor(sz.y * 0.5f - fs * 0.65f), IM_COL32(200, 200, 210, 255), line);
+}
+
+// While a soundfont is waiting to load (Synth::pending_font): dim the window and say what is happening. The main loop
+// starts the real (blocking) load right after this frame was shown, so the box is on screen while the program is busy.
+static void draw_loading_box(Synth& s) {
+    if (s.pending_font < 0 || s.pending_font >= (int)s.fonts.size()) return;
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    const ImVec2 sz = ImGui::GetIO().DisplaySize;
+    const float  fs = ImGui::GetFontSize();
+    dl->AddRectFilled(ImVec2(0, 0), sz, IM_COL32(0, 0, 0, 150));
+    const float  tfs = fs * 1.2f;
+    std::string what = "Loading " + s.fonts[s.pending_font].filename().string();
+    if (!s.pending_project.empty()) what += " for " + s.pending_project.filename().string();
+    const std::string msg = fit_text(tfs, sz.x - 20.0f - 48.0f, what + " ...");
+    const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(tfs, FLT_MAX, 0.0f, msg.c_str());
+    const float  bw = ts.x + 48.0f, bh = ts.y + 36.0f;
+    const ImVec2 p0(std::floor((sz.x - bw) * 0.5f), std::floor((sz.y - bh) * 0.5f));
+    const ImVec2 p1(p0.x + bw, p0.y + bh);
+    dl->AddRectFilled(p0, p1, IM_COL32(32, 32, 40, 255));
+    dl->AddRect(p0, p1, IM_COL32(90, 90, 105, 255));
+    dl->AddText(ImGui::GetFont(), tfs, ImVec2(std::floor(p0.x + 24.0f), std::floor(p0.y + 18.0f)), IM_COL32(230, 230, 235, 255), msg.c_str());
+    s.pending_font_shown = true;
+}
+
 void draw_ui(Synth& s, const Stats& st) {
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(0, 0));
@@ -1315,7 +1374,7 @@ void draw_ui(Synth& s, const Stats& st) {
             for (int i = 0; i < (int)s.fonts.size(); ++i) {
                 const bool selected = (i == s.font_index);
                 if (ImGui::Selectable(s.fonts[i].filename().string().c_str(), selected))
-                    s.select_soundfont(i);
+                    s.request_soundfont(i);
                 if (selected) ImGui::SetItemDefaultFocus();
             }
             ImGui::EndCombo();
@@ -1610,4 +1669,5 @@ void draw_ui(Synth& s, const Stats& st) {
     draw_file_dialogs(s);
 
     ImGui::End();
+    draw_loading_box(s);
 }

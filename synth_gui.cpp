@@ -71,6 +71,7 @@
 #include "prefs.h"
 #include "project.h"
 #include "instance.h"
+#include "version.h"
 
 int main(int argc, char* argv[]) {
     // One copy at a time: a second start asks the first to come to the front, tells the user, and ends
@@ -81,7 +82,7 @@ int main(int argc, char* argv[]) {
         return 0;
     }
 
-    std::cout << "Initializing Average Synth Software...\n";
+    std::cout << "Initializing " << APP_NAME << "...\n";
     prefs_load();
 
     // SoundFont: everything found on the system is listed in the GUI dropdown
@@ -96,31 +97,22 @@ int main(int argc, char* argv[]) {
     }
     std::string sf_path = pick_startup_soundfont(argc, argv, synth.fonts);
     if (sf_path.empty()) {
-        std::cerr << "No .sf2 files found in the usual soundfont folders "
-                     "(/usr/share/sounds/sf2, /usr/share/soundfonts, ~/.local/share/soundfonts, ~/.soundfonts)\n"
-                     "or in an sf2 folder next to synth_gui.cpp, and the bundled TimGM6mb.sf2 "
-                     "(also next to synth_gui.cpp) is missing.\n"
-                     "You can also pass a path: ./AverageSynthSoftwareGUI /path/to/font.sf2\n";
-        return 1;
-    }
-    if (!switch_soundfont(sf_path)) {
-        std::cerr << "Could not load SoundFont (or it has no presets): " << sf_path << "\n";
+        const char* msg = "No .sf2 files found in the usual soundfont folders\n"
+                          "(/usr/share/sounds/sf2, /usr/share/soundfonts, ~/.local/share/soundfonts, ~/.soundfonts)\n"
+                          "or in an sf2 folder next to synth_gui.cpp, and the bundled TimGM6mb.sf2\n"
+                          "(also next to synth_gui.cpp) is missing.\n"
+                          "You can also pass a path: ./AverageSynthSoftwareGUI /path/to/font.sf2";
+        std::cerr << msg << "\n";
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, APP_NAME, msg, nullptr);
         return 1;
     }
 
-    for (size_t i = 0; i < synth.fonts.size(); ++i) {
-        std::error_code ec;
-        if (fs::equivalent(synth.fonts[i], sf_path, ec)) { synth.font_index = (int)i; break; }
-    }
-    synth.on_font_loaded();                   // instruments, channel state, name lists
-
-    // SDL + window
+    // SDL + window (created before the soundfont is read, so the splash screen can show while it loads)
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         std::cerr << "SDL_Init failed: " << SDL_GetError() << "\n";
-        unload_soundfont();
         return 1;
     }
-    SDL_Window* window = SDL_CreateWindow("Average Synth Software",
+    SDL_Window* window = SDL_CreateWindow(APP_NAME,
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 600,
         SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
     SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED) : nullptr;
@@ -129,7 +121,6 @@ int main(int argc, char* argv[]) {
         if (renderer) SDL_DestroyRenderer(renderer);
         if (window) SDL_DestroyWindow(window);
         SDL_Quit();
-        unload_soundfont();
         return 1;
     }
     SDL_SetWindowMinimumSize(window, 600, 500);
@@ -143,9 +134,10 @@ int main(int argc, char* argv[]) {
     ImGui_ImplSDL2_InitForSDLRenderer(window, renderer);
     ImGui_ImplSDLRenderer2_Init(renderer);
 
-    // miniaudio playback
-    if (!audio_open()) {
-        std::cerr << "Failed to initialize audio output device.\n";
+    // Undo everything above when start-up fails (also shows the reason in a message box: there may be no terminal)
+    auto fail = [&](const std::string& why) {
+        std::cerr << why << "\n";
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, APP_NAME, why.c_str(), window);
         ImGui_ImplSDLRenderer2_Shutdown();
         ImGui_ImplSDL2_Shutdown();
         ImGui::DestroyContext();
@@ -154,16 +146,62 @@ int main(int argc, char* argv[]) {
         SDL_Quit();
         unload_soundfont();
         return 1;
+    };
+
+    // Splash screen: name and version at the top, what the program is doing in the middle. Call splash("...") before
+    // every slow start-up step (a later feature only has to add one more call).
+    auto splash_frame = [&](const std::string& line) {
+        SDL_PumpEvents();                     // lets the window system show the window
+        ImGui_ImplSDLRenderer2_NewFrame();
+        ImGui_ImplSDL2_NewFrame();
+        ImGui::NewFrame();
+        draw_splash(line);
+        ImGui::Render();
+        SDL_SetRenderDrawColor(renderer, 20, 20, 24, 255);
+        SDL_RenderClear(renderer);
+        ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
+        SDL_RenderPresent(renderer);
+    };
+    auto splash = [&](const std::string& line) {
+        splash_frame(line);
+        SDL_Delay(30);
+        splash_frame(line);                   // the first frame may only map the window; the second one is sure to show
+    };
+    constexpr Uint32 SPLASH_MIN_MS = 800;     // keep the splash at least this long, so a fast start doesn't just flash (0 = off)
+    const Uint32 splash_t0 = SDL_GetTicks();
+    std::string splash_last;
+
+    splash_last = "Loading " + fs::path(sf_path).filename().string() + " ...";
+    splash(splash_last);
+    if (!switch_soundfont(sf_path))
+        return fail("Could not load SoundFont (or it has no presets):\n" + sf_path);
+
+    for (size_t i = 0; i < synth.fonts.size(); ++i) {
+        std::error_code ec;
+        if (fs::equivalent(synth.fonts[i], sf_path, ec)) { synth.font_index = (int)i; break; }
     }
+    synth.on_font_loaded();                   // instruments, channel state, name lists
+
+    // miniaudio playback
+    splash_last = "Starting audio ...";
+    splash(splash_last);
+    if (!audio_open())
+        return fail("Failed to initialize audio output device.");
     prefs_apply(synth);                       // saved volume, metronome, latency, keyboard toggle
     synth.apply_volume();
     audio_start();
+
+    // Hold the splash until SPLASH_MIN_MS have passed since it first appeared
+    while (SDL_GetTicks() - splash_t0 < SPLASH_MIN_MS) {
+        splash_frame("Ready");
+        SDL_Delay(30);
+    }
 
     // The audio thread already exists and keeps its priority. Make this (GUI) thread a little less important,
     // so when the CPU is busy the audio callback is served first. nice is per thread on Linux.
     (void)setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 5);
 
-    std::cout << "Average Synth Software is running...\n";
+    std::cout << APP_NAME << " is running...\n";
 
     Stats stats;
 
@@ -251,6 +289,17 @@ int main(int argc, char* argv[]) {
         ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
         SDL_RenderPresent(renderer);          // paced by FRAME_MS, not vsync
         stats.frame_drawn();
+
+        if (synth.pending_font >= 0 && synth.pending_font_shown) {      // the "Loading ..." box is on screen: do the slow load now
+            const int next = synth.pending_font;
+            const fs::path proj = synth.pending_project;                 // set when a project is being opened
+            synth.pending_font = -1;
+            synth.pending_font_shown = false;
+            synth.pending_project.clear();
+            if (!proj.empty()) project_open(synth, proj);
+            else               synth.select_soundfont(next);
+            active_until = SDL_GetTicks() + ACTIVE_MS;                  // draw the result straight away
+        }
     }
 
     // Cleanup

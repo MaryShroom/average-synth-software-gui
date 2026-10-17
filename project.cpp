@@ -229,6 +229,29 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     return true;
 }
 
+void project_open(Synth& s, const fs::path& path) {
+    std::string m;
+    if (load_project(s, path, m)) s.project_path = path;
+    s.status = m;
+}
+
+// Reads only the "font" line of a project file (no notes are parsed).
+int project_font_index(const Synth& s, const fs::path& path) {
+    std::ifstream f(path);
+    std::string line;
+    if (!f || !std::getline(f, line) || line != "ASSPROJ 1") return -1;
+    std::string font;
+    while (std::getline(f, line)) {
+        if (line.rfind("font ", 0) == 0) { font = line.substr(5); break; }
+        if (line.rfind("track", 0) == 0 || line == "end") break;     // the font line comes before the notes
+    }
+    while (!font.empty() && (font.back() == '\r' || font.back() == ' ')) font.pop_back();
+    if (font.empty() || font == "-") return -1;
+    for (size_t i = 0; i < s.fonts.size(); ++i)
+        if (s.fonts[i].filename().string() == font) return (int)i != s.font_index ? (int)i : -1;
+    return -1;
+}
+
 // ---------------------------------------------------------------- unsaved changes and autosave
 // One hidden file in the project folder, ~/AverageSynthSoftware/.unsaved.autosave, holds the work of the running
 // session. It is written when something changed, at most every AUTOSAVE_SECS, never while playing or recording, and by

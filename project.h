@@ -19,3 +19,6 @@ void     project_autosave_discard();                       // delete the autosav
 bool     new_project(Synth& s, std::string& msg);          // empty song, default instruments, no file
 bool export_midi (Synth& s, const fs::path& path, std::string& msg, bool copy_font = false);   // adds .mid if missing;
                                                                                                // copy_font: put the soundfont file beside it
+void project_open(Synth& s, const fs::path& path);         // load_project + remember the path + status text (what the Open button does)
+int  project_font_index(const Synth& s, const fs::path& path);   // index in s.fonts of the soundfont the file needs, if it is installed
+                                                                  // and not the one in use (loading it takes a moment); else -1

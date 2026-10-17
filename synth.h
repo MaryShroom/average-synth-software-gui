@@ -133,6 +133,10 @@ struct Synth {
     void change_preset(int delta);
     void change_soundfont(int delta);
     void select_soundfont(int next);
+    void request_soundfont(int next);          // asks for a load: the main loop shows "Loading ..." first, then calls select_soundfont
+    fs::path pending_project;                  // set with pending_font: a project to open once its soundfont "Loading ..." box was drawn
+    int  pending_font = -1;                    // soundfont waiting for the "Loading ..." box to be drawn (-1 = none)
+    bool pending_font_shown = false;           // the UI drew that box at least once
 
     // ---- notes ----
     void start_note(int id, int note, int vel = -1);

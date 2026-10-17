@@ -155,7 +155,14 @@ void Synth::change_soundfont(int delta) {
 
     int next = (font_index < 0) ? (delta > 0 ? 0 : n - 1)
                                 : (font_index + delta + n) % n;
-    select_soundfont(next);
+    request_soundfont(next);
+}
+
+void Synth::request_soundfont(int next) {
+    if (next < 0 || next >= (int)fonts.size() || next == font_index) return;
+    pending_font = next;
+    pending_font_shown = false;
+    pending_project.clear();
 }
 
 // Load fonts[next] (used by Up/Down and the GUI dropdown)

@@ -3,16 +3,17 @@
 // Minor
 
 // Features
+* Mute and Solo per channel inside channels tab
+* Tune (fine pitch, ±100 cents)
+* Pitch bend and Modulation (layout like joystick controller)
+* Expression
+* Sustain button
 * Sequencer, Performance Pads on Num Pads
 * Add overall audio level bars
 * Add playhead setting maybe
-* Transpose
-* Sustain button
-* Pitch bend and Modulation (layout like joystick controller)
 * Expot to other audio source
 * Import from MIDI
 * Proper MIDI channel instument allocation
-* Mute per channel - put in Channel column in Channels tab
 * Adjustable Metronome beats
 * Channel rack
 * Help tab/window that shows keyboard layout

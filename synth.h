@@ -53,6 +53,7 @@ struct Synth {
         float volume   = 1.0f;     // 0..1
         float pan      = 0.0f;     // -1 = left, 0 = centre, +1 = right
         int   velocity = 102;      // MIDI 1-127 for this channel
+        int   transpose = 0;       // semitones, -24..+24: shifts what you hear, the stored notes stay as played (ignored for drum kits)
     };
     ChannelCfg ch[NUM_CHANNELS];
     ChannelCfg& cur() { return ch[channel]; }   // the selected channel's settings
@@ -60,7 +61,7 @@ struct Synth {
     Track tracks[NUM_CHANNELS];                // recorded notes per channel (GUI thread only)
     bool recording = false;
 
-    struct Held { int note; int channel; int rec_index = -1; };   // rec_index: this key's open recorded note
+    struct Held { int note; int channel; int rec_index = -1; int key = -1; };   // key: the pitch really sounding (note + transpose, -1 = none)
     std::unordered_map<int, Held> held;        // id (scancode / MOUSE_ID) -> note + channel
 
     // ---- editing: undo / redo, selection, clipboard, start position ----
@@ -72,6 +73,7 @@ struct Synth {
     int64_t play_from = 0;                     // ticks: where Play / Rec start (set by clicking the piano roll ruler)
     std::vector<NoteEvent> rec_before[16];     // each channel's notes when recording began, for one undo step per channel
     int aud_note = -1, aud_ch = 0;             // the note being auditioned from the piano roll (-1 = none)
+    int aud_key  = -1;                         // the pitch really sounding for it (note + transpose)
 
     void trim_history();
     void push_undo(int c);                     // call BEFORE changing channel c's notes
@@ -122,6 +124,9 @@ struct Synth {
     void apply_channels_locked();              // same: after a soundfont load or tsf_reset, all channel state is gone
     void set_channel_volume(float v);
     void set_channel_pan(float p);
+    void set_channel_transpose(int semitones);   // selected channel, -24..+24
+    void update_transpose(int c);                // copies the channel's transpose to the audio thread (0 for a drum kit)
+    int  sound_key(int c, int note) const;       // the pitch that really sounds for a stored/played note (-1 = out of range)
     void set_mono(bool m);
     void select_channel(int c);
 

@@ -90,6 +90,8 @@ std::atomic<float> g_dsp_load{0.0f};
 std::atomic<float> g_dsp_peak{0.0f};
 std::atomic<int>   g_late_blocks{0};
 std::atomic<bool>  g_ch_mono[AUDIO_CHANNELS];
+std::atomic<int>   g_ch_transpose[AUDIO_CHANNELS];
+static int8_t      g_trans_applied[AUDIO_CHANNELS][128];   // audio thread only: the transpose a playing note started with, so its release matches
 
 std::atomic<int> g_latency_ms{20};
 std::atomic<uint16_t> g_playing[128];
@@ -235,10 +237,14 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 while (g_next_event < g_events.size() && g_events[g_next_event].frame <= pos) {
                     const PlayEvent& e = g_events[g_next_event++];
                     if (e.on) {
-                        tsf_channel_note_on(g_sf[e.channel], e.channel, e.note, e.velocity / 127.0f);
+                        const int tr  = g_ch_transpose[e.channel].load(std::memory_order_relaxed);
+                        const int key = e.note + tr;
+                        g_trans_applied[e.channel][e.note] = (int8_t)tr;
+                        if (key >= 0 && key <= 127) tsf_channel_note_on(g_sf[e.channel], e.channel, key, e.velocity / 127.0f);
                         g_playing[e.note].fetch_or((uint16_t)(1u << e.channel));
                     } else {
-                        tsf_channel_note_off(g_sf[e.channel], e.channel, e.note);
+                        const int key = e.note + g_trans_applied[e.channel][e.note];    // the pitch this note really started on
+                        if (key >= 0 && key <= 127) tsf_channel_note_off(g_sf[e.channel], e.channel, key);
                         g_playing[e.note].fetch_and((uint16_t)~(1u << e.channel));
                     }
                     if (g_next_event == g_events.size()) g_playback_finished = true;

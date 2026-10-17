@@ -20,7 +20,23 @@ void Synth::apply_channels_locked() {
         tsf_channel_set_presetindex(g_sf[c], c, ch[c].preset);
         tsf_channel_set_volume(g_sf[c], c, ch[c].volume * ch[c].volume);
         apply_pan_locked(c);
+        update_transpose(c);
     }
+}
+
+// Drum kits have a sound on every key: moving the keys would play other drums, so they never transpose.
+void Synth::update_transpose(int c) {
+    g_ch_transpose[c] = is_drum_channel(c) ? 0 : std::clamp(ch[c].transpose, -24, 24);
+}
+
+int Synth::sound_key(int c, int note) const {
+    const int k = note + g_ch_transpose[c].load();
+    return (k >= 0 && k <= 127) ? k : -1;
+}
+
+void Synth::set_channel_transpose(int semitones) {
+    cur().transpose = std::clamp(semitones, -24, 24);
+    update_transpose(channel);                    // notes already sounding keep their pitch; new ones use the new value
 }
 
 void Synth::set_channel_volume(float v) {
@@ -67,6 +83,7 @@ void Synth::on_font_loaded() {
     key_cache.clear();
     refresh_preset_name();                           // both take the lock themselves
     rebuild_preset_names();
+    for (int c = 0; c < NUM_CHANNELS; ++c) update_transpose(c);   // drum or not is known only now
 }
 
 // Cached so the UI never calls into TSF every frame.
@@ -141,6 +158,7 @@ void Synth::select_preset(int index) {
         std::lock_guard<std::mutex> lock(g_mutex);
         tsf_channel_set_presetindex(g_sf[channel], channel, index);
     }
+    update_transpose(channel);
     refresh_preset_name();
     status = "Instrument " + std::to_string(index) + ": " + preset_name;
 }
@@ -195,7 +213,7 @@ void Synth::start_note(int id, int note, int vel) {
 
     auto old = held.find(id);                                     // same id still holding a note? release it first
     if (old != held.end()) {
-        tsf_channel_note_off(g_sf[old->second.channel], old->second.channel, old->second.note);
+        if (old->second.key >= 0) tsf_channel_note_off(g_sf[old->second.channel], old->second.channel, old->second.key);
         close_note(old->second);
     }
 
@@ -204,10 +222,11 @@ void Synth::start_note(int id, int note, int vel) {
         tracks[channel].notes.push_back(NoteEvent{ frames_to_ticks(record_pos_frames()), -1, note, v });
         rec_index = (int)tracks[channel].notes.size() - 1;
     }
-    held[id] = Held{note, channel, rec_index};
+    const int key = sound_key(channel, note);                     // what you hear: the played note plus the channel's transpose
+    held[id] = Held{note, channel, rec_index, key};
 
     last_velocity = v;
-    tsf_channel_note_on(g_sf[channel], channel, note, v / 127.0f);
+    if (key >= 0) tsf_channel_note_on(g_sf[channel], channel, key, v / 127.0f);
 }
 
 // Computer keyboard: semitone 0-16 above the current octave's C
@@ -219,7 +238,7 @@ void Synth::note_off(int scancode) {
     std::lock_guard<std::mutex> lock(g_mutex);
     auto h = held.find(scancode);
     if (h == held.end()) return;               // release the same note we started
-    tsf_channel_note_off(g_sf[h->second.channel], h->second.channel, h->second.note);
+    if (h->second.key >= 0) tsf_channel_note_off(g_sf[h->second.channel], h->second.channel, h->second.key);
     close_note(h->second);
     held.erase(h);
 }
@@ -231,7 +250,7 @@ void Synth::release_held_notes() {
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         for (auto& kv : held) {
-            tsf_channel_note_off(g_sf[kv.second.channel], kv.second.channel, kv.second.note);
+            if (kv.second.key >= 0) tsf_channel_note_off(g_sf[kv.second.channel], kv.second.channel, kv.second.key);
             close_note(kv.second);
         }
         held.clear();
@@ -561,15 +580,17 @@ void Synth::audition_on(int note, int vel) {
     if (note < 0 || note > 127) return;
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_transport_running.load()) return;
-    if (aud_note >= 0) tsf_channel_note_off(g_sf[aud_ch], aud_ch, aud_note);
+    if (aud_note >= 0 && aud_key >= 0) tsf_channel_note_off(g_sf[aud_ch], aud_ch, aud_key);
     aud_note = note;
     aud_ch   = channel;
-    tsf_channel_note_on(g_sf[channel], channel, note, std::clamp(vel, 1, 127) / 127.0f);
+    aud_key  = sound_key(channel, note);
+    if (aud_key >= 0) tsf_channel_note_on(g_sf[channel], channel, aud_key, std::clamp(vel, 1, 127) / 127.0f);
 }
 
 void Synth::audition_off() {
     if (aud_note < 0) return;
     std::lock_guard<std::mutex> lock(g_mutex);
-    tsf_channel_note_off(g_sf[aud_ch], aud_ch, aud_note);
+    if (aud_key >= 0) tsf_channel_note_off(g_sf[aud_ch], aud_ch, aud_key);
     aud_note = -1;
+    aud_key  = -1;
 }

@@ -50,6 +50,7 @@ extern std::atomic<float> g_dsp_load;        // 0..1, fraction of the buffer tim
 extern std::atomic<float> g_dsp_peak;        // same, but the worst recent block (falls slowly)
 extern std::atomic<int>   g_late_blocks;     // blocks that took longer than the audio they made (reset by Play / Rec)
 extern std::atomic<bool> g_ch_mono[AUDIO_CHANNELS];   // true: this channel plays the same signal on both speakers
+extern std::atomic<int>  g_ch_transpose[AUDIO_CHANNELS];   // semitones added to every note this channel sounds (0 for drum kits)
 
 extern std::atomic<int> g_latency_ms;                  // output-latency compensation for recorded notes
 extern std::atomic<uint16_t> g_playing[128];           // per MIDI note: bit c set while playback sounds it on channel c

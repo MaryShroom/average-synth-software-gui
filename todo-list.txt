@@ -7,9 +7,8 @@
 * Add playhead setting maybe
 * Export to other audio source
 * Import from MIDI
-* Proper MIDI channel instument allocation
+* Proper MIDI channel instument allocation (maybe fixed? something something drum)
 * Adjustable Metronome beats
 * Channel rack
-* Help tab/window that shows keyboard layout
 * App Preferences more options
 * Expression

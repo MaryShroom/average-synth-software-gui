@@ -6,12 +6,10 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 ## [Unreleased]
 ### Added
 - Bend range, modulation and the sustain latch are now saved in projects.
+- Keyboard help window (the "?" button or F1): the whole keyboard with every key's function, lighting up the keys you press.
 
 ### Changed
 - Project files are now saved as `ASSPROJ 2`, with named settings per channel. Files from earlier versions still open; files saved by 0.3.0 can't be opened by 0.2.0.
-
-### Note
-- Files saved by 0.3.0 can’t be opened by 0.2.0.
 
 ## [0.2.0] - 2026-10-18
 ### Added

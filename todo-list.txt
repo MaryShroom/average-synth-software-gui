@@ -4,7 +4,6 @@
 
 // Features
 * Mute and Solo per channel inside channels tab
-* Pitch bend and Modulation (layout like joystick controller)
 * Expression
 * Sustain button
 * Sequencer, Performance Pads on Num Pads

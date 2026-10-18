@@ -21,6 +21,10 @@ void Synth::apply_channels_locked() {
         tsf_channel_set_volume(g_sf[c], c, ch[c].volume * ch[c].volume);
         apply_pan_locked(c);
         tsf_channel_set_tuning(g_sf[c], c, ch[c].tune / 100.0f);       // TSF counts tuning in semitones
+        tsf_channel_set_pitchrange(g_sf[c], c, (float)ch[c].bend_range);
+        g_ch_mod[c]  = ch[c].mod;
+        g_ch_muted[c] = ch[c].muted;
+        g_ch_bend[c] = 0.0f;                                           // load, new project and panic all let the pitch wheel go
         update_transpose(c);
     }
 }
@@ -28,11 +32,33 @@ void Synth::apply_channels_locked() {
 // Drum kits have a sound on every key: moving the keys would play other drums, so they never transpose.
 void Synth::update_transpose(int c) {
     g_ch_transpose[c] = is_drum_channel(c) ? 0 : std::clamp(ch[c].transpose, -24, 24);
+    g_ch_pitchfx[c]   = !is_drum_channel(c);                       // same for pitch bend and modulation
 }
 
 int Synth::sound_key(int c, int note) const {
     const int k = note + g_ch_transpose[c].load();
     return (k >= 0 && k <= 127) ? k : -1;
+}
+
+void Synth::set_channel_bend(float b) {
+    g_ch_bend[channel] = std::clamp(b, -1.0f, 1.0f);
+}
+
+void Synth::set_channel_mod(float m) {
+    cur().mod = std::clamp(m, 0.0f, 1.0f);
+    g_ch_mod[channel] = cur().mod;
+}
+
+void Synth::set_channel_muted(bool m) {
+    cur().muted = m;
+    g_ch_muted[channel] = m;
+    status = "Channel " + std::to_string(channel + 1) + (m ? ": muted" : ": unmuted");
+}
+
+void Synth::set_channel_bend_range(int semitones) {
+    cur().bend_range = std::clamp(semitones, 1, 12);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    tsf_channel_set_pitchrange(g_sf[channel], channel, (float)cur().bend_range);
 }
 
 void Synth::set_channel_tune(int cents) {

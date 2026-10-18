@@ -9,6 +9,8 @@
 #include "prefs.h"
 #include "version.h"
 #include "knob.h"
+#include "toggle.h"
+#include "xypad.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -1459,7 +1461,7 @@ void draw_ui(Synth& s, const Stats& st) {
         }
 
         if (s.show_mix) {
-            // ---- Channel volume, pan and velocity: three knobs, then the Mono and By height tick-boxes ----
+            // ---- Channel volume, pan, velocity, transpose and tune: five knobs, then the Mono and By height tick-boxes ----
             const Synth::ChannelCfg def{};
             const float knob_d = 64.0f;
             const float knob_gap = 14.0f;
@@ -1522,17 +1524,44 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Fine tuning in cents (100 cents = 1 semitone), -100..+100.\nDouble-click to reset to 0.");
 
-            // ---- Mono ----
+            // ---- Pitch bend / modulation pad and its range ----
             ImGui::SameLine(0.0f, knob_gap * 2.0f);
-            ImGui::BeginGroup();
-            ImGui::Dummy(ImVec2(0.0f, 4.0f));
-            if (ImGui::Checkbox("Mono", &mono)) s.set_mono(mono);
+            ImGui::BeginDisabled(drum);                                   // drum kits have no pitch to bend
+            float bend = g_ch_bend[s.channel].load(), mod = s.cur().mod;
+            if (XYPad("##bendmod", "BEND / MOD", &bend, &mod, knob_d, true, false)) {
+                s.set_channel_bend(bend);
+                s.set_channel_mod(mod);
+            }
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip(drum ? "Drum kits have no pitch bend or modulation."
+                                       : "Left / right: pitch bend (springs back to the middle when released).\n"
+                                         "Up: modulation = vibrato (stays where you leave it).\n"
+                                         "Bend %+.2f of the range, modulation %.0f%%.\nDouble-click: reset both.",
+                                  bend, mod * 100.0f);
+
+            ImGui::SameLine(0.0f, knob_gap);
+            std::snprintf(lab, sizeof lab, "RANGE");
+            float rng = (float)s.cur().bend_range;
+            std::snprintf(txt, sizeof txt, "%d", s.cur().bend_range);
+            if (Knob("##bendrange", lab, &rng, 1.0f, 12.0f, (float)def.bend_range, txt, knob_d, false, 1.0f))
+                s.set_channel_bend_range((int)std::lround(rng));
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Pitch bend range in semitones (1..12) for the pad's full left / right.\nDouble-click to reset to %d.", def.bend_range);
+            ImGui::EndDisabled();
+
+            // ---- Switches under the knobs ----
+            bool muted = s.cur().muted;
+            if (Toggle("##mute", &muted, "Muted", "Mute", IM_COL32(255, 80, 80, 255))) s.set_channel_muted(muted);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Mute this channel: it is silent, but still records, plays along and keeps its notes.\nClick again to bring it back.");
+            ImGui::SameLine(0.0f, 16.0f);
+            if (Toggle("##mono", &mono, "Mono", "Stereo", IM_COL32(80, 200, 255, 255))) s.set_mono(mono);
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Mono: both speakers get the same signal from this channel (pan is ignored).\nStereo: pan places this channel between left and right.");
-            ImGui::Checkbox("By height", &s.strike_velocity);
+            ImGui::SameLine(0.0f, 16.0f);
+            Toggle("##byheight", &s.strike_velocity, "By height", nullptr, IM_COL32(255, 190, 50, 255));
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Mouse only: click lower on a piano key to play harder.\nThe velocity knob sets the maximum.");
-            ImGui::EndGroup();
         }
 
         // ---- Transport ----
@@ -1616,28 +1645,9 @@ void draw_ui(Synth& s, const Stats& st) {
 
     // ---- keyboard keys on/off indicator (Tab, or click it) ----
     ImGui::SameLine(0.0f, 16.0f);
-    {
-        const float fh = ImGui::GetFrameHeight();
-        const float w  = fh * 0.8f + ImGui::CalcTextSize("Keys off").x;
-        const ImVec2 p0 = ImGui::GetCursorScreenPos();
-        if (ImGui::InvisibleButton("##keystoggle", ImVec2(w, fh))) {
-            s.keys_enabled = !s.keys_enabled;
-            if (!s.keys_enabled) s.release_keyboard_notes();
-        }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Computer-keyboard piano keys (A W S E D F ...).\nTab or click: turn them on / off. The on-screen piano always works.");
-        ImDrawList* idl = ImGui::GetWindowDrawList();
-        const ImVec2 c(p0.x + fh * 0.35f, p0.y + fh * 0.5f);
-        const float  r = fh * 0.2f;
-        if (s.keys_enabled) {
-            idl->AddCircleFilled(c, r * 1.7f, IM_COL32(100, 255, 30, 55));      // soft glow
-            idl->AddCircleFilled(c, r,        IM_COL32(100, 255, 30, 255));     // lime green
-        } else {
-            idl->AddCircleFilled(c, r, IM_COL32(85, 85, 92, 255));              // dull grey
-        }
-        idl->AddText(ImVec2(p0.x + fh * 0.8f, p0.y + (fh - ImGui::GetTextLineHeight()) * 0.5f),
-                     s.keys_enabled ? IM_COL32(210, 255, 190, 255) : IM_COL32(140, 140, 150, 255),
-                     s.keys_enabled ? "Keys on" : "Keys off");
-    }
+    if (Toggle("##keystoggle", &s.keys_enabled, "Keys on", "Keys off", IM_COL32(100, 255, 30, 255)) && !s.keys_enabled)
+        s.release_keyboard_notes();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Computer-keyboard piano keys (A W S E D F ...).\nTab or click: turn them on / off. The on-screen piano always works.");
 
     // ---- Hide Piano ----
     const float tog_w = std::max(ImGui::CalcTextSize("Hide piano").x, ImGui::CalcTextSize("Show piano").x) + pad;

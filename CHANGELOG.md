@@ -5,8 +5,14 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
-- Transpose and Tune per channel
-- Knob UI
+- Knob controls for channel volume, pan and velocity, replacing the sliders.
+- Per-channel Transpose (−24..+24 semitones) and Tune (−100..+100 cents), saved in projects.
+- Pitch bend and modulation (vibrato) on a joystick pad, with a bend range knob (1..12 semitones). Live only for now.
+- Per-channel Mute, saved in projects.
+- Mono, By height and Keys are now glowing on/off switches.
+
+### Fixed
+- The piano-roll preview note now locks against the audio thread.
 
 ## [0.1.0] - 2026-10-17
 ### Added

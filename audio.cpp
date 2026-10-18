@@ -90,7 +90,13 @@ std::atomic<float> g_dsp_load{0.0f};
 std::atomic<float> g_dsp_peak{0.0f};
 std::atomic<int>   g_late_blocks{0};
 std::atomic<bool>  g_ch_mono[AUDIO_CHANNELS];
+std::atomic<bool>  g_ch_muted[AUDIO_CHANNELS];
 std::atomic<int>   g_ch_transpose[AUDIO_CHANNELS];
+std::atomic<float> g_ch_bend[AUDIO_CHANNELS];
+std::atomic<float> g_ch_mod[AUDIO_CHANNELS];
+std::atomic<bool>  g_ch_pitchfx[AUDIO_CHANNELS];
+constexpr float    VIB_HZ    = 5.5f;      // modulation = vibrato at this speed ...
+constexpr float    VIB_DEPTH = 0.5f;      // ... and this many semitones either way at full modulation
 static int8_t      g_trans_applied[AUDIO_CHANNELS][128];   // audio thread only: the transpose a playing note started with, so its release matches
 
 std::atomic<int> g_latency_ms{20};
@@ -220,6 +226,8 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
     constexpr ma_uint32 MAX_CHUNK = 4096;
     static float scratch[2 * MAX_CHUNK];
     float peak[AUDIO_CHANNELS][2] = {};                 // loudest sample per channel in this callback
+    static float mute_gain[AUDIO_CHANNELS] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };   // 1 = heard, 0 = muted; fades between
+    constexpr float MUTE_STEP = 1.0f / (0.005f * (float)SAMPLE_RATE);                              // per sample: a 5 ms fade
     bool running = false;
     int64_t base = 0;
     {
@@ -228,6 +236,22 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
 
         running = g_transport_running.load();
         base = g_song_pos.load();                       // position at the start of this callback
+
+        // Pitch bend and modulation: both end up as one pitch-wheel value per channel. Modulation is a slow sine added to
+        // the wheel, refreshed once per callback (about 170 times a second), which is smooth enough for vibrato.
+        static float vib_phase = 0.0f;
+        vib_phase = std::fmod(vib_phase + 6.2831853f * VIB_HZ * (float)frameCount / (float)SAMPLE_RATE, 6.2831853f);
+        const float vib = std::sin(vib_phase);
+        for (int c = 0; c < AUDIO_CHANNELS; ++c) {
+            int wheel = 8192;                           // the middle: no bend
+            if (g_ch_pitchfx[c].load(std::memory_order_relaxed)) {
+                const float range = std::max(1.0f, tsf_channel_get_pitchrange(g_sf[c], c));
+                const float semis = g_ch_bend[c].load(std::memory_order_relaxed) * range
+                                  + g_ch_mod[c].load(std::memory_order_relaxed) * VIB_DEPTH * vib;
+                wheel = std::clamp(8192 + (int)std::lround(semis / range * 8192.0f), 0, 16383);
+            }
+            tsf_channel_set_pitchwheel(g_sf[c], c, wheel);       // does nothing when the value did not change
+        }
 
         for (ma_uint32 done = 0; done < frameCount; ) {
             ma_uint32 n = std::min<ma_uint32>(MAX_CHUNK, frameCount - done);
@@ -255,13 +279,30 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
 
             float* dst = out + 2 * (size_t)done;
             for (int c = 0; c < AUDIO_CHANNELS; ++c) {
-                if (tsf_active_voice_count(g_sf[c]) == 0) continue;      // idle channels cost almost nothing
+                const float mute_target = g_ch_muted[c].load(std::memory_order_relaxed) ? 0.0f : 1.0f;
+                if (tsf_active_voice_count(g_sf[c]) == 0) {              // idle channels cost almost nothing
+                    mute_gain[c] = mute_target;                           // nothing to fade: a note that starts later is muted at once
+                    continue;
+                }
                 tsf_render_float(g_sf[c], scratch, (int)n, 0);
                 if (g_ch_mono[c].load())                                   // per-channel downmix
                     for (ma_uint32 i = 0; i < n; ++i) {
                         const float m = 0.5f * (scratch[2 * i] + scratch[2 * i + 1]);
                         scratch[2 * i] = scratch[2 * i + 1] = m;
                     }
+
+                // Mute: the channel keeps rendering (so its notes still end by themselves), but its sound is faded out over
+                // about 5 ms instead of cut, which would click.
+                if (mute_gain[c] == 1.0f && mute_target == 1.0f) {
+                    // normal case: nothing to do
+                } else if (mute_gain[c] == 0.0f && mute_target == 0.0f) {
+                    continue;                                              // fully muted: nothing to mix, nothing for the meter
+                } else {
+                    for (ma_uint32 i = 0; i < n; ++i) {
+                        mute_gain[c] += std::clamp(mute_target - mute_gain[c], -MUTE_STEP, MUTE_STEP);
+                        scratch[2 * i] *= mute_gain[c];  scratch[2 * i + 1] *= mute_gain[c];
+                    }
+                }
                 for (ma_uint32 i = 0; i < n; ++i) {
                     const float l = scratch[2 * i], r = scratch[2 * i + 1];
                     peak[c][0] = std::max(peak[c][0], std::fabs(l));

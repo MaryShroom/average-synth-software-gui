@@ -1,0 +1,76 @@
+// A square XY pad (joystick) drawn with lines and circles, reusable anywhere in the UI.
+//
+//   float x = 0.0f, y = 0.0f;
+//   if (XYPad("##pad", "BEND / MOD", &x, &y, 64.0f, true, false)) { ... }   // true when x or y changed this frame
+//   if (ImGui::IsItemHovered()) ImGui::SetTooltip("...");                   // the pad is the last item
+//
+// x runs from -1 (left) to +1 (right), y from 0 (bottom) to 1 (top). Drag inside the pad to move the dot.
+// x_spring / y_spring: that axis jumps back to 0 when the mouse is released (like a pitch wheel); otherwise it stays.
+// Double-click = both axes back to 0. Inside ImGui::BeginDisabled() it is drawn dimmed and ignores the mouse.
+#pragma once
+
+#include "imgui.h"
+
+#include <algorithm>
+#include <cmath>
+
+inline bool XYPad(const char* id, const char* label, float* x, float* y, float size = 64.0f,
+                  bool x_spring = true, bool y_spring = false) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImGuiStorage* store = ImGui::GetStateStorage();
+    const ImGuiID k_skip = ImGui::GetID(id) + 1;                      // "ignore the drag until the mouse is released"
+
+    const float lab_h = (label && *label) ? ImGui::GetTextLineHeight() + 3.0f : 0.0f;
+    const float lab_w = (label && *label) ? ImGui::CalcTextSize(label).x : 0.0f;
+    const float w = std::max(size, lab_w);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const ImVec2 q0(p.x + (w - size) * 0.5f, p.y), q1(q0.x + size, q0.y + size);   // the square itself
+
+    ImGui::InvisibleButton(id, ImVec2(w, size + lab_h));
+    const bool hovered = ImGui::IsItemHovered();
+    const bool active  = ImGui::IsItemActive();
+
+    // ---- input ----
+    const float bx = *x, by = *y;
+    const float inset = size * 0.09f;                                 // the dot can reach the edges without leaving the square
+    if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        *x = 0.0f;  *y = 0.0f;
+        store->SetInt(k_skip, 1);                                     // the mouse is still down: don't let the drag undo the reset
+    }
+    if (store->GetInt(k_skip, 0) && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) store->SetInt(k_skip, 0);
+    if (active && !store->GetInt(k_skip, 0)) {
+        const ImVec2 m = ImGui::GetIO().MousePos;
+        const float half = size * 0.5f - inset;
+        *x = std::clamp((m.x - (q0.x + size * 0.5f)) / half, -1.0f, 1.0f);
+        *y = std::clamp(((q1.y - inset) - m.y) / (size - 2.0f * inset), 0.0f, 1.0f);
+    }
+    if (ImGui::IsItemDeactivated()) {                                 // let go: the spring axes return to the middle / bottom
+        if (x_spring) *x = 0.0f;
+        if (y_spring) *y = 0.0f;
+    }
+    const bool changed = *x != bx || *y != by;
+
+    // ---- drawing ----
+    const float fade = ImGui::GetStyle().Alpha;                       // colours bypass ImGui styles, so apply the disabled fade
+    auto col = [&](int r, int g, int b, int a) { return IM_COL32(r, g, b, (int)(a * fade)); };
+    const bool lit = hovered || active;
+    const float rad = size * 0.06f;
+
+    dl->AddRectFilled(q0, q1, col(18, 26, 38, 255), 3.0f);
+    for (int i = 1; i < 4; ++i) {                                     // faint grid, quarters
+        const float t = size * i * 0.25f;
+        dl->AddLine(ImVec2(q0.x + t, q0.y), ImVec2(q0.x + t, q1.y), col(40, 64, 96, i == 2 ? 200 : 90));
+        dl->AddLine(ImVec2(q0.x, q0.y + t), ImVec2(q1.x, q0.y + t), col(40, 64, 96, 90));
+    }
+    dl->AddRect(q0, q1, col(30, 47, 71, 255), 3.0f);
+
+    const ImVec2 d(q0.x + size * 0.5f + *x * (size * 0.5f - inset), (q1.y - inset) - *y * (size - 2.0f * inset));
+    dl->AddLine(ImVec2(d.x, q0.y), ImVec2(d.x, q1.y), col(58, 115, 184, 90));       // crosshair through the dot
+    dl->AddLine(ImVec2(q0.x, d.y), ImVec2(q1.x, d.y), col(58, 115, 184, 90));
+    dl->AddCircleFilled(d, rad * 1.8f, col(58, 115, 184, 60));                      // soft glow
+    dl->AddCircleFilled(d, rad, lit ? col(120, 175, 235, 255) : col(58, 115, 184, 255));
+
+    if (lab_h > 0.0f)
+        dl->AddText(ImVec2(std::floor(p.x + (w - lab_w) * 0.5f), q1.y + 2.0f), col(255, 255, 255, 255), label);
+    return changed;
+}

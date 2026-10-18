@@ -53,6 +53,9 @@ struct Synth {
         float volume   = 1.0f;     // 0..1
         float pan      = 0.0f;     // -1 = left, 0 = centre, +1 = right
         int   velocity = 102;      // MIDI 1-127 for this channel
+        bool  muted = false;       // silent (live notes and playback still run; un-mute and it is back)
+        float mod = 0.0f;          // modulation (vibrato depth) 0..1: stays where you leave it
+        int   bend_range = 2;      // pitch bend range in semitones, 1..12
         int   tune = 0;            // cents, -100..+100: fine tuning of the whole channel (also while a note rings)
         int   transpose = 0;       // semitones, -24..+24: shifts what you hear, the stored notes stay as played (ignored for drum kits)
     };
@@ -125,6 +128,10 @@ struct Synth {
     void apply_channels_locked();              // same: after a soundfont load or tsf_reset, all channel state is gone
     void set_channel_volume(float v);
     void set_channel_pan(float p);
+    void set_channel_muted(bool m);              // selected channel
+    void set_channel_bend(float b);              // selected channel, -1..+1 (live only; the pad springs it back to 0)
+    void set_channel_mod(float m);               // selected channel, 0..1
+    void set_channel_bend_range(int semitones);  // selected channel, 1..12
     void set_channel_tune(int cents);            // selected channel, -100..+100
     void set_channel_transpose(int semitones);   // selected channel, -24..+24
     void update_transpose(int c);                // copies the channel's transpose to the audio thread (0 for a drum kit)

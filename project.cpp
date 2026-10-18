@@ -30,7 +30,7 @@ fs::path project_dir() {
 struct ProjectData {
     std::vector<TempoPoint> tempo;
     std::string font;                                  // file name of the soundfont, "-" = none
-    struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; } ch[Synth::NUM_CHANNELS];
+    struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; } ch[Synth::NUM_CHANNELS];
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS]; // only notes that are long enough to be saved
     std::string origin;                                // autosave only: the project file this work belongs to
 };
@@ -40,7 +40,7 @@ static ProjectData take_snapshot(const Synth& s) {
     d.tempo = g_tempo;
     d.font  = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("-");
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
-        d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0, s.ch[c].transpose, s.ch[c].tune };
+        d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0, s.ch[c].transpose, s.ch[c].tune, s.ch[c].muted ? 1 : 0 };
         for (const NoteEvent& n : s.tracks[c].notes) if (n.length > 0) d.notes[c].push_back(n);
     }
     return d;
@@ -57,7 +57,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
     f << "font " << d.font << "\n";
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
         f << "ch " << c << ' ' << d.ch[c].preset << ' ' << d.ch[c].volume << ' ' << d.ch[c].pan << ' '
-        << d.ch[c].velocity << ' ' << d.ch[c].mono << ' ' << d.ch[c].transpose << ' ' << d.ch[c].tune << "\n";
+        << d.ch[c].velocity << ' ' << d.ch[c].mono << ' ' << d.ch[c].transpose << ' ' << d.ch[c].tune << ' ' << d.ch[c].muted << "\n";
     total = 0;
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         f << "track " << c << ' ' << d.notes[c].size() << "\n";
@@ -79,7 +79,8 @@ uint64_t project_fingerprint(const Synth& s) {
     else mix(0xFFFF);
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         mix((uint64_t)s.ch[c].preset);  mix(bits(s.ch[c].volume));  mix(bits(s.ch[c].pan));
-        mix((uint64_t)s.ch[c].velocity);  mix(g_ch_mono[c].load() ? 1 : 0);
+        mix((uint64_t)s.ch[c].velocity);  mix(g_ch_mono[c].load() ? 1 : 0 );
+        mix((uint64_t)(int64_t)s.ch[c].tune);  mix(s.ch[c].muted ? 1 : 0);
         uint64_t count = 0;
         for (const NoteEvent& n : s.tracks[c].notes) {
             if (n.length <= 0) continue;
@@ -130,7 +131,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     if (!std::getline(f, line) || line != "ASSPROJ 1") { msg = "Not a project file (or made by a newer version)"; return false; }
 
     // Parse everything first, so a bad file never leaves the synth half-loaded.
-    struct Cfg { int preset = 0; float volume = 1.0f, pan = 0.0f; int velocity = 102; bool mono = false; int transpose = 0; int tune = 0; };
+    struct Cfg { int preset = 0; float volume = 1.0f, pan = 0.0f; int velocity = 102; bool mono = false; int transpose = 0; int tune = 0; bool muted = false; };
     double bpm = 120.0;
     std::vector<TempoPoint> changes;                                 // "tempo <tick> <bpm>" lines (older files have none)
     std::string font;
@@ -159,6 +160,8 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 int tu = 0;
                 if (in >> tu) v.tune = std::clamp(tu, -100, 100);         // likewise for tuning
                 cfg[c] = v;
+                int mu = 0;
+                if (in >> mu) v.muted = mu != 0;                          // and for mute
             }
         } else if (key == "track") {
             int c = -1, n = 0;
@@ -213,7 +216,10 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         s.ch[c].velocity = std::clamp(cfg[c].velocity, 1, 127);
         g_ch_mono[c]     = cfg[c].mono;
         s.ch[c].transpose = cfg[c].transpose;
-        s.ch[c].tune      = cfg[c].tune;       // (tune is added in step 3 below)
+        s.ch[c].tune      = cfg[c].tune;
+        s.ch[c].muted     = cfg[c].muted;
+        s.ch[c].mod        = Synth::ChannelCfg{}.mod;
+        s.ch[c].bend_range = Synth::ChannelCfg{}.bend_range;
     }
     {
         std::lock_guard<std::mutex> lock(g_mutex);

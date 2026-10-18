@@ -50,6 +50,7 @@ extern std::atomic<float> g_dsp_load;        // 0..1, fraction of the buffer tim
 extern std::atomic<float> g_dsp_peak;        // same, but the worst recent block (falls slowly)
 extern std::atomic<int>   g_late_blocks;     // blocks that took longer than the audio they made (reset by Play / Rec)
 extern std::atomic<bool> g_ch_mono[AUDIO_CHANNELS];   // true: this channel plays the same signal on both speakers
+extern std::atomic<bool> g_ch_solo[AUDIO_CHANNELS];   // true: this channel is soloed (while any is, only soloed channels are heard)
 extern std::atomic<bool> g_ch_muted[AUDIO_CHANNELS];  // true: this channel is silent (it still plays along, so un-muting joins in)
 extern std::atomic<float> g_ch_bend[AUDIO_CHANNELS];        // pitch bend, -1..+1 of the bend range (springs back to 0 in the UI)
 extern std::atomic<float> g_ch_mod[AUDIO_CHANNELS];         // modulation (vibrato depth), 0..1

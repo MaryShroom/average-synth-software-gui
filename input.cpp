@@ -30,6 +30,12 @@ bool handle_key(Synth& s, const SDL_KeyboardEvent& k) {
         return true;
     }
 
+    // Space is the sustain pedal: held = sustain on. Like the piano keys, its release always goes through.
+    if (sc == SDL_SCANCODE_SPACE) {
+        if (!k.repeat) s.pedal(down);
+        return true;
+    }
+
     if (!down || k.repeat) return true;
 
     switch (sc) {
@@ -42,7 +48,7 @@ bool handle_key(Synth& s, const SDL_KeyboardEvent& k) {
         case SDL_SCANCODE_MINUS: s.change_volume(-0.05f); break;
         case SDL_SCANCODE_EQUALS:s.change_volume(+0.05f); break;
         case SDL_SCANCODE_M:     s.toggle_mute();         break;
-        case SDL_SCANCODE_SPACE: s.panic();               break;
+        case SDL_SCANCODE_ESCAPE:s.panic();               break;
         case SDL_SCANCODE_TAB:
             s.keys_enabled = !s.keys_enabled;
             if (!s.keys_enabled) s.release_keyboard_notes();

@@ -24,6 +24,8 @@ void Synth::apply_channels_locked() {
         tsf_channel_set_pitchrange(g_sf[c], c, (float)ch[c].bend_range);
         g_ch_mod[c]  = ch[c].mod;
         g_ch_muted[c] = ch[c].muted;
+        g_ch_solo[c]  = ch[c].solo;
+        apply_sustain_locked(c);
         g_ch_bend[c] = 0.0f;                                           // load, new project and panic all let the pitch wheel go
         update_transpose(c);
     }
@@ -49,10 +51,42 @@ void Synth::set_channel_mod(float m) {
     g_ch_mod[channel] = cur().mod;
 }
 
+// Sustain: while on, a released key keeps ringing until sustain goes off (TSF holds the note-offs back).
+void Synth::apply_sustain_locked(int c) {
+    tsf_channel_set_sustain(g_sf[c], c, sustain_active(c) ? 1 : 0);
+}
+
+void Synth::pedal(bool down) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (down == pedal_down) return;
+    if (down) pedal_ch = channel;
+    pedal_down = down;
+    apply_sustain_locked(pedal_ch);                // a channel change while it is held does not move the pedal
+}
+
+void Synth::set_channel_sustain(bool on) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    cur().sustain = on;
+    apply_sustain_locked(channel);
+    status = "Channel " + std::to_string(channel + 1) + (on ? ": sustain on" : ": sustain off");
+}
+
 void Synth::set_channel_muted(bool m) {
-    cur().muted = m;
-    g_ch_muted[channel] = m;
-    status = "Channel " + std::to_string(channel + 1) + (m ? ": muted" : ": unmuted");
+    set_muted(channel, m);
+}
+
+void Synth::set_muted(int c, bool m) {
+    if (c < 0 || c >= NUM_CHANNELS) return;
+    ch[c].muted = m;
+    g_ch_muted[c] = m;
+    status = "Channel " + std::to_string(c + 1) + (m ? ": muted" : ": unmuted");
+}
+
+void Synth::set_solo(int c, bool on) {
+    if (c < 0 || c >= NUM_CHANNELS) return;
+    ch[c].solo = on;
+    g_ch_solo[c] = on;
+    status = "Channel " + std::to_string(c + 1) + (on ? ": solo" : ": solo off");
 }
 
 void Synth::set_channel_bend_range(int semitones) {
@@ -289,6 +323,7 @@ void Synth::release_held_notes() {
         held.clear();
     }
     audition_off();                                  // takes the lock itself
+    pedal(false);                                    // so does this: the key-up of Space will never arrive either
 }
 
 void Synth::all_notes_off() {
@@ -313,6 +348,7 @@ void Synth::panic() {
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         for (int c = 0; c < NUM_CHANNELS; ++c) tsf_reset(g_sf[c]);
+        pedal_down = false;                    // the Space pedal lets go too (the button's latch stays, you can see it)
         apply_channels_locked();               // tsf_reset drops the channels, so recreate them
         for (auto& kv : held) close_note(kv.second);
         held.clear();

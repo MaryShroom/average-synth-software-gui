@@ -3,9 +3,6 @@
 // Minor
 
 // Features
-* Mute and Solo per channel inside channels tab
-* Expression
-* Sustain button
 * Sequencer, Performance Pads on Num Pads
 * Add overall audio level bars
 * Add playhead setting maybe
@@ -15,3 +12,4 @@
 * Adjustable Metronome beats
 * Channel rack
 * Help tab/window that shows keyboard layout
+* Expression

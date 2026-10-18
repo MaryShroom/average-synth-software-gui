@@ -101,7 +101,8 @@ The window must have focus to receive the keyboard.
 | `-` / `=` | Master volume down / up |
 | `M` | Mute / unmute |
 | `Tab` | Turn the computer-keyboard piano keys on / off |
-| `Space` | Panic (stop all sound) |
+| `Space` | Sustain pedal (hold it: released keys keep ringing) |
+| `Esc` | Panic (stop all sound) |
 
 ### Piano roll (when it has focus)
 

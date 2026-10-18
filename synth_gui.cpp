@@ -33,7 +33,7 @@
 //   Left / Right   previous / next instrument (on the selected channel)
 //   Up / Down      next / previous soundfont
 //   - / =          volume down / up
-//   M              mute          Space   panic (stop all sound)
+//   M              mute          Space   sustain pedal (hold)          Esc   panic (stop all sound)
 //   Tab            computer-keyboard piano keys on / off
 //   Piano roll:    Ctrl+Z undo, Ctrl+Shift+Z / Ctrl+Y redo, Ctrl+C/X/V copy/cut/paste, Ctrl+A/D select all/none, Delete
 //

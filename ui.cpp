@@ -152,7 +152,8 @@ static void draw_channel_list(Synth& s) {
 
     const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY;   // no borders at all
     if (!ImGui::BeginTable("##channels", 2, tf, ImVec2(0, 0))) return;
-    const float ch_w = ImGui::CalcTextSize("Channel 16").x + BARS_W + ImGui::GetStyle().CellPadding.x * 2 + 28.0f;
+    const float ms_w = ImGui::GetFrameHeight() * 0.8f + std::max(ImGui::CalcTextSize("M").x, ImGui::CalcTextSize("S").x);   // one Mute / Solo switch
+    const float ch_w = ImGui::CalcTextSize("Channel 16").x + ms_w + 12.0f + BARS_W + ImGui::GetStyle().CellPadding.x * 2 + 28.0f;
     ImGui::TableSetupColumn("Channel", ImGuiTableColumnFlags_WidthFixed, ch_w);
     ImGui::TableSetupColumn("Notes", ImGuiTableColumnFlags_WidthStretch);
 
@@ -168,6 +169,7 @@ static void draw_channel_list(Synth& s) {
         char num[24]; std::snprintf(num, sizeof num, "Channel %d", c + 1);
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));       // the blue bar marks the selection
         ImGui::PushStyleColor(ImGuiCol_HeaderActive,  ImVec4(0, 0, 0, 0));
+        ImGui::SetNextItemAllowOverlap();                                         // the Mute / Solo switches sit on top of it
         if (ImGui::Selectable("##channel", false, ImGuiSelectableFlags_None, ImVec2(0, row_h)))
             s.select_channel(c);
         ImGui::PopStyleColor(2);
@@ -180,6 +182,23 @@ static void draw_channel_list(Synth& s) {
         }
         draw_level_bars(ImVec2(rmax.x - BARS_W - 8.0f, rmin.y),
                         g_level[c][0].load(), g_level[c][1].load(), rmax.y - rmin.y);
+
+        // Mute and Solo: two switches, one above the other, just left of the level bars
+        {
+            const float fh = ImGui::GetFrameHeight();
+            const float sx = rmax.x - BARS_W - 8.0f - 10.0f - ms_w;
+            const float sy = rmin.y + (rmax.y - rmin.y - 2.0f * fh) * 0.5f;
+            ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(sx - 5.0f, sy + 2.0f), ImVec2(sx + ms_w + 5.0f, sy + 2.0f * fh - 2.0f),
+                                                        IM_COL32(0, 0, 0, 110), 4.0f);   // dark backing: readable on every row colour
+            ImGui::SetCursorScreenPos(ImVec2(sx, sy));
+            bool m = s.ch[c].muted;
+            if (Toggle("##mute", &m, "M", nullptr, IM_COL32(255, 80, 80, 255))) s.set_muted(c, m);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mute channel %d: silent, but it still plays along.", c + 1);
+            ImGui::SetCursorScreenPos(ImVec2(sx, sy + fh));
+            bool so = s.ch[c].solo;
+            if (Toggle("##solo", &so, "S", nullptr, IM_COL32(255, 210, 50, 255))) s.set_solo(c, so);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Solo channel %d: while any channel is soloed, only the soloed ones are heard.", c + 1);
+        }
 
         // Column 2: a preview of this channel's notes; clicking selects the channel, with no hover highlight
         ImGui::TableNextColumn();
@@ -1555,13 +1574,19 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Mute this channel: it is silent, but still records, plays along and keeps its notes.\nClick again to bring it back.");
             ImGui::SameLine(0.0f, 16.0f);
+            bool solo = s.cur().solo;
+            if (Toggle("##solo", &solo, "Solo", nullptr, IM_COL32(255, 210, 50, 255))) s.set_solo(s.channel, solo);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Solo this channel: while any channel is soloed, only the soloed ones are heard.\nNot saved in the project.");
+            ImGui::SameLine(0.0f, 16.0f);
+            bool sus = s.sustain_active(s.channel);                      // lit by the button or by the Space pedal
+            if (Toggle("##sustain", &sus, "Sustain", nullptr, IM_COL32(190, 130, 255, 255))) s.set_channel_sustain(!s.cur().sustain);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Sustain pedal: released keys keep ringing until it goes off.\nHold Space for the pedal, or click to latch it on / off.\nLive only for now (not recorded or saved).");
+            ImGui::SameLine(0.0f, 16.0f);
             if (Toggle("##mono", &mono, "Mono", "Stereo", IM_COL32(80, 200, 255, 255))) s.set_mono(mono);
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Mono: both speakers get the same signal from this channel (pan is ignored).\nStereo: pan places this channel between left and right.");
-            ImGui::SameLine(0.0f, 16.0f);
-            Toggle("##byheight", &s.strike_velocity, "By height", nullptr, IM_COL32(255, 190, 50, 255));
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Mouse only: click lower on a piano key to play harder.\nThe velocity knob sets the maximum.");
         }
 
         // ---- Transport ----
@@ -1649,6 +1674,12 @@ void draw_ui(Synth& s, const Stats& st) {
         s.release_keyboard_notes();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Computer-keyboard piano keys (A W S E D F ...).\nTab or click: turn them on / off. The on-screen piano always works.");
 
+    // ---- mouse piano: click height sets the velocity ----
+    ImGui::SameLine(0.0f, 16.0f);
+    Toggle("##byheight", &s.strike_velocity, "By height", nullptr, IM_COL32(255, 190, 50, 255));
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Mouse only: click lower on a piano key to play harder.\nThe velocity knob sets the maximum.");
+
     // ---- Hide Piano ----
     const float tog_w = std::max(ImGui::CalcTextSize("Hide piano").x, ImGui::CalcTextSize("Show piano").x) + pad;
     ImGui::SameLine(0.0f, 0.0f);
@@ -1668,6 +1699,7 @@ void draw_ui(Synth& s, const Stats& st) {
 
     // ---- Panic (right side) ----
     const float panic_w = ImGui::CalcTextSize("Panic").x + pad;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Stop all sound at once (Esc).");
 
     ImGui::SameLine(0.0f, 0.0f);
     float availWidth = ImGui::GetContentRegionAvail().x;

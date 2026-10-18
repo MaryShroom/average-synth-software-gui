@@ -91,6 +91,7 @@ std::atomic<float> g_dsp_peak{0.0f};
 std::atomic<int>   g_late_blocks{0};
 std::atomic<bool>  g_ch_mono[AUDIO_CHANNELS];
 std::atomic<bool>  g_ch_muted[AUDIO_CHANNELS];
+std::atomic<bool>  g_ch_solo[AUDIO_CHANNELS];
 std::atomic<int>   g_ch_transpose[AUDIO_CHANNELS];
 std::atomic<float> g_ch_bend[AUDIO_CHANNELS];
 std::atomic<float> g_ch_mod[AUDIO_CHANNELS];
@@ -227,6 +228,8 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
     static float scratch[2 * MAX_CHUNK];
     float peak[AUDIO_CHANNELS][2] = {};                 // loudest sample per channel in this callback
     static float mute_gain[AUDIO_CHANNELS] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };   // 1 = heard, 0 = muted; fades between
+    bool any_solo = false;                              // a soloed channel silences all the others
+    for (int c = 0; c < AUDIO_CHANNELS; ++c) any_solo = any_solo || g_ch_solo[c].load(std::memory_order_relaxed);
     constexpr float MUTE_STEP = 1.0f / (0.005f * (float)SAMPLE_RATE);                              // per sample: a 5 ms fade
     bool running = false;
     int64_t base = 0;
@@ -279,7 +282,8 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
 
             float* dst = out + 2 * (size_t)done;
             for (int c = 0; c < AUDIO_CHANNELS; ++c) {
-                const float mute_target = g_ch_muted[c].load(std::memory_order_relaxed) ? 0.0f : 1.0f;
+                const bool silent = g_ch_muted[c].load(std::memory_order_relaxed) || (any_solo && !g_ch_solo[c].load(std::memory_order_relaxed));
+                const float mute_target = silent ? 0.0f : 1.0f;
                 if (tsf_active_voice_count(g_sf[c]) == 0) {              // idle channels cost almost nothing
                     mute_gain[c] = mute_target;                           // nothing to fade: a note that starts later is muted at once
                     continue;

@@ -218,6 +218,8 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         s.ch[c].transpose = cfg[c].transpose;
         s.ch[c].tune      = cfg[c].tune;
         s.ch[c].muted     = cfg[c].muted;
+        s.ch[c].solo      = false;
+        s.ch[c].sustain   = false;
         s.ch[c].mod        = Synth::ChannelCfg{}.mod;
         s.ch[c].bend_range = Synth::ChannelCfg{}.bend_range;
     }

@@ -32,6 +32,8 @@ struct Synth {
     int font_index = -1;
     int preset_count = 0;
     int octave_shift = 0;                      // in octaves
+    bool pedal_down = false;                   // the Space key (sustain pedal) is held ...
+    int  pedal_ch   = 0;                       // ... for the channel that was selected when it went down
     bool keys_enabled = true;                  // computer-keyboard piano keys on/off (Tab toggles)
     bool muted = false;
     float volume = 0.8f;                       // 0.0 - 1.0
@@ -53,6 +55,8 @@ struct Synth {
         float volume   = 1.0f;     // 0..1
         float pan      = 0.0f;     // -1 = left, 0 = centre, +1 = right
         int   velocity = 102;      // MIDI 1-127 for this channel
+        bool  sustain = false;     // sustain latched on with the button (the Space pedal is separate; not saved in projects)
+        bool  solo  = false;       // soloed: while any channel is, only the soloed ones are heard (not saved in projects)
         bool  muted = false;       // silent (live notes and playback still run; un-mute and it is back)
         float mod = 0.0f;          // modulation (vibrato depth) 0..1: stays where you leave it
         int   bend_range = 2;      // pitch bend range in semitones, 1..12
@@ -129,6 +133,12 @@ struct Synth {
     void set_channel_volume(float v);
     void set_channel_pan(float p);
     void set_channel_muted(bool m);              // selected channel
+    void pedal(bool down);                       // Space: sustain pedal for the selected channel (released with the key)
+    void set_channel_sustain(bool on);           // selected channel: latch sustain on / off with the button
+    bool sustain_active(int c) const { return ch[c].sustain || (pedal_down && pedal_ch == c); }
+    void apply_sustain_locked(int c);            // caller holds g_mutex
+    void set_muted(int c, bool m);               // any channel
+    void set_solo(int c, bool on);               // any channel
     void set_channel_bend(float b);              // selected channel, -1..+1 (live only; the pad springs it back to 0)
     void set_channel_mod(float m);               // selected channel, 0..1
     void set_channel_bend_range(int semitones);  // selected channel, 1..12

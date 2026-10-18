@@ -5,6 +5,7 @@ A small Linux synthesizer and note recorder. Play it with the computer keyboard,
 Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (SoundFont rendering) and miniaudio (audio output).
 
 **Want to try it?** Download the latest build or source from the [Releases page](https://github.com/MaryShroom/average-synth-software-gui/releases/latest). Build steps are below.
+Source is also mirrored on [GitLab](https://gitlab.com/maryshroom/average-synth-software-gui/).
 
 ## Features
 

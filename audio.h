@@ -42,7 +42,13 @@ extern std::atomic<int64_t> g_song_pos;         // transport clock: frames since
 extern std::atomic<bool>    g_transport_running;
 extern std::atomic<bool>    g_metronome;
 
-struct PlayEvent { int64_t frame; int channel; int note; int velocity; bool on; };
+// Controllers (bend, modulation, sustain): per channel, a list of (tick, value) pairs in MIDI units.
+enum CtlType { CTL_BEND, CTL_MOD, CTL_SUSTAIN, CTL_COUNT };
+constexpr int BEND_CENTER = 8192;                // pitch bend 0..16383 (MIDI pitch wheel), 8192 = no bend
+constexpr int BEND_MAX    = 16383;               // modulation is 0..127 (CC1); sustain is 0 or 127 (CC64)
+
+// One thing for the audio thread to do at a frame: a note on / off, or (ctl >= 0) a controller change: then `note` is the value.
+struct PlayEvent { int64_t frame; int channel; int note; int velocity; bool on; int ctl = -1; };
 extern std::vector<PlayEvent> g_events;           // sorted by frame; guarded by g_mutex
 extern size_t g_next_event;                       // next event to fire; guarded by g_mutex
 extern std::atomic<bool> g_playback_finished;     // the audio thread fired the last event
@@ -54,6 +60,10 @@ extern std::atomic<bool> g_ch_mono[AUDIO_CHANNELS];   // true: this channel play
 extern std::atomic<bool> g_ch_solo[AUDIO_CHANNELS];   // true: this channel is soloed (while any is, only soloed channels are heard)
 extern std::atomic<bool> g_ch_muted[AUDIO_CHANNELS];  // true: this channel is silent (it still plays along, so un-muting joins in)
 extern std::atomic<float> g_ch_bend[AUDIO_CHANNELS];        // pitch bend, -1..+1 of the bend range (springs back to 0 in the UI)
+extern std::atomic<bool>  g_play_sustain[AUDIO_CHANNELS];   // sustain asked for by the recorded song ...
+extern std::atomic<bool>  g_live_sustain[AUDIO_CHANNELS];   // ... and by the player (the pedal or the Sustain switch): either holds the notes
+void audio_apply_sustain(int c);                            // caller holds g_mutex: send the combined sustain state to the channel
+void apply_controller_locked(int c, int type, int value);   // caller holds g_mutex: set bend / modulation / sustain from a recorded value
 extern std::atomic<float> g_ch_mod[AUDIO_CHANNELS];         // modulation (vibrato depth), 0..1
 extern std::atomic<bool>  g_ch_pitchfx[AUDIO_CHANNELS];     // false for drum kits: bend and modulation are ignored there
 extern std::atomic<int>  g_ch_transpose[AUDIO_CHANNELS];   // semitones added to every note this channel sounds (0 for drum kits)

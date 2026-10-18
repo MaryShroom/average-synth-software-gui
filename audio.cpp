@@ -96,6 +96,21 @@ std::atomic<bool>  g_ch_solo[AUDIO_CHANNELS];
 std::atomic<int>   g_ch_transpose[AUDIO_CHANNELS];
 std::atomic<float> g_ch_bend[AUDIO_CHANNELS];
 std::atomic<float> g_ch_mod[AUDIO_CHANNELS];
+std::atomic<bool>  g_play_sustain[AUDIO_CHANNELS];
+std::atomic<bool>  g_live_sustain[AUDIO_CHANNELS];
+
+void audio_apply_sustain(int c) {
+    if (g_sf[c]) tsf_channel_set_sustain(g_sf[c], c, (g_play_sustain[c].load() || g_live_sustain[c].load()) ? 1 : 0);
+}
+
+void apply_controller_locked(int c, int type, int value) {
+    switch (type) {
+        case CTL_BEND:    g_ch_bend[c] = std::clamp((float)(value - BEND_CENTER) / (float)BEND_CENTER, -1.0f, 1.0f);  break;
+        case CTL_MOD:     g_ch_mod[c]  = (float)std::clamp(value, 0, 127) / 127.0f;                                   break;
+        case CTL_SUSTAIN: g_play_sustain[c] = value >= 64;  audio_apply_sustain(c);                                   break;
+        default: break;
+    }
+}
 std::atomic<bool>  g_ch_pitchfx[AUDIO_CHANNELS];
 constexpr float    VIB_HZ    = 5.5f;      // modulation = vibrato at this speed ...
 constexpr float    VIB_DEPTH = 0.5f;      // ... and this many semitones either way at full modulation
@@ -265,7 +280,9 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 const int64_t pos = base + done;
                 while (g_next_event < g_events.size() && g_events[g_next_event].frame <= pos) {
                     const PlayEvent& e = g_events[g_next_event++];
-                    if (e.on) {
+                    if (e.ctl >= 0) {
+                        apply_controller_locked(e.channel, e.ctl, e.note);       // `note` carries the value
+                    } else if (e.on) {
                         const int tr  = g_ch_transpose[e.channel].load(std::memory_order_relaxed);
                         const int key = e.note + tr;
                         g_trans_applied[e.channel][e.note] = (int8_t)tr;

@@ -81,10 +81,36 @@ static void item_text(const char* txt, float pad_l = 10.0f) {
     ImGui::GetWindowDrawList()->AddText(ImVec2(mn.x + pad_l, y), ImGui::GetColorU32(ImGuiCol_Text), txt);
 }
 
+// The pitch rows a channel's preview shows: its lowest..highest note with a row of margin, and at least one octave.
+static void preview_range(const std::vector<NoteEvent>& notes, int& lo, int& hi) {
+    lo = 127;  hi = 0;
+    for (const NoteEvent& n : notes) { lo = std::min(lo, n.note); hi = std::max(hi, n.note); }
+    if (lo > hi) { lo = 60; hi = 72; }
+    lo -= 1;  hi += 1;
+    if (hi - lo < 12) { const int mid = (lo + hi) / 2; lo = mid - 6; hi = lo + 12; }
+}
+
+// One note height for every preview: the thinnest that any channel needs (a channel with a wide pitch range needs thin
+// notes), so notes look the same size in all the channels. `h` is the height of a preview.
+static float preview_note_height(const Synth& s, float h) {
+    const float pad = 4.0f;
+    float nh = 8.0f;                                                       // the most a note may get
+    bool any = false;
+    for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+        if (s.tracks[c].notes.empty()) continue;
+        int lo, hi;
+        preview_range(s.tracks[c].notes, lo, hi);
+        nh = std::min(nh, std::clamp((h - 2 * pad) / (float)(hi - lo + 1), 2.0f, 8.0f));
+        any = true;
+    }
+    if (!any) nh = std::clamp((h - 2 * pad) / 13.0f, 2.0f, 8.0f);
+    return nh;
+}
+
 // One preview of a channel's notes inside a table cell: p0 = top-left, size = w x h.
 // pv_start = first tick shown, tick_px = pixels per tick, cur_tick = transport position (< 0: not running).
 static void draw_channel_preview(const Synth& s, int c, ImVec2 p0, float w, float h,
-                                 int64_t pv_start, float tick_px, int64_t cur_tick) {
+                                 int64_t pv_start, float tick_px, int64_t cur_tick, float nh) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p1(p0.x + w, p0.y + h);
     dl->PushClipRect(p0, p1, true);
@@ -98,15 +124,11 @@ static void draw_channel_preview(const Synth& s, int c, ImVec2 p0, float w, floa
         dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), (k % bar_ticks == 0) ? IM_COL32(95, 95, 110, 255) : IM_COL32(45, 45, 54, 255));
     }
 
-    // vertical range: this channel's lowest..highest note, at least one octave
+    // vertical range: this channel's lowest..highest note; the note height `nh` is the same in every channel
     const std::vector<NoteEvent>& notes = s.tracks[c].notes;
-    int lo = 127, hi = 0;
-    for (const NoteEvent& n : notes) { lo = std::min(lo, n.note); hi = std::max(hi, n.note); }
-    if (lo > hi) { lo = 60; hi = 72; }
-    lo -= 1;  hi += 1;
-    if (hi - lo < 12) { const int mid = (lo + hi) / 2; lo = mid - 6; hi = lo + 12; }
-    const float pad = 4.0f, rows = (float)(hi - lo + 1);
-    const float nh  = std::clamp((h - 2 * pad) / rows, 2.0f, 8.0f);
+    int lo, hi;
+    preview_range(notes, lo, hi);
+    const float rows = (float)(hi - lo + 1);
     const float top = p0.y + (h - nh * rows) * 0.5f;                       // centre the notes when they are few
 
     const float hue = c / 16.0f;                                           // same colour as the piano roll and the cell on the left
@@ -188,6 +210,7 @@ static void draw_channel_list(Synth& s) {
     ImGui::TableSetupColumn("Notes", ImGuiTableColumnFlags_WidthStretch);
 
     const float row_h = ImGui::GetFrameHeight() * 4.0f;
+    const float pv_note_h = preview_note_height(s, row_h);                 // one note height for all the previews
 
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         ImGui::PushID(c);
@@ -250,7 +273,7 @@ static void draw_channel_list(Synth& s) {
             const float wheel = io.MouseWheelH != 0.0f ? io.MouseWheelH : (io.KeyShift ? io.MouseWheel : 0.0f);
             if (wheel != 0.0f) pv_wheel += wheel;
         }
-        draw_channel_preview(s, c, p0, w, row_h, pv_start, tick_px, cur_tick);
+        draw_channel_preview(s, c, p0, w, row_h, pv_start, tick_px, cur_tick, pv_note_h);
 
         const int p = s.ch[c].preset;                                      // instrument name, small and dim, in the corner
         ImGui::GetWindowDrawList()->AddText(ImVec2(p0.x + 6.0f, p0.y + 3.0f), IM_COL32(200, 200, 210, 130),
@@ -1607,7 +1630,7 @@ void draw_ui(Synth& s, const Stats& st) {
             // ---- Pitch bend / modulation pad and its range ----
             ImGui::SameLine(0.0f, knob_gap * 2.0f);
             ImGui::BeginDisabled(drum);                                   // drum kits have no pitch to bend
-            float bend = g_ch_bend[s.channel].load(), mod = s.cur().mod;
+            float bend = g_ch_bend[s.channel].load(), mod = g_ch_mod[s.channel].load();       // live values: the pad follows the song while it plays
             if (XYPad("##bendmod", "BEND / MOD", &bend, &mod, knob_d, true, false)) {
                 s.set_channel_bend(bend);
                 s.set_channel_mod(mod);

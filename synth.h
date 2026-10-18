@@ -23,8 +23,16 @@ struct NoteEvent {
     bool    pasted   = false;     // just pasted: drawn green until the selection changes
 };
 
+// One controller change: its time and a value in MIDI units (see CtlType in audio.h). A lane is sorted by tick and each
+// value holds until the next event, like MIDI controller data.
+struct CtlEvent {
+    int64_t tick;
+    int     value;
+};
+
 struct Track {
     std::vector<NoteEvent> notes;
+    std::vector<CtlEvent>  ctl[CTL_COUNT];   // bend, modulation, sustain
 };
 
 struct Synth {
@@ -83,6 +91,20 @@ struct Synth {
     std::vector<NoteEvent> rec_before[16];     // each channel's notes when recording began, for one undo step per channel
     int aud_note = -1, aud_ch = 0;             // the note being auditioned from the piano roll (-1 = none)
     int aud_key  = -1;                         // the pitch really sounding for it (note + transpose)
+
+    // Controller data has its own undo (the Control tab), apart from the notes' undo (the piano roll).
+    struct CtlSnapshot { int channel; std::vector<CtlEvent> lane[CTL_COUNT]; };    // one channel's lanes before an edit
+    std::deque<CtlSnapshot> ctl_undo_stack, ctl_redo_stack;
+    CtlSnapshot rec_ctl_before[16];            // each channel's lanes when recording began (one undo step per channel that changes)
+    std::vector<CtlEvent> rec_ctl[16][CTL_COUNT];   // what was played on the pad / pedal during this recording
+    int  rec_ctl_last[16][CTL_COUNT];          // the last value recorded per lane (-1 = none yet), so repeats are not stored
+    void record_ctl_locked(int c, int type, int value);   // caller holds g_mutex: store a change while recording
+    void merge_ctl_recording(int64_t stop_tick);          // caller holds g_mutex: recording ended, fold the new data into the tracks
+    void restore_controllers_locked();         // caller holds g_mutex: bend centred, modulation and sustain back to the channel's own
+    void chase_locked(const std::vector<PlayEvent>& ev, size_t upto);   // caller holds g_mutex: states at a position in the song
+    void push_ctl_undo(int c);                 // call BEFORE changing channel c's controller data
+    void ctl_undo();
+    void ctl_redo();
 
     void trim_history();
     void push_undo(int c);                     // call BEFORE changing channel c's notes

@@ -15,6 +15,8 @@ void Synth::apply_pan_locked(int c) {
     tsf_channel_set_pan(g_sf[c], c, pan01);
 }
 
+static int64_t record_pos_frames();                       // defined with the notes below
+
 void Synth::apply_channels_locked() {
     for (int c = 0; c < NUM_CHANNELS; ++c) {
         tsf_channel_set_presetindex(g_sf[c], c, ch[c].preset);
@@ -25,6 +27,7 @@ void Synth::apply_channels_locked() {
         g_ch_mod[c]  = ch[c].mod;
         g_ch_muted[c] = ch[c].muted;
         g_ch_solo[c]  = ch[c].solo;
+        g_play_sustain[c] = false;                                     // the song's own sustain starts again from its first event
         apply_sustain_locked(c);
         g_ch_bend[c] = 0.0f;                                           // load, new project and panic all let the pitch wheel go
         update_transpose(c);
@@ -44,16 +47,39 @@ int Synth::sound_key(int c, int note) const {
 
 void Synth::set_channel_bend(float b) {
     g_ch_bend[channel] = std::clamp(b, -1.0f, 1.0f);
+    if (!recording) return;
+    // MIDI pitch wheel value, rounded to steps of 32 (512 steps each way): a pad drag makes a few dozen events, not hundreds
+    int v = BEND_CENTER + (int)std::lround(g_ch_bend[channel].load() * 8192.0f);
+    v = std::clamp(((v + 16) / 32) * 32, 0, BEND_MAX);
+    if (rec_ctl_last[channel][CTL_BEND] == v) return;               // unchanged: no lock needed, only the GUI thread uses this
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_ch_pitchfx[channel].load()) record_ctl_locked(channel, CTL_BEND, v);
 }
 
 void Synth::set_channel_mod(float m) {
     cur().mod = std::clamp(m, 0.0f, 1.0f);
     g_ch_mod[channel] = cur().mod;
+    if (!recording) return;
+    const int v = (int)std::lround(cur().mod * 127.0f);
+    if (rec_ctl_last[channel][CTL_MOD] == v) return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_ch_pitchfx[channel].load()) record_ctl_locked(channel, CTL_MOD, v);
+}
+
+// While recording, a change of a controller is stored at the current position (with the same latency correction as notes).
+void Synth::record_ctl_locked(int c, int type, int value) {
+    if (!recording || rec_ctl_last[c][type] == value) return;
+    const int64_t tick = frames_to_ticks(record_pos_frames());
+    std::vector<CtlEvent>& v = rec_ctl[c][type];
+    if (!v.empty() && v.back().tick == tick) v.back().value = value;      // two changes in the same tick: the later one wins
+    else v.push_back({ tick, value });
+    rec_ctl_last[c][type] = value;
 }
 
 // Sustain: while on, a released key keeps ringing until sustain goes off (TSF holds the note-offs back).
 void Synth::apply_sustain_locked(int c) {
-    tsf_channel_set_sustain(g_sf[c], c, sustain_active(c) ? 1 : 0);
+    g_live_sustain[c] = sustain_active(c);                  // the song's own sustain (g_play_sustain) is combined with it in audio.cpp
+    audio_apply_sustain(c);
 }
 
 void Synth::pedal(bool down) {
@@ -62,12 +88,14 @@ void Synth::pedal(bool down) {
     if (down) pedal_ch = channel;
     pedal_down = down;
     apply_sustain_locked(pedal_ch);                // a channel change while it is held does not move the pedal
+    record_ctl_locked(pedal_ch, CTL_SUSTAIN, sustain_active(pedal_ch) ? 127 : 0);
 }
 
 void Synth::set_channel_sustain(bool on) {
     std::lock_guard<std::mutex> lock(g_mutex);
     cur().sustain = on;
     apply_sustain_locked(channel);
+    record_ctl_locked(channel, CTL_SUSTAIN, sustain_active(channel) ? 127 : 0);
     status = "Channel " + std::to_string(channel + 1) + (on ? ": sustain on" : ": sustain off");
 }
 
@@ -397,7 +425,14 @@ void Synth::start_recording() {
     const bool fresh = !g_transport_running.load();        // starting from stopped: playback events for the overdub
     std::vector<PlayEvent> ev;
     if (fresh) ev = build_events();                        // before the lock, like start_playback
-    for (int c = 0; c < NUM_CHANNELS; ++c) rec_before[c] = tracks[c].notes;   // for undo; kept only if the channel changes
+    for (int c = 0; c < NUM_CHANNELS; ++c) {
+        rec_before[c] = tracks[c].notes;                   // for undo; kept only if the channel changes
+        for (int t = 0; t < CTL_COUNT; ++t) {              // the same for the controller data
+            rec_ctl_before[c].lane[t] = tracks[c].ctl[t];
+            rec_ctl[c][t].clear();
+            rec_ctl_last[c][t] = -1;
+        }
+    }
     const int64_t start_frame = ticks_to_frames(play_from);
     std::lock_guard<std::mutex> lock(g_mutex);
     g_late_blocks = 0;
@@ -407,15 +442,19 @@ void Synth::start_recording() {
         g_next_event = std::lower_bound(g_events.begin(), g_events.end(), start_frame,
                                         [](const PlayEvent& e, int64_t f) { return e.frame < f; }) - g_events.begin();
                                         g_playback_finished = false;
+        chase_locked(g_events, g_next_event);              // bend, modulation and sustain as the song has them at this position
     }
     g_transport_running = true;
     recording = true;
+    for (int c = 0; c < NUM_CHANNELS; ++c)                 // sustain already down when recording starts: the recording begins with it on
+        if (sustain_active(c)) record_ctl_locked(c, CTL_SUSTAIN, 127);
     status = "Recording...";
 }
 
 void Synth::stop_transport() {
     std::lock_guard<std::mutex> lock(g_mutex);
     const bool was_recording = recording;
+    const int64_t stop_tick = frames_to_ticks(record_pos_frames());               // before the clock stops
     for (auto& kv : held) { close_note(kv.second); kv.second.rec_index = -1; }   // keys still down: end their notes now
     if (!g_events.empty()) {                              // playback was active: release what it started
         for (int c = 0; c < NUM_CHANNELS; ++c) tsf_note_off_all(g_sf[c]);
@@ -423,9 +462,11 @@ void Synth::stop_transport() {
         g_next_event = 0;
         held.clear();
     }
+    if (was_recording) merge_ctl_recording(stop_tick);
     recording = false;
     g_transport_running = false;
     clear_play_marks();
+    restore_controllers_locked();                         // the song let go of the pitch wheel and the pedal
     g_song_pos = ticks_to_frames(play_from);              // back to the start position
     if (was_recording) {                                  // one undo step per channel that got new notes
         for (int c = 0; c < NUM_CHANNELS; ++c) {
@@ -453,17 +494,21 @@ void Synth::stop_transport() {
 // the tempo map), so it needs no lock: for a huge song this takes tens of milliseconds, and the audio thread must not wait.
 std::vector<PlayEvent> Synth::build_events() {
     size_t count = 0;
-    for (const Track& t : tracks) count += t.notes.size();
+    for (const Track& t : tracks) { count += 2 * t.notes.size(); for (const auto& l : t.ctl) count += l.size(); }
     std::vector<PlayEvent> ev;
-    ev.reserve(2 * count);
+    ev.reserve(count);
     for (int c = 0; c < NUM_CHANNELS; ++c)
         for (const NoteEvent& n : tracks[c].notes) {
             if (n.length < 0) continue;
             ev.push_back({ ticks_to_frames(n.start),            c, n.note, n.velocity, true  });
             ev.push_back({ ticks_to_frames(n.start + n.length), c, n.note, n.velocity, false });
         }
+    for (int c = 0; c < NUM_CHANNELS; ++c)                 // controller changes: on = false, so at the same frame they come before note-ons
+        for (int t = 0; t < CTL_COUNT; ++t)
+            for (const CtlEvent& e : tracks[c].ctl[t])
+                ev.push_back({ ticks_to_frames(e.tick), c, e.value, 0, false, t });
 
-    std::sort(ev.begin(), ev.end(), [](const PlayEvent& a, const PlayEvent& b) {
+    std::stable_sort(ev.begin(), ev.end(), [](const PlayEvent& a, const PlayEvent& b) {
         return a.frame != b.frame ? a.frame < b.frame : a.on < b.on;      // offs first, so repeated notes retrigger
     });
     return ev;
@@ -481,6 +526,7 @@ void Synth::start_playback() {
     if (g_transport_running.load()) return;
     g_events.swap(ev);                                     // O(1): the audio thread only waits for this
     g_next_event = first;                                  // notes that began before the start position are skipped
+    chase_locked(g_events, g_next_event);                  // ... but bend, modulation and sustain are set as the song has them there
     g_playback_finished = false;
     g_song_pos = start_frame;
     g_late_blocks = 0;
@@ -546,6 +592,98 @@ void Synth::push_undo(int c) {
 void Synth::clear_history() {
     undo_stack.clear();
     redo_stack.clear();
+    ctl_undo_stack.clear();
+    ctl_redo_stack.clear();
+}
+
+// ---- controller data: recording, playback state, undo ----
+// Called when recording ends. The new data replaces the old only where it was played: from the first change to the
+// last one (plus the closing event). Everything outside that range stays as it was.
+void Synth::merge_ctl_recording(int64_t stop_tick) {
+    for (int c = 0; c < NUM_CHANNELS; ++c) {
+        bool changed = false;
+        for (int t = 0; t < CTL_COUNT; ++t) {
+            std::vector<CtlEvent>& rec = rec_ctl[c][t];
+            if (rec.empty()) continue;
+            // A bend still bent or a pedal still down when recording stops would hang on for the rest of the song: close it.
+            // (Modulation stays where it was left, like the control itself.)
+            const bool open = (t == CTL_BEND && rec.back().value != BEND_CENTER) || (t == CTL_SUSTAIN && rec.back().value >= 64);
+            if (open) {
+                const int closing = (t == CTL_BEND) ? BEND_CENTER : 0;
+                if (rec.back().tick >= stop_tick) rec.back().value = closing;
+                else rec.push_back({ stop_tick, closing });
+            }
+            const int64_t lo = rec.front().tick, hi = rec.back().tick;
+            std::vector<CtlEvent>& lane = tracks[c].ctl[t];
+            lane.erase(std::remove_if(lane.begin(), lane.end(), [&](const CtlEvent& e) { return e.tick >= lo && e.tick <= hi; }), lane.end());
+            lane.insert(lane.end(), rec.begin(), rec.end());
+            std::stable_sort(lane.begin(), lane.end(), [](const CtlEvent& a, const CtlEvent& b) { return a.tick < b.tick; });
+            rec.clear();
+            changed = true;
+        }
+        if (changed) {                                     // one undo step per channel that got new controller data
+            ctl_undo_stack.push_back(std::move(rec_ctl_before[c]));
+            ctl_undo_stack.back().channel = c;
+            ctl_redo_stack.clear();
+        }
+        for (auto& l : rec_ctl_before[c].lane) { l.clear(); l.shrink_to_fit(); }
+    }
+    while (ctl_undo_stack.size() > MAX_UNDO_STEPS) ctl_undo_stack.pop_front();
+}
+
+// The song stops (or jumps): the pitch wheel, modulation and sustain go back to what the channel itself has.
+void Synth::restore_controllers_locked() {
+    for (int c = 0; c < NUM_CHANNELS; ++c) {
+        g_ch_bend[c] = 0.0f;
+        g_ch_mod[c]  = ch[c].mod;
+        g_play_sustain[c] = false;
+        apply_sustain_locked(c);
+    }
+}
+
+// The state of every controller at a position in the song: the channel's own values, then the last recorded change of
+// each lane before `upto` (the index of the first event still to come).
+void Synth::chase_locked(const std::vector<PlayEvent>& ev, size_t upto) {
+    restore_controllers_locked();
+    int last[AUDIO_CHANNELS][CTL_COUNT];
+    for (auto& row : last) for (int& v : row) v = -1;
+    for (size_t i = 0; i < upto && i < ev.size(); ++i)
+        if (ev[i].ctl >= 0) last[ev[i].channel][ev[i].ctl] = ev[i].note;
+    for (int c = 0; c < AUDIO_CHANNELS; ++c)
+        for (int t = 0; t < CTL_COUNT; ++t)
+            if (last[c][t] >= 0) apply_controller_locked(c, t, last[c][t]);
+}
+
+void Synth::push_ctl_undo(int c) {
+    CtlSnapshot s;
+    s.channel = c;
+    for (int t = 0; t < CTL_COUNT; ++t) s.lane[t] = tracks[c].ctl[t];
+    ctl_undo_stack.push_back(std::move(s));
+    ctl_redo_stack.clear();
+    while (ctl_undo_stack.size() > MAX_UNDO_STEPS) ctl_undo_stack.pop_front();
+}
+
+// Swaps the top of `from` with the channel's current lanes and pushes the current lanes onto `to`.
+static void swap_ctl_step(Synth& s, std::deque<Synth::CtlSnapshot>& from, std::deque<Synth::CtlSnapshot>& to) {
+    Synth::CtlSnapshot e = std::move(from.back());
+    from.pop_back();
+    Synth::CtlSnapshot now;
+    now.channel = e.channel;
+    for (int t = 0; t < CTL_COUNT; ++t) { now.lane[t] = std::move(s.tracks[e.channel].ctl[t]);  s.tracks[e.channel].ctl[t] = std::move(e.lane[t]); }
+    to.push_back(std::move(now));
+    s.select_channel(e.channel);
+}
+
+void Synth::ctl_undo() {
+    if (ctl_undo_stack.empty() || g_transport_running.load()) return;
+    swap_ctl_step(*this, ctl_undo_stack, ctl_redo_stack);
+    status = "Undo (controllers)";
+}
+
+void Synth::ctl_redo() {
+    if (ctl_redo_stack.empty() || g_transport_running.load()) return;
+    swap_ctl_step(*this, ctl_redo_stack, ctl_undo_stack);
+    status = "Redo (controllers)";
 }
 
 // Swaps the top of `from` with the channel's current notes and pushes the current notes onto `to`.
@@ -641,6 +779,7 @@ void Synth::seek(int64_t tick) {
     g_song_pos = f;
     g_next_event = std::lower_bound(g_events.begin(), g_events.end(), f,
                                     [](const PlayEvent& e, int64_t fr) { return e.frame < fr; }) - g_events.begin();
+    chase_locked(g_events, g_next_event);
     if (g_next_event >= g_events.size()) g_playback_finished = true;      // jumped past the end
 }
 

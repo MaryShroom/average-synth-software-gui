@@ -1,14 +1,22 @@
 // Major
+* Sequencer + channel rack (Rack tab, step grid = same notes as piano roll)   [0.6.0]
+* Import from MIDI (tempo map, channel mapping, drums on MIDI ch 10)           [0.5.0]
+* Sample / loop pads (needs a sample engine: WAV load, loop, sync to bar)      [0.7.0+]
 
 // Minor
+* Master volume / master mute rework                                           [0.3.0]
+* Adjustable metronome beats (time signature, accent; also in MIDI export)     [0.4.0]
+* Repeat selection x N (piano roll edit command, real notes)                   [0.4.0]
+* Playhead follow modes: Page / Smooth / Off, adjustable position %            [0.4.0]
+    - applies to the Channels preview and the piano roll
+    - setting in Settings tab + quick cycle button above the ruler
+* App preferences: add options together with the feature that needs them       [ongoing]
+    - candidates: remember window size, default octave, autosave interval, knob size, metronome sound
 
 // Features
-* Sequencer, Performance Pads on Num Pads
-* Add playhead setting maybe
-* Export to other audio source
-* Import from MIDI
-* Proper MIDI channel instument allocation (maybe fixed? something something drum)
-* Adjustable Metronome beats
-* Channel rack
-* App Preferences more options
-* Expression
+* Expression (CC11), rides on the controller events                            [0.3.0]
+* Loop region (ruler range, loop on/off, record while looping, saved in project) [0.4.0]
+* Export to audio (WAV first)                                                  [0.4.0]
+* Proper MIDI channel / drum allocation on import (export already does it)     [0.5.0]
+* Performance pads: Numpad 1-9 play drum notes, default GM template,
+  user-programmable, Numpad 0 = pad bank switch, saved in settings             [0.5.0]

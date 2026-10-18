@@ -11,7 +11,7 @@
 #include <vector>
 
 // ---------------------------------------------------------------- what the keys do
-enum Cat { C_PIANO_W, C_PIANO_B, C_OCTAVE, C_INSTR, C_FONT, C_VOLUME, C_MUTE, C_SUSTAIN, C_PANIC, C_KEYS, C_HELP, C_COUNT };
+enum Cat { C_PIANO_W, C_PIANO_B, C_OCTAVE, C_INSTR, C_FONT, C_VOLUME, C_MUTE, C_SUSTAIN, C_PANIC, C_KEYS, C_HELP, C_ROLL, C_COUNT };
 
 struct CatInfo { ImU32 color; const char* legend; };
 static const CatInfo CATS[C_COUNT] = {
@@ -26,12 +26,30 @@ static const CatInfo CATS[C_COUNT] = {
     { IM_COL32(210,  50,  45, 255), "Panic: stop all sound" },
     { IM_COL32( 45, 150, 160, 255), "Piano keys on / off" },
     { IM_COL32(110, 120, 150, 255), "This help window" },
+    { IM_COL32(205,  95, 140, 255), "Hold Ctrl: piano roll shortcuts" },
 };
 
 struct Bind { Cat cat; char label[16]; const char* desc; };
 
 // What the synth does with a key (input.cpp has the real handling), or false for a key it does not use.
-static bool binding(const Synth& s, int sc, Bind& b) {
+// With Ctrl held a key is never a piano key or a program shortcut: it is a piano roll shortcut (or nothing).
+static bool binding(const Synth& s, int sc, bool ctrl, bool shift, Bind& b) {
+    if (ctrl) {
+        auto roll = [&b](const char* label, const char* desc) { b.cat = C_ROLL; std::snprintf(b.label, sizeof(b.label), "%s", label); b.desc = desc; return true; };
+        switch (sc) {
+            case SDL_SCANCODE_Z:         return shift ? roll("Redo", "Ctrl+Shift+Z: redo (piano roll: notes; Control tab: controller data)")
+                                                      : roll("Undo", "Ctrl+Z: undo (piano roll: notes; Control tab: controller data)");
+            case SDL_SCANCODE_Y:         return roll("Redo", "Ctrl+Y: redo");
+            case SDL_SCANCODE_C:         return roll("Copy", "Ctrl+C: copy the selected notes");
+            case SDL_SCANCODE_X:         return roll("Cut", "Ctrl+X: copy the selected notes and remove them");
+            case SDL_SCANCODE_V:         return roll("Paste", "Ctrl+V: paste the copied notes");
+            case SDL_SCANCODE_A:         return roll("All", "Ctrl+A: select every note in the channel");
+            case SDL_SCANCODE_D:         return roll("None", "Ctrl+D: clear the selection");
+            case SDL_SCANCODE_DELETE:    return roll("Delete", "Delete the selected notes");
+            case SDL_SCANCODE_BACKSPACE: return roll("Delete", "Delete the selected notes");
+            default: return false;
+        }
+    }
     const int semi = key_piano_semitone(sc);
     if (semi >= 0) {
         static const char* NAMES[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
@@ -134,6 +152,11 @@ static void text_fit(ImDrawList* dl, const char* text, ImVec2 center, float max_
     dl->AddText(font, size, ImVec2(center.x - sz.x * 0.5f, center.y - sz.y * 0.5f), col, text);
 }
 
+static bool ctrl_held_now() {
+    const Uint8* k = SDL_GetKeyboardState(nullptr);
+    return k && (k[SDL_SCANCODE_LCTRL] || k[SDL_SCANCODE_RCTRL]);
+}
+
 void draw_help(Synth& s) {
     static bool was_open = false;
     if (!s.show_help) { was_open = false; return; }
@@ -151,7 +174,7 @@ void draw_help(Synth& s) {
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Keyboard help");
     ImGui::SameLine();
-    ImGui::TextDisabled("(keys light up while you press them)");
+    ImGui::TextDisabled(ctrl_held_now() ? "(Ctrl held: piano roll shortcuts)" : "(keys light up while you press them)");
     {
         const float bw = ImGui::CalcTextSize("Close (F1)").x + ImGui::GetStyle().FramePadding.x * 2;
         ImGui::SameLine(ImGui::GetWindowWidth() - bw - ImGui::GetStyle().WindowPadding.x);
@@ -168,6 +191,8 @@ void draw_help(Synth& s) {
     const float gap = 2.0f;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const Uint8* down = SDL_GetKeyboardState(nullptr);
+    const bool ctrl  = down && (down[SDL_SCANCODE_LCTRL]  || down[SDL_SCANCODE_RCTRL]);
+    const bool shift = down && (down[SDL_SCANCODE_LSHIFT] || down[SDL_SCANCODE_RSHIFT]);
 
     const KeyDef* hover = nullptr;
     Bind hover_bind{};  bool hover_bound = false;
@@ -176,7 +201,7 @@ void draw_help(Synth& s) {
         const ImVec2 b(origin.x + (kd.x + kd.w) * u - gap, origin.y + (kd.y + kd.h) * u - gap);
         const bool pressed = down && down[kd.sc];
         Bind bd{};
-        const bool bound = binding(s, kd.sc, bd);
+        const bool bound = binding(s, kd.sc, ctrl, shift, bd);
         const bool dim = bound && !s.keys_enabled && (bd.cat == C_PIANO_W || bd.cat == C_PIANO_B);
 
         ImU32 fill = bound ? CATS[bd.cat].color : IM_COL32(52, 55, 68, 255);
@@ -211,10 +236,10 @@ void draw_help(Synth& s) {
     ImGui::Separator();
     ImGui::Text("What the keys do");
     ImGui::Spacing();
-    static const char* KEYS_TEXT[C_COUNT] = { "A S D F G H J K L ;", "W E T Y U O P", "Z / X", "Left / Right", "Up / Down", "-  /  =", "M", "Space", "Esc", "Tab", "F1" };
+    static const char* KEYS_TEXT[C_COUNT] = { "A S D F G H J K L ;", "W E T Y U O P", "Z / X", "Left / Right", "Up / Down", "-  /  =", "M", "Space", "Esc", "Tab", "F1", "Ctrl + C X V Z Y A D" };
     const float line_h = ImGui::GetTextLineHeightWithSpacing();
     const float keys_x = ImGui::GetTextLineHeight() + 8.0f;                        // keys column, after the colour swatch
-    const float desc_x = keys_x + ImGui::CalcTextSize("A S D F G H J K L ;").x + 16.0f;
+    const float desc_x = keys_x + ImGui::CalcTextSize("Ctrl + C X V Z Y A D").x + 16.0f;
     const ImVec2 lstart = ImGui::GetCursorScreenPos();
     for (int i = 0; i < C_COUNT; ++i) {
         const ImVec2 p(lstart.x, lstart.y + i * line_h);

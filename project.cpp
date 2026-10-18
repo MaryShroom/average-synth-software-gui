@@ -33,6 +33,7 @@ struct ProjectData {
     std::string font;                                  // file name of the soundfont, "-" = none
     struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; int bend_range; float mod; int sustain; } ch[Synth::NUM_CHANNELS];
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS]; // only notes that are long enough to be saved
+    std::vector<CtlEvent>  ctl[Synth::NUM_CHANNELS][CTL_COUNT];   // bend, modulation, sustain
     std::string origin;                                // autosave only: the project file this work belongs to
 };
 
@@ -43,6 +44,7 @@ static ProjectData take_snapshot(const Synth& s) {
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0, s.ch[c].transpose, s.ch[c].tune, s.ch[c].muted ? 1 : 0, s.ch[c].bend_range, s.ch[c].mod, s.ch[c].sustain ? 1 : 0 };
         for (const NoteEvent& n : s.tracks[c].notes) if (n.length > 0) d.notes[c].push_back(n);
+        for (int t = 0; t < CTL_COUNT; ++t) d.ctl[c][t] = s.tracks[c].ctl[t];
     }
     return d;
 }
@@ -102,6 +104,11 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
         for (const NoteEvent& n : d.notes[c]) f << n.start << ' ' << n.length << ' ' << n.note << ' ' << n.velocity << "\n";
         total += d.notes[c].size();
     }
+    // controller changes, one per line: "cc <channel> <bend|mod|sustain> <tick> <value>"
+    static const char* CTL_NAME[CTL_COUNT] = { "bend", "mod", "sustain" };
+    for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
+        for (int t = 0; t < CTL_COUNT; ++t)
+            for (const CtlEvent& e : d.ctl[c][t]) f << "cc " << c << ' ' << CTL_NAME[t] << ' ' << e.tick << ' ' << e.value << "\n";
     f << "end\n";
 }
 
@@ -126,6 +133,10 @@ uint64_t project_fingerprint(const Synth& s) {
             mix((uint64_t)n.start);  mix((uint64_t)n.length);  mix(((uint64_t)n.note << 32) | (uint32_t)n.velocity);
         }
         mix(0x100000000ull + count);
+        for (int t = 0; t < CTL_COUNT; ++t) {
+            mix(0x200000000ull + ((uint64_t)t << 32) + s.tracks[c].ctl[t].size());
+            for (const CtlEvent& e : s.tracks[c].ctl[t]) { mix((uint64_t)e.tick);  mix((uint64_t)(uint32_t)e.value); }
+        }
         mix((uint64_t)(int64_t)s.ch[c].transpose);
         mix((uint64_t)(int64_t)s.ch[c].bend_range);  mix(bits(s.ch[c].mod));  mix(s.ch[c].sustain ? 1 : 0);
     }
@@ -179,6 +190,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     std::string font;
     Cfg cfg[Synth::NUM_CHANNELS];
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS];
+    std::vector<CtlEvent>  ctl[Synth::NUM_CHANNELS][CTL_COUNT];     // "cc" lines (files from before controller recording have none)
     bool complete = false;
 
     constexpr int64_t MAX_TICK = 1'000'000'000'000;      // far beyond any real song; keeps start + length from overflowing
@@ -245,6 +257,13 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 e.velocity = std::clamp(e.velocity, 1, 127);
                 notes[c].push_back(e);
             }
+        } else if (key == "cc") {
+            int c = -1;  std::string name;  CtlEvent e{};
+            if (!(in >> c >> name >> e.tick >> e.value) || c < 0 || c >= Synth::NUM_CHANNELS || e.tick < 0 || e.tick > MAX_TICK) continue;
+            const int t = name == "bend" ? CTL_BEND : name == "mod" ? CTL_MOD : name == "sustain" ? CTL_SUSTAIN : -1;
+            if (t < 0) continue;                                      // a controller this version does not know: skipped
+            e.value = t == CTL_BEND ? std::clamp(e.value, 0, BEND_MAX) : t == CTL_MOD ? std::clamp(e.value, 0, 127) : (e.value >= 64 ? 127 : 0);
+            ctl[c][t].push_back(e);
         } else if (key == "end") {
             complete = true;
             break;
@@ -299,6 +318,11 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
 
     size_t total = 0;
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+        for (int t = 0; t < CTL_COUNT; ++t) {
+            s.tracks[c].ctl[t] = std::move(ctl[c][t]);
+            std::stable_sort(s.tracks[c].ctl[t].begin(), s.tracks[c].ctl[t].end(),
+                             [](const CtlEvent& a, const CtlEvent& b) { return a.tick < b.tick; });
+        }
         s.tracks[c].notes = std::move(notes[c]);
         std::stable_sort(s.tracks[c].notes.begin(), s.tracks[c].notes.end(),
                          [](const NoteEvent& a, const NoteEvent& b) { return a.start < b.start; });
@@ -445,6 +469,7 @@ bool new_project(Synth& s, std::string& msg) {
         s.ch[c].preset = def;
         g_ch_mono[c] = false;
         s.tracks[c].notes.clear();
+        for (auto& l : s.tracks[c].ctl) l.clear();
     }
     {
         std::lock_guard<std::mutex> lock(g_mutex);

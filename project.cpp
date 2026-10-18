@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iomanip>
+#include <map>
 #include <sstream>
 #include <chrono>
 #include <functional>
@@ -46,18 +47,54 @@ static ProjectData take_snapshot(const Synth& s) {
     return d;
 }
 
+// ---- file format version
+// Line 1 of a project file is "ASSPROJ <n>". Version 1 had positional "ch" lines (every new setting was added at
+// the end of the line). Version 2 writes "ch <n> key=value ..." instead: the loader reads the keys it knows, skips
+// the ones it does not and uses a default for the missing ones, so a setting can be added without a new version.
+// Raise PROJECT_VERSION only when an older loader could not make sense of the file at all.
+static constexpr int PROJECT_VERSION = 2;
+
+// 1 or 2 for "ASSPROJ <n>", 0 if the line is not a project header at all, -1 for a version this build does not know.
+static int project_header_version(const std::string& line) {
+    std::string t = line;
+    while (!t.empty() && (t.back() == '\r' || t.back() == ' ')) t.pop_back();
+    if (t.rfind("ASSPROJ ", 0) != 0) return 0;
+    const char* p = t.c_str() + 8;
+    char* end = nullptr;
+    long v = std::strtol(p, &end, 10);
+    if (end == p || *end != '\0') return 0;
+    return (v >= 1 && v <= PROJECT_VERSION) ? (int)v : -1;
+}
+
+// The "key=value" words left on a line. Words without "=" and values that are not finite numbers are skipped.
+static std::map<std::string, double> read_pairs(std::istream& in) {
+    std::map<std::string, double> m;
+    std::string word;
+    while (in >> word) {
+        size_t eq = word.find('=');
+        if (eq == 0 || eq == std::string::npos) continue;
+        const char* p = word.c_str() + eq + 1;
+        char* end = nullptr;
+        double v = std::strtod(p, &end);
+        if (end == p || *end != '\0' || !std::isfinite(v)) continue;
+        m[word.substr(0, eq)] = v;
+    }
+    return m;
+}
+
 // The text of a project file. Used for saving and for the autosave.
 static void write_project(const ProjectData& d, std::ostream& f, size_t& total, bool with_origin = false) {
     f << std::setprecision(9);
-    f << "ASSPROJ 1\n";
+    f << "ASSPROJ " << PROJECT_VERSION << "\n";
     if (with_origin) f << "origin " << d.origin << "\n";          // load_project skips lines it does not know
     f << "bpm " << d.tempo[0].bpm << "\n";                         // starting tempo
     for (size_t i = 1; i < d.tempo.size(); ++i)                    // tempo changes inside the song
         f << "tempo " << d.tempo[i].tick << ' ' << d.tempo[i].bpm << "\n";
     f << "font " << d.font << "\n";
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
-        f << "ch " << c << ' ' << d.ch[c].preset << ' ' << d.ch[c].volume << ' ' << d.ch[c].pan << ' '
-        << d.ch[c].velocity << ' ' << d.ch[c].mono << ' ' << d.ch[c].transpose << ' ' << d.ch[c].tune << ' ' << d.ch[c].muted << "\n";
+        f << "ch " << c << " preset=" << d.ch[c].preset << " volume=" << d.ch[c].volume << " pan=" << d.ch[c].pan
+          << " velocity=" << d.ch[c].velocity << " mono=" << d.ch[c].mono << " transpose=" << d.ch[c].transpose
+          << " tune=" << d.ch[c].tune << " muted=" << d.ch[c].muted << "\n";
     total = 0;
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         f << "track " << c << ' ' << d.notes[c].size() << "\n";
@@ -128,7 +165,10 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     if (!f) { msg = "Can't open " + path.filename().string(); return false; }
 
     std::string line;
-    if (!std::getline(f, line) || line != "ASSPROJ 1") { msg = "Not a project file (or made by a newer version)"; return false; }
+    int version = 0;
+    if (std::getline(f, line)) version = project_header_version(line);
+    if (version == 0) { msg = "Not a project file"; return false; }
+    if (version < 0) { msg = "This project was made by a newer version of the program"; return false; }
 
     // Parse everything first, so a bad file never leaves the synth half-loaded.
     struct Cfg { int preset = 0; float volume = 1.0f, pan = 0.0f; int velocity = 102; bool mono = false; int transpose = 0; int tune = 0; bool muted = false; };
@@ -152,15 +192,38 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         } else if (key == "font") {
             std::getline(in >> std::ws, font);
         } else if (key == "ch") {
-            int c = -1, mono = 0;  Cfg v;
-            if (in >> c >> v.preset >> v.volume >> v.pan >> v.velocity >> mono && c >= 0 && c < Synth::NUM_CHANNELS) {
-                v.mono = mono != 0;
-                int tr = 0;
-                if (in >> tr) v.transpose = std::clamp(tr, -24, 24);      // files from before transposing have no such field: 0
-                int tu = 0;
-                if (in >> tu) v.tune = std::clamp(tu, -100, 100);         // likewise for tuning
-                int mu = 0;
-                if (in >> mu) v.muted = mu != 0;                          // and for mute
+            int c = -1;
+            if (!(in >> c) || c < 0 || c >= Synth::NUM_CHANNELS) continue;
+            Cfg v;
+            if (version == 1) {
+                // Version 1: "ch c preset volume pan velocity mono [transpose [tune [muted]]]". The later fields are
+                // missing in older files and stay at their defaults.
+                int mono = 0;
+                if (in >> v.preset >> v.volume >> v.pan >> v.velocity >> mono) {
+                    v.mono = mono != 0;
+                    int tr = 0;
+                    if (in >> tr) v.transpose = std::clamp(tr, -24, 24);
+                    int tu = 0;
+                    if (in >> tu) v.tune = std::clamp(tu, -100, 100);
+                    int mu = 0;
+                    if (in >> mu) v.muted = mu != 0;
+                    cfg[c] = v;
+                }
+            } else {
+                // Version 2: "ch c key=value ...". Unknown keys are skipped, missing ones keep their default.
+                const std::map<std::string, double> kv = read_pairs(in);
+                auto num = [&kv](const char* key, double def, double lo, double hi) {
+                    auto it = kv.find(key);
+                    return it == kv.end() ? def : std::clamp(it->second, lo, hi);
+                };
+                v.preset    = (int)num("preset",    v.preset,    0, 100000);
+                v.volume    = (float)num("volume",  v.volume,    0, 1);
+                v.pan       = (float)num("pan",     v.pan,      -1, 1);
+                v.velocity  = (int)num("velocity",  v.velocity,  1, 127);
+                v.mono      = num("mono",           v.mono,      0, 1) != 0;
+                v.transpose = (int)num("transpose", v.transpose, -24, 24);
+                v.tune      = (int)num("tune",      v.tune,     -100, 100);
+                v.muted     = num("muted",          v.muted,     0, 1) != 0;
                 cfg[c] = v;
             }
         } else if (key == "track") {
@@ -255,7 +318,7 @@ void project_open(Synth& s, const fs::path& path) {
 int project_font_index(const Synth& s, const fs::path& path) {
     std::ifstream f(path);
     std::string line;
-    if (!f || !std::getline(f, line) || line != "ASSPROJ 1") return -1;
+    if (!f || !std::getline(f, line) || project_header_version(line) <= 0) return -1;
     std::string font;
     while (std::getline(f, line)) {
         if (line.rfind("font ", 0) == 0) { font = line.substr(5); break; }

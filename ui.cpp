@@ -44,6 +44,35 @@ static void draw_level_bars(ImVec2 p, float l, float r, float h) {
     }
 }
 
+// Two thin horizontal bars (left above right), top-left corner at p, w wide, bh tall each. Draws only, doesn't move the cursor.
+static void draw_level_bars_h(ImVec2 p, float w, float bh, float l, float r) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float v[2] = { meter_pos(l), meter_pos(r) };
+    for (int i = 0; i < 2; ++i) {
+        const ImVec2 a(p.x, p.y + i * (bh + 1.0f)), b(a.x + w, a.y + bh);
+        dl->AddRectFilled(a, b, IM_COL32(15, 15, 18, 255));
+        const ImU32 col = v[i] > 0.9f ? IM_COL32(230, 70, 60, 255)
+        : v[i] > 0.7f ? IM_COL32(230, 200, 60, 255) : IM_COL32(70, 200, 110, 255);
+        dl->AddRectFilled(a, ImVec2(a.x + w * v[i], b.y), col);
+    }
+}
+
+// dB scale for draw_level_bars_h: thin tick lines over the bars and the numbers under them. The bars run from -60 dB (left)
+// to 0 dB (right) in equal steps (see meter_pos), so a tick is simply at (db + 60) / 60 of the width.
+static void draw_db_scale(ImVec2 p, float w, float bars_h) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const int ticks[] = { -40, -20, -10, -6, 0 };
+    const ImU32 col_txt = IM_COL32(170, 170, 180, 255);
+    for (int db : ticks) {
+        const float x = std::floor(p.x + w * (db + 60) / 60.0f);
+        if (db < 0) dl->AddLine(ImVec2(x, p.y), ImVec2(x, p.y + bars_h), IM_COL32(0, 0, 0, 170));
+        char t[8];  std::snprintf(t, sizeof t, "%d", db);
+        const float tw = ImGui::CalcTextSize(t).x;
+        const float tx = db == 0 ? p.x + w - tw : x - tw * 0.5f;           // the last number ends at the right edge
+        dl->AddText(ImVec2(std::floor(tx), p.y + bars_h + 1.0f), col_txt, t);
+    }
+}
+
 // Draws txt inside the Selectable that was just submitted: pad_l from its left edge, centred vertically.
 static void item_text(const char* txt, float pad_l = 10.0f) {
     const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
@@ -1399,8 +1428,8 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::Text("Master Volume:");
         ImGui::SameLine(label_w);
 
-        // Fixed button widths so the row never jumps ("Unmute" is the widest label)
-        const float mute_w = ImGui::CalcTextSize("Unmute").x + pad;
+        // Fixed button widths so the row never jumps ("Master Unmute" is the widest label)
+        const float mute_w = ImGui::CalcTextSize("Master Unmute").x + pad;
         const float gap = gs.ItemSpacing.x;
         float vol_pct = s.volume * 100.0f;
 
@@ -1411,6 +1440,7 @@ void draw_ui(Synth& s, const Stats& st) {
             s.volume = vol_pct / 100.0f;
             s.apply_volume();
         }
+        const ImVec2 vol_min = ImGui::GetItemRectMin(), vol_max = ImGui::GetItemRectMax();   // the master meter sits under the slider
 
         if (s.muted) ImGui::PopStyleVar();
 
@@ -1418,9 +1448,34 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::SameLine();
         const bool was_muted = s.muted;                           // capture BEFORE the click can change it
         if (was_muted) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.20f, 0.20f, 1.0f));
-        if (ImGui::Button(was_muted ? "Unmute###mute" : "Mute###mute", ImVec2(mute_w, 0)))
+        if (ImGui::Button(was_muted ? "Master Unmute###mute" : "Master Mute###mute", ImVec2(mute_w, 0)))
             s.toggle_mute();
         if (was_muted) ImGui::PopStyleColor();
+
+        // ---- Master level meter: two thin bars (left, right) under the volume slider ----
+        {
+            const float bh = 4.0f;
+            const ImVec2 cp = ImGui::GetCursorScreenPos();
+            const ImVec2 mp(vol_min.x, cp.y);
+            const float mw = vol_max.x - vol_min.x, bars_h = 2.0f * bh + 1.0f;
+            const float ml = g_master_level[0].load(), mr = g_master_level[1].load();
+            draw_level_bars_h(mp, mw, bh, ml, mr);
+            draw_db_scale(mp, mw, bars_h);
+
+            // Peak readout in the label column: the loudest recent level, held for 1.5 s; red when it comes close to clipping
+            static float  hold = 0.0f;
+            static double hold_t = 0.0;
+            const float   now_v = std::max(ml, mr);
+            const double  now_t = ImGui::GetTime();
+            if (now_v <= 0.0f || now_v >= hold || now_t - hold_t > 1.5) { hold = now_v; hold_t = now_t; }
+            char pk[24];
+            if (hold <= 0.0f) std::snprintf(pk, sizeof pk, "Peak -inf");
+            else std::snprintf(pk, sizeof pk, "Peak %.1f dB", 20.0f * std::log10(hold));
+            const bool hot = hold >= 0.89f;                                    // -1 dB or louder
+            ImGui::GetWindowDrawList()->AddText(ImVec2(cp.x, cp.y - 1.0f), hot ? IM_COL32(230, 70, 60, 255) : IM_COL32(150, 150, 160, 255), pk);
+
+            ImGui::Dummy(ImVec2(0.0f, bars_h + 1.0f + ImGui::GetTextLineHeight()));
+        }
 
         ImGui::Separator();
 
@@ -1480,9 +1535,10 @@ void draw_ui(Synth& s, const Stats& st) {
         }
 
         if (s.show_mix) {
+            ImGui::Separator();
             // ---- Channel volume, pan, velocity, transpose and tune: five knobs, then the Mono and By height tick-boxes ----
             const Synth::ChannelCfg def{};
-            const float knob_d = 64.0f;
+            const float knob_d = 56.0f;
             const float knob_gap = 14.0f;
             char lab[32], txt[16];
 
@@ -1588,6 +1644,7 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Mono: both speakers get the same signal from this channel (pan is ignored).\nStereo: pan places this channel between left and right.");
         }
+        ImGui::Separator();
 
         // ---- Transport ----
         const bool rec = s.recording;

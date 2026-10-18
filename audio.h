@@ -35,6 +35,7 @@ inline int64_t frames_to_ticks(int64_t frames) { return (int64_t)std::llround(te
 constexpr int AUDIO_CHANNELS = 16;
 extern tsf* g_sf[AUDIO_CHANNELS];
 extern std::atomic<float> g_level[AUDIO_CHANNELS][2];
+extern std::atomic<float> g_master_level[2];       // left / right peak of the final output (after master volume and metronome)
 bool meters_active();
 extern std::mutex g_mutex;
 extern std::atomic<int64_t> g_song_pos;         // transport clock: frames since the transport started

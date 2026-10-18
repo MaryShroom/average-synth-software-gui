@@ -4,9 +4,8 @@
 
 // Features
 * Sequencer, Performance Pads on Num Pads
-* Add overall audio level bars
 * Add playhead setting maybe
-* Expot to other audio source
+* Export to other audio source
 * Import from MIDI
 * Proper MIDI channel instument allocation
 * Adjustable Metronome beats

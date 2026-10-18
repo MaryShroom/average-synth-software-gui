@@ -14,6 +14,7 @@
 
 tsf* g_sf[AUDIO_CHANNELS] = {};
 std::atomic<float> g_level[AUDIO_CHANNELS][2];
+std::atomic<float> g_master_level[2];
 std::mutex g_mutex;
 std::atomic<int64_t> g_song_pos{0};
 std::atomic<bool>    g_transport_running{false};
@@ -217,6 +218,7 @@ void unload_soundfont() {
 
 bool meters_active() {
     for (auto& ch : g_level) for (auto& v : ch) if (v.load(std::memory_order_relaxed) > 0.0f) return true;
+    for (auto& v : g_master_level) if (v.load(std::memory_order_relaxed) > 0.0f) return true;
     return false;
 }
 
@@ -367,6 +369,15 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 g_level[c][k] = v < 0.0005f ? 0.0f : v;  // snap to 0 so the UI can go idle again
             }
 
+        float master_peak[2] = {0.0f, 0.0f};            // the master meter: what really leaves the program
+        for (ma_uint32 i = 0; i < frameCount; ++i) {    // (after the master volume, mute and metronome)
+            master_peak[0] = std::max(master_peak[0], std::fabs(out[2 * i]));
+            master_peak[1] = std::max(master_peak[1], std::fabs(out[2 * i + 1]));
+        }
+        for (int k = 0; k < 2; ++k) {
+            const float v = std::max(master_peak[k], g_master_level[k].load() * fall);
+            g_master_level[k] = v < 0.0005f ? 0.0f : v;
+        }
         if (running) g_song_pos += frameCount;          // inside the lock, so Stop can't race with it
         g_stamp = std::chrono::steady_clock::now();     // every callback, so the stamp is fresh when the transport starts
         g_stamp_period = (int)frameCount;

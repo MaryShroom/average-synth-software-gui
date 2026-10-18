@@ -4,16 +4,21 @@ All notable changes to this project are listed here. Newest version first.
 The format follows https://keepachangelog.com and the version numbers follow https://semver.org.
 
 ## [Unreleased]
+
+## [0.2.0] - 2026-10-18
 ### Added
 - Knob controls for channel volume, pan and velocity, replacing the sliders.
 - Per-channel Transpose (−24..+24 semitones) and Tune (−100..+100 cents), saved in projects.
 - Pitch bend and modulation (vibrato) on a joystick pad, with a bend range knob (1..12 semitones). Live only for now.
 - Mute and Solo per channel, in the mix row and the Channels tab. Mute is saved in projects; Solo is not.
 - Sustain pedal: hold Space, or latch it with the new Sustain switch (per channel). Live only for now.
+- Master level meter with a dB scale and a peak readout.
 
 ### Changed
 - Panic is now the Esc key (Space is the sustain pedal).
 - Mono, By height and Keys are now glowing on/off switches, and By height moved next to Keys.
+- The top Mute button is now "Master Mute" / "Master Unmute", to tell it apart from per-channel Mute.
+- Window size: default 640×640, minimum 640×620.
 
 ### Fixed
 - The piano-roll preview note now locks against the audio thread.

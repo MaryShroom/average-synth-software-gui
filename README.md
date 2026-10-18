@@ -4,9 +4,13 @@ A small Linux synthesizer and note recorder. Play it with the computer keyboard,
 
 Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (SoundFont rendering) and miniaudio (audio output).
 
+**Want to try it?** Download the latest build or source from the [Releases page](https://github.com/MaryShroom/average-synth-software-gui/releases/latest). Build steps are below.
+
 ## Features
 
-- **16 channels**, each with its own instrument, volume, pan, velocity and mono/stereo setting.
+- **16 channels**, each with its own instrument, volume, pan, velocity, transpose, tune, mute, solo, sustain and mono/stereo setting.
+- **Pitch bend and modulation** on a joystick pad (with a bend range knob), and a **sustain pedal** on `Space`. Live playing only for now; they are not recorded yet.
+- **Level meters**: per-channel bars in the Channels tab and a master meter with a dB scale and peak readout.
 - **SoundFont playback** with a soundfont dropdown and a searchable instrument list.
 - **Keyboard and mouse playing**: computer keys with press and release, plus a scrollable full-range on-screen piano. With "By height" on, striking lower on a key plays harder.
 - **Recording and playback** per channel, with a metronome, a tempo setting and tempo changes inside the song (Tempo tab).
@@ -35,6 +39,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 | `prefs.h` / `prefs.cpp` | Saved settings (`~/.config/average-synth-software/settings.conf`) |
 | `instance.h` / `instance.cpp` | Single-instance guard |
 | `stats.h` | CPU, memory and FPS readout |
+| `knob.h` / `toggle.h` / `xypad.h` | Custom ImGui widgets: knob, glowing on/off switch, bend/mod pad |
 | `imfilebrowser.h` | File dialog for Dear ImGui |
 
 ## Dependencies & Prerequisites
@@ -99,7 +104,7 @@ The window must have focus to receive the keyboard.
 | `Left` / `Right` | Previous / next instrument on the selected channel |
 | `Up` / `Down` | Next / previous soundfont |
 | `-` / `=` | Master volume down / up |
-| `M` | Mute / unmute |
+| `M` | Master mute / unmute |
 | `Tab` | Turn the computer-keyboard piano keys on / off |
 | `Space` | Sustain pedal (hold it: released keys keep ringing) |
 | `Esc` | Panic (stop all sound) |
@@ -118,7 +123,8 @@ The window must have focus to receive the keyboard.
 
 - **Piano**: click or drag to play; the wheel scrolls it.
 - **Piano roll and drum grid**: click and drag to add, move or resize notes. The snap setting controls the grid.
-- **Sliders**: double-click to reset to the default; Ctrl+click to type a value.
+- **Sliders and knobs**: double-click to reset to the default; Ctrl+click a slider to type a value.
+- **Bend / Mod pad**: drag to bend (left/right) and add vibrato (up). Bend springs back on release; double-click resets.
 - **Hide/Show**: toggles the piano.
 
 ## Credits & Links

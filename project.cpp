@@ -79,7 +79,7 @@ uint64_t project_fingerprint(const Synth& s) {
     else mix(0xFFFF);
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         mix((uint64_t)s.ch[c].preset);  mix(bits(s.ch[c].volume));  mix(bits(s.ch[c].pan));
-        mix((uint64_t)s.ch[c].velocity);  mix(g_ch_mono[c].load() ? 1 : 0 );
+        mix((uint64_t)s.ch[c].velocity);  mix(g_ch_mono[c].load() ? 1 : 0);
         mix((uint64_t)(int64_t)s.ch[c].tune);  mix(s.ch[c].muted ? 1 : 0);
         uint64_t count = 0;
         for (const NoteEvent& n : s.tracks[c].notes) {
@@ -159,9 +159,9 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 if (in >> tr) v.transpose = std::clamp(tr, -24, 24);      // files from before transposing have no such field: 0
                 int tu = 0;
                 if (in >> tu) v.tune = std::clamp(tu, -100, 100);         // likewise for tuning
-                cfg[c] = v;
                 int mu = 0;
                 if (in >> mu) v.muted = mu != 0;                          // and for mute
+                cfg[c] = v;
             }
         } else if (key == "track") {
             int c = -1, n = 0;

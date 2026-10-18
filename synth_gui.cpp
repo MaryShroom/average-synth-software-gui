@@ -17,6 +17,7 @@
 //   prefs.*         saved settings (~/.config/average-synth-software/settings.conf)
 //   instance.*      single-instance guard (a second copy shows a message and exits)
 //   stats.h         CPU / memory / FPS readout
+//   knob.h, toggle.h, xypad.h   custom ImGui widgets (knob, on/off switch, bend/mod pad)
 //
 // SoundFonts
 //   Searched in the system folders first, then in an "sf2" folder next to these files; all are listed in the dropdown.
@@ -33,15 +34,16 @@
 //   Left / Right   previous / next instrument (on the selected channel)
 //   Up / Down      next / previous soundfont
 //   - / =          volume down / up
-//   M              mute          Space   sustain pedal (hold)          Esc   panic (stop all sound)
+//   M              master mute   Space   sustain pedal (hold)          Esc   panic (stop all sound)
 //   Tab            computer-keyboard piano keys on / off
 //   Piano roll:    Ctrl+Z undo, Ctrl+Shift+Z / Ctrl+Y redo, Ctrl+C/X/V copy/cut/paste, Ctrl+A/D select all/none, Delete
 //
 // Mouse
 //   Click or drag on the piano to play; the wheel scrolls it. With "By height" on, lower on a key = harder.
-//   Channel list: 16 channels, each with its own instrument, volume, pan, velocity and mono/stereo setting.
+//   Channel list: 16 channels, each with its own instrument, volume, pan, velocity, transpose, tune, mute, solo,
+//   sustain and mono/stereo setting. Bend / Mod pad: bend (left/right, springs back) and vibrato (up), live only.
 //   Piano roll / drum grid: click and drag to add, move and resize notes (snap size is set in the roll).
-//   Double-click a slider to reset it; Ctrl+click to type a value.
+//   Double-click a slider or knob to reset it; Ctrl+click a slider to type a value.
 //
 // CPU: the window is only redrawn when something happens (input, or 10 times a second for the readouts), so the
 // FPS counter shows how often it was really drawn. A minimised window is not drawn at all.
@@ -113,7 +115,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     SDL_Window* window = SDL_CreateWindow(APP_NAME,
-        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 600,
+        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 640,
         SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
     SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED) : nullptr;
     if (!window || !renderer) {
@@ -123,7 +125,7 @@ int main(int argc, char* argv[]) {
         SDL_Quit();
         return 1;
     }
-    SDL_SetWindowMinimumSize(window, 600, 500);
+    SDL_SetWindowMinimumSize(window, 640, 620);
 
     // Dear ImGui
     IMGUI_CHECKVERSION();

@@ -31,7 +31,7 @@ fs::path project_dir() {
 struct ProjectData {
     std::vector<TempoPoint> tempo;
     std::string font;                                  // file name of the soundfont, "-" = none
-    struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; } ch[Synth::NUM_CHANNELS];
+    struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; int bend_range; float mod; int sustain; } ch[Synth::NUM_CHANNELS];
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS]; // only notes that are long enough to be saved
     std::string origin;                                // autosave only: the project file this work belongs to
 };
@@ -41,7 +41,7 @@ static ProjectData take_snapshot(const Synth& s) {
     d.tempo = g_tempo;
     d.font  = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("-");
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
-        d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0, s.ch[c].transpose, s.ch[c].tune, s.ch[c].muted ? 1 : 0 };
+        d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0, s.ch[c].transpose, s.ch[c].tune, s.ch[c].muted ? 1 : 0, s.ch[c].bend_range, s.ch[c].mod, s.ch[c].sustain ? 1 : 0 };
         for (const NoteEvent& n : s.tracks[c].notes) if (n.length > 0) d.notes[c].push_back(n);
     }
     return d;
@@ -94,7 +94,8 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
         f << "ch " << c << " preset=" << d.ch[c].preset << " volume=" << d.ch[c].volume << " pan=" << d.ch[c].pan
           << " velocity=" << d.ch[c].velocity << " mono=" << d.ch[c].mono << " transpose=" << d.ch[c].transpose
-          << " tune=" << d.ch[c].tune << " muted=" << d.ch[c].muted << "\n";
+          << " tune=" << d.ch[c].tune << " muted=" << d.ch[c].muted << " bend_range=" << d.ch[c].bend_range
+          << " mod=" << d.ch[c].mod << " sustain=" << d.ch[c].sustain << "\n";
     total = 0;
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         f << "track " << c << ' ' << d.notes[c].size() << "\n";
@@ -126,7 +127,7 @@ uint64_t project_fingerprint(const Synth& s) {
         }
         mix(0x100000000ull + count);
         mix((uint64_t)(int64_t)s.ch[c].transpose);
-        mix((uint64_t)(int64_t)s.ch[c].tune);
+        mix((uint64_t)(int64_t)s.ch[c].bend_range);  mix(bits(s.ch[c].mod));  mix(s.ch[c].sustain ? 1 : 0);
     }
     return h;
 }
@@ -171,7 +172,8 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     if (version < 0) { msg = "This project was made by a newer version of the program"; return false; }
 
     // Parse everything first, so a bad file never leaves the synth half-loaded.
-    struct Cfg { int preset = 0; float volume = 1.0f, pan = 0.0f; int velocity = 102; bool mono = false; int transpose = 0; int tune = 0; bool muted = false; };
+    struct Cfg { int preset = 0; float volume = 1.0f, pan = 0.0f; int velocity = 102; bool mono = false; int transpose = 0; int tune = 0; bool muted = false;
+                int bend_range = Synth::ChannelCfg{}.bend_range; float mod = Synth::ChannelCfg{}.mod; bool sustain = false; };
     double bpm = 120.0;
     std::vector<TempoPoint> changes;                                 // "tempo <tick> <bpm>" lines (older files have none)
     std::string font;
@@ -224,6 +226,9 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 v.transpose = (int)num("transpose", v.transpose, -24, 24);
                 v.tune      = (int)num("tune",      v.tune,     -100, 100);
                 v.muted     = num("muted",          v.muted,     0, 1) != 0;
+                v.bend_range = (int)num("bend_range", v.bend_range, 1, 12);
+                v.mod        = (float)num("mod",      v.mod,        0, 1);
+                v.sustain    = num("sustain",         v.sustain,    0, 1) != 0;
                 cfg[c] = v;
             }
         } else if (key == "track") {
@@ -281,10 +286,10 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         s.ch[c].transpose = cfg[c].transpose;
         s.ch[c].tune      = cfg[c].tune;
         s.ch[c].muted     = cfg[c].muted;
-        s.ch[c].solo      = false;
-        s.ch[c].sustain   = false;
-        s.ch[c].mod        = Synth::ChannelCfg{}.mod;
-        s.ch[c].bend_range = Synth::ChannelCfg{}.bend_range;
+        s.ch[c].bend_range = cfg[c].bend_range;
+        s.ch[c].mod        = cfg[c].mod;
+        s.ch[c].sustain    = cfg[c].sustain;
+        s.ch[c].solo       = false;                                  // solo is never saved
     }
     {
         std::lock_guard<std::mutex> lock(g_mutex);

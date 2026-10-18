@@ -4,8 +4,11 @@ All notable changes to this project are listed here. Newest version first.
 The format follows https://keepachangelog.com and the version numbers follow https://semver.org.
 
 ## [Unreleased]
+### Added
+- Bend range, modulation and the sustain latch are now saved in projects.
+
 ### Changed
-- Project files are now saved as `ASSPROJ 2`, with named settings per channel. Files from earlier versions still open.
+- Project files are now saved as `ASSPROJ 2`, with named settings per channel. Files from earlier versions still open; files saved by 0.3.0 can't be opened by 0.2.0.
 
 ### Note
 - Files saved by 0.3.0 can’t be opened by 0.2.0.

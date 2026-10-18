@@ -55,11 +55,11 @@ struct Synth {
         float volume   = 1.0f;     // 0..1
         float pan      = 0.0f;     // -1 = left, 0 = centre, +1 = right
         int   velocity = 102;      // MIDI 1-127 for this channel
-        bool  sustain = false;     // sustain latched on with the button (the Space pedal is separate; not saved in projects)
+        bool  sustain = false;     // sustain latched on with the button (saved in projects; the Space pedal is separate and never saved)
         bool  solo  = false;       // soloed: while any channel is, only the soloed ones are heard (not saved in projects)
         bool  muted = false;       // silent (live notes and playback still run; un-mute and it is back)
-        float mod = 0.0f;          // modulation (vibrato depth) 0..1: stays where you leave it
-        int   bend_range = 2;      // pitch bend range in semitones, 1..12
+        float mod = 0.0f;          // modulation (vibrato depth) 0..1: stays where you leave it (saved in projects)
+        int   bend_range = 2;      // pitch bend range in semitones, 1..12 (saved in projects)
         int   tune = 0;            // cents, -100..+100: fine tuning of the whole channel (also while a note rings)
         int   transpose = 0;       // semitones, -24..+24: shifts what you hear, the stored notes stay as played (ignored for drum kits)
     };

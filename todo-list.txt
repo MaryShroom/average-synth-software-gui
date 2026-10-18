@@ -11,4 +11,5 @@
 * Adjustable Metronome beats
 * Channel rack
 * Help tab/window that shows keyboard layout
+* App Preferences more options
 * Expression

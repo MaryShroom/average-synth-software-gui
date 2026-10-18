@@ -49,6 +49,7 @@ struct Synth {
 
     bool show_piano = false;                   // hidden at startup: the Show button brings it back
     bool show_mix   = false;                   // the selected channel's volume / pan / velocity rows
+    bool show_help  = false;                   // the keyboard help window (the "?" button or F1)
 
     struct ChannelCfg {
         int   preset   = 0;        // instrument (preset index): the only copy, use cur().preset

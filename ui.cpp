@@ -11,6 +11,7 @@
 #include "knob.h"
 #include "toggle.h"
 #include "xypad.h"
+#include "help.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -1398,10 +1399,14 @@ void draw_ui(Synth& s, const Stats& st) {
 
         char fps[16];
         std::snprintf(fps, sizeof(fps), "%.0f FPS", st.fps);
+        const float help_w = ImGui::CalcTextSize("?").x + gs.FramePadding.x * 2;       // the small "?" button after the FPS
         ImGui::SameLine(0.0f, 0.0f);
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
-                            std::max(0.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(fps).x));
+                            std::max(0.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(fps).x - gs.ItemSpacing.x - help_w));
         ImGui::TextDisabled("%s", fps);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("?###help")) s.show_help = !s.show_help;
+        ImGui::SetItemTooltip("Keyboard help: every key and what it does (F1)");
 
         ImGui::Separator();
 
@@ -1782,5 +1787,6 @@ void draw_ui(Synth& s, const Stats& st) {
     draw_file_dialogs(s);
 
     ImGui::End();
+    draw_help(s);                                          // over the main window; draws only while it is on
     draw_loading_box(s);
 }

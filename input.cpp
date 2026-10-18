@@ -13,6 +13,11 @@ static const std::unordered_map<int, int> key_to_semitone = {
     {SDL_SCANCODE_SEMICOLON, 16},
 };
 
+int key_piano_semitone(int scancode) {
+    auto it = key_to_semitone.find(scancode);
+    return it == key_to_semitone.end() ? -1 : it->second;
+}
+
 // Input handling: returns false when the app should quit
 bool handle_key(Synth& s, const SDL_KeyboardEvent& k) {
     const int sc = k.keysym.scancode;
@@ -49,6 +54,7 @@ bool handle_key(Synth& s, const SDL_KeyboardEvent& k) {
         case SDL_SCANCODE_EQUALS:s.change_volume(+0.05f); break;
         case SDL_SCANCODE_M:     s.toggle_mute();         break;
         case SDL_SCANCODE_ESCAPE:s.panic();               break;
+        case SDL_SCANCODE_F1:    s.show_help = !s.show_help; break;
         case SDL_SCANCODE_TAB:
             s.keys_enabled = !s.keys_enabled;
             if (!s.keys_enabled) s.release_keyboard_notes();

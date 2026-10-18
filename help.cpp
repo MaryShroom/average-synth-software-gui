@@ -1,0 +1,238 @@
+#include "help.h"
+
+#include "input.h"
+#include "synth.h"
+
+#include <SDL.h>
+#include <imgui.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <vector>
+
+// ---------------------------------------------------------------- what the keys do
+enum Cat { C_PIANO_W, C_PIANO_B, C_OCTAVE, C_INSTR, C_FONT, C_VOLUME, C_MUTE, C_SUSTAIN, C_PANIC, C_KEYS, C_HELP, C_COUNT };
+
+struct CatInfo { ImU32 color; const char* legend; };
+static const CatInfo CATS[C_COUNT] = {
+    { IM_COL32( 70, 150, 100, 255), "Piano keys (white notes)" },
+    { IM_COL32( 35,  95,  65, 255), "Piano keys (sharps and flats)" },
+    { IM_COL32( 60, 105, 180, 255), "Octave down / up" },
+    { IM_COL32(200, 125,  45, 255), "Previous / next instrument" },
+    { IM_COL32(150,  85, 165, 255), "Next / previous soundfont" },
+    { IM_COL32(170, 150,  45, 255), "Master volume down / up" },
+    { IM_COL32(170,  70,  90, 255), "Master mute" },
+    { IM_COL32(120,  95, 210, 255), "Sustain pedal (hold)" },
+    { IM_COL32(210,  50,  45, 255), "Panic: stop all sound" },
+    { IM_COL32( 45, 150, 160, 255), "Piano keys on / off" },
+    { IM_COL32(110, 120, 150, 255), "This help window" },
+};
+
+struct Bind { Cat cat; char label[16]; const char* desc; };
+
+// What the synth does with a key (input.cpp has the real handling), or false for a key it does not use.
+static bool binding(const Synth& s, int sc, Bind& b) {
+    const int semi = key_piano_semitone(sc);
+    if (semi >= 0) {
+        static const char* NAMES[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        const int note = 60 + 12 * s.octave_shift + semi;                       // base note 60 is C4
+        std::snprintf(b.label, sizeof(b.label), "%s%d", NAMES[note % 12], note / 12 - 1);
+        const int pc = note % 12;
+        b.cat  = (pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10) ? C_PIANO_B : C_PIANO_W;
+        b.desc = s.keys_enabled ? "Piano key" : "Piano key (switched off: press Tab to turn the piano keys on)";
+        return true;
+    }
+    auto set = [&b](Cat c, const char* label, const char* desc) { b.cat = c; std::snprintf(b.label, sizeof(b.label), "%s", label); b.desc = desc; return true; };
+    switch (sc) {
+        case SDL_SCANCODE_Z:      return set(C_OCTAVE, "Oct-", "Octave down");
+        case SDL_SCANCODE_X:      return set(C_OCTAVE, "Oct+", "Octave up");
+        case SDL_SCANCODE_LEFT:   return set(C_INSTR,  "Inst-", "Previous instrument on the selected channel");
+        case SDL_SCANCODE_RIGHT:  return set(C_INSTR,  "Inst+", "Next instrument on the selected channel");
+        case SDL_SCANCODE_UP:     return set(C_FONT,   "SF+", "Next soundfont");
+        case SDL_SCANCODE_DOWN:   return set(C_FONT,   "SF-", "Previous soundfont");
+        case SDL_SCANCODE_MINUS:  return set(C_VOLUME, "Vol-", "Master volume down");
+        case SDL_SCANCODE_EQUALS: return set(C_VOLUME, "Vol+", "Master volume up");
+        case SDL_SCANCODE_M:      return set(C_MUTE,   "Mute", "Master mute / unmute");
+        case SDL_SCANCODE_SPACE:  return set(C_SUSTAIN, "Sustain", "Sustain pedal: hold it and released keys keep ringing");
+        case SDL_SCANCODE_ESCAPE: return set(C_PANIC,  "Panic", "Panic: stop all sound at once");
+        case SDL_SCANCODE_TAB:    return set(C_KEYS,   "Keys", "Turn the computer-keyboard piano keys on / off");
+        case SDL_SCANCODE_F1:     return set(C_HELP,   "Help", "Show / hide this window");
+        default: return false;
+    }
+}
+
+// ---------------------------------------------------------------- the keyboard (standard full-size ANSI, 104 keys)
+struct KeyDef { int sc; const char* label; float x, y, w, h; };      // in key units
+
+static const std::vector<KeyDef>& keyboard() {
+    static std::vector<KeyDef> k;
+    if (!k.empty()) return k;
+    auto add = [](int sc, const char* l, float x, float y, float w = 1.0f, float h = 1.0f) { k.push_back({ sc, l, x, y, w, h }); };
+    // function row
+    add(SDL_SCANCODE_ESCAPE, "Esc", 0, 0);
+    static const char* FN[12] = { "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12" };
+    for (int i = 0; i < 12; ++i) add(SDL_SCANCODE_F1 + i, FN[i], 2.0f + i + 0.5f * (i / 4) , 0);
+    add(SDL_SCANCODE_PRINTSCREEN, "PrtSc", 15.25f, 0);  add(SDL_SCANCODE_SCROLLLOCK, "ScrLk", 16.25f, 0);  add(SDL_SCANCODE_PAUSE, "Pause", 17.25f, 0);
+    // number row
+    float y = 1.5f;
+    add(SDL_SCANCODE_GRAVE, "`", 0, y);
+    static const char* NUM[10] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" };
+    for (int i = 0; i < 10; ++i) add(SDL_SCANCODE_1 + i, NUM[i], 1.0f + i, y);
+    add(SDL_SCANCODE_MINUS, "-", 11, y);  add(SDL_SCANCODE_EQUALS, "=", 12, y);  add(SDL_SCANCODE_BACKSPACE, "Bksp", 13, y, 2.0f);
+    add(SDL_SCANCODE_INSERT, "Ins", 15.25f, y);  add(SDL_SCANCODE_HOME, "Home", 16.25f, y);  add(SDL_SCANCODE_PAGEUP, "PgUp", 17.25f, y);
+    add(SDL_SCANCODE_NUMLOCKCLEAR, "Num", 18.5f, y);  add(SDL_SCANCODE_KP_DIVIDE, "/", 19.5f, y);  add(SDL_SCANCODE_KP_MULTIPLY, "*", 20.5f, y);  add(SDL_SCANCODE_KP_MINUS, "-", 21.5f, y);
+    // Q row
+    y = 2.5f;
+    add(SDL_SCANCODE_TAB, "Tab", 0, y, 1.5f);
+    static const int QROW[10] = { SDL_SCANCODE_Q, SDL_SCANCODE_W, SDL_SCANCODE_E, SDL_SCANCODE_R, SDL_SCANCODE_T, SDL_SCANCODE_Y, SDL_SCANCODE_U, SDL_SCANCODE_I, SDL_SCANCODE_O, SDL_SCANCODE_P };
+    static const char* QL[10] = { "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P" };
+    for (int i = 0; i < 10; ++i) add(QROW[i], QL[i], 1.5f + i, y);
+    add(SDL_SCANCODE_LEFTBRACKET, "[", 11.5f, y);  add(SDL_SCANCODE_RIGHTBRACKET, "]", 12.5f, y);  add(SDL_SCANCODE_BACKSLASH, "\\", 13.5f, y, 1.5f);
+    add(SDL_SCANCODE_DELETE, "Del", 15.25f, y);  add(SDL_SCANCODE_END, "End", 16.25f, y);  add(SDL_SCANCODE_PAGEDOWN, "PgDn", 17.25f, y);
+    add(SDL_SCANCODE_KP_7, "7", 18.5f, y);  add(SDL_SCANCODE_KP_8, "8", 19.5f, y);  add(SDL_SCANCODE_KP_9, "9", 20.5f, y);  add(SDL_SCANCODE_KP_PLUS, "+", 21.5f, y, 1.0f, 2.0f);
+    // A row
+    y = 3.5f;
+    add(SDL_SCANCODE_CAPSLOCK, "Caps", 0, y, 1.75f);
+    static const int AROW[9] = { SDL_SCANCODE_A, SDL_SCANCODE_S, SDL_SCANCODE_D, SDL_SCANCODE_F, SDL_SCANCODE_G, SDL_SCANCODE_H, SDL_SCANCODE_J, SDL_SCANCODE_K, SDL_SCANCODE_L };
+    static const char* AL[9] = { "A", "S", "D", "F", "G", "H", "J", "K", "L" };
+    for (int i = 0; i < 9; ++i) add(AROW[i], AL[i], 1.75f + i, y);
+    add(SDL_SCANCODE_SEMICOLON, ";", 10.75f, y);  add(SDL_SCANCODE_APOSTROPHE, "'", 11.75f, y);  add(SDL_SCANCODE_RETURN, "Enter", 12.75f, y, 2.25f);
+    add(SDL_SCANCODE_KP_4, "4", 18.5f, y);  add(SDL_SCANCODE_KP_5, "5", 19.5f, y);  add(SDL_SCANCODE_KP_6, "6", 20.5f, y);
+    // Z row
+    y = 4.5f;
+    add(SDL_SCANCODE_LSHIFT, "Shift", 0, y, 2.25f);
+    static const int ZROW[7] = { SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_C, SDL_SCANCODE_V, SDL_SCANCODE_B, SDL_SCANCODE_N, SDL_SCANCODE_M };
+    static const char* ZL[7] = { "Z", "X", "C", "V", "B", "N", "M" };
+    for (int i = 0; i < 7; ++i) add(ZROW[i], ZL[i], 2.25f + i, y);
+    add(SDL_SCANCODE_COMMA, ",", 9.25f, y);  add(SDL_SCANCODE_PERIOD, ".", 10.25f, y);  add(SDL_SCANCODE_SLASH, "/", 11.25f, y);  add(SDL_SCANCODE_RSHIFT, "Shift", 12.25f, y, 2.75f);
+    add(SDL_SCANCODE_UP, "Up", 16.25f, y);
+    add(SDL_SCANCODE_KP_1, "1", 18.5f, y);  add(SDL_SCANCODE_KP_2, "2", 19.5f, y);  add(SDL_SCANCODE_KP_3, "3", 20.5f, y);  add(SDL_SCANCODE_KP_ENTER, "Ent", 21.5f, y, 1.0f, 2.0f);
+    // bottom row
+    y = 5.5f;
+    add(SDL_SCANCODE_LCTRL, "Ctrl", 0, y, 1.25f);  add(SDL_SCANCODE_LGUI, "Win", 1.25f, y, 1.25f);  add(SDL_SCANCODE_LALT, "Alt", 2.5f, y, 1.25f);
+    add(SDL_SCANCODE_SPACE, "Space", 3.75f, y, 6.25f);
+    add(SDL_SCANCODE_RALT, "Alt", 10.0f, y, 1.25f);  add(SDL_SCANCODE_RGUI, "Win", 11.25f, y, 1.25f);  add(SDL_SCANCODE_APPLICATION, "Menu", 12.5f, y, 1.25f);  add(SDL_SCANCODE_RCTRL, "Ctrl", 13.75f, y, 1.25f);
+    add(SDL_SCANCODE_LEFT, "Left", 15.25f, y);  add(SDL_SCANCODE_DOWN, "Down", 16.25f, y);  add(SDL_SCANCODE_RIGHT, "Right", 17.25f, y);
+    add(SDL_SCANCODE_KP_0, "0", 18.5f, y, 2.0f);  add(SDL_SCANCODE_KP_PERIOD, ".", 20.5f, y);
+    return k;
+}
+
+// ---------------------------------------------------------------- drawing
+static ImU32 mix_white(ImU32 c, float t) {                                // lighter version of a colour, for pressed keys
+    const int r = (c >> IM_COL32_R_SHIFT) & 255, g = (c >> IM_COL32_G_SHIFT) & 255, b = (c >> IM_COL32_B_SHIFT) & 255;
+    return IM_COL32((int)(r + (255 - r) * t), (int)(g + (255 - g) * t), (int)(b + (255 - b) * t), 255);
+}
+
+// Text no wider than `max_w`: the font shrinks for long labels. Returns the size used.
+static void text_fit(ImDrawList* dl, const char* text, ImVec2 center, float max_w, float max_size, ImU32 col) {
+    ImFont* font = ImGui::GetFont();
+    const float base = ImGui::GetFontSize();
+    const ImVec2 full = font->CalcTextSizeA(base, FLT_MAX, 0.0f, text);
+    float size = std::min(max_size, base);
+    if (full.x * (size / base) > max_w) size = std::max(7.0f, base * max_w / full.x);
+    const ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
+    dl->AddText(font, size, ImVec2(center.x - sz.x * 0.5f, center.y - sz.y * 0.5f), col, text);
+}
+
+void draw_help(Synth& s) {
+    static bool was_open = false;
+    if (!s.show_help) { was_open = false; return; }
+
+    ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(io.DisplaySize);
+    if (!was_open) ImGui::SetNextWindowFocus();                           // on top of the main window from the first frame
+    was_open = true;
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.075f, 0.078f, 0.10f, 1.0f));
+    ImGui::Begin("Keyboard help", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::PopStyleColor();
+
+    // header: title on the left, Close on the right
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("Keyboard help");
+    ImGui::SameLine();
+    ImGui::TextDisabled("(keys light up while you press them)");
+    {
+        const float bw = ImGui::CalcTextSize("Close (F1)").x + ImGui::GetStyle().FramePadding.x * 2;
+        ImGui::SameLine(ImGui::GetWindowWidth() - bw - ImGui::GetStyle().WindowPadding.x);
+        if (ImGui::Button("Close (F1)", ImVec2(bw, 0))) s.show_help = false;
+    }
+    ImGui::Separator();
+    ImGui::Dummy(ImVec2(0, 2));
+
+    // keyboard
+    const std::vector<KeyDef>& keys = keyboard();
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    const float total_units = 22.5f;
+    const float u = std::floor(ImGui::GetContentRegionAvail().x / total_units * 2.0f) / 2.0f;   // key size in px
+    const float gap = 2.0f;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const Uint8* down = SDL_GetKeyboardState(nullptr);
+
+    const KeyDef* hover = nullptr;
+    Bind hover_bind{};  bool hover_bound = false;
+    for (const KeyDef& kd : keys) {
+        const ImVec2 a(origin.x + kd.x * u, origin.y + kd.y * u);
+        const ImVec2 b(origin.x + (kd.x + kd.w) * u - gap, origin.y + (kd.y + kd.h) * u - gap);
+        const bool pressed = down && down[kd.sc];
+        Bind bd{};
+        const bool bound = binding(s, kd.sc, bd);
+        const bool dim = bound && !s.keys_enabled && (bd.cat == C_PIANO_W || bd.cat == C_PIANO_B);
+
+        ImU32 fill = bound ? CATS[bd.cat].color : IM_COL32(52, 55, 68, 255);
+        if (dim) fill = IM_COL32(48, 62, 56, 255);
+        ImU32 text = bound ? IM_COL32(255, 255, 255, 255) : IM_COL32(190, 194, 208, 255);
+        if (pressed) { fill = mix_white(fill, 0.72f); text = IM_COL32(15, 15, 20, 255); }
+        dl->AddRectFilled(a, b, fill, 3.0f);
+        if (pressed) dl->AddRect(a, b, IM_COL32(255, 225, 90, 255), 3.0f, 0, 2.0f);
+        else         dl->AddRect(a, b, IM_COL32(0, 0, 0, 90), 3.0f);
+
+        const float kw = b.x - a.x, kh = b.y - a.y;
+        if (bound && kw < 40.0f * 2) {
+            // cap name small in the corner, what it does in the middle
+            ImFont* font = ImGui::GetFont();
+            dl->AddText(font, 8.0f, ImVec2(a.x + 2.5f, a.y + 1.0f), pressed ? IM_COL32(15, 15, 20, 200) : IM_COL32(255, 255, 255, 170), kd.label);
+            text_fit(dl, bd.label, ImVec2((a.x + b.x) * 0.5f, a.y + kh * 0.64f), kw - 3.0f, 11.0f, text);
+        } else if (bound) {                                               // wide key (Space): name and action side by side
+            char both[32];
+            std::snprintf(both, sizeof(both), "%s", bd.label);
+            text_fit(dl, both, ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f), kw - 6.0f, 12.0f, text);
+        } else {
+            text_fit(dl, kd.label, ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f), kw - 4.0f, 12.0f, text);
+        }
+
+        if (ImGui::IsMouseHoveringRect(a, b) && ImGui::IsWindowHovered()) { hover = &kd;  hover_bind = bd;  hover_bound = bound; }
+    }
+    ImGui::Dummy(ImVec2(total_units * u, 6.5f * u));
+    if (hover && hover_bound) ImGui::SetTooltip("%s: %s", hover->label, hover_bind.desc);
+
+    // legend
+    ImGui::Dummy(ImVec2(0, 4));
+    ImGui::Separator();
+    ImGui::Text("What the keys do");
+    ImGui::Spacing();
+    static const char* KEYS_TEXT[C_COUNT] = { "A S D F G H J K L ;", "W E T Y U O P", "Z / X", "Left / Right", "Up / Down", "-  /  =", "M", "Space", "Esc", "Tab", "F1" };
+    const float line_h = ImGui::GetTextLineHeightWithSpacing();
+    const float keys_x = ImGui::GetTextLineHeight() + 8.0f;                        // keys column, after the colour swatch
+    const float desc_x = keys_x + ImGui::CalcTextSize("A S D F G H J K L ;").x + 16.0f;
+    const ImVec2 lstart = ImGui::GetCursorScreenPos();
+    for (int i = 0; i < C_COUNT; ++i) {
+        const ImVec2 p(lstart.x, lstart.y + i * line_h);
+        const float sq = ImGui::GetTextLineHeight() - 2.0f;
+        dl->AddRectFilled(ImVec2(p.x, p.y + 1), ImVec2(p.x + sq, p.y + 1 + sq), CATS[i].color, 2.0f);
+        dl->AddText(ImVec2(p.x + keys_x, p.y), IM_COL32(245, 246, 250, 255), KEYS_TEXT[i]);
+        dl->AddText(ImVec2(p.x + desc_x, p.y), IM_COL32(180, 185, 205, 255), CATS[i].legend);
+    }
+    ImGui::Dummy(ImVec2(0, C_COUNT * line_h));
+
+    ImGui::Separator();
+    ImGui::TextDisabled("Piano roll (when it has focus)");
+    ImGui::Text("Ctrl+Z undo     Ctrl+Shift+Z or Ctrl+Y redo     Ctrl+C / X / V copy, cut, paste");
+    ImGui::Text("Ctrl+A / D select all / none     Delete or Backspace delete the selected notes");
+    ImGui::Spacing();
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("Piano keys start at C%d (octave %+d). Keys are the physical positions, so other keyboard layouts play the same notes.", 4 + s.octave_shift, s.octave_shift);
+    ImGui::PopStyleColor();
+
+    ImGui::End();
+}

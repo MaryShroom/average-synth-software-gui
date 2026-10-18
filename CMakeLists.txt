@@ -71,6 +71,7 @@ add_executable(AverageSynthSoftwareGUI
     soundfonts.cpp
     synth.cpp
     input.cpp
+    help.cpp
     piano.cpp
     ui.cpp
     project.cpp

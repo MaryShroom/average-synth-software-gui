@@ -20,7 +20,7 @@ static const CatInfo CATS[C_COUNT] = {
     { IM_COL32( 60, 105, 180, 255), "Octave down / up" },
     { IM_COL32(200, 125,  45, 255), "Previous / next instrument" },
     { IM_COL32(150,  85, 165, 255), "Next / previous soundfont" },
-    { IM_COL32(170, 150,  45, 255), "Master volume down / up" },
+    { IM_COL32(170, 150,  45, 255), "Master volume down / up (1 dB)" },
     { IM_COL32(170,  70,  90, 255), "Master mute" },
     { IM_COL32(120,  95, 210, 255), "Sustain pedal (hold)" },
     { IM_COL32(210,  50,  45, 255), "Panic: stop all sound" },

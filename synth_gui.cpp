@@ -14,6 +14,7 @@
 //   input.*         computer keyboard -> notes and shortcuts
 //   ui.*, piano.*   the Dear ImGui tabs (Channels, Piano Roll, Control, Notes, Tempo, Project, Settings) and the piano
 //   ctl_edit.h      editing controller lanes (the Control tab): erase, put, replace, on/off bars, shapes
+//   limiter.h       the safety limiter on the master output (look-ahead, header-only)
 //   help.*          the keyboard help window (F1)
 //   project.*       .asproj save/load, .mid export, unsaved-changes tracking, autosave and recovery
 //   prefs.*         saved settings (~/.config/average-synth-software/settings.conf)
@@ -35,7 +36,7 @@
 //   Z / X          octave down / up (-5 .. +5)
 //   Left / Right   previous / next instrument (on the selected channel)
 //   Up / Down      next / previous soundfont
-//   - / =          volume down / up
+//   - / =          master volume down / up (1 dB)
 //   M              master mute   Space   sustain pedal (hold)          Esc   panic (stop all sound)
 //   Tab            computer-keyboard piano keys on / off          F1   keyboard help
 //   Piano roll:    Ctrl+Z undo, Ctrl+Shift+Z / Ctrl+Y redo, Ctrl+C/X/V copy/cut/paste, Ctrl+A/D select all/none, Delete
@@ -239,6 +240,7 @@ int main(int argc, char* argv[]) {
                            ImGui::IsAnyMouseDown() ||          // dragging a slider or playing the piano
                            (synth.show_piano && synth.piano_recenter > 0) ||
                            meters_active() ||                  // bars still moving
+                           synth.muted ||                      // the Master Mute button pulses
                            g_transport_running.load());
 
         SDL_Event e;

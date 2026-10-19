@@ -36,7 +36,9 @@ inline int64_t frames_to_ticks(int64_t frames) { return (int64_t)std::llround(te
 constexpr int AUDIO_CHANNELS = 16;
 extern tsf* g_sf[AUDIO_CHANNELS];
 extern std::atomic<float> g_level[AUDIO_CHANNELS][2];
-extern std::atomic<float> g_master_level[2];       // left / right peak of the final output (after master volume and metronome)
+extern std::atomic<float> g_master_level[2];       // left / right peak of the final output (after master volume, limiter and metronome)
+extern std::atomic<float> g_limiter_gr;            // how far the safety limiter is pulling the level down right now, in dB (0 = idle)
+extern std::atomic<bool>  g_limiter_on;            // safety limiter on the master output (see limiter.h)
 bool meters_active();
 extern std::mutex g_mutex;
 extern std::atomic<int64_t> g_song_pos;         // transport clock: frames since the transport started
@@ -95,5 +97,5 @@ void unload_soundfont();                     // call after audio_close()
 bool audio_open();                           // open the default output device (stereo, 256-frame periods)
 bool audio_start();
 void audio_close();                          // stops the callback, so g_sf can be freed afterwards
-void audio_set_master_volume(float v);       // 0..1, linear; applied to the instruments only, not to the metronome
+void audio_set_master_volume(float v);       // linear gain, 0..2 (+6 dB); applied to the instruments only, not to the metronome
 extern std::atomic<float> g_metro_vol;       // 0..1, metronome loudness (independent of the master volume and mute)

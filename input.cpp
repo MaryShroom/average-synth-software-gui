@@ -50,8 +50,8 @@ bool handle_key(Synth& s, const SDL_KeyboardEvent& k) {
         case SDL_SCANCODE_RIGHT: s.change_preset(+1);     break;
         case SDL_SCANCODE_UP:    s.change_soundfont(+1);  break;
         case SDL_SCANCODE_DOWN:  s.change_soundfont(-1);  break;
-        case SDL_SCANCODE_MINUS: s.change_volume(-0.05f); break;
-        case SDL_SCANCODE_EQUALS:s.change_volume(+0.05f); break;
+        case SDL_SCANCODE_MINUS: s.change_master_db(-1);   break;
+        case SDL_SCANCODE_EQUALS:s.change_master_db(+1);   break;
         case SDL_SCANCODE_M:     s.toggle_mute();         break;
         case SDL_SCANCODE_ESCAPE:s.panic();               break;
         case SDL_SCANCODE_F1:    s.show_help = !s.show_help; break;

@@ -44,7 +44,8 @@ struct Synth {
     int  pedal_ch   = 0;                       // ... for the channel that was selected when it went down
     bool keys_enabled = true;                  // computer-keyboard piano keys on/off (Tab toggles)
     bool muted = false;
-    float volume = 0.8f;                       // 0.0 - 1.0
+    float master_db = -4.0f;                   // master volume in dB: MASTER_DB_MIN (= silence) .. MASTER_DB_MAX, whole steps
+    static constexpr float MASTER_DB_MIN = -60.0f, MASTER_DB_MAX = 6.0f, MASTER_DB_DEFAULT = -4.0f;
     bool strike_velocity = true;               // mouse: click height on a key sets the velocity
     int  last_velocity   = 0;                  // velocity of the most recent note, shown in the footer for testing
     static constexpr int MOUSE_ID = 1000;
@@ -198,7 +199,7 @@ struct Synth {
     // ---- global ----
     void change_octave(int delta);
     void apply_volume();
-    void change_volume(float delta);
+    void change_master_db(int steps);          // - / = keys: 1 dB per step
     void toggle_mute();
     void set_bpm(double bpm);                  // starting tempo; only while the transport is stopped
     void set_tempo_at(int64_t tick, double bpm);   // tempo change inside the song (tick 0 = the starting tempo)

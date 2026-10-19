@@ -39,6 +39,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 | `input.h` / `input.cpp` | Computer keyboard to notes and shortcuts |
 | `ui.h` / `ui.cpp` | All tabs: Channels, Piano Roll, Control, Notes, Tempo, Project, Settings, and the mix row |
 | `ctl_edit.h` | Editing a controller lane: erase, put, replace, on/off bars and the shape generators |
+| `limiter.h` | The master safety limiter (look-ahead, header-only) |
 | `help.h` / `help.cpp` | The keyboard help window |
 | `piano.h` / `piano.cpp` | On-screen piano |
 | `project.h` / `project.cpp` | `.asproj` save/load (named, versioned format), MIDI export, dirty tracking, autosave |
@@ -109,7 +110,7 @@ The window must have focus to receive the keyboard.
 | `Z` / `X` | Octave down / up (-5 to +5) |
 | `Left` / `Right` | Previous / next instrument on the selected channel |
 | `Up` / `Down` | Next / previous soundfont |
-| `-` / `=` | Master volume down / up |
+| `-` / `=` | Master volume down / up (1 dB) |
 | `M` | Master mute / unmute |
 | `Tab` | Turn the computer-keyboard piano keys on / off |
 | `Space` | Sustain pedal (hold it: released keys keep ringing) |

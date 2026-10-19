@@ -4,6 +4,7 @@
 #include "tsf.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <iterator>
 
@@ -400,13 +401,16 @@ void Synth::change_octave(int delta) {
 }
 
 void Synth::apply_volume() {
-    audio_set_master_volume(muted ? 0.0f : volume * volume);
+    master_db = std::clamp(master_db, MASTER_DB_MIN, MASTER_DB_MAX);
+    const float gain = master_db <= MASTER_DB_MIN ? 0.0f : std::pow(10.0f, master_db / 20.0f);   // the bottom of the slider is silence
+    audio_set_master_volume(muted ? 0.0f : gain);
 }
 
-void Synth::change_volume(float delta) {
-    volume = std::clamp(volume + delta, 0.0f, 1.0f);
+void Synth::change_master_db(int steps) {
+    master_db = std::round(master_db) + (float)steps;
     apply_volume();
-    status = "Volume " + std::to_string((int)(volume * 100.0f + 0.5f)) + "%";
+    status = master_db <= MASTER_DB_MIN ? std::string("Master volume -inf dB")
+                                        : "Master volume " + std::to_string((int)std::lround(master_db)) + " dB";
 }
 
 void Synth::toggle_mute() {

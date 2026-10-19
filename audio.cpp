@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "limiter.h"
 
 #include <chrono>
 #include <cmath>
@@ -15,12 +16,14 @@
 tsf* g_sf[AUDIO_CHANNELS] = {};
 std::atomic<float> g_level[AUDIO_CHANNELS][2];
 std::atomic<float> g_master_level[2];
+std::atomic<float> g_limiter_gr{0.0f};
+std::atomic<bool>  g_limiter_on{true};
 std::mutex g_mutex;
 std::atomic<int64_t> g_song_pos{0};
 std::atomic<bool>    g_transport_running{false};
 std::atomic<bool>    g_metronome{false};
 std::atomic<float>   g_metro_vol{0.8f};
-static std::atomic<float> g_master{0.64f};           // master gain, applied in the callback (see audio_set_master_volume)
+static std::atomic<float> g_master{0.63f};           // master gain, applied in the callback (see audio_set_master_volume)
 
 // ---------------------------------------------------------------- tempo map
 std::vector<TempoPoint> g_tempo = { { 0, 120.0 } };
@@ -247,6 +250,7 @@ void unload_soundfont() {
 bool meters_active() {
     for (auto& ch : g_level) for (auto& v : ch) if (v.load(std::memory_order_relaxed) > 0.0f) return true;
     for (auto& v : g_master_level) if (v.load(std::memory_order_relaxed) > 0.0f) return true;
+    if (g_limiter_gr.load(std::memory_order_relaxed) > 0.0f) return true;
     return false;
 }
 
@@ -361,6 +365,10 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             }
         gain = target;
 
+        // Safety limiter: after the master gain, so turning the master up never clips. Before the metronome, which stays untouched.
+        static Limiter limiter;
+        const float lowest = limiter.process(out, (int)frameCount, g_limiter_on.load(), SAMPLE_RATE);
+
         // Metronome: a short click on every beat, accented on beat 1 of the bar. Mixed after the master gain, so the
         // master volume and mute don't touch it (it has its own volume), and it isn't in the level meters.
         // Beats follow the tempo map. Inside the lock because the map may be edited as soon as the transport stops.
@@ -398,6 +406,12 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 const float v = std::max(peak[c][k], g_level[c][k].load() * fall);
                 g_level[c][k] = v < 0.0005f ? 0.0f : v;  // snap to 0 so the UI can go idle again
             }
+
+        {                                               // limiter meter: dB of reduction, falls like the level meters
+            const float gr_db = lowest < 1.0f ? -20.0f * std::log10(lowest) : 0.0f;
+            const float v = std::max(gr_db, g_limiter_gr.load() * fall);
+            g_limiter_gr = v < 0.05f ? 0.0f : v;
+        }
 
         float master_peak[2] = {0.0f, 0.0f};            // the master meter: what really leaves the program
         for (ma_uint32 i = 0; i < frameCount; ++i) {    // (after the master volume, mute and metronome)
@@ -446,5 +460,5 @@ void audio_close() {
 }
 
 void audio_set_master_volume(float v) {
-    g_master = std::clamp(v, 0.0f, 1.0f);       // picked up by the next audio callback
+    g_master = std::clamp(v, 0.0f, 2.0f);       // picked up by the next audio callback
 }

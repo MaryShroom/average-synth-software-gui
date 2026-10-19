@@ -4,6 +4,12 @@ All notable changes to this project are listed here. Newest version first.
 The format follows https://keepachangelog.com and the version numbers follow https://semver.org.
 
 ## [Unreleased]
+### Added
+- Safety limiter on the master output: a look-ahead limiter that holds the level just under full scale, so many notes or a high master volume don't clip. The readout under the master volume shows "Limit -x dB" while it works. It can be turned off in the Settings tab.
+
+### Changed
+- The master volume is now in dB (-inf to +6 dB, default -4 dB) instead of a percentage. The `-` and `=` keys move it 1 dB; right-click the slider to reset it. A saved volume from an older version is converted.
+- Master Mute glows and pulses while it is on, so a silent program is hard to miss.
 
 ## [0.3.0] - 2026-10-19
 ### Added

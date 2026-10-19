@@ -13,7 +13,8 @@ struct Prefs {
     bool  copy_font = true;      // Project tab: copy the soundfont beside an exported .mid
 
     // Collected from / applied to the live objects at startup and exit.
-    float volume     = 0.8f;     // master volume slider
+    float master_db  = Synth::MASTER_DB_DEFAULT;   // master volume, dB
+    bool  limiter    = true;     // safety limiter on the master output
     float metro_vol  = 0.8f;
     bool  metronome  = false;
     int   latency_ms = -1;       // -1 = keep the value measured from the audio device

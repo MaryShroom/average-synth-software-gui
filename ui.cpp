@@ -1868,6 +1868,18 @@ static void draw_settings_tab() {
     ImGui::Spacing();
     float mv = g_metro_vol.load() * 100.0f;
     ImGui::AlignTextToFramePadding();
+    {
+        bool lim = g_limiter_on.load();
+        if (ImGui::Checkbox("Safety limiter on the master output", &lim)) g_limiter_on = lim;
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextWrapped("Smoothly holds the master output just under full scale, so many notes or a high master volume don't clip. "
+                           "While it works, the readout under the master volume shows how many dB it takes off. It adds about 1.5 ms of delay.");
+        ImGui::PopStyleColor();
+    }
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+    ImGui::AlignTextToFramePadding();
     ImGui::Text("Metronome volume:");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(180.0f);
@@ -2006,15 +2018,19 @@ void draw_ui(Synth& s, const Stats& st) {
         // Fixed button widths so the row never jumps ("Master Unmute" is the widest label)
         const float mute_w = ImGui::CalcTextSize("Master Unmute").x + pad;
         const float gap = gs.ItemSpacing.x;
-        float vol_pct = s.volume * 100.0f;
+        float vol_db = s.master_db;
 
         if (s.muted) ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.5f);
         ImGui::SetNextItemWidth(-(mute_w + gap));
 
-        if (ImGui::SliderFloat("##volume", &vol_pct, 0.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) {
-            s.volume = vol_pct / 100.0f;
+        // In dB, whole steps; the bottom of the slider is silence
+        if (ImGui::SliderFloat("##volume", &vol_db, Synth::MASTER_DB_MIN, Synth::MASTER_DB_MAX,
+                               vol_db <= Synth::MASTER_DB_MIN + 0.5f ? "-inf dB" : "%.0f dB", ImGuiSliderFlags_AlwaysClamp)) {
+            s.master_db = std::round(vol_db);
             s.apply_volume();
         }
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { s.master_db = Synth::MASTER_DB_DEFAULT; s.apply_volume(); }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Master volume in dB (0 dB = full level, the keys - and = move 1 dB).\nCtrl+click to type a value, right-click to reset to %.0f dB.", Synth::MASTER_DB_DEFAULT);
         const ImVec2 vol_min = ImGui::GetItemRectMin(), vol_max = ImGui::GetItemRectMax();   // the master meter sits under the slider
 
         if (s.muted) ImGui::PopStyleVar();
@@ -2022,10 +2038,24 @@ void draw_ui(Synth& s, const Stats& st) {
         // ---- Mute ----
         ImGui::SameLine();
         const bool was_muted = s.muted;                           // capture BEFORE the click can change it
-        if (was_muted) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.20f, 0.20f, 1.0f));
+        // While muted the button glows and slowly pulses, so a silent program is hard to miss.
+        const float pulse = was_muted ? 0.5f + 0.5f * std::sin((float)ImGui::GetTime() * 5.0f) : 0.0f;
+        if (was_muted) {
+            ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.62f + 0.18f * pulse, 0.14f + 0.08f * pulse, 0.14f + 0.08f * pulse, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.28f, 0.26f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive,  ImVec4(0.95f, 0.35f, 0.32f, 1.0f));
+        }
         if (ImGui::Button(was_muted ? "Master Unmute###mute" : "Master Mute###mute", ImVec2(mute_w, 0)))
             s.toggle_mute();
-        if (was_muted) ImGui::PopStyleColor();
+        if (was_muted) {
+            ImGui::PopStyleColor(3);
+            const ImVec2 bmin = ImGui::GetItemRectMin(), bmax = ImGui::GetItemRectMax();    // soft halo around the button
+            ImDrawList* gdl = ImGui::GetWindowDrawList();
+            for (int i = 1; i <= 4; ++i)
+                gdl->AddRect(ImVec2(bmin.x - i, bmin.y - i), ImVec2(bmax.x + i, bmax.y + i),
+                             IM_COL32(255, 70, 60, (int)((0.55f + 0.35f * pulse) * 130.0f / (float)(i * i) * 2.0f)),
+                             gs.FrameRounding + i, 0, 1.5f);
+        }
 
         // ---- Master level meter: two thin bars (left, right) under the volume slider ----
         {
@@ -2044,10 +2074,13 @@ void draw_ui(Synth& s, const Stats& st) {
             const double  now_t = ImGui::GetTime();
             if (now_v <= 0.0f || now_v >= hold || now_t - hold_t > 1.5) { hold = now_v; hold_t = now_t; }
             char pk[24];
-            if (hold <= 0.0f) std::snprintf(pk, sizeof pk, "Peak -inf");
+            const float lim = g_limiter_gr.load();                             // the limiter is working: say so, in amber
+            if (lim > 0.0f) std::snprintf(pk, sizeof pk, "Limit -%.1f dB", lim);
+            else if (hold <= 0.0f) std::snprintf(pk, sizeof pk, "Peak -inf");
             else std::snprintf(pk, sizeof pk, "Peak %.1f dB", 20.0f * std::log10(hold));
             const bool hot = hold >= 0.89f;                                    // -1 dB or louder
-            ImGui::GetWindowDrawList()->AddText(ImVec2(cp.x, cp.y - 1.0f), hot ? IM_COL32(230, 70, 60, 255) : IM_COL32(150, 150, 160, 255), pk);
+            ImGui::GetWindowDrawList()->AddText(ImVec2(cp.x, cp.y - 1.0f),
+                lim > 0.0f ? IM_COL32(240, 170, 40, 255) : hot ? IM_COL32(230, 70, 60, 255) : IM_COL32(150, 150, 160, 255), pk);
 
             ImGui::Dummy(ImVec2(0.0f, bars_h + 1.0f + ImGui::GetTextLineHeight()));
         }

@@ -14,7 +14,6 @@
     - candidates: remember window size, default octave, autosave interval, knob size, metronome sound
 
 // Features
-* Expression (CC11), rides on the controller events                            [0.3.0]
 * Loop region (ruler range, loop on/off, record while looping, saved in project) [0.4.0]
 * Export to audio (WAV first)                                                  [0.4.0]
 * Proper MIDI channel / drum allocation on import (export already does it)     [0.5.0]

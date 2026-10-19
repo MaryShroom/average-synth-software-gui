@@ -69,9 +69,8 @@ sudo pacman -S base-devel cmake sdl2
 From the project root:
 
 ```bash
-mkdir -p build && cd build
-cmake ..
-make
+cmake -B build
+cmake --build build
 ```
 
 The build type defaults to Release.

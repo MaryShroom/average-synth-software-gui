@@ -363,7 +363,7 @@ static const char* drum_name(int n) {
         "Splash", "Cowbell", "Crash 2", "Vibraslap", "Ride 2", "Bongo Hi", "Bongo Lo", "Conga Mute", "Conga Hi", "Conga Lo",
         "Timbale Hi", "Timbale Lo", "Agogo Hi", "Agogo Lo", "Cabasa", "Maracas", "Whistle Short", "Whistle Long", "Guiro Short",
         "Guiro Long", "Claves", "Wood Block Hi", "Wood Block Lo", "Cuica Mute", "Cuica Open", "Triangle Mute", "Triangle Open" };
-    static char buf[16];
+    static char buf[24];
     if (n >= DRUM_LO && n <= DRUM_HI) return NAMES[n - DRUM_LO];
     std::snprintf(buf, sizeof buf, "Note %d", n);
     return buf;
@@ -1060,6 +1060,26 @@ static void draw_control_tab(Synth& s) {
     static bool  pushed = false;                           // this drag has already saved its undo step
     static bool  seek_drag = false;
     static int   pending = 0;                              // 1 = undo, 2 = redo (from the buttons)
+    static int   tool = SHAPE_PENCIL;                      // the drawing tool (CtlShape)
+    static int   rate_idx = 2;                             // wave tools: how long one cycle lasts (RATE_TICKS)
+    static float depth = 0.5f;                             // wave tools: how far they swing, as a fraction of half the lane
+    static int64_t shape_a = 0;                            // shape drag: where it began ...
+    static int   shape_v0 = 0;                             // ... and the value under the mouse there
+    static unsigned shape_seed = 1;                        // random tool: changes with every drag
+
+    static const char* TOOL_NAMES[SHAPE_COUNT] = { "Pencil", "Line", "Sine", "Triangle", "Saw", "Ramp", "Square", "Random" };
+    static const char* TOOL_HELP[SHAPE_COUNT] = {
+        "Pencil: draw freehand. A click adds a point; drag a point to move it.",
+        "Line: drag from the first value to the last, straight (fades, sweeps). Drag right-to-left works too.",
+        "Sine: drag along the time axis. It swings around the height you pressed at (Rate = one cycle, Depth = how far).\nA click without dragging stamps one cycle.",
+        "Triangle: like Sine, with straight slopes.",
+        "Saw: rises over each cycle, then drops back to the bottom.",
+        "Ramp: falls over each cycle, then jumps back to the top.",
+        "Square: jumps between the top and the bottom (on a Sustain lane: pedal up and down, pumping).",
+        "Random: a new random value every quarter of a cycle. Every drag makes a new pattern.",
+    };
+    static const char* RATE_NAMES[] = { "1/16", "1/8", "1/4", "1/2", "1 bar", "2 bars", "4 bars", "Fit" };
+    const int64_t RATE_TICKS[] = { PPQ / 4, PPQ / 2, PPQ, PPQ * 2, (int64_t)PPQ * BEATS_PER_BAR, (int64_t)PPQ * BEATS_PER_BAR * 2, (int64_t)PPQ * BEATS_PER_BAR * 4, 0 };
 
     const ImGuiIO& io = ImGui::GetIO();
     const bool running  = g_transport_running.load();
@@ -1129,12 +1149,46 @@ static void draw_control_tab(Synth& s) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
     ImGui::SliderFloat("##ctlzoom", &ppb, 20.0f, 300.0f, "%.0f px/beat");
+    if (!can_edit) { ImGui::SameLine(); ImGui::TextDisabled(s.recording ? "locked while recording" : "locked while playing"); }
+    else { ImGui::SameLine(); ImGui::TextDisabled("%zu points", L.size()); }
+
+    // second row: the drawing tools
+    for (int i = 0; i < SHAPE_COUNT; ++i) {
+        if (i) ImGui::SameLine();
+        const bool on = (i == tool);
+        if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        if (ImGui::Button(TOOL_NAMES[i])) tool = i;
+        if (on) ImGui::PopStyleColor();
+        tip(TOOL_HELP[i]);
+    }
+    const bool wave = tool >= SHAPE_SINE;
+    ImGui::SameLine();
+    ImGui::TextDisabled("|");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!wave);
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("Rate:");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(70.0f);
+    ImGui::Combo("##ctlrate", &rate_idx, RATE_NAMES, IM_ARRAYSIZE(RATE_NAMES));
+    ImGui::EndDisabled();
+    tip("How long one cycle lasts (1/4 = one beat). Fit: one cycle over the whole drag.");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!wave || lane == CTL_SUSTAIN);
+    ImGui::Text("Depth:");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(90.0f);
+    float depth_pct = depth * 100.0f;
+    if (ImGui::SliderFloat("##ctldepth", &depth_pct, 1.0f, 100.0f, "%.0f%%")) depth = depth_pct / 100.0f;
+    ImGui::EndDisabled();
+    tip("How far the wave swings around the height you press at (100% = half the lane each way).");
     ImGui::SameLine();
     ImGui::TextDisabled("(?)");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Channel %d, lane %s. Zoom and scroll are shared with the piano roll.\n"
-                          "Left-drag on empty space: draw (replaces what the mouse passes over; a click adds one point)\n"
-                          "Left-drag a point: move it\n"
+                          "Left-drag on empty space: draw with the chosen tool (replaces what it covers)\n"
+                          "Pencil: a click adds one point; drag a point to move it\n"
+                          "Shapes: press where the wave should be centred, drag right for its length\n"
                           "Right-click or right-drag: erase points\n"
                           "Sustain is drawn as bars: drag to add a bar, right-drag to cut one\n"
                           "Bend and Pan snap to the centre (hold Alt for free values)\n"
@@ -1143,8 +1197,6 @@ static void draw_control_tab(Synth& s) {
                           "Ctrl+Z / Ctrl+Y: undo / redo controller edits\n"
                           "Recording writes into these lanes when you stop (pad, pedal, volume and pan knobs).",
                           s.channel + 1, info.name);
-    if (!can_edit) { ImGui::SameLine(); ImGui::TextDisabled(s.recording ? "locked while recording" : "locked while playing"); }
-    else { ImGui::SameLine(); ImGui::TextDisabled("%zu points", L.size()); }
 
     // ---- canvas ----
     const int64_t cur_tick = frames_to_ticks(g_song_pos.load());
@@ -1189,7 +1241,7 @@ static void draw_control_tab(Synth& s) {
 
     // a point under the mouse (value lanes only)
     int hit = -1;
-    if (in_area && lane != CTL_SUSTAIN && drag == 0) {
+    if (in_area && lane != CTL_SUSTAIN && drag == 0 && tool == SHAPE_PENCIL) {
         float best = 1.0e9f;
         for (int i = 0; i < (int)L.size(); ++i) {
             const float ex = x_tick0 + L[i].tick * tick_px, ey = y_of(L[i].value);
@@ -1237,6 +1289,8 @@ static void draw_control_tab(Synth& s) {
                     drag = 2;  anchor = last_t = std::max<int64_t>(0, m_tick);  sweep_lo = sweep_hi = anchor;
                 } else if (hit >= 0) {
                     drag = 3;  move_i = (size_t)hit;
+                } else if (tool != SHAPE_PENCIL && (lane != CTL_SUSTAIN || tool == SHAPE_SQUARE)) {
+                    drag = 4;  shape_a = tk;  shape_v0 = m_val;  shape_seed = (unsigned)(ImGui::GetTime() * 1000.0) | 1u;
                 } else if (lane == CTL_SUSTAIN) {
                     drag = 1;  anchor = last_t = tk;
                 } else {
@@ -1279,6 +1333,28 @@ static void draw_control_tab(Synth& s) {
                 if (lane == CTL_SUSTAIN) ctl_set_state(nl, sweep_lo, sweep_hi > sweep_lo ? sweep_hi : sweep_lo + cstep, 0, 0);
                 else ctl_erase_range(nl, sweep_lo - tol, sweep_hi + tol);
                 commit(std::move(nl));
+            }
+        } else if (drag == 4) {
+            if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) drag = 0;
+            else {
+                const int64_t tk = std::max<int64_t>(0, snap_round(m_tick, cstep));
+                ShapeParams sp;
+                sp.shape = tool;  sp.vmax = info.vmax;  sp.depth = depth;  sp.step = cstep;  sp.seed = shape_seed;
+                sp.onoff = (lane == CTL_SUSTAIN);
+                sp.cycle = RATE_TICKS[rate_idx];
+                const int64_t lo = std::min(shape_a, tk), hi = std::max(shape_a, tk);
+                sp.a = lo;  sp.b = hi;
+                if (tool == SHAPE_LINE) {                                  // ends are where the mouse went down and where it is now
+                    sp.v0 = tk >= shape_a ? shape_v0 : m_val;
+                    sp.v1 = tk >= shape_a ? m_val : shape_v0;
+                } else {
+                    sp.v0 = shape_v0;
+                    if (hi - lo < cstep) sp.b = sp.a + (sp.cycle > 0 ? sp.cycle : PPQ);      // a click stamps one cycle
+                    sp.close = ctl_value_before(orig, sp.a, ctl_initial(s, s.channel, lane)); // back to what it was before
+                }
+                if (tool == SHAPE_LINE && sp.b <= sp.a) sp.b = sp.a;       // a click makes nothing
+                const std::map<int64_t, int> pts = ctl_shape_points(sp);
+                if (!pts.empty()) commit(ctl_replace_range(orig, sp.a, sp.b, pts));
             }
         } else if (drag == 3) {
             if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) drag = 0;
@@ -1370,7 +1446,7 @@ static void draw_control_tab(Synth& s) {
         }
     }
     // a ghost of what a click would write
-    if (can_edit && in_area && drag == 0 && hit < 0 && lane != CTL_SUSTAIN) {
+    if (can_edit && in_area && drag == 0 && hit < 0 && lane != CTL_SUSTAIN && tool == SHAPE_PENCIL) {
         const float gx = x_tick0 + std::max<int64_t>(0, snap_round(m_tick, cstep)) * tick_px;
         dl->AddCircle(ImVec2(gx, y_of(m_val)), 4.5f, IM_COL32(255, 255, 255, 150), 0, 1.5f);
     }

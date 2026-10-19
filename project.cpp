@@ -577,25 +577,65 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
         else notes_msg += ", WARNING: all 16 MIDI channels are in use, so channel 10 will play as drums elsewhere";
     }
 
-    size_t total = 0;
+    size_t total = 0, ctl_count = 0;
     for (int m = 0; m < 16; ++m) {
         std::vector<int> group;                                               // our channels written to MIDI channel m
         for (int c = 0; c < Synth::NUM_CHANNELS; ++c) if (has[c] && midi_ch[c] == m) group.push_back(c);
         if (group.empty()) continue;
 
-        struct Ev { int64_t tick; bool on; int note, vel; };
+        // One MIDI message at a tick. rank orders messages that share a tick: note-offs, then controllers, then note-ons
+        // (the same order playback uses, so a repeated note retriggers and a pedal change lands before the next note).
+        struct Ev { int64_t tick; int rank; uint8_t status, d1, d2; };
         std::vector<Ev> evs;
         for (int c : group)
             for (const NoteEvent& n : s.tracks[c].notes) {
                 if (n.length < 1) continue;
                 const int key = s.sound_key(c, n.note);                  // the file sounds like the program: transpose included
                 if (key < 0) continue;                                    // shifted out of the MIDI range
-                evs.push_back({ n.start, true, key, n.velocity });
-                evs.push_back({ n.start + n.length, false, key, 0 });
+                evs.push_back({ n.start,            2, (uint8_t)(0x90 | m), (uint8_t)key, (uint8_t)n.velocity });
+                evs.push_back({ n.start + n.length, 0, (uint8_t)(0x80 | m), (uint8_t)key, 0 });
+                ++total;
             }
-        total += evs.size() / 2;
+
+        // Controller data of the channel that decides this MIDI channel (the first one, when drum channels are merged).
+        // Before a lane's first event the channel's own setting holds, so that setting is written at tick 0.
+        {
+            const int cc0 = group[0];
+            const Track& tr = s.tracks[cc0];
+            const Synth::ChannelCfg& chn = s.ch[cc0];
+            for (size_t gi = 1; gi < group.size(); ++gi)
+                for (const auto& l : s.tracks[group[gi]].ctl)
+                    if (!l.empty() && notes_msg.find("controllers of channel") == std::string::npos)
+                        notes_msg += ", merged drum channels: controllers of channel " + std::to_string(cc0 + 1) + " used";
+            auto cc = [&](int64_t tick, int num, int val) { evs.push_back({ tick, 1, (uint8_t)(0xB0 | m), (uint8_t)num, (uint8_t)std::clamp(val, 0, 127) }); ++ctl_count; };
+            auto first_tick = [&](int type) -> int64_t { return tr.ctl[type].empty() ? -1 : tr.ctl[type].front().tick; };
+            const bool pitchfx = !drum[cc0];                                      // drum kits ignore bend and modulation
+
+            // volume (CC 7) and pan (CC 10): the engine squares the volume like General MIDI does, so the numbers carry over
+            if (first_tick(CTL_VOLUME) != 0) cc(0, 7, vol_to_value(chn.volume));
+            for (const CtlEvent& e : tr.ctl[CTL_VOLUME]) cc(e.tick, 7, e.value);
+            if (g_ch_mono[cc0].load()) {                                                       // mono ignores pan here, so the file does too
+                cc(0, 10, 64);
+            } else {
+                if (first_tick(CTL_PAN) != 0) cc(0, 10, pan_to_value(chn.pan));
+                for (const CtlEvent& e : tr.ctl[CTL_PAN]) cc(e.tick, 10, e.value);
+            }
+            if (pitchfx) {
+                if (!tr.ctl[CTL_BEND].empty()) {                                  // bend range = RPN 0, then "no RPN" so nothing else changes it
+                    cc(0, 101, 0); cc(0, 100, 0); cc(0, 6, chn.bend_range); cc(0, 38, 0); cc(0, 101, 127); cc(0, 100, 127);
+                    for (const CtlEvent& e : tr.ctl[CTL_BEND]) {
+                        const int v = std::clamp(e.value, 0, BEND_MAX);
+                        evs.push_back({ e.tick, 1, (uint8_t)(0xE0 | m), (uint8_t)(v & 0x7F), (uint8_t)(v >> 7) }); ++ctl_count;
+                    }
+                }
+                if (first_tick(CTL_MOD) != 0 && chn.mod > 0.0f) cc(0, 1, (int)std::lround(chn.mod * 127.0f));
+                for (const CtlEvent& e : tr.ctl[CTL_MOD]) cc(e.tick, 1, e.value);
+            }
+            if (chn.sustain) cc(0, 64, 127);                                      // latched on: the pedal is down for the whole song
+            else for (const CtlEvent& e : tr.ctl[CTL_SUSTAIN]) cc(e.tick, 64, e.value >= 64 ? 127 : 0);
+        }
         std::stable_sort(evs.begin(), evs.end(), [](const Ev& a, const Ev& b) {
-            return a.tick != b.tick ? a.tick < b.tick : a.on < b.on;                // note-offs first at the same tick
+            return a.tick != b.tick ? a.tick < b.tick : a.rank < b.rank;
         });
 
         const int c0 = group[0];                                              // the first one decides the instrument
@@ -621,9 +661,9 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
         for (const Ev& e : evs) {
             put_vlq(t, (uint32_t)(e.tick - last));
             last = e.tick;
-            t.push_back((e.on ? 0x90 : 0x80) | m);
-            t.push_back((uint8_t)e.note);
-            t.push_back((uint8_t)e.vel);
+            t.push_back(e.status);
+            t.push_back(e.d1);
+            if ((e.status & 0xF0) != 0xC0) t.push_back(e.d2);
         }
         put_meta(t, 0x2F, {});
         tracks.push_back(std::move(t));
@@ -645,7 +685,7 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
     f.write(reinterpret_cast<const char*>(out.data()), (std::streamsize)out.size());
     f.flush();
     if (!f) { msg = "Couldn't write " + path.string(); return false; }
-    msg = "Exported " + path.filename().string() + " (" + std::to_string(total) + " notes)" + notes_msg;
+    msg = "Exported " + path.filename().string() + " (" + std::to_string(total) + " notes, " + std::to_string(ctl_count) + " controller events)" + notes_msg;
 
     if (copy_font && s.font_index >= 0 && s.font_index < (int)s.fonts.size()) {   // the soundfont, next to the .mid
         const fs::path src = s.fonts[s.font_index];

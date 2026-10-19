@@ -11,8 +11,8 @@
 
 // Caller must hold g_mutex.
 void Synth::apply_pan_locked(int c) {
-    const float pan01 = g_ch_mono[c].load() ? 0.5f : 0.5f + 0.5f * ch[c].pan;   // TSF pan: 0 = left .. 1 = right
-    tsf_channel_set_pan(g_sf[c], c, pan01);
+    g_ch_pan[c] = ch[c].pan;
+    audio_apply_pan(c);
 }
 
 static int64_t record_pos_frames();                       // defined with the notes below
@@ -20,7 +20,8 @@ static int64_t record_pos_frames();                       // defined with the no
 void Synth::apply_channels_locked() {
     for (int c = 0; c < NUM_CHANNELS; ++c) {
         tsf_channel_set_presetindex(g_sf[c], c, ch[c].preset);
-        tsf_channel_set_volume(g_sf[c], c, ch[c].volume * ch[c].volume);
+        g_ch_vol[c] = ch[c].volume;
+        audio_apply_volume(c);
         apply_pan_locked(c);
         tsf_channel_set_tuning(g_sf[c], c, ch[c].tune / 100.0f);       // TSF counts tuning in semitones
         tsf_channel_set_pitchrange(g_sf[c], c, (float)ch[c].bend_range);
@@ -137,13 +138,16 @@ void Synth::set_channel_transpose(int semitones) {
 void Synth::set_channel_volume(float v) {
     cur().volume = std::clamp(v, 0.0f, 1.0f);
     std::lock_guard<std::mutex> lock(g_mutex);
-    tsf_channel_set_volume(g_sf[channel], channel, cur().volume * cur().volume);
+    g_ch_vol[channel] = cur().volume;
+    audio_apply_volume(channel);
+    record_ctl_locked(channel, CTL_VOLUME, vol_to_value(cur().volume));
 }
 
 void Synth::set_channel_pan(float p) {
     cur().pan = std::clamp(p, -1.0f, 1.0f);
     std::lock_guard<std::mutex> lock(g_mutex);
     apply_pan_locked(channel);
+    record_ctl_locked(channel, CTL_PAN, pan_to_value(cur().pan));
 }
 
 void Synth::set_mono(bool m) {
@@ -638,6 +642,8 @@ void Synth::restore_controllers_locked() {
         g_ch_mod[c]  = ch[c].mod;
         g_play_sustain[c] = false;
         apply_sustain_locked(c);
+        g_ch_vol[c] = ch[c].volume;  audio_apply_volume(c);
+        apply_pan_locked(c);
     }
 }
 

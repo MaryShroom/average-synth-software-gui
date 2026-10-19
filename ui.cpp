@@ -74,6 +74,21 @@ static void draw_db_scale(ImVec2 p, float w, float bars_h) {
     }
 }
 
+// Draws Vertical Separator
+static void DrawVerticalSeparator(float height = 0.0f)
+{
+    if (height == 0.0f)
+        height = ImGui::GetTextLineHeight();
+
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(ImVec2(1.0f, height));
+    ImGui::GetWindowDrawList()->AddLine(
+        p,
+        ImVec2(p.x, p.y + height),
+        ImGui::GetColorU32(ImGuiCol_Separator)
+    );
+}
+
 // Draws txt inside the Selectable that was just submitted: pad_l from its left edge, centred vertically.
 static void item_text(const char* txt, float pad_l = 10.0f) {
     const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
@@ -883,6 +898,14 @@ static void draw_piano_roll(Synth& s) {
         const float ya = y0 + 1.0f, yb = y0 + row_h - 1.0f;
         dl->AddRectFilled(ImVec2(x0, ya), ImVec2(x1, yb), line);
         dl->AddRectFilled(ImVec2(x0 + 1.0f, ya + 1.0f), ImVec2(x1 - 1.0f, yb - 1.0f), fill);
+        const bool light = 0.299f * (float)(fill & 255) + 0.587f * (float)((fill >> 8) & 255) + 0.114f * (float)((fill >> 16) & 255) > 150.0f;   // dark marks on light fills, white on dark
+
+        // Velocity: a 2 px line along the bottom inside the note; as long as the velocity is loud (127 = the whole width).
+        // Notes too narrow for a line that means anything have none.
+        const float inner_w = (x1 - 1.0f) - (x0 + 1.0f);
+        if (inner_w >= 6.0f)
+            dl->AddRectFilled(ImVec2(x0 + 1.0f, yb - 3.0f), ImVec2(x0 + 1.0f + inner_w * (float)n.velocity / 127.0f, yb - 1.0f),
+                              light ? IM_COL32(15, 15, 20, 210) : IM_COL32(255, 255, 255, 210));
 
         // The note's name at the left edge, when it fits (and only on the piano roll: drum rows are named on the left).
         // A note that starts left of the view keeps its name at the left edge of what is visible.
@@ -892,8 +915,6 @@ static void draw_piano_roll(Synth& s) {
             float& w = name_w[n.note];
             if (w < 0.0f) w = name_font->CalcTextSizeA(name_fs, FLT_MAX, 0.0f, nm).x;
             if (x1 - tx >= w + 4.0f) {
-                const float r = (float)(fill & 255), g = (float)((fill >> 8) & 255), b = (float)((fill >> 16) & 255);
-                const bool light = 0.299f * r + 0.587f * g + 0.114f * b > 150.0f;       // dark text on light fills, white on dark
                 dl->AddText(name_font, name_fs, ImVec2(tx, y0 + (row_h - name_fs) * 0.5f),
                             light ? IM_COL32(15, 15, 20, 235) : IM_COL32(255, 255, 255, 235), nm);
             }
@@ -944,11 +965,17 @@ static void draw_piano_roll(Synth& s) {
     // ---- draw: fixed keyboard on the left ----
     dl->PushClipRect(view_min, ImVec2(x_l, view_max.y), true);
     dl->AddRectFilled(view_min, ImVec2(x_l, view_max.y), IM_COL32(30, 30, 36, 255));
+    // Which keys of this channel sound right now: the song (g_playing) and keys you hold, in the channel's colour
+    uint8_t lit[128] = {};
+    for (int n = 0; n < 128; ++n) lit[n] = (g_playing[n].load(std::memory_order_relaxed) >> s.channel) & 1u;
+    for (const auto& kv : s.held)
+        if (kv.second.channel == s.channel && kv.second.note >= 0 && kv.second.note < 128) lit[kv.second.note] = 1;
     for (int n = bot_note; n <= top_note; ++n) {
         const float y = row0_y + (top_note - n) * row_h;
         if (y + row_h < view_min.y || y > view_max.y) continue;
+        const ImU32 lit_col = ImColor::HSV(s.channel / 16.0f, 0.60f, (!drum && is_black_key(n)) ? 0.80f : 0.95f);
         if (drum) {                                                       // drum names, with the note number on the right
-            dl->AddRectFilled(ImVec2(view_min.x, y), ImVec2(x_l, y + row_h), (n & 1) ? IM_COL32(44, 44, 52, 255) : IM_COL32(52, 52, 60, 255));
+            dl->AddRectFilled(ImVec2(view_min.x, y), ImVec2(x_l, y + row_h), lit[n] ? lit_col : (n & 1) ? IM_COL32(44, 44, 52, 255) : IM_COL32(52, 52, 60, 255));
             dl->AddLine(ImVec2(view_min.x, y + row_h), ImVec2(x_l, y + row_h), IM_COL32(90, 90, 100, 255));
             const float ty = y + (row_h - ImGui::GetTextLineHeight()) * 0.5f;
             const bool none = ki.any && !ki.avail[n];
@@ -958,9 +985,9 @@ static void draw_piano_roll(Synth& s) {
             dl->AddText(ImVec2(x_l - 6.0f - ImGui::CalcTextSize(b).x, ty), IM_COL32(130, 130, 145, 255), b);
             continue;
         }
-        dl->AddRectFilled(ImVec2(view_min.x, y), ImVec2(x_l, y + row_h), IM_COL32(225, 225, 230, 255));
+        dl->AddRectFilled(ImVec2(view_min.x, y), ImVec2(x_l, y + row_h), lit[n] && !is_black_key(n) ? lit_col : IM_COL32(225, 225, 230, 255));
         if (is_black_key(n))
-            dl->AddRectFilled(ImVec2(view_min.x, y), ImVec2(x_l - 16.0f, y + row_h), IM_COL32(20, 20, 22, 255));
+            dl->AddRectFilled(ImVec2(view_min.x, y), ImVec2(x_l - 16.0f, y + row_h), lit[n] ? lit_col : IM_COL32(20, 20, 22, 255));
         dl->AddLine(ImVec2(view_min.x, y + row_h), ImVec2(x_l, y + row_h), IM_COL32(90, 90, 100, 255));
         if (n % 12 == 0) {
             char b[16];  std::snprintf(b, sizeof b, "C%d", n / 12 - 1);
@@ -1567,12 +1594,14 @@ void draw_ui(Synth& s, const Stats& st) {
             // ---- Channel volume, pan, velocity, transpose and tune: five knobs, then the Mono and By height tick-boxes ----
             const Synth::ChannelCfg def{};
             const float knob_d = 56.0f;
-            const float knob_gap = 14.0f;
+            const float knob_gap = 8.0f;
             char lab[32], txt[16];
 
             // ---- Volume Knob ----
+            DrawVerticalSeparator(knob_d + ImGui::GetTextLineHeight());
+            ImGui::SameLine(0.0f, knob_gap);
             std::snprintf(lab, sizeof lab, "VOL");
-            float cvol = s.cur().volume * 100.0f;
+            float cvol = g_ch_vol[s.channel].load() * 100.0f;
             std::snprintf(txt, sizeof txt, "%.0f", cvol);
             if (Knob("##chvol", lab, &cvol, 0.0f, 100.0f, def.volume * 100.0f, txt, knob_d, false, 1.0f))
                 s.set_channel_volume(cvol / 100.0f);
@@ -1580,10 +1609,12 @@ void draw_ui(Synth& s, const Stats& st) {
 
             // ---- Pan Knob ----
             ImGui::SameLine(0.0f, knob_gap);
+            DrawVerticalSeparator(knob_d + ImGui::GetTextLineHeight());
+            ImGui::SameLine(0.0f, knob_gap);
             bool mono = g_ch_mono[s.channel].load();
             ImGui::BeginDisabled(mono);                                   // pan has no effect in mono
             std::snprintf(lab, sizeof lab, "PAN");
-            float pan = s.cur().pan * 100.0f;
+            float pan = g_ch_pan[s.channel].load() * 100.0f;
             if (std::fabs(pan) < 0.5f) std::snprintf(txt, sizeof txt, "C");
             else std::snprintf(txt, sizeof txt, "%c%.0f", pan < 0 ? 'L' : 'R', std::fabs(pan));
             if (Knob("##pan", lab, &pan, -100.0f, 100.0f, def.pan * 100.0f, txt, knob_d, true, 1.0f))
@@ -1594,6 +1625,8 @@ void draw_ui(Synth& s, const Stats& st) {
 
             // ---- Velocity Knob ----
             ImGui::SameLine(0.0f, knob_gap);
+            DrawVerticalSeparator(knob_d + ImGui::GetTextLineHeight());
+            ImGui::SameLine(0.0f, knob_gap);
             std::snprintf(lab, sizeof lab, "VEL");
             float vel = (float)s.cur().velocity;
             std::snprintf(txt, sizeof txt, "%d", s.cur().velocity);
@@ -1602,6 +1635,8 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Velocity for notes you play on this channel.\nDouble-click to reset to %d.", def.velocity);
 
             // ---- Transpose Knob ----
+            ImGui::SameLine(0.0f, knob_gap);
+            DrawVerticalSeparator(knob_d + ImGui::GetTextLineHeight());
             ImGui::SameLine(0.0f, knob_gap);
             const bool drum = s.is_drum_channel(s.channel);
             ImGui::BeginDisabled(drum);                                   // drum kits are never transposed
@@ -1618,6 +1653,8 @@ void draw_ui(Synth& s, const Stats& st) {
 
             // ---- Tune Knob ----
             ImGui::SameLine(0.0f, knob_gap);
+            DrawVerticalSeparator(knob_d + ImGui::GetTextLineHeight());
+            ImGui::SameLine(0.0f, knob_gap);
             std::snprintf(lab, sizeof lab, "TUNE");
             float tune = (float)s.cur().tune;
             if (s.cur().tune == 0) std::snprintf(txt, sizeof txt, "0");
@@ -1628,7 +1665,9 @@ void draw_ui(Synth& s, const Stats& st) {
                 ImGui::SetTooltip("Fine tuning in cents (100 cents = 1 semitone), -100..+100.\nDouble-click to reset to 0.");
 
             // ---- Pitch bend / modulation pad and its range ----
-            ImGui::SameLine(0.0f, knob_gap * 2.0f);
+            ImGui::SameLine(0.0f, knob_gap);
+            DrawVerticalSeparator(knob_d + ImGui::GetTextLineHeight());
+            ImGui::SameLine(0.0f, knob_gap);
             ImGui::BeginDisabled(drum);                                   // drum kits have no pitch to bend
             float bend = g_ch_bend[s.channel].load(), mod = g_ch_mod[s.channel].load();       // live values: the pad follows the song while it plays
             if (XYPad("##bendmod", "BEND / MOD", &bend, &mod, knob_d, true, false)) {
@@ -1652,11 +1691,25 @@ void draw_ui(Synth& s, const Stats& st) {
                 ImGui::SetTooltip("Pitch bend range in semitones (1..12) for the pad's full left / right.\nDouble-click to reset to %d.", def.bend_range);
             ImGui::EndDisabled();
 
+            ImGui::SameLine(0.0f, knob_gap);
+            DrawVerticalSeparator(knob_d + ImGui::GetTextLineHeight());
+
             // ---- Switches under the knobs ----
+            static float sw_h = 20.0f;
+            DrawVerticalSeparator(sw_h);
+            ImGui::SameLine(0.0f, 10.9f);
             bool muted = s.cur().muted;
             if (Toggle("##mute", &muted, "Muted", "Mute", IM_COL32(255, 80, 80, 255))) s.set_channel_muted(muted);
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Mute this channel: it is silent, but still records, plays along and keeps its notes.\nClick again to bring it back.");
+            ImGui::SameLine(0.0f, 10.9f);
+            DrawVerticalSeparator(sw_h);
+            ImGui::SameLine(0.0f, 7.4f);
+            if (Toggle("##mono", &mono, "Mono", "Stereo", IM_COL32(80, 200, 255, 255))) s.set_mono(mono);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Mono: both speakers get the same signal from this channel (pan is ignored).\nStereo: pan places this channel between left and right.");
+            ImGui::SameLine(0.0f, 7.4f);
+            DrawVerticalSeparator(sw_h);
             ImGui::SameLine(0.0f, 16.0f);
             bool solo = s.cur().solo;
             if (Toggle("##solo", &solo, "Solo", nullptr, IM_COL32(255, 210, 50, 255))) s.set_solo(s.channel, solo);
@@ -1667,10 +1720,6 @@ void draw_ui(Synth& s, const Stats& st) {
             if (Toggle("##sustain", &sus, "Sustain", nullptr, IM_COL32(190, 130, 255, 255))) s.set_channel_sustain(!s.cur().sustain);
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Sustain pedal: released keys keep ringing until it goes off.\nHold Space for the pedal, or click to latch it on / off.\nLive only for now (not recorded or saved).");
-            ImGui::SameLine(0.0f, 16.0f);
-            if (Toggle("##mono", &mono, "Mono", "Stereo", IM_COL32(80, 200, 255, 255))) s.set_mono(mono);
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Mono: both speakers get the same signal from this channel (pan is ignored).\nStereo: pan places this channel between left and right.");
         }
         ImGui::Separator();
 

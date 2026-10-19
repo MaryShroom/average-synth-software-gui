@@ -96,6 +96,17 @@ std::atomic<bool>  g_ch_solo[AUDIO_CHANNELS];
 std::atomic<int>   g_ch_transpose[AUDIO_CHANNELS];
 std::atomic<float> g_ch_bend[AUDIO_CHANNELS];
 std::atomic<float> g_ch_mod[AUDIO_CHANNELS];
+std::atomic<float> g_ch_vol[AUDIO_CHANNELS];
+std::atomic<float> g_ch_pan[AUDIO_CHANNELS];
+
+void audio_apply_volume(int c) {
+    if (g_sf[c]) tsf_channel_set_volume(g_sf[c], c, g_ch_vol[c].load() * g_ch_vol[c].load());     // squared: a more natural curve
+}
+
+void audio_apply_pan(int c) {
+    if (g_sf[c]) tsf_channel_set_pan(g_sf[c], c, g_ch_mono[c].load() ? 0.5f : 0.5f + 0.5f * g_ch_pan[c].load());   // TSF: 0 = left .. 1 = right
+}
+
 std::atomic<bool>  g_play_sustain[AUDIO_CHANNELS];
 std::atomic<bool>  g_live_sustain[AUDIO_CHANNELS];
 
@@ -108,6 +119,8 @@ void apply_controller_locked(int c, int type, int value) {
         case CTL_BEND:    g_ch_bend[c] = std::clamp((float)(value - BEND_CENTER) / (float)BEND_CENTER, -1.0f, 1.0f);  break;
         case CTL_MOD:     g_ch_mod[c]  = (float)std::clamp(value, 0, 127) / 127.0f;                                   break;
         case CTL_SUSTAIN: g_play_sustain[c] = value >= 64;  audio_apply_sustain(c);                                   break;
+        case CTL_VOLUME:  g_ch_vol[c] = vol_from_value(value);  audio_apply_volume(c);                                break;
+        case CTL_PAN:     g_ch_pan[c] = pan_from_value(value);  audio_apply_pan(c);                                   break;
         default: break;
     }
 }

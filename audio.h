@@ -2,6 +2,7 @@
 // Only audio.cpp (and synth.cpp) include tsf.h / miniaudio.h, so the other files compile faster.
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 #include <string>
@@ -43,9 +44,14 @@ extern std::atomic<bool>    g_transport_running;
 extern std::atomic<bool>    g_metronome;
 
 // Controllers (bend, modulation, sustain): per channel, a list of (tick, value) pairs in MIDI units.
-enum CtlType { CTL_BEND, CTL_MOD, CTL_SUSTAIN, CTL_COUNT };
+enum CtlType { CTL_BEND, CTL_MOD, CTL_SUSTAIN, CTL_VOLUME, CTL_PAN, CTL_COUNT };
 constexpr int BEND_CENTER = 8192;                // pitch bend 0..16383 (MIDI pitch wheel), 8192 = no bend
 constexpr int BEND_MAX    = 16383;               // modulation is 0..127 (CC1); sustain is 0 or 127 (CC64)
+                                                 // volume is 0..127 (CC7), pan is 0..127 with 64 in the middle (CC10)
+inline int   vol_to_value(float v)   { return (int)std::lround(std::clamp(v, 0.0f, 1.0f) * 127.0f); }
+inline float vol_from_value(int v)   { return (float)std::clamp(v, 0, 127) / 127.0f; }
+inline int   pan_to_value(float p)   { p = std::clamp(p, -1.0f, 1.0f);  return std::clamp((int)std::lround(p < 0 ? 64.0f + p * 64.0f : 64.0f + p * 63.0f), 0, 127); }
+inline float pan_from_value(int v)   { v = std::clamp(v, 0, 127);  return v <= 64 ? (float)(v - 64) / 64.0f : (float)(v - 64) / 63.0f; }
 
 // One thing for the audio thread to do at a frame: a note on / off, or (ctl >= 0) a controller change: then `note` is the value.
 struct PlayEvent { int64_t frame; int channel; int note; int velocity; bool on; int ctl = -1; };
@@ -64,6 +70,10 @@ extern std::atomic<bool>  g_play_sustain[AUDIO_CHANNELS];   // sustain asked for
 extern std::atomic<bool>  g_live_sustain[AUDIO_CHANNELS];   // ... and by the player (the pedal or the Sustain switch): either holds the notes
 void audio_apply_sustain(int c);                            // caller holds g_mutex: send the combined sustain state to the channel
 void apply_controller_locked(int c, int type, int value);   // caller holds g_mutex: set bend / modulation / sustain from a recorded value
+extern std::atomic<float> g_ch_vol[AUDIO_CHANNELS];         // the channel volume that sounds now, 0..1 (the song may be moving it)
+extern std::atomic<float> g_ch_pan[AUDIO_CHANNELS];         // the pan that sounds now, -1..+1
+void audio_apply_volume(int c);                             // caller holds g_mutex: send g_ch_vol to the channel
+void audio_apply_pan(int c);                                // same for g_ch_pan (the centre while the channel is mono)
 extern std::atomic<float> g_ch_mod[AUDIO_CHANNELS];         // modulation (vibrato depth), 0..1
 extern std::atomic<bool>  g_ch_pitchfx[AUDIO_CHANNELS];     // false for drum kits: bend and modulation are ignored there
 extern std::atomic<int>  g_ch_transpose[AUDIO_CHANNELS];   // semitones added to every note this channel sounds (0 for drum kits)

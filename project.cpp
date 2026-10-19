@@ -104,8 +104,8 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
         for (const NoteEvent& n : d.notes[c]) f << n.start << ' ' << n.length << ' ' << n.note << ' ' << n.velocity << "\n";
         total += d.notes[c].size();
     }
-    // controller changes, one per line: "cc <channel> <bend|mod|sustain> <tick> <value>"
-    static const char* CTL_NAME[CTL_COUNT] = { "bend", "mod", "sustain" };
+    // controller changes, one per line: "cc <channel> <bend|mod|sustain|volume|pan> <tick> <value>"
+    static const char* CTL_NAME[CTL_COUNT] = { "bend", "mod", "sustain", "volume", "pan" };
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
         for (int t = 0; t < CTL_COUNT; ++t)
             for (const CtlEvent& e : d.ctl[c][t]) f << "cc " << c << ' ' << CTL_NAME[t] << ' ' << e.tick << ' ' << e.value << "\n";
@@ -260,9 +260,11 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         } else if (key == "cc") {
             int c = -1;  std::string name;  CtlEvent e{};
             if (!(in >> c >> name >> e.tick >> e.value) || c < 0 || c >= Synth::NUM_CHANNELS || e.tick < 0 || e.tick > MAX_TICK) continue;
-            const int t = name == "bend" ? CTL_BEND : name == "mod" ? CTL_MOD : name == "sustain" ? CTL_SUSTAIN : -1;
+            static const char* NAMES[CTL_COUNT] = { "bend", "mod", "sustain", "volume", "pan" };
+            int t = -1;
+            for (int k = 0; k < CTL_COUNT; ++k) if (name == NAMES[k]) t = k;
             if (t < 0) continue;                                      // a controller this version does not know: skipped
-            e.value = t == CTL_BEND ? std::clamp(e.value, 0, BEND_MAX) : t == CTL_MOD ? std::clamp(e.value, 0, 127) : (e.value >= 64 ? 127 : 0);
+            e.value = t == CTL_BEND ? std::clamp(e.value, 0, BEND_MAX) : t == CTL_SUSTAIN ? (e.value >= 64 ? 127 : 0) : std::clamp(e.value, 0, 127);
             ctl[c][t].push_back(e);
         } else if (key == "end") {
             complete = true;

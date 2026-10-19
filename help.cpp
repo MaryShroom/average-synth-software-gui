@@ -254,6 +254,9 @@ void draw_help(Synth& s) {
     ImGui::TextDisabled("Piano roll (when it has focus)");
     ImGui::Text("Ctrl+Z undo     Ctrl+Shift+Z or Ctrl+Y redo     Ctrl+C / X / V copy, cut, paste");
     ImGui::Text("Ctrl+A / D select all / none     Delete or Backspace delete the selected notes");
+    ImGui::TextDisabled("Control tab");
+    ImGui::Text("Ctrl+Z undo     Ctrl+Shift+Z or Ctrl+Y redo     (controller edits only)");
+    ImGui::Text("Left-drag draw     Right-drag erase     Wheel scroll     Ctrl+wheel zoom");
     ImGui::Spacing();
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     ImGui::TextWrapped("Piano keys start at C%d (octave %+d). Keys are the physical positions, so other keyboard layouts play the same notes.", 4 + s.octave_shift, s.octave_shift);

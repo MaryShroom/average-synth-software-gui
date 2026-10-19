@@ -4,11 +4,21 @@ All notable changes to this project are listed here. Newest version first.
 The format follows https://keepachangelog.com and the version numbers follow https://semver.org.
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-10-19
 ### Added
+- Controllers are now recorded with the notes: pitch bend, modulation, the sustain pedal, and the channel's volume and pan knobs. They play back with the song, are saved in projects and are exported to MIDI (pitch bend, CC 1, CC 7, CC 10, CC 64, and the bend range). While the song plays, the pad and the volume and pan knobs follow it.
+- Control tab: one lane of the selected channel as a graph (Bend, Mod, Sustain, Volume, Pan). Draw points, drag them, erase with the right mouse button; sustain is drawn as bars. It shares zoom, scroll and playhead with the piano roll and has its own undo (Ctrl+Z there only undoes controller edits).
+- Shape tools in the Control tab: Line, Sine, Triangle, Saw, Ramp, Square and Random, with Rate and Depth.
+- Velocity line along the bottom of every piano-roll note.
+- The piano roll's keys light up in the channel's colour while that channel sounds a note (played back or held).
 - Bend range, modulation and the sustain latch are now saved in projects.
-- Keyboard help window (the "?" button or F1): the whole keyboard with every key's function, lighting up the keys you press.
+- Keyboard help window (the "?" button or F1): the whole keyboard with every key's function, lighting up the keys you press. Hold Ctrl to see the piano roll shortcuts.
 
 ### Changed
+- The mix row is grouped in boxes: Volume with Mute, Pan with Mono / Stereo, Velocity with Transpose and Tune, and Bend / Mod with its Range. Solo and Sustain stand on their own.
+- Every note in the channel previews is now drawn at the same height (the smallest that fits all channels).
+- MIDI export now writes each channel's volume and pan at the start, so the file sounds like the song does here.
 - Project files are now saved as `ASSPROJ 2`, with named settings per channel. Files from earlier versions still open; files saved by 0.3.0 can't be opened by 0.2.0.
 
 ## [0.2.0] - 2026-10-18

@@ -1,26 +1,29 @@
 # Average Synth Software (GUI)
 
-A small Linux synthesizer and note recorder. Play it with the computer keyboard, the mouse or the on-screen piano, record what you play into 16 channels, edit the notes in a piano roll or drum grid, and save the result as a project or a `.mid` file.
+A small Linux synthesizer and note recorder. Play it with the computer keyboard, the mouse or the on-screen piano, record what you play into 16 channels, edit the notes in a piano roll or drum grid, shape pitch bend, modulation, sustain, volume and pan on a Control graph, and save the result as a project or a `.mid` file.
 
 Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (SoundFont rendering) and miniaudio (audio output).
 
 **Want to try it?** Download the latest build or source from the [Releases page](https://github.com/MaryShroom/average-synth-software-gui/releases/latest). Build steps are below.
-Source is also mirrored on [GitLab](https://gitlab.com/maryshroom/average-synth-software-gui/).
 
 ## Features
 
 - **16 channels**, each with its own instrument, volume, pan, velocity, transpose, tune, mute, solo, sustain and mono/stereo setting.
-- **Pitch bend and modulation** on a joystick pad (with a bend range knob), and a **sustain pedal** on `Space`. Live playing only for now; they are not recorded yet.
+- **Pitch bend and modulation** on a joystick pad (with a bend range knob), and a **sustain pedal** on `Space`.
+- **Controllers are recorded** with the notes: pitch bend, modulation, the sustain pedal and the channel's volume and pan knobs. They play back with the song, are saved in projects and are exported to MIDI. While the song plays, the pad and the knobs follow it.
+- **Control tab**: one lane of the selected channel as a graph (Bend, Mod, Sustain, Volume, Pan). Draw points, drag them, erase with the right mouse button; sustain is drawn as bars. Zoom, scroll and playhead are shared with the piano roll, and the tab has its own undo.
+- **Shape tools** for the Control tab: Line, Sine, Triangle, Saw, Ramp, Square and Random, with Rate and Depth (fades, vibrato, auto-pan, a pumping sustain pedal).
+- **Keyboard help window** (`F1` or the `?` button): the whole keyboard with every key's function; keys light up as you press them, and holding `Ctrl` shows the piano roll shortcuts.
 - **Level meters**: per-channel bars in the Channels tab and a master meter with a dB scale and peak readout.
 - **SoundFont playback** with a soundfont dropdown and a searchable instrument list.
 - **Keyboard and mouse playing**: computer keys with press and release, plus a scrollable full-range on-screen piano. With "By height" on, striking lower on a key plays harder.
 - **Recording and playback** per channel, with a metronome, a tempo setting and tempo changes inside the song (Tempo tab).
-- **Piano roll** with snap (1/4, 1/8, 1/16, 1/32 or off), select, copy, cut, paste, delete, undo/redo, quantize and ghost notes from other channels. Note names are drawn inside the notes.
+- **Piano roll** with snap (1/4, 1/8, 1/16, 1/32 or off), select, copy, cut, paste, delete, undo/redo, quantize and ghost notes from other channels. Note names are drawn inside the notes, with a thin line showing each note's velocity, and the keys on the left light up while the channel sounds a note.
 - **Drum grid** for percussion channels. Rows show the instrument's real sounds, named by sample name, then GM drum name, then "Note x".
-- **Projects** (`.asproj`) that store the notes, tempo, soundfont and every channel's settings. Open, Save, Save As and New are available.
+- **Projects** (`.asproj`) that store the notes, controller data, tempo, soundfont and every channel's settings. Open, Save, Save As and New are available.
 - **Unsaved-changes protection**: warnings on New, Open and closing the window, and a hidden autosave file (`~/AverageSynthSoftware/.unsaved.autosave`) that offers to recover your work after a crash.
 - **Missing soundfont handling**: a project that needs a soundfont you don't have still opens with the current one, is marked unsaved, and asks before Save replaces the stored name.
-- **MIDI export** (`.mid`), optionally copying the soundfont next to it.
+- **MIDI export** (`.mid`) with pitch bend, mod, sustain, volume and pan (and the bend range), optionally copying the soundfont next to it.
 - **Latency compensation** setting for recording.
 - **Single instance**: a second copy shows a message instead of starting.
 - **Low CPU use**: the window only redraws on input or ten times a second for the readouts, and not at all while minimized. SDL receives keys through window focus, so no `input`/`evdev` group is needed.
@@ -34,9 +37,11 @@ Source is also mirrored on [GitLab](https://gitlab.com/maryshroom/average-synth-
 | `audio.h` / `audio.cpp` | TinySoundFont instances, miniaudio device, audio callback, soundfont key and sample names |
 | `soundfonts.h` / `soundfonts.cpp` | Finding and loading `.sf2` files |
 | `input.h` / `input.cpp` | Computer keyboard to notes and shortcuts |
-| `ui.h` / `ui.cpp` | All tabs: Channels, Notes, Piano Roll, Tempo, Project, Settings |
+| `ui.h` / `ui.cpp` | All tabs: Channels, Piano Roll, Control, Notes, Tempo, Project, Settings, and the mix row |
+| `ctl_edit.h` | Editing a controller lane: erase, put, replace, on/off bars and the shape generators |
+| `help.h` / `help.cpp` | The keyboard help window |
 | `piano.h` / `piano.cpp` | On-screen piano |
-| `project.h` / `project.cpp` | `.asproj` save/load, MIDI export, dirty tracking, autosave |
+| `project.h` / `project.cpp` | `.asproj` save/load (named, versioned format), MIDI export, dirty tracking, autosave |
 | `prefs.h` / `prefs.cpp` | Saved settings (`~/.config/average-synth-software/settings.conf`) |
 | `instance.h` / `instance.cpp` | Single-instance guard |
 | `stats.h` | CPU, memory and FPS readout |
@@ -69,8 +74,9 @@ sudo pacman -S base-devel cmake sdl2
 From the project root:
 
 ```bash
-cmake -B build
-cmake --build build
+mkdir -p build && cd build
+cmake ..
+make
 ```
 
 The build type defaults to Release.
@@ -108,6 +114,7 @@ The window must have focus to receive the keyboard.
 | `Tab` | Turn the computer-keyboard piano keys on / off |
 | `Space` | Sustain pedal (hold it: released keys keep ringing) |
 | `Esc` | Panic (stop all sound) |
+| `F1` | Show / hide the keyboard help window |
 
 ### Piano roll (when it has focus)
 
@@ -119,12 +126,20 @@ The window must have focus to receive the keyboard.
 | `Ctrl+A` / `Ctrl+D` | Select all / deselect |
 | `Delete` / `Backspace` | Delete the selected notes |
 
+### Control tab (when it has focus)
+
+| Key(s) | Action |
+| :--- | :--- |
+| `Ctrl+Z` | Undo (controller edits only; the piano roll keeps its own undo for notes) |
+| `Ctrl+Shift+Z` / `Ctrl+Y` | Redo |
+
 ### Mouse
 
 - **Piano**: click or drag to play; the wheel scrolls it.
 - **Piano roll and drum grid**: click and drag to add, move or resize notes. The snap setting controls the grid.
 - **Sliders and knobs**: double-click to reset to the default; Ctrl+click a slider to type a value.
 - **Bend / Mod pad**: drag to bend (left/right) and add vibrato (up). Bend springs back on release; double-click resets.
+- **Control tab**: left-drag draws with the chosen tool (a click adds a point, drag a point to move it), right-click or right-drag erases, the wheel scrolls sideways, `Ctrl`+wheel zooms, and clicking the ruler sets the start position. For the shape tools, press at the height the wave should be centred on and drag right for its length.
 - **Hide/Show**: toggles the piano.
 
 ## Credits & Links

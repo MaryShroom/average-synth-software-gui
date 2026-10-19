@@ -12,7 +12,9 @@
 //   audio.h/.cpp    TinySoundFont instances + miniaudio output device + audio callback + soundfont key/sample names
 //   soundfonts.*    finding .sf2 files
 //   input.*         computer keyboard -> notes and shortcuts
-//   ui.*, piano.*   the Dear ImGui tabs (Channels, Notes, Piano Roll, Tempo, Project, Settings) and the piano
+//   ui.*, piano.*   the Dear ImGui tabs (Channels, Piano Roll, Control, Notes, Tempo, Project, Settings) and the piano
+//   ctl_edit.h      editing controller lanes (the Control tab): erase, put, replace, on/off bars, shapes
+//   help.*          the keyboard help window (F1)
 //   project.*       .asproj save/load, .mid export, unsaved-changes tracking, autosave and recovery
 //   prefs.*         saved settings (~/.config/average-synth-software/settings.conf)
 //   instance.*      single-instance guard (a second copy shows a message and exits)
@@ -35,8 +37,9 @@
 //   Up / Down      next / previous soundfont
 //   - / =          volume down / up
 //   M              master mute   Space   sustain pedal (hold)          Esc   panic (stop all sound)
-//   Tab            computer-keyboard piano keys on / off
+//   Tab            computer-keyboard piano keys on / off          F1   keyboard help
 //   Piano roll:    Ctrl+Z undo, Ctrl+Shift+Z / Ctrl+Y redo, Ctrl+C/X/V copy/cut/paste, Ctrl+A/D select all/none, Delete
+//   Control tab:   Ctrl+Z undo, Ctrl+Shift+Z / Ctrl+Y redo (controller edits only)
 //
 // Mouse
 //   Click or drag on the piano to play; the wheel scrolls it. With "By height" on, lower on a key = harder.

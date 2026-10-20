@@ -117,6 +117,9 @@ struct Synth {
     void copy_selection(bool cut);
     void paste(int64_t at, int shift = 0);     // at = tick of the earliest pasted note, shift = semitones to move them
     void delete_selected();
+    // Copies the selected notes `times` more times, one after the other. unit: 0 = spacing in whole bars (the selection's length
+    // rounded up), 1 = in beats, 2 = exactly the selection's length. The copies are real notes, selected (green), one undo step.
+    void repeat_selection(int times, int unit);
     void seek(int64_t tick);                   // move the start position (and the playhead, if playing)
     void audition_on(int note, int vel);       // piano roll: hear a note while you add or move it
     void audition_off();

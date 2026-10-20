@@ -9,7 +9,6 @@
 * Sample / loop pads (needs a sample engine: WAV load, loop, sync to bar)       [0.7.0+]
 
 // Minor
-* Repeat selection x N (piano roll edit command, real notes)                    [0.4.0]
 * Custom title bar: borderless window, our own title "Average Synth Software" and
   Min / Max / Close buttons after the Help button, drag the bar to move           [0.5.0]
     - SDL_WINDOW_BORDERLESS + SDL_SetWindowHitTest (drag, resize edges, double-click = maximize)
@@ -29,6 +28,7 @@
   user-programmable, Numpad 0 = pad bank switch, saved in settings              [0.5.0]
 
 // Done in 0.4.0 so far
+* Repeat selection x N (Piano Roll > Repeat...) + follow pauses when you scroll   [done]
 * Playhead follow modes Page / Smooth / Off + position % (Settings, Follow button) [done]
 * Settings tab in headed sections (Recording, Metronome, Output, Performance)   [done]
 * Channel volume shown in dB (knob, tooltip, Control tab lane), same as master  [done]

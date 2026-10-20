@@ -89,9 +89,13 @@ static void item_text(const char* txt, float pad_l = 10.0f) {
 // Smooth: the view scrolls continuously once the playhead is past follow_pos %. Off: the view stays where it is.
 // Both start the view over when the playhead is left of it (a restart or a new start position).
 // start = first tick shown, width = ticks shown, returns the new first tick.
+// Scrolling by hand while the song plays pauses following (until Play / Stop, a click on the ruler or on the Follow button).
+static bool  g_follow_paused = false;
+static float g_follow_expect = -1.0f;          // the scroll position the program set last frame in the roll / Control tab (< 0: none)
+
 static int64_t follow_view_start(int64_t start, int64_t width, int64_t cur_tick) {
     const int mode = g_prefs.follow_mode;
-    if (mode == 2 || width <= 0) return start;
+    if (mode == 2 || g_follow_paused || width <= 0) return start;
     const int64_t lead = (int64_t)(width * (g_prefs.follow_pos / 100.0));
     if (cur_tick < start) return std::max<int64_t>(0, cur_tick - lead);
     const int64_t at = cur_tick - start;
@@ -104,19 +108,40 @@ static int64_t follow_view_start(int64_t start, int64_t width, int64_t cur_tick)
 // audio-buffer steps). While Smooth is locked on, draw it at the fixed spot instead, the way the previews do.
 static float playhead_x(float x_tick0, float x_l, float tick_px, int64_t cur_tick, float scroll_x, float visible_w) {
     const float true_x = x_tick0 + cur_tick * tick_px;
-    if (g_prefs.follow_mode != 1) return true_x;
+    if (g_prefs.follow_mode != 1 || g_follow_paused) return true_x;
     const int64_t first = (int64_t)std::floor(scroll_x / tick_px);
     const int64_t lead  = (int64_t)(visible_w / tick_px * (g_prefs.follow_pos / 100.0));
     return cur_tick - first >= lead ? std::floor(x_l + lead * tick_px) : true_x;
+}
+
+// The roll's / Control tab's part of following: scrolls the view, and notices when somebody else did (the wheel, the scroll bar).
+static void follow_scroll(float tick_px, float key_w, int64_t cur_tick) {
+    const float sx = ImGui::GetScrollX();
+    if (!g_follow_paused && g_follow_expect >= 0.0f && std::fabs(sx - g_follow_expect) > 2.0f) g_follow_paused = true;
+    if (g_follow_paused) { g_follow_expect = -1.0f; return; }
+    const float vw = ImGui::GetWindowWidth() - key_w;
+    const int64_t first  = (int64_t)std::floor(sx / tick_px);
+    const int64_t nfirst = follow_view_start(first, (int64_t)(vw / tick_px), cur_tick);
+    if (nfirst != first) {
+        g_follow_expect = std::max(0.0f, (float)nfirst * tick_px);
+        ImGui::SetScrollX(g_follow_expect);
+    } else {
+        g_follow_expect = sx;
+    }
 }
 
 // The small "Follow: Page" button: click cycles Page -> Smooth -> Off. Same setting everywhere.
 static void follow_button(const char* id) {
     static const char* NAMES[] = { "Page", "Smooth", "Off" };
     char b[32];
-    std::snprintf(b, sizeof b, "Follow: %s###%s", NAMES[std::clamp(g_prefs.follow_mode, 0, 2)], id);
-    if (ImGui::Button(b)) g_prefs.follow_mode = (g_prefs.follow_mode + 1) % 3;
-    if (ImGui::IsItemHovered())
+    const bool paused = g_follow_paused && g_prefs.follow_mode != 2 && g_transport_running.load();
+    std::snprintf(b, sizeof b, "Follow: %s###%s", paused ? "paused" : NAMES[std::clamp(g_prefs.follow_mode, 0, 2)], id);
+    if (paused) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+    if (ImGui::Button(b)) { if (paused) g_follow_paused = false; else g_prefs.follow_mode = (g_prefs.follow_mode + 1) % 3; }
+    if (paused) ImGui::PopStyleColor();
+    if (ImGui::IsItemHovered() && paused)
+        ImGui::SetTooltip("You scrolled, so the view stays where it is.\nClick to follow the playhead again (Play, Stop and a click on the ruler do too).");
+    else if (ImGui::IsItemHovered())
         ImGui::SetTooltip("What the view does while playing (click to change):\n"
                           "Page: jumps when the playhead reaches the right edge\n"
                           "Smooth: scrolls steadily\n"
@@ -605,6 +630,28 @@ static void draw_piano_roll(Synth& s) {
     if (ImGui::Button("Delete")) s.delete_selected();
     ImGui::EndDisabled();
     tip("Delete the selected notes (Delete or Backspace).");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!can_edit || !any_sel);
+    if (ImGui::Button("Repeat...")) ImGui::OpenPopup("##repeat");
+    ImGui::EndDisabled();
+    tip("Repeat the selected notes N times, one copy after another (real notes, one undo step).");
+    if (ImGui::BeginPopup("##repeat")) {
+        static int times = 3;
+        static int unit  = 0;
+        ImGui::TextDisabled("Repeat the selection");
+        ImGui::SetNextItemWidth(110.0f);
+        ImGui::InputInt("times", &times, 1, 4);
+        times = std::clamp(times, 1, 64);
+        ImGui::SetNextItemWidth(150.0f);
+        ImGui::Combo("spacing", &unit, "Whole bars\0Beats\0Exact length\0");
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("How far apart the copies are, from the first selected note to the end of the last one:\n"
+                              "Whole bars: rounded up to a bar, so a phrase stays on the bar lines\n"
+                              "Beats: rounded up to a beat\n"
+                              "Exact length: no rounding");
+        if (ImGui::Button("Repeat", ImVec2(110.0f, 0))) { s.repeat_selection(times, unit); ImGui::CloseCurrentPopup(); }
+        ImGui::EndPopup();
+    }
 
     ImGui::SameLine();
     ImGui::TextDisabled("|");
@@ -674,7 +721,7 @@ static void draw_piano_roll(Synth& s) {
 
     if (ImGui::IsWindowAppearing() || drum != last_drum)                  // first time, or the view changed kind
         ImGui::SetScrollY(drum ? canvas_h : (127 - 84) * ROLL_ROW_H);       // drums: the bottom (kick, snare, hats); piano: around C4..C6
-    if (ImGui::IsWindowAppearing()) ImGui::SetScrollX(g_roll_scroll_x);   // where the Control tab left it
+    if (ImGui::IsWindowAppearing()) { ImGui::SetScrollX(g_roll_scroll_x);  g_follow_expect = -1.0f; }   // where the Control tab left it
     last_drum = drum;
 
     const ImVec2 origin = ImGui::GetCursorScreenPos();                    // canvas top-left (scroll applied)
@@ -736,7 +783,7 @@ static void draw_piano_roll(Synth& s) {
     if (seek_drag) {
         if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && !s.recording) {
             const int64_t tk = snap_round(m_tick, step);
-            if (tk != s.play_from || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) s.seek(tk);
+            if (tk != s.play_from || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { s.seek(tk);  g_follow_paused = false; }
         } else seek_drag = false;
     }
 
@@ -983,10 +1030,7 @@ static void draw_piano_roll(Synth& s) {
     if (running) {
         const float x = playhead_x(x_tick0, x_l, tick_px, cur_tick, ImGui::GetScrollX(), ImGui::GetWindowWidth() - key_w);
         dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_max.y), IM_COL32(230, 70, 60, 255), 2.0f);
-        const float sx = ImGui::GetScrollX(), vw = ImGui::GetWindowWidth() - key_w;
-        const int64_t first = (int64_t)std::floor(sx / tick_px);
-        const int64_t nfirst = follow_view_start(first, (int64_t)(vw / tick_px), cur_tick);
-        if (nfirst != first) ImGui::SetScrollX(std::max(0.0f, (float)nfirst * tick_px));
+        follow_scroll(tick_px, key_w, cur_tick);
     }
 
     // ---- draw: fixed ruler on top ----
@@ -1275,7 +1319,7 @@ static void draw_control_tab(Synth& s) {
                                             ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
     if (!child_ok) { ImGui::EndChild(); return; }
-    if (ImGui::IsWindowAppearing()) ImGui::SetScrollX(g_roll_scroll_x);
+    if (ImGui::IsWindowAppearing()) { ImGui::SetScrollX(g_roll_scroll_x);  g_follow_expect = -1.0f; }
 
     const float canvas_h = std::max(120.0f, ImGui::GetWindowHeight() - ImGui::GetStyle().ScrollbarSize - 2.0f);
     const ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -1334,7 +1378,7 @@ static void draw_control_tab(Synth& s) {
     if (seek_drag) {
         if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && !s.recording) {
             const int64_t tk = snap_round(m_tick, SNAP_TICKS[snap_idx]);
-            if (tk != s.play_from || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) s.seek(tk);
+            if (tk != s.play_from || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { s.seek(tk);  g_follow_paused = false; }
         } else seek_drag = false;
     }
 
@@ -1536,10 +1580,7 @@ static void draw_control_tab(Synth& s) {
     if (running) {
         const float x = playhead_x(x_tick0, x_l, tick_px, cur_tick, ImGui::GetScrollX(), ImGui::GetWindowWidth() - key_w);
         dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_max.y), IM_COL32(230, 70, 60, 255), 2.0f);
-        const float sx = ImGui::GetScrollX(), vw = ImGui::GetWindowWidth() - key_w;
-        const int64_t first = (int64_t)std::floor(sx / tick_px);
-        const int64_t nfirst = follow_view_start(first, (int64_t)(vw / tick_px), cur_tick);
-        if (nfirst != first) ImGui::SetScrollX(std::max(0.0f, (float)nfirst * tick_px));
+        follow_scroll(tick_px, key_w, cur_tick);
     }
 
     // ---- ruler ----
@@ -2168,6 +2209,12 @@ void draw_ui(Synth& s, const Stats& st) {
 
     ui_hint_slot() = nullptr;                                              // hovering widgets set it again below
     s.poll_transport();
+    {                                                                      // Play or Stop: follow the playhead again
+        static bool was_running = false;
+        const bool now_running = g_transport_running.load();
+        if (now_running != was_running) { g_follow_paused = false;  g_follow_expect = -1.0f; }
+        was_running = now_running;
+    }
     project_tick(s);                                                       // unsaved-changes flag and autosave (throttled inside)
 
     // Space to keep free at the bottom

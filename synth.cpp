@@ -760,6 +760,34 @@ void Synth::paste(int64_t at, int shift) {
     status = "Pasted " + std::to_string(clipboard.size()) + " notes";
 }
 
+void Synth::repeat_selection(int times, int unit) {
+    if (g_transport_running.load()) return;
+    times = std::clamp(times, 1, 64);
+    std::vector<NoteEvent>& v = tracks[channel].notes;
+    std::vector<NoteEvent> got;
+    for (const NoteEvent& n : v) if (n.selected && n.length > 0) got.push_back(n);
+    if (got.empty()) return;
+    int64_t first = got[0].start, last = 0;
+    for (const NoteEvent& n : got) { first = std::min(first, n.start);  last = std::max(last, n.start + n.length); }
+    const int64_t span = last - first;
+    const int64_t unit_ticks = unit == 0 ? ts_bar_ticks() : unit == 1 ? ts_beat_ticks() : 1;
+    const int64_t period = std::max<int64_t>(1, (span + unit_ticks - 1) / unit_ticks * unit_ticks);
+    if ((int64_t)v.size() + (int64_t)got.size() * times > 300000) { status = "Too many notes: repeat fewer times"; return; }
+    if (first + period * times > 1'000'000'000'000) { status = "That is too far into the song"; return; }
+    push_undo(channel);
+    for (NoteEvent& n : v) { n.selected = false;  n.pasted = false; }   // an earlier paste or repeat turns back to normal
+    for (int k = 1; k <= times; ++k)
+        for (const NoteEvent& c : got) {
+            NoteEvent e = c;
+            e.start += period * k;
+            e.selected = true;                                          // the copies are selected and green, like a paste
+            e.pasted   = true;
+            v.push_back(e);
+        }
+    std::stable_sort(v.begin(), v.end(), [](const NoteEvent& a, const NoteEvent& b) { return a.start < b.start; });
+    status = "Repeated " + std::to_string(got.size()) + " notes " + std::to_string(times) + " times";
+}
+
 void Synth::delete_selected() {
     if (g_transport_running.load()) return;
     std::vector<NoteEvent>& v = tracks[channel].notes;

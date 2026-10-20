@@ -5,6 +5,8 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Repeat... (Piano Roll toolbar): copies the selected notes N times (1-64), one copy after another, as real notes. Spacing: whole bars (a phrase stays on the bar lines), beats or the exact length. The copies are selected and green like a paste, and one Undo removes them all.
+- Scrolling by hand while the song plays pauses following (the Follow button shows "paused"). Play, Stop, a click on the ruler or on the Follow button follow the playhead again.
 - Playhead follow modes: Page (the view jumps when the playhead reaches the right edge), Smooth (steady scrolling) or Off, with an adjustable playhead position (10-90% of the width). One setting for the Channels previews, the Piano Roll and the Control tab; a Follow button next to each Zoom slider cycles the mode, and the Settings tab has the mode and the position. Saved with the other preferences. Before, the previews scrolled smoothly and the roll jumped; both now start in Page mode.
 - Time signature: the button next to Metronome (for example 4/4) opens a menu with common signatures (2/4 to 12/8) and a custom numerator (1-16) and beat note (2, 4, 8, 16). The metronome accents the first beat of each bar and clicks on every beat of the signature; the bar lines, bar numbers, position readout, Tempo tab and the Control tab's Rate options follow it. It is saved in the project and written into the MIDI file. Locked while playing or recording. Older projects open in 4/4.
 - Mouse section in the F1 help, and a hint line in the footer that explains whatever the pointer is over (piano roll, ruler, Control tab, knobs, pad, piano, channel previews).

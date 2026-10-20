@@ -12,6 +12,7 @@ struct Prefs {
     bool  pencil   = true;       // piano roll mode: true = pencil, false = cursor
     int   follow_mode = 0;       // playhead follow while playing: 0 = Page, 1 = Smooth, 2 = Off
     int   follow_pos  = 20;      // where the playhead sits in the view after a jump / while smooth scrolling, % of the width
+    std::string render_driver = "auto";   // SDL render driver: "auto" = a GPU driver first, or a name from SDL (opengl, software, ...); used at the next start
     bool  copy_font = true;      // Project tab: copy the soundfont beside an exported .mid
 
     // Collected from / applied to the live objects at startup and exit.
@@ -27,6 +28,8 @@ struct Prefs {
 };
 
 extern Prefs g_prefs;
+extern std::vector<std::string> g_render_drivers;   // the drivers SDL offers on this machine (filled at start-up)
+extern std::string g_render_active;   // the render driver SDL really gave us (set once at start-up), shown in Settings and on the splash
 
 void prefs_load();                    // fills g_prefs from the file (missing / bad lines keep the defaults)
 void prefs_apply(Synth& s);           // call after audio_open(), before synth.apply_volume()

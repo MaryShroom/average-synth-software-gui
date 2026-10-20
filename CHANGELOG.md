@@ -5,6 +5,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Render driver (Settings > Graphics): choose how the window is drawn: Auto (a GPU driver first, the default), any driver SDL offers (opengl, opengles2, vulkan, ...) or software (CPU). Used at the next start; if the chosen driver cannot start the program falls back to Auto, then to the software renderer, and says so. The driver in use is shown in Settings and on the start-up screen ("Average Synth Software | opengl"), and printed to the terminal.
 - Repeat... (Piano Roll toolbar): copies the selected notes N times (1-64), one copy after another, as real notes. Spacing: whole bars (a phrase stays on the bar lines), beats or the exact length. The copies are selected and green like a paste, and one Undo removes them all.
 - Scrolling by hand while the song plays pauses following (the Follow button shows "paused"). Play, Stop, a click on the ruler or on the Follow button follow the playhead again.
 - Playhead follow modes: Page (the view jumps when the playhead reaches the right edge), Smooth (steady scrolling) or Off, with an adjustable playhead position (10-90% of the width). One setting for the Channels previews, the Piano Roll and the Control tab; a Follow button next to each Zoom slider cycles the mode, and the Settings tab has the mode and the position. Saved with the other preferences. Before, the previews scrolled smoothly and the roll jumped; both now start in Page mode.

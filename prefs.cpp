@@ -3,6 +3,7 @@
 #include "audio.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <fstream>
 #include <iomanip>
@@ -10,6 +11,8 @@
 #include <cmath>
 
 Prefs g_prefs;
+std::string g_render_active;
+std::vector<std::string> g_render_drivers;
 static int g_latency_auto = 20;       // what audio_open() measured, to tell "left alone" from "set by the user"
 
 static fs::path prefs_path() {
@@ -29,6 +32,13 @@ void prefs_load() {
         std::istringstream in(line);
         std::string key;
         if (!(in >> key) || key[0] == '#') continue;
+        if (key == "render_driver") {                                // the one text value: letters, digits, '_' and '-' only
+            std::string name;
+            in >> name;
+            if (!name.empty() && name.size() <= 32 && std::all_of(name.begin(), name.end(), [](unsigned char ch) { return std::isalnum(ch) || ch == '_' || ch == '-'; }))
+                g_prefs.render_driver = name;
+            continue;
+        }
         double v = 0;
         if (!(in >> v) || !std::isfinite(v)) continue;
         if      (key == "snap")       g_prefs.snap_idx   = (int)std::clamp(v, 0.0, 4.0);
@@ -90,6 +100,7 @@ void prefs_save(const Synth& s) {
         f << "zoom "       << g_prefs.zoom << "\n";
         f << "ghost "      << (g_prefs.ghost ? 1 : 0) << "\n";
         f << "follow "     << g_prefs.follow_mode << "\n";
+        f << "render_driver " << g_prefs.render_driver << "\n";
         f << "follow_pos " << g_prefs.follow_pos << "\n";
         f << "pencil "     << (g_prefs.pencil ? 1 : 0) << "\n";
         f << "mid_font "   << (g_prefs.copy_font ? 1 : 0) << "\n";

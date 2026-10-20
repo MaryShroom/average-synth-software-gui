@@ -123,7 +123,35 @@ int main(int argc, char* argv[]) {
     SDL_Window* window = SDL_CreateWindow(APP_NAME,
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 640,
         SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
-    SDL_Renderer* renderer = window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED) : nullptr;
+    // Render driver: the one chosen in Settings (default "auto" = a GPU driver). If that one can't start, fall back to
+    // auto, then to the software renderer, so a saved choice can never keep the program from opening.
+    for (int i = 0, n = SDL_GetNumRenderDrivers(); i < n; ++i) {
+        SDL_RendererInfo di;
+        if (SDL_GetRenderDriverInfo(i, &di) == 0) g_render_drivers.push_back(di.name);
+    }
+    SDL_Renderer* renderer = nullptr;
+    std::string render_note;                  // what happened, as a toast once the UI is up
+    if (window) {
+        const std::string want = g_prefs.render_driver;
+        if (want != "auto") {
+            SDL_SetHint(SDL_HINT_RENDER_DRIVER, want.c_str());
+            renderer = SDL_CreateRenderer(window, -1, want == "software" ? SDL_RENDERER_SOFTWARE : SDL_RENDERER_ACCELERATED);
+            if (!renderer) render_note = "Render driver \"" + want + "\" did not start (" + SDL_GetError() + "), using Auto instead";
+        }
+        if (!renderer) {
+            SDL_SetHint(SDL_HINT_RENDER_DRIVER, "");
+            renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
+        }
+        if (!renderer) {
+            SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
+            renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
+            if (renderer) render_note = "No GPU render driver could start, using the software renderer (slower)";
+        }
+        if (renderer && !render_note.empty()) g_prefs.render_driver = "auto";   // a choice that failed is not tried again
+        SDL_RendererInfo ri;
+        if (renderer && SDL_GetRendererInfo(renderer, &ri) == 0) g_render_active = ri.name;
+        else if (renderer) g_render_active = "unknown";
+    }
     if (!window || !renderer) {
         std::cerr << "SDL window/renderer failed: " << SDL_GetError() << "\n";
         if (renderer) SDL_DestroyRenderer(renderer);
@@ -209,7 +237,8 @@ int main(int argc, char* argv[]) {
     // so when the CPU is busy the audio callback is served first. nice is per thread on Linux.
     (void)setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 5);
 
-    std::cout << APP_NAME << " is running...\n";
+    std::cout << APP_NAME << " is running (render driver: " << g_render_active << ")...\n";
+    if (!render_note.empty()) { std::cerr << render_note << "\n";  ui_toast(render_note, true); }
 
     Stats stats;
 

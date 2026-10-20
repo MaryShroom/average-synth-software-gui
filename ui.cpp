@@ -2084,6 +2084,38 @@ static void draw_settings_tab() {
     "if they sit early, lower it. The starting value is the audio buffer size, but PipeWire or "
     "PulseAudio often add more.");
 
+    // ---- Graphics
+    ImGui::Spacing();
+    ImGui::SeparatorText("Graphics");
+    {
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Render driver:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(220.0f);
+        const bool is_auto = g_prefs.render_driver == "auto";
+        if (ImGui::BeginCombo("##renderdrv", is_auto ? "Auto (GPU first)" : g_prefs.render_driver.c_str())) {
+            if (ImGui::Selectable("Auto (GPU first)", is_auto)) g_prefs.render_driver = "auto";
+            for (const std::string& d : g_render_drivers) {
+                const bool sel = g_prefs.render_driver == d;
+                const std::string label = d == "software" ? "software (CPU)" : d;
+                if (ImGui::Selectable(label.c_str(), sel)) g_prefs.render_driver = d;
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("in use: %s", g_render_active.empty() ? "?" : g_render_active.c_str());
+        if (g_prefs.render_driver != "auto" && g_prefs.render_driver != g_render_active) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.78f, 0.35f, 1.0f));
+            ImGui::TextUnformatted("Restart the program to use the new driver.");
+            ImGui::PopStyleColor();
+        } else if (g_prefs.render_driver == "auto" && g_render_active == "software") {
+            ImGui::TextDisabled("Auto ended up on the software renderer: no GPU driver could start.");
+        }
+        settings_note("How the window is drawn. Auto uses a GPU driver and only falls back to the software (CPU) renderer when none starts. "
+                      "A different choice is used the next time the program starts; if it can't start, the program falls back to Auto and says so. "
+                      "Software drawing uses more CPU, which can matter while a lot of notes are playing.");
+    }
+
     // ---- Playback view
     ImGui::Spacing();
     ImGui::SeparatorText("Playback view");
@@ -2171,7 +2203,8 @@ void draw_splash(const std::string& line) {
     const ImVec2 sz = ImGui::GetIO().DisplaySize;
     const float  fs = ImGui::GetFontSize();
     const float  top = std::floor(sz.y * 0.14f);
-    centred_text(dl, fs * 2.2f, top, IM_COL32(235, 235, 240, 255), APP_NAME);
+    centred_text(dl, fs * 2.2f, top, IM_COL32(235, 235, 240, 255),
+                 g_render_active.empty() ? std::string(APP_NAME) : std::string(APP_NAME) + " | " + g_render_active);
     centred_text(dl, fs * 1.1f, top + fs * 2.2f + 6.0f, IM_COL32(140, 140, 150, 255), std::string("version ") + APP_VERSION);
     const float ry = std::floor(top + fs * 2.2f + fs * 1.1f + 22.0f);                     // thin rule under the title
     dl->AddLine(ImVec2(std::floor(sz.x * 0.3f), ry), ImVec2(std::floor(sz.x * 0.7f), ry), IM_COL32(70, 70, 80, 255));

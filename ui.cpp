@@ -84,6 +84,46 @@ static void item_text(const char* txt, float pad_l = 10.0f) {
     ImGui::GetWindowDrawList()->AddText(ImVec2(mn.x + pad_l, y), ImGui::GetColorU32(ImGuiCol_Text), txt);
 }
 
+// ---- playhead follow (Channels previews, piano roll, Control tab) ----
+// Page: when the playhead reaches the right edge, the view jumps so it sits at follow_pos % again.
+// Smooth: the view scrolls continuously once the playhead is past follow_pos %. Off: the view stays where it is.
+// Both start the view over when the playhead is left of it (a restart or a new start position).
+// start = first tick shown, width = ticks shown, returns the new first tick.
+static int64_t follow_view_start(int64_t start, int64_t width, int64_t cur_tick) {
+    const int mode = g_prefs.follow_mode;
+    if (mode == 2 || width <= 0) return start;
+    const int64_t lead = (int64_t)(width * (g_prefs.follow_pos / 100.0));
+    if (cur_tick < start) return std::max<int64_t>(0, cur_tick - lead);
+    const int64_t at = cur_tick - start;
+    if (mode == 1) return at > lead ? cur_tick - lead : start;
+    return at >= width - width / 32 ? std::max<int64_t>(0, cur_tick - lead) : start;
+}
+
+// Where to draw the playhead in the piano roll / Control tab. The scroll position set this frame only takes effect next frame,
+// so a playhead drawn at its true tick wobbles against the window while the view follows it smoothly (the clock moves in
+// audio-buffer steps). While Smooth is locked on, draw it at the fixed spot instead, the way the previews do.
+static float playhead_x(float x_tick0, float x_l, float tick_px, int64_t cur_tick, float scroll_x, float visible_w) {
+    const float true_x = x_tick0 + cur_tick * tick_px;
+    if (g_prefs.follow_mode != 1) return true_x;
+    const int64_t first = (int64_t)std::floor(scroll_x / tick_px);
+    const int64_t lead  = (int64_t)(visible_w / tick_px * (g_prefs.follow_pos / 100.0));
+    return cur_tick - first >= lead ? std::floor(x_l + lead * tick_px) : true_x;
+}
+
+// The small "Follow: Page" button: click cycles Page -> Smooth -> Off. Same setting everywhere.
+static void follow_button(const char* id) {
+    static const char* NAMES[] = { "Page", "Smooth", "Off" };
+    char b[32];
+    std::snprintf(b, sizeof b, "Follow: %s###%s", NAMES[std::clamp(g_prefs.follow_mode, 0, 2)], id);
+    if (ImGui::Button(b)) g_prefs.follow_mode = (g_prefs.follow_mode + 1) % 3;
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("What the view does while playing (click to change):\n"
+                          "Page: jumps when the playhead reaches the right edge\n"
+                          "Smooth: scrolls steadily\n"
+                          "Off: stays where it is\n"
+                          "The playhead position is in the Settings tab.");
+}
+
 // One preview of a channel's notes inside a table cell: p0 = top-left, size = w x h.
 // pv_start = first tick shown, tick_px = pixels per tick, cur_tick = transport position (< 0: not running).
 // The pitch rows a channel's preview shows: its lowest..highest note with a row of margin, and at least one octave.
@@ -163,7 +203,6 @@ static void draw_channel_list(Synth& s) {
     static bool    pv_dragging = false;    // a drag started on a preview: pan instead of selecting
     static int64_t pv_origin   = 0;        // pv_start when the mouse went down on a preview
     static float   pv_wheel    = 0.0f;     // Shift+wheel seen over a preview in the last frame, applied before the rows are drawn
-    constexpr float LEAD = 0.25f;          // while playing, the playhead moves to 75% of the width, then the view follows
 
     const bool running = g_transport_running.load();
     const int bar_ticks = ts_bar_ticks();
@@ -181,6 +220,8 @@ static void draw_channel_list(Synth& s) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
     ImGui::SliderFloat("##pvzoom", &pv_ppb, 8.0f, 80.0f, "%.0f px/beat");
+    ImGui::SameLine();
+    follow_button("##pvfollow");
     ImGui::SameLine();
     ImGui::Text("View:");
     ImGui::SameLine();
@@ -262,8 +303,7 @@ static void draw_channel_list(Synth& s) {
         const ImVec2 p0 = ImGui::GetCursorScreenPos();
         const float  w  = ImGui::GetContentRegionAvail().x;
         if (c == 0 && running) {                                           // same width for every row: update the view once
-            const int64_t lead = (int64_t)(w * LEAD / tick_px);
-            if (cur_tick < pv_start || cur_tick - pv_start > lead) pv_start = std::max<int64_t>(0, cur_tick - lead);
+            pv_start = follow_view_start(pv_start, (int64_t)(w / tick_px), cur_tick);
         }
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
         ImGui::PushStyleColor(ImGuiCol_HeaderActive,  ImVec4(0, 0, 0, 0));
@@ -511,6 +551,8 @@ static void draw_piano_roll(Synth& s) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
     ImGui::SliderFloat("##zoom", &ppb, 20.0f, 300.0f, "%.0f px/beat");
+    ImGui::SameLine();
+    follow_button("##rollfollow");
     ImGui::SameLine();
     ImGui::BeginDisabled(!can_edit || t.notes.empty() || step <= 1);
     if (ImGui::Button("Quantize")) {
@@ -939,10 +981,12 @@ static void draw_piano_roll(Synth& s) {
         dl->AddLine(ImVec2(x, row0_y), ImVec2(x, row0_y + nrows * row_h), IM_COL32(90, 170, 255, 200), 1.0f);
     }
     if (running) {
-        const float x = x_tick0 + cur_tick * tick_px;
+        const float x = playhead_x(x_tick0, x_l, tick_px, cur_tick, ImGui::GetScrollX(), ImGui::GetWindowWidth() - key_w);
         dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_max.y), IM_COL32(230, 70, 60, 255), 2.0f);
-        const float px = key_w + cur_tick * tick_px, sx = ImGui::GetScrollX(), vw = ImGui::GetWindowWidth();
-        if (px > sx + vw - 24.0f || px < sx + key_w) ImGui::SetScrollX(std::max(0.0f, px - key_w - 24.0f));
+        const float sx = ImGui::GetScrollX(), vw = ImGui::GetWindowWidth() - key_w;
+        const int64_t first = (int64_t)std::floor(sx / tick_px);
+        const int64_t nfirst = follow_view_start(first, (int64_t)(vw / tick_px), cur_tick);
+        if (nfirst != first) ImGui::SetScrollX(std::max(0.0f, (float)nfirst * tick_px));
     }
 
     // ---- draw: fixed ruler on top ----
@@ -1167,6 +1211,8 @@ static void draw_control_tab(Synth& s) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
     ImGui::SliderFloat("##ctlzoom", &ppb, 20.0f, 300.0f, "%.0f px/beat");
+    ImGui::SameLine();
+    follow_button("##ctlfollow");
     if (!can_edit) { ImGui::SameLine(); ImGui::TextDisabled(s.recording ? "locked while recording" : "locked while playing"); }
     else { ImGui::SameLine(); ImGui::TextDisabled("%zu points", L.size()); }
 
@@ -1488,10 +1534,12 @@ static void draw_control_tab(Synth& s) {
         dl->AddLine(ImVec2(x, origin.y + ROLL_RULER_H), ImVec2(x, origin.y + canvas_h), IM_COL32(90, 170, 255, 200), 1.0f);
     }
     if (running) {
-        const float x = x_tick0 + cur_tick * tick_px;
+        const float x = playhead_x(x_tick0, x_l, tick_px, cur_tick, ImGui::GetScrollX(), ImGui::GetWindowWidth() - key_w);
         dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_max.y), IM_COL32(230, 70, 60, 255), 2.0f);
-        const float px = key_w + cur_tick * tick_px, sx = ImGui::GetScrollX(), vw = ImGui::GetWindowWidth();
-        if (px > sx + vw - 24.0f || px < sx + key_w) ImGui::SetScrollX(std::max(0.0f, px - key_w - 24.0f));
+        const float sx = ImGui::GetScrollX(), vw = ImGui::GetWindowWidth() - key_w;
+        const int64_t first = (int64_t)std::floor(sx / tick_px);
+        const int64_t nfirst = follow_view_start(first, (int64_t)(vw / tick_px), cur_tick);
+        if (nfirst != first) ImGui::SetScrollX(std::max(0.0f, (float)nfirst * tick_px));
     }
 
     // ---- ruler ----
@@ -1994,6 +2042,27 @@ static void draw_settings_tab() {
     "In the Piano Roll the two should start together. If the new notes sit late, raise the value; "
     "if they sit early, lower it. The starting value is the audio buffer size, but PipeWire or "
     "PulseAudio often add more.");
+
+    // ---- Playback view
+    ImGui::Spacing();
+    ImGui::SeparatorText("Playback view");
+    {
+        static const char* NAMES[] = { "Page", "Smooth", "Off" };
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Playhead follow:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(110.0f);
+        ImGui::Combo("##follow", &g_prefs.follow_mode, NAMES, 3);
+        ImGui::SameLine();
+        ImGui::BeginDisabled(g_prefs.follow_mode == 2);
+        ImGui::SetNextItemWidth(180.0f);
+        ImGui::SliderInt("##followpos", &g_prefs.follow_pos, 10, 90, "playhead at %d%%", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::EndDisabled();
+        settings_note("What the Channels previews, the Piano Roll and the Control tab do while the song plays. Page: the view jumps when the "
+                      "playhead reaches the right edge, and the playhead then sits at the chosen position (a low value shows more of what is ahead). "
+                      "Smooth: the view scrolls steadily once the playhead passes that position. Off: the view stays where it is. "
+                      "The Follow button next to each Zoom slider changes the mode quickly.");
+    }
 
     // ---- Metronome
     ImGui::Spacing();

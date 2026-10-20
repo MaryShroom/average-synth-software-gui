@@ -34,6 +34,8 @@ void prefs_load() {
         if      (key == "snap")       g_prefs.snap_idx   = (int)std::clamp(v, 0.0, 4.0);
         else if (key == "zoom")       g_prefs.zoom       = (float)std::clamp(v, 20.0, 300.0);
         else if (key == "ghost")      g_prefs.ghost      = v != 0;
+        else if (key == "follow")     g_prefs.follow_mode = (int)std::clamp(v, 0.0, 2.0);
+        else if (key == "follow_pos") g_prefs.follow_pos  = (int)std::clamp(v, 10.0, 90.0);
         else if (key == "pencil")     g_prefs.pencil     = v != 0;
         else if (key == "master_db")  { g_prefs.master_db = (float)std::clamp(v, (double)Synth::MASTER_DB_MIN, (double)Synth::MASTER_DB_MAX); have_db = true; }
         else if (key == "volume" && !have_db)                     // before 0.4.0: a 0..1 slider that was squared
@@ -87,6 +89,8 @@ void prefs_save(const Synth& s) {
         f << "snap "       << g_prefs.snap_idx << "\n";
         f << "zoom "       << g_prefs.zoom << "\n";
         f << "ghost "      << (g_prefs.ghost ? 1 : 0) << "\n";
+        f << "follow "     << g_prefs.follow_mode << "\n";
+        f << "follow_pos " << g_prefs.follow_pos << "\n";
         f << "pencil "     << (g_prefs.pencil ? 1 : 0) << "\n";
         f << "mid_font "   << (g_prefs.copy_font ? 1 : 0) << "\n";
         if (!f) return;

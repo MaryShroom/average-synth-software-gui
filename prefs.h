@@ -10,6 +10,8 @@ struct Prefs {
     float zoom     = 80.0f;      // piano roll zoom, pixels per beat
     bool  ghost    = true;       // ghost notes of the other channels
     bool  pencil   = true;       // piano roll mode: true = pencil, false = cursor
+    int   follow_mode = 0;       // playhead follow while playing: 0 = Page, 1 = Smooth, 2 = Off
+    int   follow_pos  = 20;      // where the playhead sits in the view after a jump / while smooth scrolling, % of the width
     bool  copy_font = true;      // Project tab: copy the soundfont beside an exported .mid
 
     // Collected from / applied to the live objects at startup and exit.

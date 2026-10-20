@@ -1,6 +1,7 @@
 #include "piano.h"
 
 #include "imgui.h"
+#include "hint.h"
 #include "synth.h"
 
 #include <algorithm>
@@ -41,6 +42,7 @@ void draw_piano(Synth& s, float keys_h) {
         ImGui::InvisibleButton("##keys", ImVec2(whites * ww, keys_h));   // owns the mouse for the whole keyboard
         const bool active  = ImGui::IsItemActive();         // pressed on the piano and still held
         const bool hovered = ImGui::IsItemHovered();
+        if (hovered) ui_hint("Piano: hold a key to play, drag across keys | lower on a key = harder (By height) | wheel scrolls");
 
         // ---- Scrolling: mouse wheel pans sideways; octave changes recentre on the computer-keyboard keys ----
         const ImGuiIO& io = ImGui::GetIO();

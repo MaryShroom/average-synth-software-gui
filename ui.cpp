@@ -14,6 +14,7 @@
 #include "xypad.h"
 #include "help.h"
 #include "ctl_edit.h"
+#include "hint.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -270,6 +271,7 @@ static void draw_channel_list(Synth& s) {
         if (ImGui::IsItemActivated()) pv_origin = pv_start;                // remember where the view was when the mouse went down
         if (!running && ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) pv_dragging = true;
         if (clicked && !pv_dragging) s.select_channel(c);                  // a drag is a pan, not a click
+        if (ImGui::IsItemHovered()) ui_hint("Click: select this channel | drag: scroll the previews (while stopped) | Shift+wheel: scroll sideways");
         if (ImGui::IsItemHovered()) {                                      // Shift + wheel over a preview scrolls them sideways
             const ImGuiIO& io = ImGui::GetIO();
             const float wheel = io.MouseWheelH != 0.0f ? io.MouseWheelH : (io.KeyShift ? io.MouseWheel : 0.0f);
@@ -650,6 +652,10 @@ static void draw_piano_roll(Synth& s) {
     const float m_pitch = (top_note + 1.0f) - (mp.y - row0_y) / row_h;    // note n spans n .. n+1
     const bool in_area  = hovered && mp.x > x_l && mp.y > view_min.y + ROLL_RULER_H;
     const bool in_ruler = hovered && mp.x > x_l && mp.y >= view_min.y && mp.y < view_min.y + ROLL_RULER_H;
+    if (in_ruler) ui_hint("Ruler: click or drag to set the start position (it jumps while playing) | Ctrl+wheel zooms");
+    else if (in_area) ui_hint(drum && !cursor_mode ? "Drum grid: click to add or remove a hit, drag to paint | Shift = cursor mode | Ctrl+wheel zooms"
+                            : !cursor_mode ? "Pencil: click to add a note (drag = length) | drag a note to move it, its end to resize | right-click deletes | Ctrl+click selects | Shift = cursor"
+                                           : "Cursor: drag a box to select (Ctrl adds) | drag a note to move it | right-click deletes | Shift = pencil | Ctrl+wheel zooms");
 
     if (hovered && io.KeyCtrl && io.MouseWheel != 0.0f)
         ppb = std::clamp(ppb * (io.MouseWheel > 0 ? 1.15f : 1.0f / 1.15f), 20.0f, 300.0f);
@@ -1016,6 +1022,14 @@ static const CtlLaneInfo CTL_LANES[CTL_COUNT] = {
 };
 
 // A lane value in the units the player knows: bend in semitones of the channel's range, the rest in percent.
+// A channel volume (0..1, the knob position; the sound follows its square) as dB: 0 = full, "-inf" = silent.
+static void vol_db_text(float vol01, char* b, size_t n, int decimals) {
+    if (vol01 <= 0.0005f) { std::snprintf(b, n, "-inf"); return; }
+    float db = 40.0f * std::log10(vol01);
+    if (std::fabs(db) < (decimals ? 0.05f : 0.5f)) db = 0.0f;                  // no "-0"
+    std::snprintf(b, n, "%.*f", decimals, db);
+}
+
 static void ctl_format(int type, int v, int bend_range, char* b, size_t n, bool axis = false) {   // axis: shorter, for the scale on the left
     switch (type) {
         case CTL_BEND: {
@@ -1029,6 +1043,7 @@ static void ctl_format(int type, int v, int bend_range, char* b, size_t n, bool 
             if (v == 64) std::snprintf(b, n, "C");
             else std::snprintf(b, n, "%c%d", v < 64 ? 'L' : 'R', v < 64 ? (64 - v) * 100 / 64 : (v - 64) * 100 / 63);
             break;
+        case CTL_VOLUME: vol_db_text((float)std::clamp(v, 0, 127) / 127.0f, b, n, axis ? 0 : 1); break;      // dB, like the knob and the master
         default: std::snprintf(b, n, "%d%%", (int)std::lround(v * 100.0f / 127.0f)); break;
     }
 }
@@ -1232,6 +1247,9 @@ static void draw_control_tab(Synth& s) {
     const int64_t m_tick = (int64_t)std::floor((mp.x - x_tick0) / tick_px);
     const bool in_area  = hovered && mp.x > x_l && mp.y > origin.y + ROLL_RULER_H;
     const bool in_ruler = hovered && mp.x > x_l && mp.y >= origin.y && mp.y < origin.y + ROLL_RULER_H;
+    if (in_ruler) ui_hint("Ruler: click or drag to set the start position (it jumps while playing) | Ctrl+wheel zooms");
+    else if (in_area) ui_hint(lane == CTL_SUSTAIN ? "Sustain: drag to draw an On bar | right-drag removes it | Ctrl+wheel zooms"
+                                                  : "Drag to draw (or stamp the shape) | drag a point to move it | right-drag erases | Alt = no snap to centre | Ctrl+wheel zooms");
     int m_val = v_of(mp.y);                                                // what drawing here would write
     if (info.center >= 0 && !io.KeyAlt && std::abs(m_val - info.center) <= info.vmax / 50) m_val = info.center;
 
@@ -1953,37 +1971,52 @@ static void draw_tempo_tab(Synth& s) {
     ImGui::EndDisabled();
 }
 
+static void settings_note(const char* text) {                                  // grey explanation under a setting
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", text);
+    ImGui::PopStyleColor();
+}
+
 static void draw_settings_tab() {
+    // ---- Recording
+    ImGui::SeparatorText("Recording");
     int ms = g_latency_ms.load();
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Latency compensation:");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(180.0f);
     if (ImGui::SliderInt("##latency", &ms, 0, 250, "%d ms", ImGuiSliderFlags_AlwaysClamp)) g_latency_ms = ms;
-    ImGui::Spacing();
-    ImGui::TextWrapped("What you hear is a little later than the song clock, so notes you play along to the metronome or "
+    settings_note("What you hear is a little later than the song clock, so notes you play along to the metronome or "
     "to earlier takes are recorded a bit late. This moves recorded notes earlier by that amount.\n\n"
     "To tune it: record a part, then record a second part on the same notes while the first plays back. "
     "In the Piano Roll the two should start together. If the new notes sit late, raise the value; "
     "if they sit early, lower it. The starting value is the audio buffer size, but PipeWire or "
     "PulseAudio often add more.");
 
+    // ---- Metronome
     ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
+    ImGui::SeparatorText("Metronome");
     float mv = g_metro_vol.load() * 100.0f;
     ImGui::AlignTextToFramePadding();
+    ImGui::Text("Metronome volume:");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(180.0f);
+    if (ImGui::SliderFloat("##metvol", &mv, 0.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) g_metro_vol = mv / 100.0f;
+    settings_note("The metronome ignores the master volume and Mute, so you can record silently to the click.");
+
+    // ---- Output
+    ImGui::Spacing();
+    ImGui::SeparatorText("Output");
     {
         bool lim = g_limiter_on.load();
         if (ImGui::Checkbox("Safety limiter on the master output", &lim)) g_limiter_on = lim;
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        ImGui::TextWrapped("Smoothly holds the master output just under full scale, so many notes or a high master volume don't clip. "
-                           "While it works, the readout under the master volume shows how many dB it takes off. It adds about 1.5 ms of delay.");
-        ImGui::PopStyleColor();
+        settings_note("Smoothly holds the master output just under full scale, so many notes or a high master volume don't clip. "
+                      "While it works, the readout under the master volume shows how many dB it takes off. It adds about 1.5 ms of delay.");
     }
+
+    // ---- Performance
     ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
+    ImGui::SeparatorText("Performance");
     {
         int mv_n = g_max_voices.load();
         ImGui::AlignTextToFramePadding();
@@ -1996,23 +2029,10 @@ static void draw_settings_tab() {
         peak_v = std::max(now_v, peak_v - (peak_v > now_v ? 1 : 0));
         ImGui::SameLine();
         ImGui::Text("Sounding now: %d (recent peak %d)", now_v, peak_v);
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        ImGui::TextWrapped("One note can use several voices (a soundfont layers its samples). When a channel is full, a new note takes over "
-                           "the voice that has been fading the longest; if every voice is still held, that note does not sound. "
-                           "A lower limit keeps the CPU load in check when you play very fast or hold the pedal. Lowering it cuts notes that are sounding.");
-        ImGui::PopStyleColor();
+        settings_note("One note can use several voices (a soundfont layers its samples). When a channel is full, a new note takes over "
+                      "the voice that has been fading the longest; if every voice is still held, that note does not sound. "
+                      "A lower limit keeps the CPU load in check when you play very fast or hold the pedal. Lowering it cuts notes that are sounding.");
     }
-    ImGui::Spacing();
-    ImGui::Separator();
-    ImGui::Spacing();
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Metronome volume:");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(180.0f);
-    if (ImGui::SliderFloat("##metvol", &mv, 0.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) g_metro_vol = mv / 100.0f;
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::TextWrapped("The metronome ignores the master volume and Mute, so you can record silently to the click.");
-    ImGui::PopStyleColor();
 }
 
 // ---------------------------------------------------------------- start-up screen and "Loading ..." box
@@ -2075,6 +2095,7 @@ void draw_ui(Synth& s, const Stats& st) {
     ImGui::Begin("ASS", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
 
+    ui_hint_slot() = nullptr;                                              // hovering widgets set it again below
     s.poll_transport();
     project_tick(s);                                                       // unsaved-changes flag and autosave (throttled inside)
 
@@ -2327,10 +2348,14 @@ void draw_ui(Synth& s, const Stats& st) {
                 const float kx = ImGui::GetCursorScreenPos().x;
                 std::snprintf(lab, sizeof lab, "VOL");
                 float cvol = g_ch_vol[s.channel].load() * 100.0f;                   // what sounds now: the knob follows the song while it plays
-                std::snprintf(txt, sizeof txt, "%.0f", cvol);
-                if (Knob("##chvol", lab, &cvol, 0.0f, 100.0f, def.volume * 100.0f, txt, knob_d, false, 1.0f))
+                char db_txt[16];
+                vol_db_text(cvol / 100.0f, db_txt, sizeof db_txt, 0);               // the knob shows dB, like the master volume
+                if (Knob("##chvol", lab, &cvol, 0.0f, 100.0f, def.volume * 100.0f, db_txt, knob_d, false, 1.0f))
                     s.set_channel_volume(cvol / 100.0f);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Channel volume. Drag, or use the wheel (Shift = fine).\nDouble-click to reset to 100.");
+                if (ImGui::IsItemHovered()) {
+                    vol_db_text(cvol / 100.0f, db_txt, sizeof db_txt, 1);
+                    ImGui::SetTooltip("Channel volume: %s dB (0 dB = full, the same scale as the master).\nDrag, or use the wheel (Shift = fine). Double-click to reset to 0 dB.", db_txt);
+                }
                 bool muted = s.cur().muted;
                 if (toggle_under(kx, ImGui::GetItemRectSize().x, "##mute", &muted, "Muted", "Mute", IM_COL32(255, 80, 80, 255))) s.set_channel_muted(muted);
                 if (ImGui::IsItemHovered())
@@ -2552,11 +2577,15 @@ void draw_ui(Synth& s, const Stats& st) {
 
     // ---- Footer ----
     ImGui::AlignTextToFramePadding();
-    ImGui::Text("%s", s.status.c_str());
+    if (const char* hint = ui_hint_slot()) {                               // the mouse is over something that has a hint: show it instead
+        const float room = ImGui::GetContentRegionAvail().x - (ImGui::CalcTextSize("Panic").x + pad) - 16.0f;
+        ImGui::TextDisabled("%s", fit_text(ImGui::GetFontSize(), room, hint).c_str());
+    } else {
+        ImGui::Text("%s", s.status.c_str());
+    }
 
     // ---- Panic (right side) ----
     const float panic_w = ImGui::CalcTextSize("Panic").x + pad;
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Stop all sound at once (Esc).");
 
     ImGui::SameLine(0.0f, 0.0f);
     float availWidth = ImGui::GetContentRegionAvail().x;
@@ -2564,6 +2593,7 @@ void draw_ui(Synth& s, const Stats& st) {
 
     if (ImGui::Button("Panic", ImVec2(panic_w, 0)))
         s.panic();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Stop all sound at once (Esc).");
 
     ImGui::Separator();
     char dsp[64];

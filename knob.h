@@ -9,6 +9,7 @@
 #pragma once
 
 #include "imgui.h"
+#include "hint.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -39,6 +40,7 @@ inline bool Knob(const char* id, const char* label, float* value, float vmin, fl
     ImGui::InvisibleButton(id, ImVec2(w, diameter + lab_h));
     const bool hovered = ImGui::IsItemHovered();
     const bool active  = ImGui::IsItemActive();
+    if (hovered) ui_hint("Knob: drag up or right for more (Shift = fine) | mouse wheel | double-click resets");
 
     // ---- input ----
     const float range = vmax - vmin;

@@ -10,6 +10,7 @@
 #pragma once
 
 #include "imgui.h"
+#include "hint.h"
 
 #include <algorithm>
 #include <cmath>
@@ -29,6 +30,7 @@ inline bool XYPad(const char* id, const char* label, float* x, float* y, float s
     ImGui::InvisibleButton(id, ImVec2(w, size + lab_h));
     const bool hovered = ImGui::IsItemHovered();
     const bool active  = ImGui::IsItemActive();
+    if (hovered) ui_hint("Pad: drag left/right = pitch bend (springs back), up = modulation (stays) | double-click centres both");
 
     // ---- input ----
     const float bx = *x, by = *y;

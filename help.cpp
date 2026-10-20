@@ -258,6 +258,34 @@ void draw_help(Synth& s) {
     ImGui::Text("Ctrl+Z undo     Ctrl+Shift+Z or Ctrl+Y redo     (controller edits only)");
     ImGui::Text("Left-drag draw     Right-drag erase     Wheel scroll     Ctrl+wheel zoom");
     ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Text("Mouse");
+    ImGui::TextDisabled("(the line at the bottom of the window also explains whatever the pointer is over)");
+    {
+        static const char* ROWS[][2] = {
+            { "Piano roll, pencil",      "Click: add a note (drag sideways for its length). Drag a note to move it, its right end to resize. Right-click: delete." },
+            { "Piano roll, cursor",      "Drag a box to select (Ctrl adds to the selection). Drag a note to move it. Right-click: delete. Shift switches pencil / cursor." },
+            { "Drum grid",               "Click to add or remove a hit; drag to paint a row." },
+            { "Ruler",                   "Click or drag to set the start position; it also jumps while playing." },
+            { "Piano roll and Control",  "Wheel: scroll up/down. Shift+wheel: scroll sideways. Ctrl+wheel: zoom." },
+            { "Control tab",             "Drag to draw (or stamp the chosen shape). Drag a point to move it. Right-drag erases. Sustain: drag draws an On bar." },
+            { "Channel previews",        "Click selects a channel. Drag scrolls them while stopped. Shift+wheel scrolls sideways." },
+            { "Knobs and sliders",       "Drag (Shift = fine), wheel, double-click or right-click on a slider to reset." },
+            { "Pitch / mod pad",         "Drag left-right: pitch bend (springs back). Up: modulation (stays). Double-click: centre both." },
+            { "On-screen piano",         "Hold a key to play it; drag across keys to glide. Lower on a key plays harder when 'By height' is on." },
+        };
+        if (ImGui::BeginTable("##mouse", 2, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+            ImGui::TableSetupColumn("##where", ImGuiTableColumnFlags_WidthFixed, 190.0f);
+            ImGui::TableSetupColumn("##what", ImGuiTableColumnFlags_WidthStretch);
+            for (const auto& r : ROWS) {
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0); ImGui::TextUnformatted(r[0]);
+                ImGui::TableSetColumnIndex(1); ImGui::TextWrapped("%s", r[1]);
+            }
+            ImGui::EndTable();
+        }
+    }
+    ImGui::Spacing();
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     ImGui::TextWrapped("Piano keys start at C%d (octave %+d). Keys are the physical positions, so other keyboard layouts play the same notes.", 4 + s.octave_shift, s.octave_shift);
     ImGui::PopStyleColor();

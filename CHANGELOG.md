@@ -5,6 +5,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Mouse section in the F1 help, and a hint line in the footer that explains whatever the pointer is over (piano roll, ruler, Control tab, knobs, pad, piano, channel previews).
 - Export .wav (Project tab): renders the whole song to an audio file, much faster than it plays, on a background thread with a progress box and a Cancel button. 16-bit (dithered), 24-bit or 32-bit float, 44.1 kHz stereo, optionally normalized to -1 dB. It sounds like playback: channel settings, mute and solo, master volume and the limiter; the metronome is not included. A latched sustain pedal's ring-out is cut after 10 seconds.
 - Toast messages: a small message in the corner for a few seconds. Used for the MIDI and audio exports (errors stay longer and are red).
 - Max voices per channel (Settings tab, 32..1024, default 256) with a live "sounding now" count. A note that finds its channel full takes over the voice that has been fading the longest. It also keeps the CPU load in check when playing very fast or holding the pedal.
@@ -14,6 +15,8 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 - Panic now ends every voice with a short fade and leaves the channels as they are (it no longer resets and rebuilds them).
 - The master volume is now in dB (-inf to +6 dB, default -4 dB) instead of a percentage. The `-` and `=` keys move it 1 dB; right-click the slider to reset it. A saved volume from an older version is converted.
 - Master Mute glows and pulses while it is on, so a silent program is hard to miss.
+- Channel volume is shown in dB (0 dB = full), the same scale as the master: on the knob, in its tooltip and in the Control tab's Volume lane. Saved projects are unchanged.
+- The Settings tab is split into headed sections: Recording, Metronome, Output, Performance.
 
 ## [0.3.0] - 2026-10-19
 ### Added

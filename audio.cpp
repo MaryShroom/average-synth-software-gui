@@ -24,6 +24,15 @@ std::mutex g_mutex;
 std::atomic<int64_t> g_song_pos{0};
 std::atomic<bool>    g_transport_running{false};
 std::atomic<bool>    g_metronome{false};
+std::atomic<int>     g_ts_num{4};
+std::atomic<int>     g_ts_den{4};
+
+void audio_set_time_sig(int num, int den) {
+    int d = 2;
+    for (int cand : { 2, 4, 8, 16 }) if (std::abs(cand - den) < std::abs(d - den)) d = cand;
+    g_ts_den = d;
+    g_ts_num = std::clamp(num, 1, 16);
+}
 std::atomic<float>   g_metro_vol{0.8f};
 static std::atomic<float> g_master{0.63f};           // master gain, applied in the callback (see audio_set_master_volume)
 
@@ -405,12 +414,14 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             const float mv = g_metro_vol.load();
             const float amp = 0.30f * mv * mv;
             constexpr int CLICK_LEN = SAMPLE_RATE / 25;                 // 40 ms
+            const int     beat_ticks = ts_beat_ticks();              // a beat of the time signature (a quarter note in x/4)
+            const int64_t per_bar    = g_ts_num.load();
             for (ma_uint32 i = 0; i < frameCount; ++i) {
-                const int64_t beat = (int64_t)std::floor(tempo_ticks_d((double)(base + i)) / PPQ + 1e-9);
+                const int64_t beat = (int64_t)std::floor(tempo_ticks_d((double)(base + i)) / beat_ticks + 1e-9);
                 if (beat != last_beat) {
                     last_beat = beat;
                     click_pos = 0;
-                    click_hz = (beat % BEATS_PER_BAR == 0) ? 1600.0f : 1000.0f;
+                    click_hz = (beat % per_bar == 0) ? 1600.0f : 1000.0f;
                 }
                 if (click_pos < CLICK_LEN) {
                     if (met) {

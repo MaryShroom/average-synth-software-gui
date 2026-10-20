@@ -120,9 +120,10 @@ static void draw_channel_preview(const Synth& s, int c, ImVec2 p0, float w, floa
     dl->AddRectFilled(p0, p1, IM_COL32(22, 22, 27, 255));
 
     // beat and bar lines
-    const int bar_ticks = PPQ * BEATS_PER_BAR;
+    const int bar_ticks = ts_bar_ticks();
     const int64_t t_end = pv_start + (int64_t)std::ceil(w / tick_px);
-    for (int64_t k = (pv_start + PPQ - 1) / PPQ * PPQ; k <= t_end; k += PPQ) {
+    const int beat_ticks = ts_beat_ticks();
+    for (int64_t k = (pv_start + beat_ticks - 1) / beat_ticks * beat_ticks; k <= t_end; k += beat_ticks) {
         const float x = std::floor(p0.x + (k - pv_start) * tick_px);
         dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), (k % bar_ticks == 0) ? IM_COL32(95, 95, 110, 255) : IM_COL32(45, 45, 54, 255));
     }
@@ -165,7 +166,7 @@ static void draw_channel_list(Synth& s) {
     constexpr float LEAD = 0.25f;          // while playing, the playhead moves to 75% of the width, then the view follows
 
     const bool running = g_transport_running.load();
-    const int bar_ticks = PPQ * BEATS_PER_BAR;
+    const int bar_ticks = ts_bar_ticks();
     const int64_t cur_tick = running ? frames_to_ticks(g_song_pos.load()) : -1;
     if (was_running && !running) pv_start = 0;                             // stopped: back to the start
     was_running = running;
@@ -297,8 +298,9 @@ static void fmt_time(char* buf, size_t n, int64_t ticks) {            // ticks -
 }
 
 static void fmt_pos(char* buf, size_t n, int64_t ticks) {             // bar.beat.tick (bar and beat start at 1)
-    const int64_t beat = ticks / PPQ;
-    std::snprintf(buf, n, "%d.%d.%03d", (int)(beat / BEATS_PER_BAR) + 1, (int)(beat % BEATS_PER_BAR) + 1, (int)(ticks % PPQ));
+    const int     bt   = ts_beat_ticks();
+    const int64_t beat = ticks / bt;
+    std::snprintf(buf, n, "%d.%d.%03d", (int)(beat / ts_beats_per_bar()) + 1, (int)(beat % ts_beats_per_bar()) + 1, (int)(ticks % bt));
 }
 
 static void draw_notes_tab(Synth& s) {
@@ -407,7 +409,7 @@ static float g_roll_scroll_x = 0.0f;       // horizontal scroll shared by the pi
 
 // Width of the scrolling canvas in ticks, the same for the piano roll and the Control tab: the song plus a few empty bars.
 static int64_t canvas_ticks(const Track& t, bool running, int64_t cur_tick) {
-    const int bar_ticks = PPQ * BEATS_PER_BAR;
+    const int bar_ticks = ts_bar_ticks();
     int64_t end_tick = running ? cur_tick : 0;
     for (const NoteEvent& n : t.notes) end_tick = std::max(end_tick, n.start + std::max<int64_t>(n.length, 0));
     for (const auto& l : t.ctl) if (!l.empty()) end_tick = std::max(end_tick, l.back().tick);
@@ -616,7 +618,7 @@ static void draw_piano_roll(Synth& s) {
 
     // ---- canvas size ----
     const int64_t cur_tick = frames_to_ticks(g_song_pos.load());
-    const int bar_ticks = PPQ * BEATS_PER_BAR;
+    const int bar_ticks = ts_bar_ticks();
     const int64_t total_ticks = canvas_ticks(t, running, cur_tick);
     const float tick_px  = ppb / PPQ;
     const float canvas_w = key_w + total_ticks * tick_px;
@@ -819,7 +821,7 @@ static void draw_piano_roll(Synth& s) {
 
     // ---- draw: vertical grid ----
     int grid = step;
-    if (grid * tick_px < 6.0f) grid = PPQ;                                // too dense: beats only
+    if (grid * tick_px < 6.0f) grid = ts_beat_ticks();                                // too dense: beats only
     const int64_t t_first = std::max<int64_t>(0, (int64_t)std::floor((x_l - x_tick0) / tick_px));
     const int64_t t_last  = std::min<int64_t>(total_ticks, (int64_t)std::ceil((x_r - x_tick0) / tick_px));
     view_l = t_first;  view_r = t_last;
@@ -828,7 +830,7 @@ static void draw_piano_roll(Synth& s) {
     for (int64_t k = t_first / grid * grid; k <= t_last; k += grid) {
         const float x = std::floor(x_tick0 + k * tick_px);
         const ImU32 col = (k % bar_ticks == 0) ? IM_COL32(120, 120, 135, 255)
-        : (k % PPQ == 0)       ? IM_COL32(80, 80, 92, 255) : IM_COL32(52, 52, 60, 255);
+        : (k % ts_beat_ticks() == 0) ? IM_COL32(80, 80, 92, 255) : IM_COL32(52, 52, 60, 255);
         dl->AddLine(ImVec2(x, row0_y), ImVec2(x, row0_y + nrows * row_h), col);
     }
 
@@ -1095,7 +1097,7 @@ static void draw_control_tab(Synth& s) {
         "Random: a new random value every quarter of a cycle. Every drag makes a new pattern.",
     };
     static const char* RATE_NAMES[] = { "1/16", "1/8", "1/4", "1/2", "1 bar", "2 bars", "4 bars", "Fit" };
-    const int64_t RATE_TICKS[] = { PPQ / 4, PPQ / 2, PPQ, PPQ * 2, (int64_t)PPQ * BEATS_PER_BAR, (int64_t)PPQ * BEATS_PER_BAR * 2, (int64_t)PPQ * BEATS_PER_BAR * 4, 0 };
+    const int64_t RATE_TICKS[] = { PPQ / 4, PPQ / 2, PPQ, PPQ * 2, (int64_t)ts_bar_ticks(), (int64_t)ts_bar_ticks() * 2, (int64_t)ts_bar_ticks() * 4, 0 };
 
     const ImGuiIO& io = ImGui::GetIO();
     const bool running  = g_transport_running.load();
@@ -1216,7 +1218,7 @@ static void draw_control_tab(Synth& s) {
 
     // ---- canvas ----
     const int64_t cur_tick = frames_to_ticks(g_song_pos.load());
-    const int bar_ticks = PPQ * BEATS_PER_BAR;
+    const int bar_ticks = ts_bar_ticks();
     const int64_t total_ticks = canvas_ticks(t, running, cur_tick);
     const float key_w = ROLL_KEY_W;
     const float tick_px = ppb / PPQ;
@@ -1398,12 +1400,12 @@ static void draw_control_tab(Synth& s) {
         dl->AddLine(ImVec2(x_l, y), ImVec2(x_r, y), IM_COL32(100, 100, 115, 255));
     }
     int grid = std::max(SNAP_TICKS[snap_idx], 1);
-    if (grid * tick_px < 6.0f) grid = PPQ;
+    if (grid * tick_px < 6.0f) grid = ts_beat_ticks();
     const int64_t t_first = std::max<int64_t>(0, (int64_t)std::floor((x_l - x_tick0) / tick_px));
     const int64_t t_last  = std::min<int64_t>(total_ticks, (int64_t)std::ceil((x_r - x_tick0) / tick_px));
     for (int64_t k = t_first / grid * grid; k <= t_last; k += grid) {
         const float x = std::floor(x_tick0 + k * tick_px);
-        const ImU32 col = (k % bar_ticks == 0) ? IM_COL32(120, 120, 135, 255) : (k % PPQ == 0) ? IM_COL32(80, 80, 92, 255) : IM_COL32(52, 52, 60, 255);
+        const ImU32 col = (k % bar_ticks == 0) ? IM_COL32(120, 120, 135, 255) : (k % ts_beat_ticks() == 0) ? IM_COL32(80, 80, 92, 255) : IM_COL32(52, 52, 60, 255);
         dl->AddLine(ImVec2(x, origin.y + ROLL_RULER_H), ImVec2(x, origin.y + canvas_h), col);
     }
 
@@ -1476,7 +1478,7 @@ static void draw_control_tab(Synth& s) {
         const int shown = hit >= 0 ? L[hit].value : lane == CTL_SUSTAIN ? ctl_value_at(L, m_tick, ctl_initial(s, s.channel, lane)) : m_val;
         ctl_format(lane, shown, s.cur().bend_range, vb, sizeof vb);
         const int64_t tk = std::max<int64_t>(0, hit >= 0 ? L[hit].tick : m_tick);
-        std::snprintf(bb, sizeof bb, "%s  bar %d.%d", vb, (int)(tk / bar_ticks) + 1, (int)(tk % bar_ticks / PPQ) + 1);
+        std::snprintf(bb, sizeof bb, "%s  bar %d.%d", vb, (int)(tk / bar_ticks) + 1, (int)(tk % bar_ticks / ts_beat_ticks()) + 1);
         ImGui::SetTooltip("%s", bb);
     }
 
@@ -1961,12 +1963,12 @@ static void draw_tempo_tab(Synth& s) {
     ImGui::SetNextItemWidth(90.0f);
     ImGui::InputInt("##addbeat", &add_beat, 1, 1);
     add_bar  = std::max(1, add_bar);
-    add_beat = std::clamp(add_beat, 1, BEATS_PER_BAR);
+    add_beat = std::clamp(add_beat, 1, ts_beats_per_bar());
     ImGui::SameLine();
     ImGui::SetNextItemWidth(110.0f);
     ImGui::DragFloat("##addbpm", &add_bpm, 0.5f, 20.0f, 300.0f, "%.1f BPM", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SameLine();
-    if (ImGui::Button("Add")) s.set_tempo_at((int64_t)((add_bar - 1) * BEATS_PER_BAR + (add_beat - 1)) * PPQ, add_bpm);
+    if (ImGui::Button("Add")) s.set_tempo_at((int64_t)((add_bar - 1) * ts_beats_per_bar() + (add_beat - 1)) * ts_beat_ticks(), add_bpm);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bar 1 beat 1 changes the starting tempo. An existing change at that spot is replaced.");
     ImGui::EndDisabled();
 }
@@ -2490,11 +2492,11 @@ void draw_ui(Synth& s, const Stats& st) {
 
         ImGui::SameLine();
         const double secs = g_song_pos.load() / (double)SAMPLE_RATE;
-        const int64_t cur_beat = frames_to_ticks(g_song_pos.load()) / PPQ;
+        const int64_t cur_beat = frames_to_ticks(g_song_pos.load()) / ts_beat_ticks();
         const float x0 = ImGui::GetCursorPosX();
         char pos[48];
         std::snprintf(pos, sizeof pos, "%d:%06.3f  %d.%d", (int)(secs / 60.0), std::fmod(secs, 60.0),
-                      (int)(cur_beat / BEATS_PER_BAR) + 1, (int)(cur_beat % BEATS_PER_BAR) + 1);
+                      (int)(cur_beat / ts_beats_per_bar()) + 1, (int)(cur_beat % ts_beats_per_bar()) + 1);
         ImGui::TextUnformatted(pos);
         // Fixed width so the tempo box doesn't shift, but never narrower than the text itself (bar 1000+, minutes 10+)
         ImGui::SameLine(x0 + std::max(ImGui::CalcTextSize("00:00.000  0000.0").x, ImGui::CalcTextSize(pos).x + gs.ItemSpacing.x));
@@ -2511,6 +2513,41 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::SameLine();
         bool met = g_metronome.load();
         if (ImGui::Checkbox("Metronome", &met)) g_metronome = met;
+
+        // time signature: a button that opens a small menu (locked while playing or recording)
+        ImGui::SameLine();
+        {
+            char ts[16];
+            std::snprintf(ts, sizeof ts, "%d/%d##ts", g_ts_num.load(), g_ts_den.load());
+            ImGui::BeginDisabled(running);
+            if (ImGui::Button(ts)) ImGui::OpenPopup("##tspopup");
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Time signature: beats per bar and the note that gets one beat.\nIt moves the metronome accent, the bar lines and numbers, and the MIDI file's label.\nLocked while playing or recording.");
+            if (ImGui::BeginPopup("##tspopup")) {
+                static const int PRESETS[][2] = { {2,4}, {3,4}, {4,4}, {5,4}, {6,8}, {7,8}, {9,8}, {12,8} };
+                ImGui::TextDisabled("Common");
+                for (int i = 0; i < 8; ++i) {
+                    char b[16];  std::snprintf(b, sizeof b, "%d/%d", PRESETS[i][0], PRESETS[i][1]);
+                    if (i % 4) ImGui::SameLine();
+                    if (ImGui::Button(b, ImVec2(46.0f, 0))) { audio_set_time_sig(PRESETS[i][0], PRESETS[i][1]); ImGui::CloseCurrentPopup(); }
+                }
+                ImGui::Separator();
+                ImGui::TextDisabled("Custom");
+                int n = g_ts_num.load(), d = g_ts_den.load();
+                ImGui::SetNextItemWidth(110.0f);
+                if (ImGui::InputInt("##tsn", &n, 1, 1)) audio_set_time_sig(n, d);
+                ImGui::SameLine();
+                ImGui::TextUnformatted("/");
+                ImGui::SameLine();
+                static const char* DEN_NAMES[] = { "2", "4", "8", "16" };
+                static const int   DENS[]      = { 2, 4, 8, 16 };
+                int di = d == 2 ? 0 : d == 4 ? 1 : d == 8 ? 2 : 3;
+                ImGui::SetNextItemWidth(70.0f);
+                if (ImGui::Combo("##tsd", &di, DEN_NAMES, 4)) audio_set_time_sig(n, DENS[di]);
+                ImGui::EndPopup();
+            }
+        }
 
         // ---- Tabs ----
         ImGui::Spacing();

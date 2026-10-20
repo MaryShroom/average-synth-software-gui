@@ -5,6 +5,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Time signature: the button next to Metronome (for example 4/4) opens a menu with common signatures (2/4 to 12/8) and a custom numerator (1-16) and beat note (2, 4, 8, 16). The metronome accents the first beat of each bar and clicks on every beat of the signature; the bar lines, bar numbers, position readout, Tempo tab and the Control tab's Rate options follow it. It is saved in the project and written into the MIDI file. Locked while playing or recording. Older projects open in 4/4.
 - Mouse section in the F1 help, and a hint line in the footer that explains whatever the pointer is over (piano roll, ruler, Control tab, knobs, pad, piano, channel previews).
 - Export .wav (Project tab): renders the whole song to an audio file, much faster than it plays, on a background thread with a progress box and a Cancel button. 16-bit (dithered), 24-bit or 32-bit float, 44.1 kHz stereo, optionally normalized to -1 dB. It sounds like playback: channel settings, mute and solo, master volume and the limiter; the metronome is not included. A latched sustain pedal's ring-out is cut after 10 seconds.
 - Toast messages: a small message in the corner for a few seconds. Used for the MIDI and audio exports (errors stay longer and are red).

@@ -9,14 +9,16 @@
 * Sample / loop pads (needs a sample engine: WAV load, loop, sync to bar)       [0.7.0+]
 
 // Minor
-* Adjustable metronome beats (time signature, accent; also in MIDI export)      [0.4.0]
 * Repeat selection x N (piano roll edit command, real notes)                    [0.4.0]
 * Playhead follow modes: Page / Smooth / Off, adjustable position %             [0.4.0]
     - applies to the Channels preview and the piano roll
     - setting in Settings tab + quick cycle button above the ruler
-* Settings tab in headed sections (Audio, Performance, Metronome, Playback)     [0.4.0]
-* Channel volume shown in dB (knob readout / tooltip), same unit as the master  [0.4.0]
-* Mouse gestures section in the F1 help + hover hint line in the status bar     [0.4.0]
+* Custom title bar: borderless window, our own title "Average Synth Software" and
+  Min / Max / Close buttons after the Help button, drag the bar to move           [0.5.0]
+    - SDL_WINDOW_BORDERLESS + SDL_SetWindowHitTest (drag, resize edges, double-click = maximize)
+    - Settings option "Native window frame" so it can be switched off (default: on until tested)
+    - risks: Wayland and some window managers ignore hit-test dragging, no snap / shadow;
+      closing must go through the same save-prompt path as the normal close
 * Remember window size + UI scale option (HiDPI / small screens)                [0.5.0]
 * Master strip visually separated from the channel strip (top area)             [0.5.0]
 * Velocity lane under the piano roll: one draggable bar per note                [0.5.0]
@@ -30,6 +32,10 @@
   user-programmable, Numpad 0 = pad bank switch, saved in settings              [0.5.0]
 
 // Done in 0.4.0 so far
+* Settings tab in headed sections (Recording, Metronome, Output, Performance)   [done]
+* Channel volume shown in dB (knob, tooltip, Control tab lane), same as master  [done]
+* Mouse section in the F1 help + hover hint line in the footer                  [done]
+* Time signature (button next to Metronome, accent, bars, MIDI, saved)          [done]
 * Master volume in dB, 1 dB keys, glowing Master Mute                           [done]
 * Safety limiter on the master output (Settings: on/off, "Limit" readout)       [done]
 * Panic via tsf_channel_sounds_off_all (channels kept, not rebuilt)             [done]

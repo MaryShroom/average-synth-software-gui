@@ -14,7 +14,17 @@ struct tsf;                                  // TinySoundFont's opaque type
 
 constexpr int SAMPLE_RATE = 44100;
 constexpr int PPQ = 960;                       // ticks per quarter note: notes are stored in ticks
-constexpr int BEATS_PER_BAR = 4;               // 4/4 for now
+
+// ---- time signature ----
+// g_ts_num beats per bar (1..16) of g_ts_den-th notes (2, 4, 8 or 16): 4/4, 3/4, 6/8, ... It only decides where the metronome
+// accents, where bar lines and bar numbers fall and how the MIDI file is labelled. The tempo (BPM) always counts quarter notes.
+// Change it with audio_set_time_sig() and only while the transport is stopped.
+extern std::atomic<int> g_ts_num;
+extern std::atomic<int> g_ts_den;
+void audio_set_time_sig(int num, int den);               // clamps; den is rounded to 2, 4, 8 or 16
+inline int ts_beat_ticks()     { return PPQ * 4 / g_ts_den.load(); }          // ticks in one beat of the signature
+inline int ts_beats_per_bar()  { return g_ts_num.load(); }
+inline int ts_bar_ticks()      { return ts_beat_ticks() * g_ts_num.load(); }
 
 // ---- tempo map ----
 // Notes are stored in ticks; the tempo map turns ticks into audio frames and back. It is piecewise constant:

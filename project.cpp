@@ -30,6 +30,7 @@ fs::path project_dir() {
 // can keep editing while it runs (the live data must never be read from two threads at once).
 struct ProjectData {
     std::vector<TempoPoint> tempo;
+    int ts_num = 4, ts_den = 4;                        // time signature
     std::string font;                                  // file name of the soundfont, "-" = none
     struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; int bend_range; float mod; int sustain; } ch[Synth::NUM_CHANNELS];
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS]; // only notes that are long enough to be saved
@@ -40,6 +41,7 @@ struct ProjectData {
 static ProjectData take_snapshot(const Synth& s) {
     ProjectData d;
     d.tempo = g_tempo;
+    d.ts_num = g_ts_num.load();  d.ts_den = g_ts_den.load();
     d.font  = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("-");
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0, s.ch[c].transpose, s.ch[c].tune, s.ch[c].muted ? 1 : 0, s.ch[c].bend_range, s.ch[c].mod, s.ch[c].sustain ? 1 : 0 };
@@ -92,6 +94,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
     f << "bpm " << d.tempo[0].bpm << "\n";                         // starting tempo
     for (size_t i = 1; i < d.tempo.size(); ++i)                    // tempo changes inside the song
         f << "tempo " << d.tempo[i].tick << ' ' << d.tempo[i].bpm << "\n";
+    f << "timesig " << d.ts_num << ' ' << d.ts_den << "\n";       // older versions skip this line; older files have none (4/4)
     f << "font " << d.font << "\n";
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
         f << "ch " << c << " preset=" << d.ch[c].preset << " volume=" << d.ch[c].volume << " pan=" << d.ch[c].pan
@@ -120,6 +123,7 @@ uint64_t project_fingerprint(const Synth& s) {
     auto bits = [](float v) { uint32_t u;  std::memcpy(&u, &v, 4);  return (uint64_t)u; };
     auto bitsd = [](double v) { uint64_t u;  std::memcpy(&u, &v, 8);  return u; };
     for (const TempoPoint& tp : g_tempo) { mix((uint64_t)tp.tick);  mix(bitsd(tp.bpm)); }
+    mix(0x300000000ull + ((uint64_t)g_ts_num.load() << 8) + (uint64_t)g_ts_den.load());
     if (s.font_index >= 0) for (char ch : s.fonts[s.font_index].filename().string()) mix((unsigned char)ch);
     else mix(0xFFFF);
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
@@ -186,6 +190,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     struct Cfg { int preset = 0; float volume = 1.0f, pan = 0.0f; int velocity = 102; bool mono = false; int transpose = 0; int tune = 0; bool muted = false;
                 int bend_range = Synth::ChannelCfg{}.bend_range; float mod = Synth::ChannelCfg{}.mod; bool sustain = false; };
     double bpm = 120.0;
+    int ts_num = 4, ts_den = 4;
     std::vector<TempoPoint> changes;                                 // "tempo <tick> <bpm>" lines (older files have none)
     std::string font;
     Cfg cfg[Synth::NUM_CHANNELS];
@@ -200,6 +205,9 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         in >> key;
         if (key == "bpm") {
             in >> bpm;
+        } else if (key == "timesig") {
+            int n = 4, d = 4;
+            if (in >> n >> d) { ts_num = std::clamp(n, 1, 16);  ts_den = d; }
         } else if (key == "tempo") {
             TempoPoint tp{};
             if (in >> tp.tick >> tp.bpm && tp.tick > 0 && tp.tick <= MAX_TICK) changes.push_back(tp);
@@ -297,6 +305,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         std::lock_guard<std::mutex> lock(g_mutex);                   // the audio thread reads the tempo map
         tempo_reset(bpm);
         for (const TempoPoint& tp : changes) tempo_set(tp.tick, tp.bpm);
+        audio_set_time_sig(ts_num, ts_den);
     }
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         s.ch[c].preset   = std::clamp(cfg[c].preset, 0, std::max(0, s.preset_count - 1));
@@ -465,6 +474,7 @@ bool new_project(Synth& s, std::string& msg) {
         def = tsf_get_presetindex(g_sf[0], 0, 0);                // GM piano, if the font has one
         if (def < 0) def = 0;
         tempo_reset(120.0);
+        audio_set_time_sig(4, 4);
     }
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         s.ch[c] = Synth::ChannelCfg{};
@@ -543,7 +553,10 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
             t.push_back((uint8_t)(us >> 16));  t.push_back((uint8_t)(us >> 8));  t.push_back((uint8_t)us);
         };
         put_tempo(0, g_tempo[0].bpm);
-        put_meta(t, 0x58, { (uint8_t)BEATS_PER_BAR, 2, 24, 8 });
+        {                                                                          // time signature: numerator, denominator as a power of two,
+            const int den = g_ts_den.load();                                       // MIDI clocks per metronome click, 32nds per quarter
+            put_meta(t, 0x58, { (uint8_t)g_ts_num.load(), (uint8_t)(den == 2 ? 1 : den == 4 ? 2 : den == 8 ? 3 : 4), (uint8_t)(24 * 4 / den), 8 });
+        }
         if (!font_name.empty()) {                                              // which soundfont the song was made with
             const std::string txt = "SoundFont: " + font_name;
             put_meta(t, 0x01, std::vector<uint8_t>(txt.begin(), txt.end()));

@@ -6,6 +6,7 @@
 #include "imgui.h"
 #include "imfilebrowser.h"
 #include "project.h"
+#include "export_audio.h"
 #include "prefs.h"
 #include "version.h"
 #include "knob.h"
@@ -1528,13 +1529,16 @@ static ImGui::FileBrowser fb_save(ImGuiFileBrowserFlags_EnterNewFilename | ImGui
 ImGuiFileBrowserFlags_CloseOnEsc);
 static ImGui::FileBrowser fb_midi(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir |
 ImGuiFileBrowserFlags_CloseOnEsc);
+static ImGui::FileBrowser fb_wav(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir |
+ImGuiFileBrowserFlags_CloseOnEsc);
+enum SaveKind { SAVE_PROJECT, SAVE_MIDI, SAVE_WAV };
 
 static fs::path pending_path;             // a save target that already exists, waiting for "Replace?"
 static bool     pending_new  = false;     // ... or "New" is what waits for it
 static bool     want_new     = false;     // the New button was pressed (handled in draw_file_dialogs, at the top level)
 static bool     want_save    = false;     // Save on the open project was pressed (same reason)
 static bool     save_quit    = false;     // ... and the program should quit once it is saved (the quit dialog's Save)
-static bool     pending_is_midi = false;
+static SaveKind pending_kind = SAVE_PROJECT;
 static fs::path pending_open;             // a project to open, waiting for "Discard changes?"
 static bool     quit_after_save = false;  // quit dialog > Save on a never-saved project: quit once the Save As finished
 static bool     quit_save_seen  = false;  // ... and the Save As browser has been seen open
@@ -1550,10 +1554,17 @@ static void open_browser(ImGui::FileBrowser& fb, const char* title, const std::s
     fb.Open();
 }
 
-static void do_save(Synth& s, const fs::path& p, bool midi) {
+static void do_save(Synth& s, const fs::path& p, SaveKind kind) {
     std::string m;
-    if (midi) export_midi(s, p, m, g_prefs.copy_font);
-    else if (save_project(s, p, m)) {
+    if (kind == SAVE_MIDI) {
+        const bool ok = export_midi(s, p, m, g_prefs.copy_font);
+        ui_toast(m, !ok);
+    } else if (kind == SAVE_WAV) {                                 // renders on a background thread; the progress box follows
+        AudioExportOptions o;
+        o.format = (WavFormat)std::clamp(g_prefs.wav_format, 0, 2);
+        o.normalize = g_prefs.wav_normalize;
+        if (!audio_export_start(s, p, o, m)) ui_toast(m, true);
+    } else if (save_project(s, p, m)) {
         s.project_path = p;
         if (quit_after_save) { quit_after_save = false;  quit_save_seen = false;  s.quit_now = true; }
     }
@@ -1587,16 +1598,80 @@ static void open_project(Synth& s, const fs::path& p) {
 }
 
 // Adds the extension if the user left it off, and asks before replacing an existing file.
-static void request_save(Synth& s, fs::path p, bool midi) {
-    const char* ext = midi ? ".mid" : ".asproj";
+static void request_save(Synth& s, fs::path p, SaveKind kind) {
+    const char* ext = kind == SAVE_MIDI ? ".mid" : kind == SAVE_WAV ? ".wav" : ".asproj";
     if (p.extension() != ext) p += ext;
     std::error_code ec;
     if (fs::exists(p, ec)) {
         pending_path = p;
-        pending_is_midi = midi;
+        pending_kind = kind;
         ImGui::OpenPopup("Replace file?");
     } else {
-        do_save(s, p, midi);
+        do_save(s, p, kind);
+    }
+}
+
+// ---- toast: a small message in the bottom-right corner that fades out ----
+static std::string g_toast_text;
+static bool        g_toast_error = false;
+static double      g_toast_until = 0.0;
+static constexpr double TOAST_SECONDS = 4.5;
+
+void ui_toast(const std::string& text, bool error) {
+    if (text.empty()) return;
+    g_toast_text = text;
+    g_toast_error = error;
+    g_toast_until = ImGui::GetTime() + (error ? TOAST_SECONDS + 2.0 : TOAST_SECONDS);
+}
+
+bool ui_toast_active() { return !g_toast_text.empty() && ImGui::GetTime() < g_toast_until; }
+
+static void draw_toast() {
+    if (!ui_toast_active()) return;
+    const double left = g_toast_until - ImGui::GetTime();
+    const float alpha = (float)std::clamp(left / 0.6, 0.0, 1.0);          // fades during the last 0.6 s
+    const ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 14.0f, io.DisplaySize.y - 44.0f), ImGuiCond_Always, ImVec2(1.0f, 1.0f));
+    ImGui::SetNextWindowBgAlpha(0.92f * alpha);
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, alpha);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f, 8.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
+    ImGui::PushStyleColor(ImGuiCol_Border, g_toast_error ? ImVec4(0.85f, 0.30f, 0.28f, 1.0f) : ImVec4(0.30f, 0.65f, 0.40f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Text, g_toast_error ? ImVec4(1.0f, 0.75f, 0.72f, 1.0f) : ImVec4(0.85f, 1.0f, 0.88f, 1.0f));
+    ImGui::Begin("##toast", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove |
+                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing |
+                 ImGuiWindowFlags_NoNav);
+    ImGui::PushTextWrapPos(io.DisplaySize.x * 0.6f);
+    ImGui::TextUnformatted(g_toast_text.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::End();
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(3);
+}
+
+// ---- audio export: picks up the result, and shows the progress box while it renders ----
+static void draw_export_modal(Synth& s) {
+    std::string msg;
+    bool ok = false;
+    if (audio_export_poll(msg, ok)) { s.status = msg; ui_toast(msg, !ok); }
+    static bool shown = false;
+    if (audio_export_running() && !shown) { ImGui::OpenPopup("Exporting audio"); shown = true; }
+    if (ImGui::BeginPopupModal("Exporting audio", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+        if (!audio_export_running()) {
+            ImGui::CloseCurrentPopup();
+            shown = false;
+        } else {
+            ImGui::Text("Rendering %s", audio_export_file().c_str());
+            ImGui::Spacing();
+            const float p = audio_export_progress();
+            char label[16];
+            std::snprintf(label, sizeof label, "%.0f%%", p * 100.0f);
+            ImGui::ProgressBar(p, ImVec2(ImGui::GetFontSize() * 22.0f, 0.0f), label);
+            ImGui::Spacing();
+            ImGui::TextDisabled("It renders much faster than the song plays.");
+            if (ImGui::Button("Cancel", ImVec2(100, 0))) audio_export_cancel();
+        }
+        ImGui::EndPopup();
     }
 }
 
@@ -1605,6 +1680,7 @@ static void draw_file_dialogs(Synth& s) {
     fb_open.Display();
     fb_save.Display();
     fb_midi.Display();
+    fb_wav.Display();
 
     if (fb_open.HasSelected()) {
         const fs::path p = fb_open.GetSelected();
@@ -1641,13 +1717,19 @@ static void draw_file_dialogs(Synth& s) {
     if (fb_save.HasSelected()) {
         const fs::path p = fb_save.GetSelected();
         fb_save.ClearSelected();
-        request_save(s, p, false);
+        request_save(s, p, SAVE_PROJECT);
     }
     if (fb_midi.HasSelected()) {
         const fs::path p = fb_midi.GetSelected();
         fb_midi.ClearSelected();
-        request_save(s, p, true);
+        request_save(s, p, SAVE_MIDI);
     }
+    if (fb_wav.HasSelected()) {
+        const fs::path p = fb_wav.GetSelected();
+        fb_wav.ClearSelected();
+        request_save(s, p, SAVE_WAV);
+    }
+    draw_export_modal(s);
 
     // quit dialog's "Save" on a never-saved project: forget the quit if the Save As was cancelled
     if (quit_after_save) {
@@ -1740,7 +1822,7 @@ static void draw_file_dialogs(Synth& s) {
         ImGui::Text("%s already exists.", pending_path.filename().string().c_str());
         ImGui::Text("Replace it?");
         ImGui::Spacing();
-        if (ImGui::Button("Replace", ImVec2(100, 0))) { do_save(s, pending_path, pending_is_midi); ImGui::CloseCurrentPopup(); }
+        if (ImGui::Button("Replace", ImVec2(100, 0))) { do_save(s, pending_path, pending_kind); ImGui::CloseCurrentPopup(); }
         ImGui::SameLine();
         if (ImGui::Button("Cancel", ImVec2(100, 0))) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
@@ -1778,6 +1860,29 @@ static void draw_project_tab(Synth& s) {
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Also copy the soundfont (.sf2) next to the .mid.\n"
         "A .mid can't contain the sounds, so another player needs this file to sound the same.");
+    ImGui::EndDisabled();
+
+    ImGui::Spacing();
+    ImGui::BeginDisabled(audio_export_running());
+    if (ImGui::Button("Export .wav..."))
+        open_browser(fb_wav, "Export audio", ".wav", dir, stem + ".wav");
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Renders the whole song to an audio file, faster than playing it.\n"
+        "It sounds like playback: channel settings, mute and solo, master volume and the limiter.\n"
+        "The metronome is not included.");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(ImGui::CalcTextSize("32-bit float").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFontSize() * 1.5f);
+    static const char* const WAV_FORMATS[] = { "16-bit", "24-bit", "32-bit float" };
+    g_prefs.wav_format = std::clamp(g_prefs.wav_format, 0, 2);
+    if (ImGui::BeginCombo("##wavfmt", WAV_FORMATS[g_prefs.wav_format])) {
+        for (int i = 0; i < 3; ++i)
+            if (ImGui::Selectable(WAV_FORMATS[i], i == g_prefs.wav_format)) g_prefs.wav_format = i;
+        ImGui::EndCombo();
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sample format of the .wav file (44.1 kHz stereo).\n16-bit gets a little dither; 32-bit float keeps everything.");
+    ImGui::SameLine();
+    ImGui::Checkbox("normalize", &g_prefs.wav_normalize);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Scale the file so its loudest sample is at -1 dB (it renders twice, so it takes longer).");
     ImGui::EndDisabled();
 
     ImGui::Spacing();
@@ -2478,5 +2583,6 @@ void draw_ui(Synth& s, const Stats& st) {
 
     ImGui::End();
     draw_help(s);                                          // over the main window; draws only while it is on
+    draw_toast();
     draw_loading_box(s);
 }

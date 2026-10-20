@@ -8,4 +8,6 @@
 struct Synth;
 
 void draw_ui(Synth& s, const Stats& st);
+void ui_toast(const std::string& text, bool error = false);   // a message in the corner for a few seconds (needs the ImGui context)
+bool ui_toast_active();                      // true while one is showing: keep drawing frames
 void draw_splash(const std::string& line);   // start-up screen: name + version at the top, `line` in the middle

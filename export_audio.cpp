@@ -1,0 +1,396 @@
+#include "export_audio.h"
+
+#include "audio.h"
+#include "limiter.h"
+#include "tsf.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <system_error>
+#include <thread>
+#include <vector>
+
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+namespace {
+
+constexpr int BLOCK = 256;                                  // frames per step, like the audio buffer: the vibrato is refreshed once per block
+constexpr int64_t MAX_TAIL = 10 * (int64_t)SAMPLE_RATE;     // render at most this long after the last event (a latched pedal can ring forever)
+constexpr float SILENCE = 1.0e-5f;                          // about -100 dBFS
+constexpr float VIB_HZ_E = 5.5f, VIB_DEPTH_E = 0.5f;        // must match audio.cpp
+
+struct Snapshot {
+    std::vector<PlayEvent> events;                          // the whole song, sorted by frame, as playback would fire them
+    struct Ch {
+        int preset = 0;  float vol = 1.0f, pan = 0.0f;  bool mono = false;  int transpose = 0;  bool pitchfx = true;
+        int tune = 0;  int bend_range = 2;  float mod = 0.0f;  bool latch = false;  bool muted = false;  bool solo = false;
+    } ch[AUDIO_CHANNELS];
+    float master_gain = 1.0f;
+    bool  limiter = true;
+    int   max_voices = MAX_VOICES_DEFAULT;
+    AudioExportOptions opt;
+    fs::path path;
+    int   passes = 1;
+    tsf*  sf[2][AUDIO_CHANNELS] = {};                       // working copies, one set per pass. Made and closed on the GUI thread: the
+                                                            // sample data is shared and counted, and a soundfont switch closes too.
+};
+
+// ---------------------------------------------------------------- the .wav file
+
+class WavWriter {
+public:
+    bool open(const fs::path& path, WavFormat fmt) {
+        fmt_ = fmt;
+        f_ = std::fopen(path.c_str(), "wb");
+        if (!f_) return false;
+        header(0);
+        return !std::ferror(f_);
+    }
+    // Writes interleaved stereo, every sample times `gain`. False on a write error or when the file would pass 4 GB.
+    bool write(const float* in, int frames, float gain) {
+        const int bps = bytes_per_sample();
+        buf_.resize((size_t)frames * 2 * bps);
+        unsigned char* p = buf_.data();
+        for (int i = 0; i < frames * 2; ++i) {
+            const float x = in[i] * gain;
+            if (fmt_ == WavFormat::FLOAT32) {
+                std::memcpy(p, &x, 4);  p += 4;
+            } else if (fmt_ == WavFormat::PCM24) {
+                const int v = (int)std::lrintf(std::clamp(x, -1.0f, 1.0f) * 8388607.0f);
+                p[0] = (unsigned char)(v & 255);  p[1] = (unsigned char)((v >> 8) & 255);  p[2] = (unsigned char)((v >> 16) & 255);  p += 3;
+            } else {                                         // 16 bit with triangular dither of one step
+                const float d = (rnd() - rnd()) * (1.0f / 32768.0f);
+                const int v = (int)std::lrintf(std::clamp(x + d, -1.0f, 1.0f) * 32767.0f);
+                p[0] = (unsigned char)(v & 255);  p[1] = (unsigned char)((v >> 8) & 255);  p += 2;
+            }
+        }
+        data_ += buf_.size();
+        if (data_ > 0xFFFFF000u) { too_big_ = true; return false; }
+        return std::fwrite(buf_.data(), 1, buf_.size(), f_) == buf_.size();
+    }
+    bool too_big() const { return too_big_; }
+    bool close(bool finish) {                                // finish: fix the sizes in the header
+        if (!f_) return true;
+        bool ok = true;
+        if (finish) { ok = std::fseek(f_, 0, SEEK_SET) == 0; if (ok) header((uint32_t)data_); }
+        ok = (std::fclose(f_) == 0) && ok;
+        f_ = nullptr;
+        return ok;
+    }
+    ~WavWriter() { if (f_) std::fclose(f_); }
+private:
+    int bytes_per_sample() const { return fmt_ == WavFormat::PCM16 ? 2 : fmt_ == WavFormat::PCM24 ? 3 : 4; }
+    float rnd() { seed_ ^= seed_ << 13;  seed_ ^= seed_ >> 17;  seed_ ^= seed_ << 5;  return (float)(seed_ & 0xFFFFFF) / 16777216.0f; }
+    void u32(uint32_t v) { unsigned char b[4] = { (unsigned char)v, (unsigned char)(v >> 8), (unsigned char)(v >> 16), (unsigned char)(v >> 24) }; std::fwrite(b, 1, 4, f_); }
+    void u16(uint16_t v) { unsigned char b[2] = { (unsigned char)v, (unsigned char)(v >> 8) }; std::fwrite(b, 1, 2, f_); }
+    void header(uint32_t data_bytes) {
+        const bool fl = fmt_ == WavFormat::FLOAT32;
+        const int bps = bytes_per_sample();
+        const uint32_t frames = data_bytes / (uint32_t)(2 * bps);
+        const uint32_t extra = fl ? 12 : 0;                  // the float format has a "fact" chunk
+        std::fwrite("RIFF", 1, 4, f_);  u32(4 + 24 + extra + 8 + data_bytes + (data_bytes & 1));
+        std::fwrite("WAVE", 1, 4, f_);
+        std::fwrite("fmt ", 1, 4, f_);  u32(16);
+        u16(fl ? 3 : 1);  u16(2);  u32(SAMPLE_RATE);  u32((uint32_t)(SAMPLE_RATE * 2 * bps));  u16((uint16_t)(2 * bps));  u16((uint16_t)(8 * bps));
+        if (fl) { std::fwrite("fact", 1, 4, f_);  u32(4);  u32(frames); }
+        std::fwrite("data", 1, 4, f_);  u32(data_bytes);
+    }
+    std::FILE* f_ = nullptr;
+    WavFormat fmt_ = WavFormat::PCM24;
+    std::vector<unsigned char> buf_;
+    uint64_t data_ = 0;
+    uint32_t seed_ = 2463534242u;
+    bool too_big_ = false;
+};
+
+// ---------------------------------------------------------------- the offline engine (mirrors data_callback in audio.cpp)
+
+struct Sink {
+    virtual ~Sink() = default;
+    virtual bool put(const float* interleaved, int frames) = 0;     // false: stop (error)
+};
+
+// Renders the whole song with the working copies in `sf`. Returns false when cancelled or when the sink failed.
+bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& cancel, std::atomic<float>& progress, float p0, float p1) {
+    float vol[AUDIO_CHANNELS], pan[AUDIO_CHANNELS], bend[AUDIO_CHANNELS], mod[AUDIO_CHANNELS];
+    bool play_sustain[AUDIO_CHANNELS];
+    static_assert(AUDIO_CHANNELS == 16, "mute_gain below has 16 entries");
+    float mute_gain[AUDIO_CHANNELS] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+    int8_t trans_applied[AUDIO_CHANNELS][128] = {};
+    bool any_solo = false;
+
+    auto apply_volume = [&](int c) { tsf_channel_set_volume(sf[c], c, vol[c] * vol[c]); };                      // squared, like the live engine
+    auto apply_pan    = [&](int c) { tsf_channel_set_pan(sf[c], c, S.ch[c].mono ? 0.5f : 0.5f + 0.5f * pan[c]); };
+    auto apply_sustain = [&](int c) { tsf_channel_set_sustain(sf[c], c, (play_sustain[c] || S.ch[c].latch) ? 1 : 0); };
+
+    for (int c = 0; c < AUDIO_CHANNELS; ++c) {
+        const Snapshot::Ch& k = S.ch[c];
+        tsf_set_output(sf[c], TSF_STEREO_INTERLEAVED, SAMPLE_RATE, 0.0f);
+        if (!tsf_set_max_voices(sf[c], S.max_voices)) return false;
+        tsf_channel_set_presetindex(sf[c], c, k.preset);
+        vol[c] = k.vol;  pan[c] = k.pan;  bend[c] = 0.0f;  mod[c] = k.mod;  play_sustain[c] = false;      // as a stopped song has them
+        apply_volume(c);  apply_pan(c);
+        tsf_channel_set_tuning(sf[c], c, k.tune / 100.0f);
+        tsf_channel_set_pitchrange(sf[c], c, (float)k.bend_range);
+        apply_sustain(c);
+        any_solo = any_solo || k.solo;
+    }
+    constexpr float MUTE_STEP = 1.0f / (0.005f * (float)SAMPLE_RATE);
+
+    const std::vector<PlayEvent>& ev = S.events;
+    const int64_t last_event = ev.empty() ? 0 : ev.back().frame;
+    const int64_t cap_end = last_event + MAX_TAIL;
+    size_t next = 0;
+    float vib_phase = 0.0f;
+    Limiter limiter;
+    int skip = Limiter::LOOKAHEAD;                          // the limiter delays the sound a little: drop that much silence at the start
+    int64_t silent_run = 0;
+    bool wind_down = false;                                 // the cap was reached: all sounds end, then we stop
+    int wind_blocks = 0;
+
+    static thread_local float block[2 * BLOCK], scratch[2 * BLOCK];
+    for (int64_t pos0 = 0; ; pos0 += BLOCK) {
+        if (cancel.load()) return false;
+
+        vib_phase = std::fmod(vib_phase + 6.2831853f * VIB_HZ_E * (float)BLOCK / (float)SAMPLE_RATE, 6.2831853f);
+        const float vib = std::sin(vib_phase);
+        for (int c = 0; c < AUDIO_CHANNELS; ++c) {
+            int wheel = 8192;
+            if (S.ch[c].pitchfx) {
+                const float range = std::max(1.0f, tsf_channel_get_pitchrange(sf[c], c));
+                const float semis = bend[c] * range + mod[c] * VIB_DEPTH_E * vib;
+                wheel = std::clamp(8192 + (int)std::lround(semis / range * 8192.0f), 0, 16383);
+            }
+            tsf_channel_set_pitchwheel(sf[c], c, wheel);
+        }
+
+        std::fill(block, block + 2 * BLOCK, 0.0f);
+        for (int done = 0; done < BLOCK; ) {
+            int n = BLOCK - done;
+            const int64_t pos = pos0 + done;
+            while (next < ev.size() && ev[next].frame <= pos) {
+                const PlayEvent& e = ev[next++];
+                const int c = e.channel;
+                if (e.ctl >= 0) {
+                    switch (e.ctl) {
+                        case CTL_BEND:    bend[c] = std::clamp((float)(e.note - BEND_CENTER) / (float)BEND_CENTER, -1.0f, 1.0f); break;
+                        case CTL_MOD:     mod[c]  = (float)std::clamp(e.note, 0, 127) / 127.0f;                                   break;
+                        case CTL_SUSTAIN: play_sustain[c] = e.note >= 64;  apply_sustain(c);                                      break;
+                        case CTL_VOLUME:  vol[c] = vol_from_value(e.note);  apply_volume(c);                                      break;
+                        case CTL_PAN:     pan[c] = pan_from_value(e.note);  apply_pan(c);                                         break;
+                        default: break;
+                    }
+                } else if (e.on) {
+                    const int tr = S.ch[c].transpose;
+                    const int key = e.note + tr;
+                    trans_applied[c][e.note] = (int8_t)tr;
+                    if (key >= 0 && key <= 127) tsf_channel_note_on(sf[c], c, key, e.velocity / 127.0f);
+                } else {
+                    const int key = e.note + trans_applied[c][e.note];
+                    if (key >= 0 && key <= 127) tsf_channel_note_off(sf[c], c, key);
+                }
+            }
+            if (next < ev.size()) n = (int)std::min<int64_t>(n, ev[next].frame - pos);
+
+            float* dst = block + 2 * (size_t)done;
+            for (int c = 0; c < AUDIO_CHANNELS; ++c) {
+                const bool silent = S.ch[c].muted || (any_solo && !S.ch[c].solo);
+                const float mute_target = silent ? 0.0f : 1.0f;
+                if (tsf_active_voice_count(sf[c]) == 0) { mute_gain[c] = mute_target; continue; }
+                tsf_render_float(sf[c], scratch, n, 0);
+                if (S.ch[c].mono)
+                    for (int i = 0; i < n; ++i) { const float m = 0.5f * (scratch[2 * i] + scratch[2 * i + 1]); scratch[2 * i] = scratch[2 * i + 1] = m; }
+                if (mute_gain[c] == 1.0f && mute_target == 1.0f) {
+                } else if (mute_gain[c] == 0.0f && mute_target == 0.0f) {
+                    continue;
+                } else {
+                    for (int i = 0; i < n; ++i) {
+                        mute_gain[c] += std::clamp(mute_target - mute_gain[c], -MUTE_STEP, MUTE_STEP);
+                        scratch[2 * i] *= mute_gain[c];  scratch[2 * i + 1] *= mute_gain[c];
+                    }
+                }
+                for (int i = 0; i < n; ++i) { dst[2 * i] += scratch[2 * i];  dst[2 * i + 1] += scratch[2 * i + 1]; }
+            }
+            done += n;
+        }
+
+        float peak = 0.0f;
+        for (int i = 0; i < 2 * BLOCK; ++i) { block[i] *= S.master_gain; peak = std::max(peak, std::fabs(block[i])); }
+        limiter.process(block, BLOCK, S.limiter, SAMPLE_RATE);
+        {
+            const int drop = std::min(skip, BLOCK);
+            skip -= drop;
+            if (drop < BLOCK && !sink.put(block + 2 * drop, BLOCK - drop)) return false;
+        }
+
+        const int64_t end = pos0 + BLOCK;
+        progress = p0 + (p1 - p0) * (float)std::min(0.99, (double)end / (double)(last_event + SAMPLE_RATE));
+        silent_run = peak < SILENCE ? silent_run + BLOCK : 0;
+        if (wind_down) { if (++wind_blocks >= 3) break; continue; }
+        if (next >= ev.size()) {
+            int voices = 0;
+            for (int c = 0; c < AUDIO_CHANNELS; ++c) voices += tsf_active_voice_count(sf[c]);
+            if (voices == 0 || silent_run >= SAMPLE_RATE / 4) break;
+            if (end >= cap_end) {                           // still ringing (a latched pedal): end every sound with a short fade
+                for (int c = 0; c < AUDIO_CHANNELS; ++c) tsf_channel_sounds_off_all(sf[c], c);
+                wind_down = true;
+            }
+        }
+    }
+    // let the limiter's delayed frames out
+    std::fill(block, block + 2 * BLOCK, 0.0f);
+    limiter.process(block, Limiter::LOOKAHEAD, S.limiter, SAMPLE_RATE);
+    if (!sink.put(block, Limiter::LOOKAHEAD)) return false;
+    progress = p1;
+    return true;
+}
+
+struct PeakSink : Sink {
+    float peak = 0.0f;
+    bool put(const float* in, int frames) override { for (int i = 0; i < 2 * frames; ++i) peak = std::max(peak, std::fabs(in[i])); return true; }
+};
+
+struct WavSink : Sink {
+    WavWriter* w; float gain;
+    WavSink(WavWriter* wr, float g) : w(wr), gain(g) {}
+    bool put(const float* in, int frames) override { return w->write(in, frames, gain); }
+};
+
+// ---------------------------------------------------------------- the job
+
+std::unique_ptr<Snapshot> g_snap;                           // owned by the GUI thread; the worker reads it
+std::thread        g_thread;
+std::atomic<bool>  g_cancel{false};
+std::atomic<bool>  g_finished{false};
+std::atomic<float> g_progress{0.0f};
+std::string        g_result;                                // written by the worker before g_finished is set
+bool               g_result_ok = false;
+
+fs::path part_path(const fs::path& p) { fs::path q = p; q += ".part"; return q; }
+
+void worker() {
+    (void)setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);          // the live audio thread always goes first
+    Snapshot& S = *g_snap;
+    const fs::path part = part_path(S.path);
+    std::string msg;
+    bool ok = false;
+    {
+        float gain = 1.0f;
+        bool alive = true;
+        if (S.opt.normalize) {
+            PeakSink ps;
+            alive = render_pass(S, S.sf[0], ps, g_cancel, g_progress, 0.0f, 0.5f);
+            if (alive) {
+                if (ps.peak > 1.0e-4f) gain = 0.891251f / ps.peak;                    // -1 dBFS
+                else { msg = "The song is silent: nothing to export"; alive = false; }
+            }
+        }
+        WavWriter w;
+        if (alive) {
+            if (!w.open(part, S.opt.format)) { msg = "Could not write " + S.path.filename().string(); alive = false; }
+        }
+        if (alive) {
+            const int pass = S.passes - 1;
+            WavSink ws(&w, gain);
+            alive = render_pass(S, S.sf[pass], ws, g_cancel, g_progress, S.opt.normalize ? 0.5f : 0.0f, 1.0f);
+            if (!alive && !g_cancel.load()) msg = w.too_big() ? "The song is too long for a .wav file (4 GB limit)" : "Could not write " + S.path.filename().string() + " (disk full?)";
+            ok = w.close(alive) && alive;
+            if (alive && !ok) msg = "Could not write " + S.path.filename().string();
+        }
+        std::error_code ec;
+        if (ok) {
+            fs::rename(part, S.path, ec);
+            if (ec) { ok = false; msg = "Could not write " + S.path.filename().string(); }
+        }
+        if (!ok) fs::remove(part, ec);
+        if (ok) msg = "Exported " + S.path.filename().string();
+        else if (g_cancel.load()) msg = "Export cancelled";
+    }
+    g_result = msg;
+    g_result_ok = ok;
+    g_finished = true;
+}
+
+void release_job() {
+    if (g_thread.joinable()) g_thread.join();
+    if (g_snap) {
+        for (auto& set : g_snap->sf) for (auto& f : set) { if (f) tsf_close(f); f = nullptr; }
+        g_snap.reset();
+    }
+}
+
+}  // namespace
+
+bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOptions& opt, std::string& msg) {
+    if (g_snap) { msg = "An export is already running"; return false; }
+    fs::path path = path_in;
+    if (path.extension() != ".wav") path += ".wav";
+
+    auto snap = std::make_unique<Snapshot>();
+    snap->events = s.build_events();
+    if (snap->events.empty()) { msg = "Nothing recorded yet"; return false; }
+    if (s.master_db <= Synth::MASTER_DB_MIN) { msg = "The master volume is -inf dB: the file would be silent"; return false; }
+    snap->master_gain = std::pow(10.0f, s.master_db / 20.0f);
+    snap->limiter = g_limiter_on.load();
+    snap->max_voices = g_max_voices.load();
+    snap->opt = opt;
+    snap->path = path;
+    snap->passes = opt.normalize ? 2 : 1;
+    for (int c = 0; c < AUDIO_CHANNELS; ++c) {
+        Snapshot::Ch& k = snap->ch[c];
+        const Synth::ChannelCfg& cfg = s.ch[c];
+        k.preset = cfg.preset;  k.vol = cfg.volume;  k.pan = cfg.pan;  k.mono = g_ch_mono[c].load();
+        k.transpose = g_ch_transpose[c].load();  k.pitchfx = g_ch_pitchfx[c].load();
+        k.tune = cfg.tune;  k.bend_range = cfg.bend_range;  k.mod = cfg.mod;  k.latch = cfg.sustain;
+        k.muted = g_ch_muted[c].load();  k.solo = g_ch_solo[c].load();
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);                                  // the instruments are being played by the audio thread
+        for (int p = 0; p < snap->passes; ++p)
+            for (int c = 0; c < AUDIO_CHANNELS; ++c) {
+                snap->sf[p][c] = g_sf[c] ? tsf_copy(g_sf[c]) : nullptr;
+                if (!snap->sf[p][c]) {
+                    for (auto& set : snap->sf) for (auto& f : set) { if (f) tsf_close(f); f = nullptr; }
+                    msg = "No soundfont loaded";
+                    return false;
+                }
+            }
+    }
+    std::error_code ec;
+    fs::create_directories(path.parent_path(), ec);
+
+    g_cancel = false;
+    g_finished = false;
+    g_progress = 0.0f;
+    g_result.clear();
+    g_snap = std::move(snap);
+    g_thread = std::thread(worker);
+    msg = "Exporting " + path.filename().string() + " ...";
+    return true;
+}
+
+bool  audio_export_running() { return g_snap != nullptr; }
+float audio_export_progress() { return g_progress.load(); }
+std::string audio_export_file() { return g_snap ? g_snap->path.filename().string() : std::string(); }
+void  audio_export_cancel() { g_cancel = true; }
+
+bool audio_export_poll(std::string& msg, bool& ok) {
+    if (!g_snap || !g_finished.exchange(false)) return false;
+    release_job();
+    msg = g_result;
+    ok = g_result_ok;
+    return true;
+}
+
+void audio_export_shutdown() {
+    if (!g_snap) return;
+    g_cancel = true;
+    release_job();
+}

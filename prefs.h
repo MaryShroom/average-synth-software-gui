@@ -16,6 +16,8 @@ struct Prefs {
     float master_db  = Synth::MASTER_DB_DEFAULT;   // master volume, dB
     bool  limiter    = true;     // safety limiter on the master output
     int   max_voices = MAX_VOICES_DEFAULT;   // voice limit per channel
+    int   wav_format = 1;        // Export .wav: 0 = 16 bit, 1 = 24 bit, 2 = 32 bit float
+    bool  wav_normalize = false; // Export .wav: scale to -1 dBFS
     float metro_vol  = 0.8f;
     bool  metronome  = false;
     int   latency_ms = -1;       // -1 = keep the value measured from the audio device

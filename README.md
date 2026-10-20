@@ -23,6 +23,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 - **Projects** (`.asproj`) that store the notes, controller data, tempo, soundfont and every channel's settings. Open, Save, Save As and New are available.
 - **Unsaved-changes protection**: warnings on New, Open and closing the window, and a hidden autosave file (`~/AverageSynthSoftware/.unsaved.autosave`) that offers to recover your work after a crash.
 - **Missing soundfont handling**: a project that needs a soundfont you don't have still opens with the current one, is marked unsaved, and asks before Save replaces the stored name.
+- **Audio export** (`.wav`): the whole song rendered offline, 16-bit, 24-bit or 32-bit float, optionally normalized.
 - **MIDI export** (`.mid`) with pitch bend, mod, sustain, volume and pan (and the bend range), optionally copying the soundfont next to it.
 - **Latency compensation** setting for recording.
 - **Single instance**: a second copy shows a message instead of starting.
@@ -39,6 +40,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 | `input.h` / `input.cpp` | Computer keyboard to notes and shortcuts |
 | `ui.h` / `ui.cpp` | All tabs: Channels, Piano Roll, Control, Notes, Tempo, Project, Settings, and the mix row |
 | `ctl_edit.h` | Editing a controller lane: erase, put, replace, on/off bars and the shape generators |
+| `export_audio.h` / `export_audio.cpp` | Export .wav: offline renderer on a background thread, WAV writer |
 | `limiter.h` | The master safety limiter (look-ahead, header-only) |
 | `help.h` / `help.cpp` | The keyboard help window |
 | `piano.h` / `piano.cpp` | On-screen piano |

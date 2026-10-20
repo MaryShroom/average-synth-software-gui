@@ -15,6 +15,7 @@
 //   ui.*, piano.*   the Dear ImGui tabs (Channels, Piano Roll, Control, Notes, Tempo, Project, Settings) and the piano
 //   ctl_edit.h      editing controller lanes (the Control tab): erase, put, replace, on/off bars, shapes
 //   limiter.h       the safety limiter on the master output (look-ahead, header-only)
+//   export_audio.*  Export .wav: renders the song offline on a background thread
 //   help.*          the keyboard help window (F1)
 //   project.*       .asproj save/load, .mid export, unsaved-changes tracking, autosave and recovery
 //   prefs.*         saved settings (~/.config/average-synth-software/settings.conf)
@@ -76,6 +77,7 @@
 #include "ui.h"
 #include "prefs.h"
 #include "project.h"
+#include "export_audio.h"
 #include "instance.h"
 #include "version.h"
 
@@ -241,6 +243,7 @@ int main(int argc, char* argv[]) {
                            (synth.show_piano && synth.piano_recenter > 0) ||
                            meters_active() ||                  // bars still moving
                            synth.muted ||                      // the Master Mute button pulses
+                           audio_export_running() || ui_toast_active() ||   // progress bar, fading message
                            g_transport_running.load());
 
         SDL_Event e;
@@ -313,6 +316,7 @@ int main(int argc, char* argv[]) {
     std::cout << "\nClosing...\n";
     project_autosave_discard();               // a normal exit leaves no autosave behind
     prefs_save(synth);
+    audio_export_shutdown();                  // a running export is cancelled (its half-written file is removed)
     audio_close();                            // stop audio before freeing the soundfont
     ImGui_ImplSDLRenderer2_Shutdown();
     ImGui_ImplSDL2_Shutdown();

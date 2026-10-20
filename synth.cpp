@@ -381,7 +381,7 @@ void Synth::panic() {
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         for (int c = 0; c < NUM_CHANNELS; ++c) tsf_channel_sounds_off_all(g_sf[c], c);   // every voice ends at once (10 ms fade), the channels stay
-        pedal_down = false;
+        pedal_down = false;                    // the Space pedal lets go too (the button's latch stays, you can see it)
         apply_channels_locked();               // puts every channel's settings back (pedal, bend and modulation let go)
         for (auto& kv : held) close_note(kv.second);
         held.clear();

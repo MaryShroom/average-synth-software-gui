@@ -435,6 +435,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             const float v = std::max(gr_db, g_limiter_gr.load() * fall);
             g_limiter_gr = v < 0.05f ? 0.0f : v;
         }
+
         {                                               // voice count for the Settings tab
             int total = 0;
             for (int c = 0; c < AUDIO_CHANNELS; ++c) total += tsf_active_voice_count(g_sf[c]);

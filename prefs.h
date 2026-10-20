@@ -15,6 +15,7 @@ struct Prefs {
     // Collected from / applied to the live objects at startup and exit.
     float master_db  = Synth::MASTER_DB_DEFAULT;   // master volume, dB
     bool  limiter    = true;     // safety limiter on the master output
+    int   max_voices = MAX_VOICES_DEFAULT;   // voice limit per channel
     float metro_vol  = 0.8f;
     bool  metronome  = false;
     int   latency_ms = -1;       // -1 = keep the value measured from the audio device

@@ -40,6 +40,7 @@ void prefs_load() {
             g_prefs.master_db = v <= 0.0 ? Synth::MASTER_DB_MIN
                                          : (float)std::clamp(40.0 * std::log10(v), (double)Synth::MASTER_DB_MIN, (double)Synth::MASTER_DB_MAX);
         else if (key == "limiter")    g_prefs.limiter    = v != 0;
+        else if (key == "max_voices") g_prefs.max_voices = (int)std::clamp(v, (double)MAX_VOICES_MIN, (double)MAX_VOICES_MAX);
         else if (key == "metro_vol")  g_prefs.metro_vol  = std::clamp(v, 0.0, 1.0);
         else if (key == "metronome")  g_prefs.metronome  = v != 0;
         else if (key == "latency_ms") g_prefs.latency_ms = (int)std::clamp(v, -1.0, 250.0);
@@ -54,6 +55,7 @@ void prefs_apply(Synth& s) {
     if (g_prefs.latency_ms >= 0) g_latency_ms = g_prefs.latency_ms;
     s.master_db     = g_prefs.master_db;
     g_limiter_on    = g_prefs.limiter;
+    audio_set_max_voices(g_prefs.max_voices);                        // the first soundfont is already loaded: limit it now, later ones follow g_max_voices
     g_metro_vol     = g_prefs.metro_vol;
     g_metronome     = g_prefs.metronome;
     s.keys_enabled  = g_prefs.keys;
@@ -73,6 +75,7 @@ void prefs_save(const Synth& s) {
         f << "# Average Synth Software preferences (one 'name value' per line; 1 = on, 0 = off)\n";
         f << "master_db "  << s.master_db << "\n";
         f << "limiter "    << (g_limiter_on.load() ? 1 : 0) << "\n";
+        f << "max_voices " << g_max_voices.load() << "\n";
         f << "metro_vol "  << g_metro_vol.load() << "\n";
         f << "metronome "  << (g_metronome.load() ? 1 : 0) << "\n";
         f << "latency_ms " << (lat == g_latency_auto ? -1 : lat) << "\n";   // -1: not changed, keep measuring

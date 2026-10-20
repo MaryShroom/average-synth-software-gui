@@ -39,6 +39,10 @@ extern std::atomic<float> g_level[AUDIO_CHANNELS][2];
 extern std::atomic<float> g_master_level[2];       // left / right peak of the final output (after master volume, limiter and metronome)
 extern std::atomic<float> g_limiter_gr;            // how far the safety limiter is pulling the level down right now, in dB (0 = idle)
 extern std::atomic<bool>  g_limiter_on;            // safety limiter on the master output (see limiter.h)
+extern std::atomic<int>   g_voices;                // voices sounding right now, all channels together (for the Settings tab)
+constexpr int MAX_VOICES_MIN = 32, MAX_VOICES_MAX = 1024, MAX_VOICES_DEFAULT = 256;
+extern std::atomic<int>   g_max_voices;            // voice limit of each channel (see audio_set_max_voices)
+void audio_set_max_voices(int n);                  // takes g_mutex itself; soundfonts loaded later follow g_max_voices
 bool meters_active();
 extern std::mutex g_mutex;
 extern std::atomic<int64_t> g_song_pos;         // transport clock: frames since the transport started

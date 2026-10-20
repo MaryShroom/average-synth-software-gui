@@ -1879,6 +1879,27 @@ static void draw_settings_tab() {
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
+    {
+        int mv_n = g_max_voices.load();
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Max voices per channel:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(180.0f);
+        if (ImGui::SliderInt("##maxvoices", &mv_n, MAX_VOICES_MIN, MAX_VOICES_MAX, "%d", ImGuiSliderFlags_AlwaysClamp)) audio_set_max_voices(mv_n);
+        static int peak_v = 0;                                                    // the highest count lately, falls slowly
+        const int now_v = g_voices.load();
+        peak_v = std::max(now_v, peak_v - (peak_v > now_v ? 1 : 0));
+        ImGui::SameLine();
+        ImGui::Text("Sounding now: %d (recent peak %d)", now_v, peak_v);
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextWrapped("One note can use several voices (a soundfont layers its samples). When a channel is full, a new note takes over "
+                           "the voice that has been fading the longest; if every voice is still held, that note does not sound. "
+                           "A lower limit keeps the CPU load in check when you play very fast or hold the pedal. Lowering it cuts notes that are sounding.");
+        ImGui::PopStyleColor();
+    }
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Metronome volume:");
     ImGui::SameLine();

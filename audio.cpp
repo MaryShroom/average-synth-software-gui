@@ -18,6 +18,8 @@ std::atomic<float> g_level[AUDIO_CHANNELS][2];
 std::atomic<float> g_master_level[2];
 std::atomic<float> g_limiter_gr{0.0f};
 std::atomic<bool>  g_limiter_on{true};
+std::atomic<int>   g_voices{0};
+std::atomic<int>   g_max_voices{MAX_VOICES_DEFAULT};
 std::mutex g_mutex;
 std::atomic<int64_t> g_song_pos{0};
 std::atomic<bool>    g_transport_running{false};
@@ -219,6 +221,25 @@ void preset_keys(int preset, PresetKeys& out) {
     }
 }
 
+// Limits one instance to n voices. A note that finds no free voice takes over the one furthest into its release;
+// if every voice is still held, that layer of the note is not played (TinySoundFont has no other stealing).
+// tsf_set_max_voices only ever grows the table, so a lower limit cuts it down here (those voices end at once).
+static void limit_voices(tsf* f, int n) {
+    if (f->voiceNum > n) {
+        for (int i = n; i < f->voiceNum; ++i) f->voices[i].playingPreset = -1;
+        f->voiceNum = f->maxVoiceNum = n;
+    } else {
+        tsf_set_max_voices(f, n);                      // pre-allocates, so no memory is allocated while notes start
+    }
+}
+
+void audio_set_max_voices(int n) {
+    n = std::clamp(n, MAX_VOICES_MIN, MAX_VOICES_MAX);
+    g_max_voices = n;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    for (auto& f : g_sf) if (f) limit_voices(f, n);
+}
+
 // Swap soundfont at runtime
 bool switch_soundfont(const std::string& path) {
     tsf* base = tsf_load_filename(path.c_str());
@@ -228,8 +249,10 @@ bool switch_soundfont(const std::string& path) {
     tsf* fresh[AUDIO_CHANNELS];
     fresh[0] = base;
     for (int c = 1; c < AUDIO_CHANNELS; ++c) fresh[c] = tsf_copy(base);   // shares the sample data
-    for (int c = 0; c < AUDIO_CHANNELS; ++c)
+    for (int c = 0; c < AUDIO_CHANNELS; ++c) {
         tsf_set_output(fresh[c], TSF_STEREO_INTERLEAVED, SAMPLE_RATE, 0.0f);
+        limit_voices(fresh[c], g_max_voices.load());
+    }
 
     std::vector<std::pair<uint32_t, std::string>> names = read_sample_names(path);
     tsf* old[AUDIO_CHANNELS];
@@ -411,6 +434,11 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             const float gr_db = lowest < 1.0f ? -20.0f * std::log10(lowest) : 0.0f;
             const float v = std::max(gr_db, g_limiter_gr.load() * fall);
             g_limiter_gr = v < 0.05f ? 0.0f : v;
+        }
+        {                                               // voice count for the Settings tab
+            int total = 0;
+            for (int c = 0; c < AUDIO_CHANNELS; ++c) total += tsf_active_voice_count(g_sf[c]);
+            g_voices = total;
         }
 
         float master_peak[2] = {0.0f, 0.0f};            // the master meter: what really leaves the program

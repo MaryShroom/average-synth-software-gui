@@ -1,21 +1,39 @@
 // Major
-* Sequencer + channel rack (Rack tab, step grid = same notes as piano roll)   [0.6.0]
-* Import from MIDI (tempo map, channel mapping, drums on MIDI ch 10)           [0.5.0]
-* Sample / loop pads (needs a sample engine: WAV load, loop, sync to bar)      [0.7.0+]
+* Sequencer + channel rack (Rack tab, step grid = same notes as piano roll)     [0.6.0]
+* Mixer view: 16 vertical faders with meters, mute / solo, master on the right  [0.6.0]
+* Import from MIDI (tempo map, channel mapping, drums on MIDI ch 10)            [0.5.0]
+* Master effects: reverb + chorus of our own (TSF ignores the SoundFont's sends) [0.7.0]
+* Sample / loop pads (needs a sample engine: WAV load, loop, sync to bar)       [0.7.0+]
 
 // Minor
-* Master volume / master mute rework                                           [0.3.0]
-* Adjustable metronome beats (time signature, accent; also in MIDI export)     [0.4.0]
-* Repeat selection x N (piano roll edit command, real notes)                   [0.4.0]
-* Playhead follow modes: Page / Smooth / Off, adjustable position %            [0.4.0]
+* Adjustable metronome beats (time signature, accent; also in MIDI export)      [0.4.0]
+* Repeat selection x N (piano roll edit command, real notes)                    [0.4.0]
+* Playhead follow modes: Page / Smooth / Off, adjustable position %             [0.4.0]
     - applies to the Channels preview and the piano roll
     - setting in Settings tab + quick cycle button above the ruler
-* App preferences: add options together with the feature that needs them       [ongoing]
-    - candidates: remember window size, default octave, autosave interval, knob size, metronome sound
+* Settings tab in headed sections (Audio, Performance, Metronome, Playback)     [0.4.0]
+* Channel volume shown in dB (knob readout / tooltip), same unit as the master  [0.4.0]
+* Mouse gestures section in the F1 help + hover hint line in the status bar     [0.4.0]
+* Toast messages and a progress bar for long actions (export done, errors)      [0.4.0, with WAV export]
+* Remember window size + UI scale option (HiDPI / small screens)                [0.5.0]
+* Master strip visually separated from the channel strip (top area)             [0.5.0]
+* Velocity lane under the piano roll: one draggable bar per note                [0.5.0]
+* App preferences: add options together with the feature that needs them        [ongoing]
+    - candidates: default octave, autosave interval, knob size, metronome sound
 
 // Features
+* Export to audio (WAV first)                                                   [0.4.0]
 * Loop region (ruler range, loop on/off, record while looping, saved in project) [0.4.0]
-* Export to audio (WAV first)                                                  [0.4.0]
-* Proper MIDI channel / drum allocation on import (export already does it)     [0.5.0]
+* Proper MIDI channel / drum allocation on import (export already does it)      [0.5.0]
 * Performance pads: Numpad 1-9 play drum notes, default GM template,
-  user-programmable, Numpad 0 = pad bank switch, saved in settings             [0.5.0]
+  user-programmable, Numpad 0 = pad bank switch, saved in settings              [0.5.0]
+
+// Done in 0.4.0 so far
+* Master volume in dB, 1 dB keys, glowing Master Mute                           [done]
+* Safety limiter on the master output (Settings: on/off, "Limit" readout)       [done]
+* Panic via tsf_channel_sounds_off_all (channels kept, not rebuilt)             [done]
+* Max voices per channel (Settings) + live voice count                          [done]
+
+// Decided against
+* Expression (CC11) lane: the Volume lane (CC7) is enough for MIDI export
+* Patching TinySoundFont for modulators / a better filter: a lot of work, small gain

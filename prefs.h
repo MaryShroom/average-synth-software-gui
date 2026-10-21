@@ -12,6 +12,9 @@ struct Prefs {
     bool  pencil   = true;       // piano roll mode: true = pencil, false = cursor
     int   follow_mode = 0;       // playhead follow while playing: 0 = Page, 1 = Smooth, 2 = Off
     int   follow_pos  = 20;      // where the playhead sits in the view after a jump / while smooth scrolling, % of the width
+    int   ui_scale = 100;        // whole-window scale in %: 0 = Auto (from the display's DPI), else 75..200
+    int   win_w = 0, win_h = 0;  // window size at the last exit (0 = never saved), and whether it was maximised
+    bool  win_max = false;
     std::string render_driver = "auto";   // SDL render driver: "auto" = a GPU driver first, or a name from SDL (opengl, software, ...); used at the next start
     bool  copy_font = true;      // Project tab: copy the soundfont beside an exported .mid
 

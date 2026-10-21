@@ -4,6 +4,9 @@ All notable changes to this project are listed here. Newest version first.
 The format follows https://keepachangelog.com and the version numbers follow https://semver.org.
 
 ## [Unreleased]
+### Added
+- The window opens at the size it had when the program was closed (and maximised again if it was).
+- UI scale (Settings > Graphics): 75% to 200%, or Auto from the display's DPI. It takes effect at once and the text stays sharp; the smallest window size grows with it.
 
 ## [0.4.0] - 2026-10-21
 ### Added

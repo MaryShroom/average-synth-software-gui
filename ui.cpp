@@ -2173,6 +2173,19 @@ static void draw_settings_tab() {
         } else if (g_prefs.render_driver == "auto" && g_render_active == "software") {
             ImGui::TextDisabled("Auto ended up on the software renderer: no GPU driver could start.");
         }
+        {
+            static const int   SCALES[]      = { 0, 75, 90, 100, 110, 125, 150, 175, 200 };
+            static const char* SCALE_NAMES[] = { "Auto (display DPI)", "75%", "90%", "100%", "110%", "125%", "150%", "175%", "200%" };
+            int si = 3;
+            for (int i = 0; i < 9; ++i) if (SCALES[i] == g_prefs.ui_scale) si = i;
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("UI scale:");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(220.0f);
+            if (ImGui::Combo("##uiscale", &si, SCALE_NAMES, 9)) g_prefs.ui_scale = SCALES[si];
+            settings_note("Makes the whole window larger or smaller (for a high-resolution or a small screen). It takes effect at once; "
+                          "Auto follows the display's DPI. The smallest window size grows with it.");
+        }
         settings_note("How the window is drawn. Auto uses a GPU driver and only falls back to the software (CPU) renderer when none starts. "
                       "A different choice is used the next time the program starts; if it can't start, the program falls back to Auto and says so. "
                       "Software drawing uses more CPU, which can matter while a lot of notes are playing.");

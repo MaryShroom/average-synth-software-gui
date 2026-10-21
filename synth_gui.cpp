@@ -57,6 +57,7 @@
 //
 // License: free to use for any purpose, no warranty (see README.md).
 
+#include <cstring>
 #include <iostream>
 #include <string>
 
@@ -120,9 +121,13 @@ int main(int argc, char* argv[]) {
         std::cerr << "SDL_Init failed: " << SDL_GetError() << "\n";
         return 1;
     }
+    // The window opens at the size it had when the program was closed last time (and maximised again if it was).
+    const bool have_saved_size = g_prefs.win_w >= 320 && g_prefs.win_h >= 320;
     SDL_Window* window = SDL_CreateWindow(APP_NAME,
-        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 640, 640,
+        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+        have_saved_size ? g_prefs.win_w : 640, have_saved_size ? g_prefs.win_h : 640,
         SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
+    if (window && g_prefs.win_max) SDL_MaximizeWindow(window);
     // Render driver: the one chosen in Settings (default "auto" = a GPU driver). If that one can't start, fall back to
     // auto, then to the software renderer, so a saved choice can never keep the program from opening.
     for (int i = 0, n = SDL_GetNumRenderDrivers(); i < n; ++i) {
@@ -159,7 +164,6 @@ int main(int argc, char* argv[]) {
         SDL_Quit();
         return 1;
     }
-    SDL_SetWindowMinimumSize(window, 640, 620);
 
     // Dear ImGui
     IMGUI_CHECKVERSION();
@@ -169,6 +173,76 @@ int main(int argc, char* argv[]) {
     ImGui::StyleColorsDark();
     ImGui_ImplSDL2_InitForSDLRenderer(window, renderer);
     ImGui_ImplSDLRenderer2_Init(renderer);
+
+    // UI scale: the whole interface is drawn through the renderer's scale, with the font rebuilt at the scaled size so the
+    // text stays sharp. Everything the UI measures is in "logical" pixels (window size / scale), so no layout code changes.
+    float ui_scale = 1.0f;                    // the scale in use now
+    int norm_w = have_saved_size ? g_prefs.win_w : 640, norm_h = have_saved_size ? g_prefs.win_h : 640;   // the window size when not maximised / minimised
+    auto wanted_scale = [&]() {
+        int pct = g_prefs.ui_scale;
+        if (pct == 0) {                                                  // Auto: the display's DPI, in steps of 25%
+            float dpi = 0.0f;
+            pct = 100;
+            if (SDL_GetDisplayDPI(std::max(0, SDL_GetWindowDisplayIndex(window)), &dpi, nullptr, nullptr) == 0 && dpi > 0.0f)
+                pct = (int)std::lround(dpi / 96.0f * 4.0f) * 25;
+        }
+        return (float)std::clamp(pct, 75, 200) / 100.0f;
+    };
+    auto apply_scale = [&](float s) {
+        ImGuiIO& fio = ImGui::GetIO();
+        fio.Fonts->Clear();
+        ImFontConfig cfg;
+        cfg.SizePixels = 13.0f * s;                                       // the built-in font, at the scaled size
+        cfg.OversampleH = cfg.OversampleV = 1;
+        cfg.PixelSnapH = true;
+        fio.Fonts->AddFontDefault(&cfg);
+        fio.FontGlobalScale = 1.0f / s;
+        ImGui_ImplSDLRenderer2_DestroyDeviceObjects();                    // the font texture is made again in the next NewFrame
+        SDL_RenderSetScale(renderer, s, s);
+        SDL_Rect usable{0, 0, 100000, 100000};                            // the minimum window size grows with the scale, but never past the screen
+        SDL_GetDisplayUsableBounds(std::max(0, SDL_GetWindowDisplayIndex(window)), &usable);
+        SDL_SetWindowMinimumSize(window, std::min((int)std::lround(640 * s), usable.w), std::min((int)std::lround(620 * s), usable.h));
+        ui_scale = s;
+    };
+    {
+        const float s0 = wanted_scale();
+        if (s0 != 1.0f) apply_scale(s0);
+        else            SDL_SetWindowMinimumSize(window, 640, 620);
+        if (!have_saved_size && s0 != 1.0f) SDL_SetWindowSize(window, (int)std::lround(640 * s0), (int)std::lround(640 * s0));
+    }
+    // One frame start for every frame (splash and main loop): backend frames, then the scale corrections.
+    auto begin_frame = [&]() {
+        ImGui_ImplSDLRenderer2_NewFrame();
+        ImGui_ImplSDL2_NewFrame();
+        if (ui_scale != 1.0f) {
+            ImGuiIO& fio = ImGui::GetIO();
+            int w, h;
+            SDL_GetWindowSize(window, &w, &h);
+            if (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) w = h = 0;
+            fio.DisplaySize = ImVec2((float)w / ui_scale, (float)h / ui_scale);
+            fio.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);             // the renderer's own scale does the work
+            // The backend reports the pointer in window pixels (and, while the window has the keyboard focus and no button is
+            // down, re-reads it from the desktop every frame): put the same position in logical pixels after it, so ours wins.
+            // This must not depend on which window "has the mouse": after a resize by the window frame that can be stale.
+            const char* drv = SDL_GetCurrentVideoDriver();
+            const bool global_ok = drv && (!strcmp(drv, "x11") || !strcmp(drv, "windows") || !strcmp(drv, "cocoa") ||
+                                           !strcmp(drv, "DIVE") || !strcmp(drv, "VMAN"));    // the drivers the backend itself uses it on
+            const bool any_down = ImGui::IsAnyMouseDown();
+            int px = 0, py = 0;
+            bool have = false;
+            if (global_ok && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) && !any_down && SDL_GetRelativeMouseMode() == SDL_FALSE) {
+                int gx, gy, wx, wy;
+                SDL_GetGlobalMouseState(&gx, &gy);
+                SDL_GetWindowPosition(window, &wx, &wy);
+                px = gx - wx;  py = gy - wy;  have = true;
+            } else if (SDL_GetMouseFocus() == window || any_down) {
+                SDL_GetMouseState(&px, &py);
+                have = true;
+            }
+            if (have) fio.AddMousePosEvent((float)px / ui_scale, (float)py / ui_scale);
+        }
+        ImGui::NewFrame();
+    };
 
     // Undo everything above when start-up fails (also shows the reason in a message box: there may be no terminal)
     auto fail = [&](const std::string& why) {
@@ -188,11 +262,10 @@ int main(int argc, char* argv[]) {
     // every slow start-up step (a later feature only has to add one more call).
     auto splash_frame = [&](const std::string& line) {
         SDL_PumpEvents();                     // lets the window system show the window
-        ImGui_ImplSDLRenderer2_NewFrame();
-        ImGui_ImplSDL2_NewFrame();
-        ImGui::NewFrame();
+        begin_frame();
         draw_splash(line);
         ImGui::Render();
+        SDL_RenderSetScale(renderer, ui_scale, ui_scale);   // some drivers drop the scale when the window is resized: set it every frame
         SDL_SetRenderDrawColor(renderer, 20, 20, 24, 255);
         SDL_RenderClear(renderer);
         ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
@@ -283,6 +356,10 @@ int main(int argc, char* argv[]) {
             // Tab belongs to the program (piano keys on/off). Keep it from ImGui, which would use it to jump to the next
             // slider and open that as a text box. While a text box is already open ImGui still gets it.
             const bool tab_key = (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && e.key.keysym.scancode == SDL_SCANCODE_TAB;
+            if (ui_scale != 1.0f && e.type == SDL_MOUSEMOTION) {            // pointer positions arrive in window pixels
+                e.motion.x = (Sint32)std::lround(e.motion.x / ui_scale);
+                e.motion.y = (Sint32)std::lround(e.motion.y / ui_scale);
+            }
             if (!tab_key || io.WantTextInput) ImGui_ImplSDL2_ProcessEvent(&e);
 
             switch (e.type) {
@@ -313,9 +390,13 @@ int main(int argc, char* argv[]) {
         last_draw = SDL_GetTicks();
 
         stats.update();
-        ImGui_ImplSDLRenderer2_NewFrame();
-        ImGui_ImplSDL2_NewFrame();
-        ImGui::NewFrame();
+        if (const float want = wanted_scale(); std::fabs(want - ui_scale) > 0.001f) apply_scale(want);   // Settings > UI scale (or the DPI changed)
+        {
+            const Uint32 wf = SDL_GetWindowFlags(window);
+            if (!(wf & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)))
+                SDL_GetWindowSize(window, &norm_w, &norm_h);              // remembered for the next start
+        }
+        begin_frame();
         draw_ui(synth, stats);
         ImGui::Render();
         {   // window title: "* name - Average Synth Software" while there are unsaved changes
@@ -324,6 +405,7 @@ int main(int argc, char* argv[]) {
             if (title != last_title) { SDL_SetWindowTitle(window, title.c_str());  last_title = title; }
         }
 
+        SDL_RenderSetScale(renderer, ui_scale, ui_scale);   // some drivers drop the scale when the window is resized: set it every frame
         SDL_SetRenderDrawColor(renderer, 20, 20, 24, 255);
         SDL_RenderClear(renderer);
         ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
@@ -345,6 +427,8 @@ int main(int argc, char* argv[]) {
     // Cleanup
     std::cout << "\nClosing...\n";
     project_autosave_discard();               // a normal exit leaves no autosave behind
+    g_prefs.win_w = norm_w;  g_prefs.win_h = norm_h;                 // window size for the next start
+    g_prefs.win_max = (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0;
     prefs_save(synth);
     audio_export_shutdown();                  // a running export is cancelled (its half-written file is removed)
     audio_close();                            // stop audio before freeing the soundfont

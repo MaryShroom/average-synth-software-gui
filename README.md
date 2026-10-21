@@ -24,6 +24,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 - **Playhead follow** while playing: Page, Smooth or Off, with an adjustable playhead position, and it pauses when you scroll by hand.
 - **Master section**: the master volume is in dB, with a Mute and a safety limiter that keeps the output under full scale. Settings has a voice limit per channel with a live voice count.
 - **Mouse help**: the F1 window lists the mouse gestures, and a hint line at the bottom of the window explains whatever the pointer is over.
+- **UI scale** (75% to 200%, or Auto) for high-resolution and small screens, and the window remembers its size.
 - **Render driver** choice in Settings (Auto uses a GPU driver first; software drawing is available as a fallback).
 - **Piano roll** with snap (1/4, 1/8, 1/16, 1/32 or off), select, copy, cut, paste, delete, undo/redo, quantize and ghost notes from other channels. Note names are drawn inside the notes, with a thin line showing each note's velocity, and the keys on the left light up while the channel sounds a note.
 - **Drum grid** for percussion channels. Rows show the instrument's real sounds, named by sample name, then GM drum name, then "Note x".

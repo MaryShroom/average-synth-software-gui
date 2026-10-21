@@ -100,6 +100,10 @@ double tempo_ticks_d(double frames) {
 }
 std::vector<PlayEvent> g_events;
 size_t g_next_event = 0;
+std::atomic<bool>     g_loop_on{false};
+std::atomic<int64_t>  g_loop_start_f{0}, g_loop_end_f{0};
+std::atomic<uint32_t> g_loop_wraps{0};
+void (*g_loop_chase_hook)(size_t) = nullptr;
 std::atomic<bool>  g_playback_finished{false};
 std::atomic<float> g_dsp_load{0.0f};
 std::atomic<float> g_dsp_peak{0.0f};
@@ -299,12 +303,18 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
     constexpr float MUTE_STEP = 1.0f / (0.005f * (float)SAMPLE_RATE);                              // per sample: a 5 ms fade
     bool running = false;
     int64_t base = 0;
+    int64_t cur_pos = 0;                                // the song clock as the chunks below move it (a loop jump changes it)
+    int     wrap_index = -1;                            // frame of this buffer where the loop jumped (-1 = it did not)
+    int64_t wrap_to = 0;                                // ... and where the clock went
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         std::fill(out, out + 2 * (size_t)frameCount, 0.0f);
 
         running = g_transport_running.load();
         base = g_song_pos.load();                       // position at the start of this callback
+        cur_pos = base;
+        const bool loop = g_loop_on.load() && g_loop_end_f.load() > g_loop_start_f.load();
+        const int64_t loop_s = g_loop_start_f.load(), loop_e = g_loop_end_f.load();
 
         // Pitch bend and modulation: both end up as one pitch-wheel value per channel. Modulation is a slow sine added to
         // the wheel, refreshed once per callback (about 170 times a second), which is smooth enough for vibrato.
@@ -326,7 +336,25 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             ma_uint32 n = std::min<ma_uint32>(MAX_CHUNK, frameCount - done);
 
             if (running) {                              // fire due events, then render up to the next one
-                const int64_t pos = base + done;
+                int64_t pos = cur_pos;
+                if (loop && wrap_index < 0 && pos == loop_e) {      // the end of the loop: let go of what sounds, jump back, before this frame's events
+                    wrap_index = (int)done;  wrap_to = loop_s;
+                    for (int k = 0; k < 128; ++k) {
+                        const uint16_t m = g_playing[k].load();
+                        if (!m) continue;
+                        for (int c = 0; c < AUDIO_CHANNELS; ++c)
+                            if (m & (1u << c)) {
+                                const int key = k + g_trans_applied[c][k];
+                                if (key >= 0 && key <= 127) tsf_channel_note_off(g_sf[c], c, key);
+                            }
+                    }
+                    clear_play_marks();
+                    g_next_event = std::lower_bound(g_events.begin(), g_events.end(), loop_s,
+                                                    [](const PlayEvent& e, int64_t fr) { return e.frame < fr; }) - g_events.begin();
+                    if (g_loop_chase_hook) g_loop_chase_hook(g_next_event);
+                    g_loop_wraps.fetch_add(1);
+                    cur_pos = pos = loop_s;
+                }
                 while (g_next_event < g_events.size() && g_events[g_next_event].frame <= pos) {
                     const PlayEvent& e = g_events[g_next_event++];
                     if (e.ctl >= 0) {
@@ -342,10 +370,11 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                         if (key >= 0 && key <= 127) tsf_channel_note_off(g_sf[e.channel], e.channel, key);
                         g_playing[e.note].fetch_and((uint16_t)~(1u << e.channel));
                     }
-                    if (g_next_event == g_events.size()) g_playback_finished = true;
+                    if (g_next_event == g_events.size() && !(loop && pos <= loop_e)) g_playback_finished = true;   // looping: the song never runs out
                 }
                 if (g_next_event < g_events.size())
                     n = (ma_uint32)std::min<int64_t>(n, g_events[g_next_event].frame - pos);   // always >= 1 here
+                if (loop && pos < loop_e) n = (ma_uint32)std::min<int64_t>(n, loop_e - pos);     // a chunk ends exactly at the end of the loop
             }
 
             float* dst = out + 2 * (size_t)done;
@@ -383,6 +412,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 }
             }
             done += n;
+            cur_pos += n;
         }
 
         // Master volume / mute: applied here (not by the device) so the metronome below is not affected by it.
@@ -417,7 +447,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             const int     beat_ticks = ts_beat_ticks();              // a beat of the time signature (a quarter note in x/4)
             const int64_t per_bar    = g_ts_num.load();
             for (ma_uint32 i = 0; i < frameCount; ++i) {
-                const int64_t beat = (int64_t)std::floor(tempo_ticks_d((double)(base + i)) / beat_ticks + 1e-9);
+                const int64_t beat = (int64_t)std::floor(tempo_ticks_d((double)(wrap_index >= 0 && (int)i >= wrap_index ? wrap_to + (int64_t)(i - wrap_index) : base + i)) / beat_ticks + 1e-9);
                 if (beat != last_beat) {
                     last_beat = beat;
                     click_pos = 0;
@@ -462,7 +492,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             const float v = std::max(master_peak[k], g_master_level[k].load() * fall);
             g_master_level[k] = v < 0.0005f ? 0.0f : v;
         }
-        if (running) g_song_pos += frameCount;          // inside the lock, so Stop can't race with it
+        if (running) g_song_pos = cur_pos;          // inside the lock, so Stop can't race with it
         g_stamp = std::chrono::steady_clock::now();     // every callback, so the stamp is fresh when the transport starts
         g_stamp_period = (int)frameCount;
     }

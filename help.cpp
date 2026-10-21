@@ -266,7 +266,7 @@ void draw_help(Synth& s) {
             { "Piano roll, pencil",      "Click: add a note (drag sideways for its length). Drag a note to move it, its right end to resize. Right-click: delete." },
             { "Piano roll, cursor",      "Drag a box to select (Ctrl adds to the selection). Drag a note to move it. Right-click: delete. Shift switches pencil / cursor." },
             { "Drum grid",               "Click to add or remove a hit; drag to paint a row." },
-            { "Ruler",                   "Click or drag to set the start position; it also jumps while playing." },
+            { "Ruler",                   "Click or drag to set the start position; it also jumps while playing. Right-drag marks the loop region (beat-snapped), right-click clears it." },
             { "Piano roll and Control",  "Wheel: scroll up/down. Shift+wheel: scroll sideways. Ctrl+wheel: zoom." },
             { "Control tab",             "Drag to draw (or stamp the chosen shape). Drag a point to move it. Right-drag erases. Sustain: drag draws an On bar." },
             { "Channel previews",        "Click selects a channel. Drag scrolls them while stopped. Shift+wheel scrolls sideways." },

@@ -15,6 +15,11 @@
     - Settings option "Native window frame" so it can be switched off (default: on until tested)
     - risks: Wayland and some window managers ignore hit-test dragging, no snap / shadow;
       closing must go through the same save-prompt path as the normal close
+* Loop: hear the notes recorded in earlier passes while looping (live overdub)   [0.5.0]
+* Show the render driver in the custom title bar ("Average Synth Software | opengl") [0.5.0]
+* Loop mark button: press it while playing (or stopped) to mark the loop start at the
+  nearest beat of the playhead (4.1.400 becomes 4.1), press again to mark the end and
+  start looping, a third press clears it                                         [0.5.0]
 * Remember window size + UI scale option (HiDPI / small screens)                [0.5.0]
 * Master strip visually separated from the channel strip (top area)             [0.5.0]
 * Velocity lane under the piano roll: one draggable bar per note                [0.5.0]
@@ -22,12 +27,13 @@
     - candidates: default octave, autosave interval, knob size, metronome sound
 
 // Features
-* Loop region (ruler range, loop on/off, record while looping, saved in project) [0.4.0]
 * Proper MIDI channel / drum allocation on import (export already does it)      [0.5.0]
 * Performance pads: Numpad 1-9 play drum notes, default GM template,
   user-programmable, Numpad 0 = pad bank switch, saved in settings              [0.5.0]
 
 // Done in 0.4.0 so far
+* Loop region (right-drag ruler, Loop checkbox, record across the jump, saved)    [done]
+* Render driver choice in Settings > Graphics (Auto = GPU first)                [done]
 * Repeat selection x N (Piano Roll > Repeat...) + follow pauses when you scroll   [done]
 * Playhead follow modes Page / Smooth / Off + position % (Settings, Follow button) [done]
 * Settings tab in headed sections (Recording, Metronome, Output, Performance)   [done]

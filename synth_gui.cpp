@@ -223,6 +223,7 @@ int main(int argc, char* argv[]) {
     splash(splash_last);
     if (!audio_open())
         return fail("Failed to initialize audio output device.");
+    synth.install_audio_hooks();              // before the audio runs: the loop jump asks the synth for controller states
     prefs_apply(synth);                       // saved volume, metronome, latency, keyboard toggle
     synth.apply_volume();
     audio_start();

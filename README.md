@@ -18,6 +18,13 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 - **SoundFont playback** with a soundfont dropdown and a searchable instrument list.
 - **Keyboard and mouse playing**: computer keys with press and release, plus a scrollable full-range on-screen piano. With "By height" on, striking lower on a key plays harder.
 - **Recording and playback** per channel, with a metronome, a tempo setting and tempo changes inside the song (Tempo tab).
+- **Time signature** (the button next to Metronome): 2/4 to 12/8 presets or any 1-16 beats over a 2, 4, 8 or 16 note. The metronome accents the first beat, and bar lines, bar numbers and the MIDI file follow it.
+- **Loop region**: right-drag on the ruler to mark it, right-click to clear it, or use the Loop checkbox and the Loop it button. Playback and recording jump back from the end to the start with no gap; notes held across the end are split.
+- **Repeat...** copies the selected notes N times, one after another, as real notes (one undo step).
+- **Playhead follow** while playing: Page, Smooth or Off, with an adjustable playhead position, and it pauses when you scroll by hand.
+- **Master section**: the master volume is in dB, with a Mute and a safety limiter that keeps the output under full scale. Settings has a voice limit per channel with a live voice count.
+- **Mouse help**: the F1 window lists the mouse gestures, and a hint line at the bottom of the window explains whatever the pointer is over.
+- **Render driver** choice in Settings (Auto uses a GPU driver first; software drawing is available as a fallback).
 - **Piano roll** with snap (1/4, 1/8, 1/16, 1/32 or off), select, copy, cut, paste, delete, undo/redo, quantize and ghost notes from other channels. Note names are drawn inside the notes, with a thin line showing each note's velocity, and the keys on the left light up while the channel sounds a note.
 - **Drum grid** for percussion channels. Rows show the instrument's real sounds, named by sample name, then GM drum name, then "Note x".
 - **Projects** (`.asproj`) that store the notes, controller data, tempo, soundfont and every channel's settings. Open, Save, Save As and New are available.
@@ -27,14 +34,14 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 - **MIDI export** (`.mid`) with pitch bend, mod, sustain, volume and pan (and the bend range), optionally copying the soundfont next to it.
 - **Latency compensation** setting for recording.
 - **Single instance**: a second copy shows a message instead of starting.
-- **Low CPU use**: the window only redraws on input or ten times a second for the readouts, and not at all while minimized. SDL receives keys through window focus, so no `input`/`evdev` group is needed.
+- **Low CPU use**: the window only redraws on input or ten times a second for the readouts, and not at all while minimised. SDL receives keys through window focus, so no `input`/`evdev` group is needed.
 
 ## Project Structure
 
 | File | Purpose |
 | :--- | :--- |
 | `synth_gui.cpp` | Start-up, window, main loop, quit handling |
-| `synth.h` / `synth.cpp` | Channels, notes, instruments, volume, recording and playback state |
+| `synth.h` / `synth.cpp` | Channels, notes, instruments, volume, recording and playback state, loop region |
 | `audio.h` / `audio.cpp` | TinySoundFont instances, miniaudio device, audio callback, soundfont key and sample names |
 | `soundfonts.h` / `soundfonts.cpp` | Finding and loading `.sf2` files |
 | `input.h` / `input.cpp` | Computer keyboard to notes and shortcuts |
@@ -42,7 +49,8 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 | `ctl_edit.h` | Editing a controller lane: erase, put, replace, on/off bars and the shape generators |
 | `export_audio.h` / `export_audio.cpp` | Export .wav: offline renderer on a background thread, WAV writer |
 | `limiter.h` | The master safety limiter (look-ahead, header-only) |
-| `help.h` / `help.cpp` | The keyboard help window |
+| `help.h` / `help.cpp` | The keyboard and mouse help window |
+| `hint.h` | The one-line hint for whatever the pointer is over (shown in the footer) |
 | `piano.h` / `piano.cpp` | On-screen piano |
 | `project.h` / `project.cpp` | `.asproj` save/load (named, versioned format), MIDI export, dirty tracking, autosave |
 | `prefs.h` / `prefs.cpp` | Saved settings (`~/.config/average-synth-software/settings.conf`) |

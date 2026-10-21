@@ -31,6 +31,7 @@ fs::path project_dir() {
 struct ProjectData {
     std::vector<TempoPoint> tempo;
     int ts_num = 4, ts_den = 4;                        // time signature
+    int64_t loop_start = 0, loop_end = 0;  bool loop_on = false;     // loop region (loop_end <= loop_start: none)
     std::string font;                                  // file name of the soundfont, "-" = none
     struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; int bend_range; float mod; int sustain; } ch[Synth::NUM_CHANNELS];
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS]; // only notes that are long enough to be saved
@@ -42,6 +43,7 @@ static ProjectData take_snapshot(const Synth& s) {
     ProjectData d;
     d.tempo = g_tempo;
     d.ts_num = g_ts_num.load();  d.ts_den = g_ts_den.load();
+    d.loop_start = s.loop_start;  d.loop_end = s.loop_end;  d.loop_on = s.loop_on;
     d.font  = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("-");
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0, s.ch[c].transpose, s.ch[c].tune, s.ch[c].muted ? 1 : 0, s.ch[c].bend_range, s.ch[c].mod, s.ch[c].sustain ? 1 : 0 };
@@ -95,6 +97,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
     for (size_t i = 1; i < d.tempo.size(); ++i)                    // tempo changes inside the song
         f << "tempo " << d.tempo[i].tick << ' ' << d.tempo[i].bpm << "\n";
     f << "timesig " << d.ts_num << ' ' << d.ts_den << "\n";       // older versions skip this line; older files have none (4/4)
+    if (d.loop_end > d.loop_start) f << "loop " << (d.loop_on ? 1 : 0) << ' ' << d.loop_start << ' ' << d.loop_end << "\n";   // older versions skip it
     f << "font " << d.font << "\n";
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
         f << "ch " << c << " preset=" << d.ch[c].preset << " volume=" << d.ch[c].volume << " pan=" << d.ch[c].pan
@@ -124,6 +127,7 @@ uint64_t project_fingerprint(const Synth& s) {
     auto bitsd = [](double v) { uint64_t u;  std::memcpy(&u, &v, 8);  return u; };
     for (const TempoPoint& tp : g_tempo) { mix((uint64_t)tp.tick);  mix(bitsd(tp.bpm)); }
     mix(0x300000000ull + ((uint64_t)g_ts_num.load() << 8) + (uint64_t)g_ts_den.load());
+    mix(0x400000000ull + (s.loop_on ? 1 : 0));  mix((uint64_t)s.loop_start);  mix((uint64_t)s.loop_end);
     if (s.font_index >= 0) for (char ch : s.fonts[s.font_index].filename().string()) mix((unsigned char)ch);
     else mix(0xFFFF);
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
@@ -191,6 +195,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 int bend_range = Synth::ChannelCfg{}.bend_range; float mod = Synth::ChannelCfg{}.mod; bool sustain = false; };
     double bpm = 120.0;
     int ts_num = 4, ts_den = 4;
+    int64_t loop_start = 0, loop_end = 0;  bool loop_on = false;
     std::vector<TempoPoint> changes;                                 // "tempo <tick> <bpm>" lines (older files have none)
     std::string font;
     Cfg cfg[Synth::NUM_CHANNELS];
@@ -205,6 +210,9 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         in >> key;
         if (key == "bpm") {
             in >> bpm;
+        } else if (key == "loop") {
+            int on = 0;  int64_t a = 0, b = 0;
+            if (in >> on >> a >> b && a >= 0 && b > a && b <= MAX_TICK) { loop_on = on != 0;  loop_start = a;  loop_end = b; }
         } else if (key == "timesig") {
             int n = 4, d = 4;
             if (in >> n >> d) { ts_num = std::clamp(n, 1, 16);  ts_den = d; }
@@ -307,6 +315,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         for (const TempoPoint& tp : changes) tempo_set(tp.tick, tp.bpm);
         audio_set_time_sig(ts_num, ts_den);
     }
+    s.loop_start = loop_start;  s.loop_end = loop_end;  s.loop_on = loop_on;  s.sync_loop();
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         s.ch[c].preset   = std::clamp(cfg[c].preset, 0, std::max(0, s.preset_count - 1));
         s.ch[c].volume   = std::clamp(cfg[c].volume, 0.0f, 1.0f);
@@ -476,6 +485,7 @@ bool new_project(Synth& s, std::string& msg) {
         tempo_reset(120.0);
         audio_set_time_sig(4, 4);
     }
+    s.loop_start = s.loop_end = 0;  s.loop_on = false;  s.sync_loop();
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         s.ch[c] = Synth::ChannelCfg{};
         s.ch[c].preset = def;

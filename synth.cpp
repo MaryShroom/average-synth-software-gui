@@ -302,7 +302,16 @@ void Synth::select_soundfont(int next) {
 // Caller holds g_mutex. Where a key press belongs on the timeline: the clock now, minus the output latency.
 // What you hear (and so what you play along to) is that much later than the clock.
 static int64_t record_pos_frames() {
-    return std::max<int64_t>(0, song_pos_now_locked() - (int64_t)g_latency_ms.load() * SAMPLE_RATE / 1000);
+    int64_t now = song_pos_now_locked();
+    const int64_t lat = (int64_t)g_latency_ms.load() * SAMPLE_RATE / 1000;
+    if (g_loop_on.load() && g_transport_running.load()) {              // inside a loop the clock wraps: keep the position inside it
+        const int64_t S = g_loop_start_f.load(), E = g_loop_end_f.load();
+        if (E > S) {
+            if (now >= E && g_song_pos.load() < E) now = E - 1;       // the audio thread has not jumped yet
+            if (now >= S && now < E && now - lat < S) return std::max<int64_t>(0, now - lat + (E - S));   // just after a jump: it belongs to the end of the loop
+        }
+    }
+    return std::max<int64_t>(0, now - lat);
 }
 
 // Start MIDI note `note` (0-127), remembered under `id` so the matching release stops the same note
@@ -424,7 +433,10 @@ void Synth::toggle_mute() {
 void Synth::close_note(const Held& h) {
     if (h.rec_index < 0) return;
     NoteEvent& n = tracks[h.channel].notes[h.rec_index];
-    n.length = std::max<int64_t>(1, frames_to_ticks(record_pos_frames()) - n.start);
+    int64_t end_tick = frames_to_ticks(record_pos_frames());
+    if (end_tick < n.start && g_loop_on.load() && g_loop_end_f.load() > g_loop_start_f.load())
+        end_tick = loop_end;                                           // released after a loop jump: the note ends at the loop end
+    n.length = std::max<int64_t>(1, end_tick - n.start);
     if (is_drum_preset(ch[h.channel].preset)) n.length = std::min<int64_t>(n.length, PPQ / 4);   // a drum hit is one short step, however long the key was held
 }
 
@@ -441,6 +453,7 @@ void Synth::start_recording() {
             rec_ctl_last[c][t] = -1;
         }
     }
+    sync_loop();
     const int64_t start_frame = ticks_to_frames(play_from);
     std::lock_guard<std::mutex> lock(g_mutex);
     g_late_blocks = 0;
@@ -526,6 +539,7 @@ void Synth::start_playback() {
     if (g_transport_running.load()) return;
     std::vector<PlayEvent> ev = build_events();            // before the lock; declared first so the old list is freed after it
     if (ev.empty()) { status = "Nothing recorded yet"; return; }
+    sync_loop();                                           // the tempo map may have changed since the loop was marked
     const int64_t start_frame = ticks_to_frames(play_from);
     const size_t first = std::lower_bound(ev.begin(), ev.end(), start_frame,
                                           [](const PlayEvent& e, int64_t f) { return e.frame < f; }) - ev.begin();
@@ -546,6 +560,66 @@ void Synth::poll_transport() {
     if (g_transport_running.load() && !recording && g_playback_finished.load()) {
         stop_transport();
         status = "Finished playing";
+        return;
+    }
+    if (g_loop_wraps.load() != loop_wraps_seen) {
+        loop_wraps_seen = g_loop_wraps.load();
+        if (recording) handle_loop_wrap();
+    }
+}
+
+// ---------------------------------------------------------------- loop region
+void Synth::sync_loop() {
+    const bool on = loop_on && has_loop();
+    const int64_t s = ticks_to_frames(loop_start);
+    g_loop_start_f = s;
+    g_loop_end_f   = std::max<int64_t>(ticks_to_frames(loop_end), s + LOOP_MIN_FRAMES);
+    g_loop_on      = on;
+}
+
+void Synth::set_loop(int64_t start, int64_t end, bool on) {
+    start = std::max<int64_t>(0, start);
+    if (end - start < ts_beat_ticks()) end = start + ts_beat_ticks();               // at least one beat
+    loop_start = start;  loop_end = end;  loop_on = on;
+    sync_loop();
+    status = std::string("Loop ") + (on ? "on" : "off") + ": " + std::to_string(start / ts_bar_ticks() + 1) + "." + std::to_string(start % ts_bar_ticks() / ts_beat_ticks() + 1)
+           + " to " + std::to_string(end / ts_bar_ticks() + 1) + "." + std::to_string(end % ts_bar_ticks() / ts_beat_ticks() + 1);
+}
+
+void Synth::set_loop_on(bool on) {
+    if (on && !has_loop()) {                                                         // nothing marked yet: 4 bars from the start position
+        const int64_t bar = ts_bar_ticks();
+        const int64_t s = play_from / bar * bar;
+        set_loop(s, s + 4 * bar, true);
+        return;
+    }
+    loop_on = on;
+    sync_loop();
+    status = on ? "Loop on" : "Loop off";
+}
+
+static Synth* g_loop_synth = nullptr;
+static void loop_chase_cb(size_t upto) { if (g_loop_synth) g_loop_synth->chase_locked(g_events, upto); }
+void Synth::install_audio_hooks() { g_loop_synth = this;  g_loop_chase_hook = loop_chase_cb; }
+
+// Recording across a loop jump (GUI thread). Notes still held end at the loop end and go on from the loop start; the pad, pedal and
+// knob changes of the pass are folded into the lanes (a later pass replaces what an earlier one wrote in the same stretch).
+void Synth::handle_loop_wrap() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!recording) return;
+    for (auto& kv : held) {
+        Held& h = kv.second;
+        if (h.rec_index < 0) continue;
+        NoteEvent& n = tracks[h.channel].notes[h.rec_index];
+        n.length = std::max<int64_t>(1, loop_end - n.start);
+        if (is_drum_preset(ch[h.channel].preset)) n.length = std::min<int64_t>(n.length, PPQ / 4);
+        tracks[h.channel].notes.push_back(NoteEvent{ loop_start, -1, n.note, n.velocity });
+        h.rec_index = (int)tracks[h.channel].notes.size() - 1;
+    }
+    merge_ctl_recording(loop_end, false);
+    for (int c = 0; c < NUM_CHANNELS; ++c) {
+        for (int t = 0; t < CTL_COUNT; ++t) rec_ctl_last[c][t] = -1;
+        if (sustain_active(c)) record_ctl_locked(c, CTL_SUSTAIN, 127);               // a pedal still down starts the next pass down
     }
 }
 
@@ -607,7 +681,7 @@ void Synth::clear_history() {
 // ---- controller data: recording, playback state, undo ----
 // Called when recording ends. The new data replaces the old only where it was played: from the first change to the
 // last one (plus the closing event). Everything outside that range stays as it was.
-void Synth::merge_ctl_recording(int64_t stop_tick) {
+void Synth::merge_ctl_recording(int64_t stop_tick, bool final) {
     for (int c = 0; c < NUM_CHANNELS; ++c) {
         bool changed = false;
         for (int t = 0; t < CTL_COUNT; ++t) {
@@ -629,12 +703,16 @@ void Synth::merge_ctl_recording(int64_t stop_tick) {
             rec.clear();
             changed = true;
         }
-        if (changed) {                                     // one undo step per channel that got new controller data
+        if (changed && !rec_ctl_pushed[c]) {               // one undo step per channel that got new controller data (also across loop passes)
             ctl_undo_stack.push_back(std::move(rec_ctl_before[c]));
             ctl_undo_stack.back().channel = c;
             ctl_redo_stack.clear();
+            rec_ctl_pushed[c] = true;
         }
-        for (auto& l : rec_ctl_before[c].lane) { l.clear(); l.shrink_to_fit(); }
+        if (final) {
+            for (auto& l : rec_ctl_before[c].lane) { l.clear(); l.shrink_to_fit(); }
+            rec_ctl_pushed[c] = false;
+        }
     }
     while (ctl_undo_stack.size() > MAX_UNDO_STEPS) ctl_undo_stack.pop_front();
 }

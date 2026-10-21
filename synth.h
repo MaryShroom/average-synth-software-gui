@@ -88,6 +88,16 @@ struct Synth {
     std::vector<NoteEvent> clipboard;          // copied notes; start times are relative to the earliest one
     int64_t clip_origin = 0, clip_span = 0;    // where the copied notes were (earliest start) and how long they stretch
     int     clip_lo = 0, clip_hi = 0;          // lowest and highest copied pitch
+    // Loop region: the transport jumps from loop_end back to loop_start while loop_on (saved in the project). Ticks.
+    bool    loop_on = false;
+    int64_t loop_start = 0, loop_end = 0;      // loop_end <= loop_start: no region marked
+    bool    has_loop() const { return loop_end > loop_start; }
+    void    set_loop(int64_t start, int64_t end, bool on);   // marks a region (at least one beat long), and turns the loop on or off
+    void    set_loop_on(bool on);              // turning it on without a region marks 4 bars at the start position
+    void    sync_loop();                       // ticks -> frames for the audio thread (tempo changes move them; Play / Rec call it)
+    void    install_audio_hooks();             // once, before the audio starts: lets the audio thread ask for controller states after a loop jump
+    uint32_t loop_wraps_seen = 0;
+    void    handle_loop_wrap();                // GUI thread, while recording: notes still held are closed at the loop end and reopened at its start
     int64_t play_from = 0;                     // ticks: where Play / Rec start (set by clicking the piano roll ruler)
     std::vector<NoteEvent> rec_before[16];     // each channel's notes when recording began, for one undo step per channel
     int aud_note = -1, aud_ch = 0;             // the note being auditioned from the piano roll (-1 = none)
@@ -100,7 +110,8 @@ struct Synth {
     std::vector<CtlEvent> rec_ctl[16][CTL_COUNT];   // what was played on the pad / pedal during this recording
     int  rec_ctl_last[16][CTL_COUNT];          // the last value recorded per lane (-1 = none yet), so repeats are not stored
     void record_ctl_locked(int c, int type, int value);   // caller holds g_mutex: store a change while recording
-    void merge_ctl_recording(int64_t stop_tick);          // caller holds g_mutex: recording ended, fold the new data into the tracks
+    bool rec_ctl_pushed[16] = {};              // this channel's controller undo step was already stored (a loop merges once per pass)
+    void merge_ctl_recording(int64_t stop_tick, bool final = true);          // caller holds g_mutex: recording ended, fold the new data into the tracks
     void restore_controllers_locked();         // caller holds g_mutex: bend centred, modulation and sustain back to the channel's own
     void chase_locked(const std::vector<PlayEvent>& ev, size_t upto);   // caller holds g_mutex: states at a position in the song
     void push_ctl_undo(int c);                 // call BEFORE changing channel c's controller data

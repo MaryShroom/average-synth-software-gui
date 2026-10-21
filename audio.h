@@ -75,6 +75,15 @@ extern std::vector<PlayEvent> g_events;           // sorted by frame; guarded by
 extern size_t g_next_event;                       // next event to fire; guarded by g_mutex
 extern std::atomic<bool> g_playback_finished;     // the audio thread fired the last event
 
+// ---- loop region ----
+// While g_loop_on, the audio thread jumps from g_loop_end_f back to g_loop_start_f (sample exact) whenever the clock reaches
+// the end from before it. A playhead that starts beyond the end plays on. Set with Synth::set_loop() (it converts ticks to frames).
+constexpr int64_t LOOP_MIN_FRAMES = 8192;          // shortest loop: the clock wraps at most once per audio buffer
+extern std::atomic<bool>     g_loop_on;
+extern std::atomic<int64_t>  g_loop_start_f, g_loop_end_f;
+extern std::atomic<uint32_t> g_loop_wraps;         // counts jumps, so the GUI thread can close and reopen the notes it is recording
+extern void (*g_loop_chase_hook)(size_t next_event);   // called by the audio thread (g_mutex held) after a jump: controllers as at the loop start
+
 extern std::atomic<float> g_dsp_load;        // 0..1, fraction of the buffer time spent rendering
 extern std::atomic<float> g_dsp_peak;        // same, but the worst recent block (falls slowly)
 extern std::atomic<int>   g_late_blocks;     // blocks that took longer than the audio they made (reset by Play / Rec)

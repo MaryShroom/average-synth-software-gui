@@ -521,6 +521,11 @@ static void draw_loop_band(ImDrawList* dl, const Synth& s, bool ruler, float x_t
     if (xb >= x_l && xb <= x_r) dl->AddLine(ImVec2(xb, y0), ImVec2(xb, y1), edge, 1.0f);
 }
 
+// Dialogs sit in the middle of the window, and stay there when the window is resized or the UI scale changes.
+static void center_next_window() {
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+}
+
 // ---------------------------------------------------------------- velocity lane (under the piano roll)
 
 constexpr float VEL_LANE_H = 78.0f;        // height of the lane, border included
@@ -642,8 +647,8 @@ static void draw_velocity_lane(Synth& s, Track& t, bool can_edit, float key_w, f
             ImU32 col = ImColor::HSV(hue, 0.80f, 0.55f + 0.45f * n.velocity / 127.0f);
             if (n.selected) col = n.pasted ? ImColor::HSV(0.38f, 0.55f, 1.0f) : ImColor::HSV(hue, 0.4f, 1.0f);
             if (active) col = IM_COL32(255, 255, 255, 255);
-            dl->AddRectFilled(ImVec2(x - 1.0f, y), ImVec2(x + 2.0f, yb), col & 0xDDFFFFFF);                 // stem
-            dl->AddRectFilled(ImVec2(x - 3.0f, y - 1.0f), ImVec2(x + 4.0f, y + 3.0f), col);                   // head
+            dl->AddRectFilled(ImVec2(x - 1.0f, y), ImVec2(x + 2.0f, yb), col & 0xDDFFFFFF);                  // stem
+            dl->AddRectFilled(ImVec2(x - 3.0f, y - 1.0f), ImVec2(x + 4.0f, y + 3.0f), col);              // head
         }
 
     dl->PopClipRect();
@@ -1969,6 +1974,7 @@ static void draw_export_modal(Synth& s) {
     if (audio_export_poll(msg, ok)) { s.status = msg; ui_toast(msg, !ok); }
     static bool shown = false;
     if (audio_export_running() && !shown) { ImGui::OpenPopup("Exporting audio"); shown = true; }
+    center_next_window();
     if (ImGui::BeginPopupModal("Exporting audio", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
         if (!audio_export_running()) {
             ImGui::CloseCurrentPopup();
@@ -2007,6 +2013,7 @@ static void draw_file_dialogs(Synth& s) {
         if (!s.lost_font.empty()) ImGui::OpenPopup("Replace soundfont?");   // the file names a soundfont this computer lacks
         else save_current(s);
     }
+    center_next_window();
     if (ImGui::BeginPopupModal("Replace soundfont?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         const std::string now = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("the current soundfont");
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28.0f);
@@ -2053,6 +2060,7 @@ static void draw_file_dialogs(Synth& s) {
     // a project asked for a soundfont that is not installed: it was opened with the current one instead
     static std::string font_notice;
     if (!s.missing_font.empty()) { font_notice = s.missing_font;  s.missing_font.clear();  ImGui::OpenPopup("Soundfont missing"); }
+    center_next_window();
     if (ImGui::BeginPopupModal("Soundfont missing", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         const std::string now = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("the current soundfont");
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28.0f);
@@ -2069,6 +2077,7 @@ static void draw_file_dialogs(Synth& s) {
 
     // window closed (or Esc) with unsaved changes
     if (s.ask_quit) { s.ask_quit = false;  ImGui::OpenPopup("Unsaved changes"); }
+    center_next_window();
     if (ImGui::BeginPopupModal("Unsaved changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         const bool running = g_transport_running.load();
         ImGui::Text("%s has changes that are not saved.", s.project_path.empty() ? "This project" : s.project_path.filename().string().c_str());
@@ -2093,6 +2102,7 @@ static void draw_file_dialogs(Synth& s) {
     }
 
     // Open... while the current project has unsaved changes
+    center_next_window();
     if (ImGui::BeginPopupModal("Discard changes?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::Text("The current project has changes that are not saved.");
         if (pending_new) ImGui::Text("Start a new project anyway?");
@@ -2110,6 +2120,7 @@ static void draw_file_dialogs(Synth& s) {
 
     // an autosave was left behind by a run that did not end normally
     if (!s.recover_file.empty() && !recover_shown) { recover_shown = true;  ImGui::OpenPopup("Recover work?"); }
+    center_next_window();
     if (ImGui::BeginPopupModal("Recover work?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::Text("The last session did not close normally.");
         ImGui::Text("Recover the unsaved work from %s ?", s.recover_file.filename().string().c_str());
@@ -2131,6 +2142,7 @@ static void draw_file_dialogs(Synth& s) {
         ImGui::EndPopup();
     }
 
+    center_next_window();
     if (ImGui::BeginPopupModal("Replace file?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::Text("%s already exists.", pending_path.filename().string().c_str());
         ImGui::Text("Replace it?");

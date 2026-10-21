@@ -521,6 +521,142 @@ static void draw_loop_band(ImDrawList* dl, const Synth& s, bool ruler, float x_t
     if (xb >= x_l && xb <= x_r) dl->AddLine(ImVec2(xb, y0), ImVec2(xb, y1), edge, 1.0f);
 }
 
+// ---------------------------------------------------------------- velocity lane (under the piano roll)
+
+constexpr float VEL_LANE_H = 78.0f;        // height of the lane, border included
+
+// One bar per note of the channel at the note's start, as high as its velocity. It scrolls and zooms with the roll above it.
+// Drag a bar to set that note's velocity (when it is selected, all selected notes move by the same amount). Drag over empty space
+// to draw one velocity across the notes you pass. canvas_w is the roll's canvas width, vbar the width of the roll's vertical scrollbar
+// (the lane gets the same room, so both scroll to exactly the same place).
+static void draw_velocity_lane(Synth& s, Track& t, bool can_edit, float key_w, float tick_px, float canvas_w, float vbar, float hue) {
+    static int              grab = -1;            // the note whose bar the mouse went down on
+    static bool             painting = false;     // the mouse went down on empty space
+    static bool             pushed = false;       // this drag has saved its undo step
+    static std::vector<int> g_idx, g_orig;        // the notes a bar drag changes and their velocities when the mouse went down
+    static int              grab_v0 = 0;
+    static float            last_mx = 0.0f;
+    ImGuiIO& io = ImGui::GetIO();
+    if (!can_edit || !ImGui::IsMouseDown(ImGuiMouseButton_Left)) { grab = -1;  painting = false; }
+    if (grab >= (int)t.notes.size()) grab = -1;
+
+    ImGui::SetNextWindowScroll(ImVec2(g_roll_scroll_x, -1.0f));            // the same scroll as the roll, this very frame
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    const bool ok = ImGui::BeginChild("##vel", ImVec2(0, VEL_LANE_H), ImGuiChildFlags_Borders,
+                                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_HorizontalScrollbar);
+    ImGui::PopStyleVar();
+    if (!ok) { ImGui::EndChild(); return; }
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 origin = ImGui::GetCursorScreenPos();                     // canvas top-left (scroll applied)
+    const float  lane_h = ImGui::GetContentRegionAvail().y;
+    ImGui::InvisibleButton("##velcanvas", ImVec2(canvas_w + vbar, lane_h));
+    const bool hovered = ImGui::IsItemHovered();
+
+    const ImVec2 view_min(origin.x + ImGui::GetScrollX(), origin.y);
+    const ImVec2 view_max(view_min.x + ImGui::GetWindowWidth(), view_min.y + lane_h);
+    const float x_tick0 = origin.x + key_w;
+    const float x_l = view_min.x + key_w;
+    const float yt = view_min.y + 6.0f, yb = view_max.y - 5.0f;           // value 127 .. 0
+    auto val_y = [&](int v) { return yb - (yb - yt) * (float)v / 127.0f; };
+    auto y_val = [&](float y) { return std::clamp((int)std::lround((yb - y) / (yb - yt) * 127.0f), 1, 127); };
+
+    const ImVec2 mp = ImGui::GetMousePos();
+    const bool in_plot = hovered && mp.x > x_l;
+
+    // The bar under the mouse: the nearest start within a few pixels (ties: the bar whose top is closest to the mouse)
+    int hit = -1;
+    if (can_edit && in_plot && grab < 0 && !painting) {
+        float best = 1.0e9f;
+        for (int i = 0; i < (int)t.notes.size(); ++i) {
+            const NoteEvent& n = t.notes[i];
+            const float dx = std::fabs(std::floor(x_tick0 + n.start * tick_px) + 0.5f - mp.x);
+            if (dx > 4.5f) continue;
+            const float score = dx * 100.0f + std::fabs(val_y(n.velocity) - mp.y) * 0.1f;
+            if (score <= best) { best = score;  hit = i; }
+        }
+    }
+    if (in_plot) {
+        ui_hint("Velocity lane: drag a bar to set a note's velocity (selected notes move together) | drag over empty space to draw velocities across the notes");
+        ImGui::SetMouseCursor(hit >= 0 || grab >= 0 ? ImGuiMouseCursor_ResizeNS : ImGuiMouseCursor_Arrow);
+    }
+
+    if (can_edit && in_plot && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        pushed = false;
+        if (hit >= 0) {
+            grab = hit;  grab_v0 = t.notes[hit].velocity;
+            g_idx.clear();  g_orig.clear();
+            if (t.notes[hit].selected) {
+                for (int i = 0; i < (int)t.notes.size(); ++i) if (t.notes[i].selected) { g_idx.push_back(i);  g_orig.push_back(t.notes[i].velocity); }
+            } else { g_idx.push_back(hit);  g_orig.push_back(t.notes[hit].velocity); }
+        } else { painting = true;  last_mx = mp.x; }
+    }
+    if (grab >= 0 && can_edit) {
+        const int v = y_val(mp.y), delta = v - grab_v0;
+        bool changed = false;
+        for (size_t k = 0; k < g_idx.size(); ++k)
+            if (std::clamp(g_orig[k] + delta, 1, 127) != t.notes[g_idx[k]].velocity) { changed = true;  break; }
+        if (changed) {
+            if (!pushed) { s.push_undo(s.channel);  pushed = true; }
+            for (size_t k = 0; k < g_idx.size(); ++k) t.notes[g_idx[k]].velocity = std::clamp(g_orig[k] + delta, 1, 127);
+        }
+        ImGui::SetTooltip("%d", t.notes[grab].velocity);
+    }
+    if (painting && can_edit) {
+        const int v = y_val(mp.y);
+        const float a = std::min(last_mx, mp.x) - 2.0f, b = std::max(last_mx, mp.x) + 2.0f;
+        for (NoteEvent& n : t.notes) {
+            const float x = std::floor(x_tick0 + n.start * tick_px) + 0.5f;
+            if (x < a || x > b || n.velocity == v) continue;
+            if (!pushed) { s.push_undo(s.channel);  pushed = true; }
+            n.velocity = v;
+        }
+        last_mx = mp.x;
+        ImGui::SetTooltip("%d", v);
+    }
+
+    // ---- draw ----
+    dl->PushClipRect(view_min, view_max, true);
+    dl->AddRectFilled(view_min, view_max, IM_COL32(24, 24, 28, 255));
+    const int beat_ticks = ts_beat_ticks(), bar_ticks = ts_bar_ticks();
+    const int64_t t_first = std::max<int64_t>(0, (int64_t)std::floor((x_l - x_tick0) / tick_px));
+    const int64_t t_last  = (int64_t)std::ceil((view_max.x - x_tick0) / tick_px);
+    const bool show_beats = beat_ticks * tick_px >= 14.0f;
+    for (int64_t k = t_first / beat_ticks * beat_ticks; k <= t_last; k += beat_ticks) {
+        const bool bar = k % bar_ticks == 0;
+        if (!bar && !show_beats) continue;
+        const float x = std::floor(x_tick0 + k * tick_px);
+        dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_max.y), bar ? IM_COL32(90, 90, 105, 255) : IM_COL32(48, 48, 56, 255));
+    }
+    for (int v : { 32, 64, 96, 127 })
+        dl->AddLine(ImVec2(x_l, std::floor(val_y(v))), ImVec2(view_max.x, std::floor(val_y(v))), IM_COL32(255, 255, 255, v == 127 ? 34 : 18));
+
+    for (int pass = 0; pass < 2; ++pass)                                  // selected bars on top
+        for (int i = 0; i < (int)t.notes.size(); ++i) {
+            const NoteEvent& n = t.notes[i];
+            if (n.selected != (pass == 1)) continue;
+            const float x = std::floor(x_tick0 + n.start * tick_px);
+            if (x < x_l - 4.0f || x > view_max.x + 4.0f) continue;
+            const float y = std::floor(val_y(n.velocity));
+            const bool active = i == hit || (grab >= 0 && std::find(g_idx.begin(), g_idx.end(), i) != g_idx.end());
+            ImU32 col = ImColor::HSV(hue, 0.80f, 0.55f + 0.45f * n.velocity / 127.0f);
+            if (n.selected) col = n.pasted ? ImColor::HSV(0.38f, 0.55f, 1.0f) : ImColor::HSV(hue, 0.4f, 1.0f);
+            if (active) col = IM_COL32(255, 255, 255, 255);
+            dl->AddRectFilled(ImVec2(x - 1.0f, y), ImVec2(x + 2.0f, yb), col & 0xDDFFFFFF);                 // stem
+            dl->AddRectFilled(ImVec2(x - 3.0f, y - 1.0f), ImVec2(x + 4.0f, y + 3.0f), col);                   // head
+        }
+
+    dl->PopClipRect();
+    dl->PushClipRect(view_min, ImVec2(x_l, view_max.y), true);            // fixed label on the left, like the roll's keyboard
+    dl->AddRectFilled(view_min, ImVec2(x_l, view_max.y), IM_COL32(30, 30, 36, 255));
+    dl->AddText(ImVec2(view_min.x + 5.0f, view_min.y + 4.0f), IM_COL32(200, 200, 210, 255), "Velocity");
+    dl->AddText(ImVec2(view_min.x + 5.0f, yt + 14.0f), IM_COL32(130, 130, 145, 255), "127");
+    dl->AddText(ImVec2(view_min.x + 5.0f, yb - ImGui::GetTextLineHeight()), IM_COL32(130, 130, 145, 255), "0");
+    dl->PopClipRect();
+    (void)io;
+    ImGui::EndChild();
+}
+
 static void draw_piano_roll(Synth& s) {
     static const char* SNAP_NAMES[] = { "1/4", "1/8", "1/16", "1/32", "Off" };
     static const int   SNAP_TICKS[] = { PPQ, PPQ / 2, PPQ / 4, PPQ / 8, 1 };
@@ -539,6 +675,7 @@ static void draw_piano_roll(Synth& s) {
     static bool    marq_add    = false;       // Ctrl held: add to the selection instead of replacing it
     static float   marq_t0 = 0, marq_p0 = 0;  // marquee start: ticks, pitch (note n spans n .. n+1)
     static bool    seek_drag   = false;       // the mouse went down on the ruler
+    static bool    vel_lane    = true;        // the velocity lane under the roll
     static bool    drum_grid   = true;        // drum kit selected: show the drum grid (button to turn it off)
     static bool    last_drum   = false;       // was the drum grid showing last frame (to reset the scroll when it changes)
     static bool    paint       = false;       // drum grid: the mouse went down on an empty cell and paints hits along the row
@@ -633,6 +770,9 @@ static void draw_piano_roll(Synth& s) {
     ImGui::Checkbox("Ghost notes", &ghost);
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show the other channels' notes faintly, in their channel colour.\nThey can't be edited from here.");
+    ImGui::SameLine();
+    ImGui::Checkbox("Velocity", &vel_lane);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show the velocity lane under the roll: one bar per note, drag a bar to change its velocity.");
 
     // second row: edit buttons and the mode
     auto tip = [](const char* text) {
@@ -767,8 +907,8 @@ static void draw_piano_roll(Synth& s) {
     const float canvas_h = ROLL_RULER_H + nrows * row_h;
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    const bool child_ok = ImGui::BeginChild("##roll", ImVec2(0, 0), ImGuiChildFlags_Borders,
-                                            ImGuiWindowFlags_HorizontalScrollbar);
+    const bool child_ok = ImGui::BeginChild("##roll", ImVec2(0, vel_lane ? -(VEL_LANE_H + ImGui::GetStyle().ItemSpacing.y) : 0.0f),
+                                            ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
     ImGui::PopStyleVar();
     if (!child_ok) { ImGui::EndChild(); return; }
 
@@ -1153,7 +1293,9 @@ static void draw_piano_roll(Synth& s) {
     dl->AddRectFilled(view_min, ImVec2(x_l, view_min.y + ROLL_RULER_H), IM_COL32(30, 30, 36, 255));   // corner
 
     g_roll_scroll_x = ImGui::GetScrollX();
+    const float roll_vbar = ImGui::GetScrollMaxY() > 0.0f ? ImGui::GetStyle().ScrollbarSize : 0.0f;   // the lane keeps the same room
     ImGui::EndChild();
+    if (vel_lane) draw_velocity_lane(s, t, can_edit, key_w, tick_px, canvas_w, roll_vbar, hue);
 }
 
 // ---------------------------------------------------------------- control tab

@@ -2367,6 +2367,12 @@ void draw_ui(Synth& s, const Stats& st) {
         // SoundFont dropdown
         const std::string current = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : "(custom)";
 
+        // ---- Master area: SoundFont, master volume, mute and meter in their own tinted box, apart from the channel controls ----
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(1.0f, 1.0f, 1.0f, 0.045f));
+        const bool master_ok = ImGui::BeginChild("##master", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY,
+                                                 ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        ImGui::PopStyleColor();
+        if (master_ok) {
         // ---- SoundFonts ----
         ImGui::AlignTextToFramePadding();
         ImGui::Text("SoundFont:");
@@ -2456,8 +2462,10 @@ void draw_ui(Synth& s, const Stats& st) {
 
             ImGui::Dummy(ImVec2(0.0f, bars_h + 1.0f + ImGui::GetTextLineHeight()));
         }
+        }   // master_ok
+        ImGui::EndChild();
 
-        ImGui::Separator();
+        ImGui::Spacing();
 
         // ---- Channel ----
         ImGui::AlignTextToFramePadding();
@@ -2785,13 +2793,13 @@ void draw_ui(Synth& s, const Stats& st) {
         // ---- Tabs ----
         ImGui::Spacing();
         if (ImGui::BeginTabBar("##tabs")) {
-            if (ImGui::BeginTabItem("Channels")) { draw_channel_list(s); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Channels")) { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_channel_list(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Piano Roll")) { draw_piano_roll(s); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Control"))  { draw_control_tab(s); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Notes"))    { draw_notes_tab(s); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Tempo"))    { draw_tempo_tab(s); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Project"))  { draw_project_tab(s); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Settings")) { draw_settings_tab(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Notes"))    { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_notes_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Tempo"))    { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_tempo_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Project"))  { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_project_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Settings")) { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_settings_tab(); } ImGui::EndChild(); ImGui::EndTabItem(); }
             ImGui::EndTabBar();
         }
 

@@ -22,6 +22,8 @@
   start looping, a third press clears it                                         [0.5.0]
 * Master strip visually separated from the channel strip (top area)             [0.5.0]
 * Velocity lane under the piano roll: one draggable bar per note                [0.5.0]
+* All dialog boxes (popups, modals) centered relative to the window, also after the
+  window is resized or the UI scale changes                                      [0.5.0]
 * App preferences: add options together with the feature that needs them        [ongoing]
     - candidates: default octave, autosave interval, knob size, metronome sound
 

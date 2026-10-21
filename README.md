@@ -51,6 +51,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 | `export_audio.h` / `export_audio.cpp` | Export .wav: offline renderer on a background thread, WAV writer |
 | `limiter.h` | The master safety limiter (look-ahead, header-only) |
 | `help.h` / `help.cpp` | The keyboard and mouse help window |
+| `frame.h` | The window frame: globals shared by the window code and the custom title bar (hit test, bar size) |
 | `hint.h` | The one-line hint for whatever the pointer is over (shown in the footer) |
 | `piano.h` / `piano.cpp` | On-screen piano |
 | `project.h` / `project.cpp` | `.asproj` save/load (named, versioned format), MIDI export, dirty tracking, autosave |

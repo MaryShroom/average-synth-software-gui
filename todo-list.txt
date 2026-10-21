@@ -9,21 +9,12 @@
 * Sample / loop pads (needs a sample engine: WAV load, loop, sync to bar)       [0.7.0+]
 
 // Minor
-* Custom title bar: borderless window, our own title "Average Synth Software" and
-  Min / Max / Close buttons after the Help button, drag the bar to move           [0.5.0]
-    - SDL_WINDOW_BORDERLESS + SDL_SetWindowHitTest (drag, resize edges, double-click = maximize)
-    - Settings option "Native window frame" so it can be switched off (default: on until tested)
-    - risks: Wayland and some window managers ignore hit-test dragging, no snap / shadow;
-      closing must go through the same save-prompt path as the normal close
 * Loop: hear the notes recorded in earlier passes while looping (live overdub)   [0.5.0]
-* Show the render driver in the custom title bar ("Average Synth Software | opengl") [0.5.0]
 * Loop mark button: press it while playing (or stopped) to mark the loop start at the
   nearest beat of the playhead (4.1.400 becomes 4.1), press again to mark the end and
   start looping, a third press clears it                                         [0.5.0]
-* Master strip visually separated from the channel strip (top area)             [0.5.0]
-* Velocity lane under the piano roll: one draggable bar per note                [0.5.0]
-* All dialog boxes (popups, modals) centered relative to the window, also after the
-  window is resized or the UI scale changes                                      [0.5.0]
+* Custom title bar follow-ups: make it the default once it is tested on more window managers;
+  double-click on the bar to maximize (the window manager takes the click while dragging)  [later]
 * App preferences: add options together with the feature that needs them        [ongoing]
     - candidates: default octave, autosave interval, knob size, metronome sound
 

@@ -15,6 +15,8 @@
 #include "help.h"
 #include "ctl_edit.h"
 #include "hint.h"
+#include "frame.h"
+#include <SDL.h>
 
 #include <algorithm>
 #include <cfloat>
@@ -2328,6 +2330,17 @@ static void draw_settings_tab() {
             ImGui::TextDisabled("Auto ended up on the software renderer: no GPU driver could start.");
         }
         {
+            bool nat = g_prefs.native_frame;
+            if (ImGui::Checkbox("Native window frame", &nat)) g_prefs.native_frame = nat;
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f), "(own title bar: experimental)");
+            settings_note("Experimental. On: the window manager's own title bar. Off: the program draws its own title bar (with the render driver, FPS, help and the "
+                          "Minimize / Maximize / Close buttons) in a window without a frame. Drag the bar to move the window, the outer edges to resize it. "
+                          "It takes effect at once. Some window managers (and Wayland) don't move or resize a frameless window, and there are no snap or shadow effects: "
+                          "switch back here if that happens (Esc, or the Close button, still close the program). "
+                          "If the window can't be reached at all, set native_frame 1 in settings.conf.");
+        }
+        {
             static const int   SCALES[]      = { 0, 75, 90, 100, 110, 125, 150, 175, 200 };
             static const char* SCALE_NAMES[] = { "Auto (display DPI)", "75%", "90%", "100%", "110%", "125%", "150%", "175%", "200%" };
             int si = 3;
@@ -2461,6 +2474,91 @@ static void draw_loading_box(Synth& s) {
     s.pending_font_shown = true;
 }
 
+// ---------------------------------------------------------------- custom title bar
+
+// Drawn at the top of the window while Settings > "Native window frame" is off (the window has no frame of its own). The bar is
+// dragged by the window manager through the hit test in synth_gui.cpp; this publishes its size for that. Title, FPS, help and the
+// window buttons live here.
+static void draw_title_bar(Synth& s, const Stats& st) {
+    ImGuiIO& io = ImGui::GetIO();
+    const ImGuiStyle& gs = ImGui::GetStyle();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float W = io.DisplaySize.x;
+    const float H = ImGui::GetFrameHeight() + 6.0f;
+    const float T = ImGui::GetTextLineHeight();
+    const float bw = H * 1.4f;                                            // width of a window button
+    const bool  maxed = (SDL_GetWindowFlags(g_window) & SDL_WINDOW_MAXIMIZED) != 0;
+
+    dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), IM_COL32(30, 32, 42, 255));
+    dl->AddLine(ImVec2(0, H), ImVec2(W, H), IM_COL32(70, 72, 90, 255));
+
+    // Flat buttons: kind 0 minimize, 1 maximize / restore, 2 close, 3 help
+    auto button = [&](const char* id, float x, float w, int kind) {
+        ImGui::SetCursorPos(ImVec2(x, 0));
+        const bool clicked = ImGui::InvisibleButton(id, ImVec2(w, H));
+        const bool hov = ImGui::IsItemHovered(), down = ImGui::IsItemActive();
+        const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+        if (hov || down) dl->AddRectFilled(a, b, kind == 2 ? (down ? IM_COL32(190, 55, 55, 255) : IM_COL32(222, 66, 66, 255))
+                                                          : IM_COL32(255, 255, 255, down ? 52 : 28));
+        const ImVec2 c(std::floor((a.x + b.x) * 0.5f), std::floor((a.y + b.y) * 0.5f));
+        const float r = std::floor(H * 0.17f);
+        const ImU32 col = IM_COL32(228, 228, 236, 255);
+        switch (kind) {
+            case 0: dl->AddLine(ImVec2(c.x - r, c.y + r * 0.6f), ImVec2(c.x + r, c.y + r * 0.6f), col, 1.0f); break;
+            case 1:
+                if (!maxed) dl->AddRect(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), col);
+                else {                                                    // restore: two overlapping squares
+                    dl->AddRect(ImVec2(c.x - r, c.y - r + 3.0f), ImVec2(c.x + r - 3.0f, c.y + r), col);
+                    dl->AddLine(ImVec2(c.x - r + 3.0f, c.y - r), ImVec2(c.x + r, c.y - r), col);
+                    dl->AddLine(ImVec2(c.x + r, c.y - r), ImVec2(c.x + r, c.y + r - 3.0f), col);
+                    dl->AddLine(ImVec2(c.x - r + 3.0f, c.y - r), ImVec2(c.x - r + 3.0f, c.y - r + 3.0f), col);
+                    dl->AddLine(ImVec2(c.x + r - 3.0f, c.y + r - 3.0f), ImVec2(c.x + r, c.y + r - 3.0f), col);
+                }
+                break;
+            case 2:
+                dl->AddLine(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r + 1.0f, c.y + r + 1.0f), col, 1.0f);
+                dl->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x + r + 1.0f, c.y - r - 1.0f), col, 1.0f);
+                break;
+            default: dl->AddText(ImVec2(c.x - ImGui::CalcTextSize("?").x * 0.5f, c.y - T * 0.5f), col, "?"); break;
+        }
+        return clicked;
+    };
+
+    const float x_close = W - bw, x_max = x_close - bw, x_min = x_max - bw, x_help = x_min - H;
+    if (button("##tb_close", x_close, bw, 2)) { SDL_Event q{};  q.type = SDL_QUIT;  SDL_PushEvent(&q); }     // the normal close path (asks about unsaved changes)
+    ImGui::SetItemTooltip("Close");
+    if (button("##tb_max", x_max, bw, 1)) { if (maxed) SDL_RestoreWindow(g_window); else SDL_MaximizeWindow(g_window); }
+    ImGui::SetItemTooltip(maxed ? "Restore" : "Maximize");
+    if (button("##tb_min", x_min, bw, 0)) SDL_MinimizeWindow(g_window);
+    ImGui::SetItemTooltip("Minimize");
+    if (button("##tb_help", x_help, H, 3)) s.show_help = !s.show_help;
+    ImGui::SetItemTooltip("Keyboard help: every key and what it does (F1)");
+
+    char fps[16];
+    std::snprintf(fps, sizeof fps, "%.0f FPS", st.fps);
+    const float fps_x = x_help - gs.ItemSpacing.x - ImGui::CalcTextSize(fps).x;
+    dl->AddText(ImVec2(fps_x, (H - T) * 0.5f), IM_COL32(130, 130, 145, 255), fps);
+
+    // Title: "* project - Average Synth Software | render driver" (the * marks unsaved changes)
+    std::string title = std::string(s.dirty ? "* " : "") +
+        (s.project_path.empty() ? std::string("untitled") : s.project_path.filename().string()) + " - Average Synth Software";
+    if (!g_render_active.empty()) title += " | " + g_render_active;
+    dl->PushClipRect(ImVec2(0, 0), ImVec2(std::max(0.0f, fps_x - 8.0f), H), true);
+    dl->AddText(ImVec2(10.0f, (H - T) * 0.5f), IM_COL32(215, 215, 225, 255), title.c_str());
+    dl->PopClipRect();
+
+    // A thin outline, since a borderless window has no edge of its own
+    if (!maxed) ImGui::GetForegroundDrawList()->AddRect(ImVec2(0, 0), io.DisplaySize, IM_COL32(80, 82, 100, 255));
+
+    int ww = 0, wh = 0;
+    SDL_GetWindowSize(g_window, &ww, &wh);
+    const float sc = W > 0.0f ? (float)ww / W : 1.0f;                     // window pixels per UI unit (the UI scale)
+    g_tb_h = (int)std::ceil((H + 1.0f) * sc);
+    g_tb_nodrag_x = (int)std::floor(x_help * sc);
+    g_tb_logical_h = H + 1.0f;
+    ImGui::SetCursorPos(ImVec2(gs.WindowPadding.x, H + gs.ItemSpacing.y + 2.0f));
+}
+
 void draw_ui(Synth& s, const Stats& st) {
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(0, 0));
@@ -2501,8 +2599,11 @@ void draw_ui(Synth& s, const Stats& st) {
     // ---- Main area ----
     const bool show_piano = s.show_piano;
     const float piano_total = show_piano ? piano_h + S : 0.0f;
+    const bool custom_bar = g_custom_frame.load();
+    if (custom_bar) draw_title_bar(s, st);
     if (ImGui::BeginChild("main", ImVec2(0, -(footer_h + piano_total)), ImGuiChildFlags_None)) {
-        // ---- Header/Title ----
+        // ---- Header/Title ---- (with our own title bar these live in the bar)
+        if (!custom_bar) {
         ImGui::Text("Average Synth Software");
 
         char fps[16];
@@ -2517,6 +2618,7 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::SetItemTooltip("Keyboard help: every key and what it does (F1)");
 
         ImGui::Separator();
+        }
 
         // SoundFont dropdown
         const std::string current = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : "(custom)";

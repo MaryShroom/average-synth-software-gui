@@ -58,6 +58,7 @@
 // License: free to use for any purpose, no warranty (see README.md).
 
 #include <cstring>
+#include <functional>
 #include <iostream>
 #include <string>
 
@@ -81,6 +82,50 @@
 #include "export_audio.h"
 #include "instance.h"
 #include "version.h"
+#include "frame.h"
+
+SDL_Window*       g_window = nullptr;
+std::atomic<bool> g_custom_frame{false};
+std::atomic<int>  g_tb_h{0};
+std::atomic<int>  g_tb_nodrag_x{0};
+float             g_tb_logical_h = 0.0f;
+
+// With our own title bar the window has no frame, so the window manager asks us what each spot is: the bar moves the window,
+// the outer few pixels resize it. The bar's size is published by ui.cpp every frame (window pixels).
+static SDL_HitTestResult titlebar_hit_test(SDL_Window* win, const SDL_Point* a, void*) {
+    if (!g_custom_frame.load()) return SDL_HITTEST_NORMAL;
+    int w = 0, h = 0;
+    SDL_GetWindowSize(win, &w, &h);
+    const Uint32 fl = SDL_GetWindowFlags(win);
+    if (!(fl & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP))) {
+        const int e = 5, c = 12;                                          // edge width, corner size
+        const bool l = a->x < e, r = a->x >= w - e, t = a->y < e, b = a->y >= h - e;
+        if ((l && a->y < c) || (t && a->x < c))          return SDL_HITTEST_RESIZE_TOPLEFT;
+        if ((r && a->y < c) || (t && a->x >= w - c))     return SDL_HITTEST_RESIZE_TOPRIGHT;
+        if ((l && a->y >= h - c) || (b && a->x < c))     return SDL_HITTEST_RESIZE_BOTTOMLEFT;
+        if ((r && a->y >= h - c) || (b && a->x >= w - c)) return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
+        if (l) return SDL_HITTEST_RESIZE_LEFT;
+        if (r) return SDL_HITTEST_RESIZE_RIGHT;
+        if (t) return SDL_HITTEST_RESIZE_TOP;
+        if (b) return SDL_HITTEST_RESIZE_BOTTOM;
+    }
+    if (a->y < g_tb_h.load() && a->x < g_tb_nodrag_x.load()) return SDL_HITTEST_DRAGGABLE;
+    return SDL_HITTEST_NORMAL;
+}
+
+// A frameless window gets no resize cursors from the window manager: show them over the edges and corners ourselves.
+static void titlebar_edge_cursor(SDL_Window* win) {
+    if (!g_custom_frame.load() || SDL_GetMouseFocus() != win || ImGui::IsAnyMouseDown()) return;
+    SDL_Point p;
+    SDL_GetMouseState(&p.x, &p.y);
+    switch (titlebar_hit_test(win, &p, nullptr)) {
+        case SDL_HITTEST_RESIZE_TOPLEFT:     case SDL_HITTEST_RESIZE_BOTTOMRIGHT: ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNWSE); break;
+        case SDL_HITTEST_RESIZE_TOPRIGHT:    case SDL_HITTEST_RESIZE_BOTTOMLEFT:  ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNESW); break;
+        case SDL_HITTEST_RESIZE_LEFT:        case SDL_HITTEST_RESIZE_RIGHT:       ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);   break;
+        case SDL_HITTEST_RESIZE_TOP:         case SDL_HITTEST_RESIZE_BOTTOM:      ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);   break;
+        default: break;
+    }
+}
 
 int main(int argc, char* argv[]) {
     // One copy at a time: a second start asks the first to come to the front, tells the user, and ends
@@ -126,7 +171,10 @@ int main(int argc, char* argv[]) {
     SDL_Window* window = SDL_CreateWindow(APP_NAME,
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
         have_saved_size ? g_prefs.win_w : 640, have_saved_size ? g_prefs.win_h : 640,
-        SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
+        SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | (g_prefs.native_frame ? 0 : SDL_WINDOW_BORDERLESS));
+    g_window = window;
+    g_custom_frame = window && !g_prefs.native_frame;
+    if (window) SDL_SetWindowHitTest(window, titlebar_hit_test, nullptr);   // answers "normal" while the window has its own frame
     if (window && g_prefs.win_max) SDL_MaximizeWindow(window);
     // Render driver: the one chosen in Settings (default "auto" = a GPU driver). If that one can't start, fall back to
     // auto, then to the software renderer, so a saved choice can never keep the program from opening.
@@ -332,7 +380,54 @@ int main(int argc, char* argv[]) {
 
     constexpr Uint32 FRAME_MS = 16;           // while busy: draw at most ~60 frames per second
     Uint32 last_draw = 0;
+    Uint32 resize_until = 0;                  // the window size is changing: follow the display's refresh (vsync) instead of the 60 fps cap
+    bool   vsync_on = false, vsync_failed = false;
     Uint32 last_raise_check = 0;
+    // One whole frame: state, UI, draw, present. Also called from the event watch below while the window is being resized.
+    bool in_frame = false;
+    auto draw_frame = [&]() {
+        if (in_frame) return;
+        in_frame = true;
+        stats.update();
+        if (const bool custom = !g_prefs.native_frame; custom != g_custom_frame.load()) {      // Settings > Native window frame
+            g_custom_frame = custom;
+            SDL_SetWindowBordered(window, custom ? SDL_FALSE : SDL_TRUE);
+            if (!custom) { g_tb_h = 0;  g_tb_nodrag_x = 0;  g_tb_logical_h = 0.0f; }
+        }
+        if (const float want = wanted_scale(); std::fabs(want - ui_scale) > 0.001f) apply_scale(want);   // Settings > UI scale (or the DPI changed)
+        {
+            const Uint32 wf = SDL_GetWindowFlags(window);
+            if (!(wf & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)))
+                SDL_GetWindowSize(window, &norm_w, &norm_h);              // remembered for the next start
+        }
+        begin_frame();
+        draw_ui(synth, stats);
+        titlebar_edge_cursor(window);         // resize arrows on the edges of a frameless window
+        ImGui::Render();
+        {   // window title: "* name - Average Synth Software" while there are unsaved changes
+            const std::string title = std::string(synth.dirty ? "* " : "") +
+                (synth.project_path.empty() ? std::string("untitled") : synth.project_path.filename().string()) + " - Average Synth Software";
+            if (title != last_title) { SDL_SetWindowTitle(window, title.c_str());  last_title = title; }
+        }
+
+        SDL_RenderSetScale(renderer, ui_scale, ui_scale);   // some drivers drop the scale when the window is resized: set it every frame
+        SDL_SetRenderDrawColor(renderer, 20, 20, 24, 255);
+        SDL_RenderClear(renderer);
+        ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
+        SDL_RenderPresent(renderer);          // paced by FRAME_MS (while the window is resized: by vsync)
+        stats.frame_drawn();
+        in_frame = false;
+    };
+    std::function<void()> resize_draw = [&]() {   // the window just changed size: paint it at the new size at once, so the new area is never left unpainted
+        if (in_frame || !running || (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED)) return;
+        last_draw = SDL_GetTicks();
+        draw_frame();
+    };
+    SDL_AddEventWatch([](void* ud, SDL_Event* ev) -> int {
+        if (ev->type == SDL_WINDOWEVENT && ev->window.event == SDL_WINDOWEVENT_SIZE_CHANGED) (*static_cast<std::function<void()>*>(ud))();
+        return 0;
+    }, &resize_draw);
+
     while (running) {
         if (SDL_GetTicks() - last_raise_check > 250) {                   // a second copy was started: show this window
             last_raise_check = SDL_GetTicks();
@@ -377,6 +472,7 @@ int main(int argc, char* argv[]) {
                     // Key-up events never arrive after focus is lost: release the notes being played live (and close the
                     // ones being recorded) so nothing sticks. Playback is not touched.
                     if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) synth.release_held_notes();
+                    if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_RESIZED) resize_until = SDL_GetTicks() + 150;
                     break;
                 default:
                     break;
@@ -386,31 +482,17 @@ int main(int argc, char* argv[]) {
         if (synth.quit_now) running = false;  // the UI's "Save" / "Don't save"
         if (!running) break;
         if (minimized) continue;              // nothing to see, just keep waiting for events
-        if (busy && SDL_GetTicks() - last_draw < FRAME_MS) continue;     // between frames: go back to listening for keys
+        {   // While the window is being resized, Present waits for the display's refresh (vsync): a new frame per refresh, no more, no busy loop.
+            const bool resizing = !SDL_TICKS_PASSED(SDL_GetTicks(), resize_until);
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+            if (resizing && !vsync_on && !vsync_failed) { if (SDL_RenderSetVSync(renderer, 1) == 0) vsync_on = true; else vsync_failed = true; }
+            else if (!resizing && vsync_on)             { SDL_RenderSetVSync(renderer, 0);  vsync_on = false; }
+#endif
+            if (busy && SDL_GetTicks() - last_draw < FRAME_MS && !(resizing && vsync_on)) continue;   // the usual cap (also when vsync is not available)
+        }     // between frames: go back to listening for keys
         last_draw = SDL_GetTicks();
 
-        stats.update();
-        if (const float want = wanted_scale(); std::fabs(want - ui_scale) > 0.001f) apply_scale(want);   // Settings > UI scale (or the DPI changed)
-        {
-            const Uint32 wf = SDL_GetWindowFlags(window);
-            if (!(wf & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)))
-                SDL_GetWindowSize(window, &norm_w, &norm_h);              // remembered for the next start
-        }
-        begin_frame();
-        draw_ui(synth, stats);
-        ImGui::Render();
-        {   // window title: "* name - Average Synth Software" while there are unsaved changes
-            const std::string title = std::string(synth.dirty ? "* " : "") +
-                (synth.project_path.empty() ? std::string("untitled") : synth.project_path.filename().string()) + " - Average Synth Software";
-            if (title != last_title) { SDL_SetWindowTitle(window, title.c_str());  last_title = title; }
-        }
-
-        SDL_RenderSetScale(renderer, ui_scale, ui_scale);   // some drivers drop the scale when the window is resized: set it every frame
-        SDL_SetRenderDrawColor(renderer, 20, 20, 24, 255);
-        SDL_RenderClear(renderer);
-        ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
-        SDL_RenderPresent(renderer);          // paced by FRAME_MS, not vsync
-        stats.frame_drawn();
+        draw_frame();
 
         if (synth.pending_font >= 0 && synth.pending_font_shown) {      // the "Loading ..." box is on screen: do the slow load now
             const int next = synth.pending_font;

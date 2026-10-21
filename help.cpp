@@ -1,6 +1,7 @@
 #include "help.h"
 
 #include "input.h"
+#include "frame.h"
 #include "synth.h"
 
 #include <SDL.h>
@@ -162,8 +163,8 @@ void draw_help(Synth& s) {
     if (!s.show_help) { was_open = false; return; }
 
     ImGuiIO& io = ImGui::GetIO();
-    ImGui::SetNextWindowPos(ImVec2(0, 0));
-    ImGui::SetNextWindowSize(io.DisplaySize);
+    ImGui::SetNextWindowPos(ImVec2(0, g_tb_logical_h));                   // below our own title bar, when there is one
+    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x, std::max(1.0f, io.DisplaySize.y - g_tb_logical_h)));
     if (!was_open) ImGui::SetNextWindowFocus();                           // on top of the main window from the first frame
     was_open = true;
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.075f, 0.078f, 0.10f, 1.0f));

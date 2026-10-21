@@ -7,6 +7,17 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 ### Added
 - The window opens at the size it had when the program was closed (and maximised again if it was).
 - UI scale (Settings > Graphics): 75% to 200%, or Auto from the display's DPI. It takes effect at once and the text stays sharp; the smallest window size grows with it.
+- Velocity lane under the Piano Roll (checkbox "Velocity" in the toolbar): one bar per note, as high as its velocity. Drag a bar to change it (selected notes move together), or drag over empty space to draw one velocity across the notes you pass. It scrolls and zooms with the roll; one undo step per drag.
+
+- Custom title bar (experimental; Settings > Graphics > "Native window frame", on by default): switch it off and the window loses its frame; the program draws its own title bar with the project name, the render driver in use (for example "| opengl"), FPS, the help button and Minimize / Maximize / Close. Drag the bar to move the window, the outer edges to resize it. Closing asks about unsaved changes like the normal close. It takes effect at once and can be switched back at any time.
+
+### Changed
+- The master section (SoundFont, master volume, Master Mute and meter) sits in its own tinted box, apart from the channel controls.
+- Every dialog box is centred in the window, also after the window is resized.
+
+### Fixed
+- Resizing the window at a UI scale other than 100% no longer cuts the interface off or shifts the mouse.
+- Scrolling in the Settings, Project, Tempo, Notes and Channels tabs no longer moves the header with it.
 
 ## [0.4.0] - 2026-10-21
 ### Added

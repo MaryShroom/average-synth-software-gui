@@ -3046,6 +3046,42 @@ void draw_ui(Synth& s, const Stats& st) {
                                   "Right-click the ruler to clear it. Recording across the end adds a take every pass; notes from earlier passes are not heard until you stop.");
         }
 
+        // ---- Mark loop: press for the start, again for the end (the loop starts), a third time clears it ----
+        ImGui::SameLine();
+        {
+            static int64_t mark_start = -1;                                  // the first mark, waiting for the second
+            const int64_t beat = ts_beat_ticks();
+            auto nearest_beat = [&]() {                                      // the playhead (or the start position while stopped), rounded to the nearest beat
+                const int64_t t = frames_to_ticks(g_song_pos.load());
+                return (t + beat / 2) / beat * beat;
+            };
+            auto pos_name = [&](int64_t t) { return std::to_string(t / ts_bar_ticks() + 1) + "." + std::to_string(t % ts_bar_ticks() / ts_beat_ticks() + 1); };
+            if (s.has_loop()) mark_start = -1;
+            const int state = s.has_loop() ? 2 : mark_start >= 0 ? 1 : 0;
+            static const char* LABELS[3] = { "Mark loop###markloop", "Mark end###markloop", "Clear loop###markloop" };
+            const float mw = std::max({ ImGui::CalcTextSize("Mark loop").x, ImGui::CalcTextSize("Mark end").x, ImGui::CalcTextSize("Clear loop").x }) + pad;
+            if (state == 1) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+            if (ImGui::Button(LABELS[state], ImVec2(mw, 0))) {
+                if (state == 0) {
+                    mark_start = nearest_beat();
+                    s.status = "Loop start marked at " + pos_name(mark_start) + ": press Mark end at the end of the loop";
+                } else if (state == 1) {
+                    const int64_t e = nearest_beat();
+                    if (e == mark_start) ui_toast("Move the playhead to the end of the loop first");
+                    else { s.set_loop(std::min(mark_start, e), std::max(mark_start, e), true);  mark_start = -1; }
+                } else {
+                    s.loop_start = s.loop_end = 0;  s.loop_on = false;  s.sync_loop();
+                    s.status = "Loop cleared";
+                }
+            }
+            if (state == 1) ImGui::PopStyleColor();
+            if (ImGui::IsItemHovered()) {
+                if (state == 0)      ImGui::SetTooltip("Press at the start of the loop (while playing or stopped): the start is the nearest beat of the playhead.\nPress again at the end: the loop is marked and starts.");
+                else if (state == 1) ImGui::SetTooltip("Loop start: %s. Press at the end of the loop to mark it and start looping.", pos_name(mark_start).c_str());
+                else                 ImGui::SetTooltip("Clear the marked loop region.");
+            }
+        }
+
         // ---- Tabs ----
         ImGui::Spacing();
         if (ImGui::BeginTabBar("##tabs")) {

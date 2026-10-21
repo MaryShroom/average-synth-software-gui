@@ -10,9 +10,6 @@
 
 // Minor
 * Loop: hear the notes recorded in earlier passes while looping (live overdub)   [0.5.0]
-* Loop mark button: press it while playing (or stopped) to mark the loop start at the
-  nearest beat of the playhead (4.1.400 becomes 4.1), press again to mark the end and
-  start looping, a third press clears it                                         [0.5.0]
 * Custom title bar follow-ups: make it the default once it is tested on more window managers;
   double-click on the bar to maximize (the window manager takes the click while dragging)  [later]
 * App preferences: add options together with the feature that needs them        [ongoing]

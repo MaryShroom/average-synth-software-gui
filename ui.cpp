@@ -151,6 +151,88 @@ static void follow_button(const char* id) {
                           "The playhead position is in the Settings tab.");
 }
 
+// ---------------------------------------------------------------- view bar
+// An overview strip of the whole song with a box for the part that is on screen (the same bar under the channel previews, the Piano Roll and the
+// Control tab). The box is as wide as the view is: a wider window or a lower zoom gives a wider box. Drag the box to scroll, click elsewhere on the
+// strip to centre the box there, drag an edge of the box to zoom. The red line is the playhead, the yellow band the loop.
+struct ViewBarInfo {
+    int64_t total = 0;                 // length of the strip in ticks (the song, or the scrolling canvas)
+    int64_t start = 0, visible = 0;    // the first tick on screen and how many ticks are on screen
+    int64_t vmin = 1, vmax = 1;        // the fewest and the most ticks the view may show (zoom limits)
+    int64_t cur = -1;                  // playhead tick (< 0: none)
+    int64_t loop_s = 0, loop_e = 0;    // the loop (loop_e <= loop_s: none)
+    bool    enabled = true;
+};
+
+// Draws the bar across the free width of the row. Returns true while the user is changing the view (every frame of a drag): out_start / out_vis
+// are then the new first tick and number of ticks on screen (out_vis differs from info.visible only when an edge is dragged).
+static bool view_bar(const char* id, const ViewBarInfo& v, int64_t& out_start, int64_t& out_vis) {
+    static ImGuiID s_id = 0;
+    static int     s_mode = 0;                                             // 1 left edge, 2 right edge, 3 move the box
+    static int64_t s_off = 0, s_end = 0, s_start = 0;
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float h = ImGui::GetFrameHeight();
+    const float w = std::max(40.0f, ImGui::GetContentRegionAvail().x);
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton(id, ImVec2(w, h));
+    const ImGuiID bid = ImGui::GetItemID();
+    out_start = v.start;  out_vis = v.visible;
+
+    const int64_t total = std::max<int64_t>({ v.total, v.start + v.visible, 1 });
+    const float   k = w / (float)total;                                    // pixels per tick
+    const float   mx = ImGui::GetIO().MousePos.x - p0.x;
+    auto box_edges = [&](int64_t st, int64_t vis, float& a, float& b) {
+        a = st * k;  b = a + std::max(12.0f, vis * k);
+        if (b > w) { b = w;  a = std::max(0.0f, b - std::max(12.0f, vis * k)); }
+    };
+    float a, b;  box_edges(v.start, v.visible, a, b);
+    const float edge = std::min(6.0f, (b - a) / 3.0f);
+
+    bool changed = false;
+    if (v.enabled) {
+        if (ImGui::IsItemActivated()) {                                    // pressed: what was grabbed?
+            s_id = bid;  s_start = v.start;  s_end = v.start + v.visible;
+            if (mx >= a - 2.0f && mx <= a + edge)       s_mode = 1;
+            else if (mx >= b - edge && mx <= b + 2.0f)  s_mode = 2;
+            else if (mx > a && mx < b)                  { s_mode = 3;  s_off = (int64_t)(mx / k) - v.start; }
+            else                                        { s_mode = 3;  s_off = v.visible / 2; }   // outside the box: centre it on the click
+        }
+        if (ImGui::IsItemActive() && s_id == bid) {
+            const int64_t t = (int64_t)std::llround(mx / k);
+            if (s_mode == 3) {
+                out_start = std::clamp<int64_t>(t - s_off, 0, std::max<int64_t>(0, total - v.visible));
+            } else if (s_mode == 1) {                                      // left edge: the right end stays
+                out_start = std::clamp<int64_t>(t, std::max<int64_t>(0, s_end - v.vmax), s_end - v.vmin);
+                out_vis   = s_end - out_start;
+            } else {                                                       // right edge: the left end stays
+                out_vis = std::clamp<int64_t>(t - s_start, v.vmin, v.vmax);
+                out_start = s_start;
+            }
+            changed = true;
+            if (s_mode != 3) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+            box_edges(out_start, out_vis, a, b);
+        } else if (ImGui::IsItemHovered() && (std::fabs(mx - a) <= edge || std::fabs(mx - b) <= edge)) {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+        }
+    }
+
+    const float y0 = p0.y + 3.0f, y1 = p0.y + h - 3.0f;
+    const int   dim = v.enabled ? 255 : 90;
+    auto col = [&](int r, int g, int bl, int al) { return IM_COL32(r, g, bl, al * dim / 255); };
+    dl->AddRectFilled(ImVec2(p0.x, y0), ImVec2(p0.x + w, y1), col(24, 24, 30, 255), 3.0f);
+    if (v.loop_e > v.loop_s)
+        dl->AddRectFilled(ImVec2(p0.x + v.loop_s * k, y0), ImVec2(p0.x + std::max(v.loop_s * k + 2.0f, v.loop_e * k), y1), col(255, 200, 60, 70));
+    const bool on = changed;
+    dl->AddRectFilled(ImVec2(p0.x + a, y0), ImVec2(p0.x + b, y1), col(120, 160, 255, on ? 120 : 80), 3.0f);
+    dl->AddRect(ImVec2(p0.x + a, y0), ImVec2(p0.x + b, y1), col(150, 190, 255, 220), 3.0f);
+    if (v.cur >= 0) {
+        const float x = std::floor(p0.x + std::min((float)v.cur * k, w - 1.0f));
+        dl->AddLine(ImVec2(x, y0 - 2.0f), ImVec2(x, y1 + 2.0f), col(230, 70, 60, 255), 2.0f);
+    }
+    return changed;
+}
+
 // One preview of a channel's notes inside a table cell: p0 = top-left, size = w x h.
 // pv_start = first tick shown, tick_px = pixels per tick, cur_tick = transport position (< 0: not running).
 // The pitch rows a channel's preview shows: its lowest..highest note with a row of margin, and at least one octave.
@@ -223,6 +305,8 @@ static void draw_channel_preview(const Synth& s, int c, ImVec2 p0, float w, floa
     dl->PopClipRect();
 }
 
+constexpr float PV_PPB_MIN = 8.0f, PV_PPB_MAX = 160.0f;   // zoom of the channel previews (pixels per beat)
+
 static void draw_channel_list(Synth& s) {
     static float   pv_ppb   = 24.0f;       // preview zoom: pixels per beat
     static int64_t pv_start = 0;           // first tick shown in every preview
@@ -230,6 +314,7 @@ static void draw_channel_list(Synth& s) {
     static bool    pv_dragging = false;    // a drag started on a preview: pan instead of selecting
     static int64_t pv_origin   = 0;        // pv_start when the mouse went down on a preview
     static float   pv_wheel    = 0.0f;     // Shift+wheel seen over a preview in the last frame, applied before the rows are drawn
+    static float   pv_w        = 0.0f;     // width of a preview in pixels (last frame): how much of the song is on screen
 
     const bool running = g_transport_running.load();
     const int bar_ticks = ts_bar_ticks();
@@ -241,25 +326,34 @@ static void draw_channel_list(Synth& s) {
     // ---- controls: zoom, and where the previews start (while stopped) ----
     int64_t end_tick = 0;
     for (const Track& t : s.tracks) for (const NoteEvent& n : t.notes) end_tick = std::max(end_tick, n.start + std::max<int64_t>(n.length, 0));
-    const int last_bar = (int)(end_tick / bar_ticks) + 1;                  // 1-based number of the last bar that has notes
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Zoom:");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
-    ImGui::SliderFloat("##pvzoom", &pv_ppb, 8.0f, 80.0f, "%.0f px/beat");
+    ImGui::SliderFloat("##pvzoom", &pv_ppb, PV_PPB_MIN, PV_PPB_MAX, "%.0f px/beat");
     ImGui::SameLine();
     follow_button("##pvfollow");
     ImGui::SameLine();
     ImGui::Text("View:");
     ImGui::SameLine();
-    ImGui::BeginDisabled(running || last_bar <= 1);
-    float view_bar = (float)pv_start / bar_ticks + 1.0f;                   // bar number, with a fraction
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::SliderFloat("##pvbar", &view_bar, 1.0f, (float)std::max(1, last_bar), "bar %.1f", ImGuiSliderFlags_AlwaysClamp))
-        pv_start = (int64_t)std::llround((view_bar - 1.0f) * bar_ticks);
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("Or drag any preview left and right (while stopped).");
+    {
+        ViewBarInfo vb;
+        vb.total   = end_tick + 2 * bar_ticks;
+        vb.visible = pv_w > 1.0f ? (int64_t)(pv_w / tick_px) : 8 * bar_ticks;
+        vb.start   = pv_start;
+        vb.vmin    = (int64_t)(std::max(pv_w, 100.0f) * PPQ / PV_PPB_MAX);   // the zoom limits of the slider
+        vb.vmax    = (int64_t)(std::max(pv_w, 100.0f) * PPQ / PV_PPB_MIN);
+        vb.cur     = cur_tick;
+        if (s.loop_on && s.has_loop()) { vb.loop_s = s.loop_start;  vb.loop_e = s.loop_end; }
+        vb.enabled = !running;
+        int64_t ns, nv;
+        if (view_bar("##pvbar", vb, ns, nv)) {
+            pv_start = std::max<int64_t>(0, ns);
+            if (nv != vb.visible && pv_w > 1.0f) pv_ppb = std::clamp(pv_w * PPQ / (float)nv, PV_PPB_MIN, PV_PPB_MAX);
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("The whole song; the box is what the previews show.\nDrag the box to scroll, click to jump, drag its edges to zoom.\nOr drag any preview left and right (while stopped).");
+    }
 
     // Dragging a preview pans all of them. The drag is detected in the loop below (it needs the row that is active),
     // and applied here, before any row is drawn, so every row uses the same start in the same frame.
@@ -329,6 +423,7 @@ static void draw_channel_list(Synth& s) {
         ImGui::TableNextColumn();
         const ImVec2 p0 = ImGui::GetCursorScreenPos();
         const float  w  = ImGui::GetContentRegionAvail().x;
+        pv_w = w;
         if (c == 0 && running) {                                           // same width for every row: update the view once
             pv_start = follow_view_start(pv_start, (int64_t)(w / tick_px), cur_tick);
         }
@@ -474,6 +569,9 @@ static void quantize_track(Track& t, int step) {
 
 static float g_roll_scroll_x = 0.0f;       // horizontal scroll shared by the piano roll and the Control tab (each applies it when it appears)
 
+static float g_roll_view_w = 0.0f;         // width in pixels of the time area on screen in the roll / Control tab (last frame)
+static float g_view_req_x  = -1.0f;        // the view bar asks the roll / Control tab to scroll here (pixels), applied when their child starts
+
 // Width of the scrolling canvas in ticks, the same for the piano roll and the Control tab: the song plus a few empty bars.
 static int64_t canvas_ticks(const Track& t, bool running, int64_t cur_tick) {
     const int bar_ticks = ts_bar_ticks();
@@ -481,6 +579,27 @@ static int64_t canvas_ticks(const Track& t, bool running, int64_t cur_tick) {
     for (const NoteEvent& n : t.notes) end_tick = std::max(end_tick, n.start + std::max<int64_t>(n.length, 0));
     for (const auto& l : t.ctl) if (!l.empty()) end_tick = std::max(end_tick, l.back().tick);
     return std::max<int64_t>(8 * bar_ticks, (end_tick / bar_ticks + 3) * bar_ticks);                 // 8+ bars
+}
+
+// The view bar of the piano roll and the Control tab (they share the scroll and the zoom): `total_ticks` is the canvas length.
+static void roll_view_bar(const Synth& s, float& ppb, int64_t total_ticks, int64_t cur_tick) {
+    if (g_roll_view_w < 40.0f) return;                                     // the first frame: the width is not known yet
+    const float tick_px = ppb / PPQ;
+    ViewBarInfo v;
+    v.total   = total_ticks;
+    v.visible = (int64_t)(g_roll_view_w / tick_px);
+    v.start   = (int64_t)(g_roll_scroll_x / tick_px);
+    v.vmin    = (int64_t)(g_roll_view_w * PPQ / 300.0f);                   // the zoom limits (20..300 px/beat)
+    v.vmax    = (int64_t)(g_roll_view_w * PPQ / 20.0f);
+    v.cur     = cur_tick;
+    if (s.loop_on && s.has_loop()) { v.loop_s = s.loop_start;  v.loop_e = s.loop_end; }
+    int64_t ns, nv;
+    if (view_bar("##rollviewbar", v, ns, nv)) {
+        if (nv != v.visible) ppb = std::clamp(g_roll_view_w * PPQ / (float)nv, 20.0f, 300.0f);
+        g_view_req_x = std::max(0.0f, (float)ns * ppb / PPQ);
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("The whole song; the box is what is on screen.\nDrag the box to scroll, click to jump, drag its edges to zoom.");
 }
 
 // ---- loop region ----
@@ -910,15 +1029,18 @@ static void draw_piano_roll(Synth& s) {
     const int64_t cur_tick = frames_to_ticks(g_song_pos.load());
     const int bar_ticks = ts_bar_ticks();
     const int64_t total_ticks = canvas_ticks(t, running, cur_tick);
+    roll_view_bar(s, ppb, total_ticks, cur_tick);                          // before tick_px: a zoom from the bar counts this frame
     const float tick_px  = ppb / PPQ;
     const float canvas_w = key_w + total_ticks * tick_px;
     const float canvas_h = ROLL_RULER_H + nrows * row_h;
 
+    if (g_view_req_x >= 0.0f) { ImGui::SetNextWindowScroll(ImVec2(g_view_req_x, -1.0f));  g_view_req_x = -1.0f; }   // the view bar's scroll, this very frame
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     const bool child_ok = ImGui::BeginChild("##roll", ImVec2(0, vel_lane ? -(VEL_LANE_H + ImGui::GetStyle().ItemSpacing.y) : 0.0f),
-                                            ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
+                                            ImGuiChildFlags_Borders);                       // no horizontal scroll bar: the view bar scrolls (the wheel and Follow still do)
     ImGui::PopStyleVar();
     if (!child_ok) { ImGui::EndChild(); return; }
+    g_roll_view_w = ImGui::GetContentRegionAvail().x - key_w;
 
     if (ImGui::IsWindowAppearing() || drum != last_drum)                  // first time, or the view changed kind
         ImGui::SetScrollY(drum ? canvas_h : (127 - 84) * ROLL_ROW_H);       // drums: the bottom (kick, snare, hats); piano: around C4..C6
@@ -973,7 +1095,7 @@ static void draw_piano_roll(Synth& s) {
             return 0.0f;
         };
         const float tx = tilt(mp.x, x_l, view_max.x);
-        const float ty = tilt(mp.y, view_min.y + ROLL_RULER_H, view_max.y - ImGui::GetStyle().ScrollbarSize);
+        const float ty = tilt(mp.y, view_min.y + ROLL_RULER_H, view_max.y);
         if (tx != 0.0f) ImGui::SetScrollX(std::max(0.0f, ImGui::GetScrollX() + tx * max_speed * io.DeltaTime));
         if (ty != 0.0f && !seek_drag) ImGui::SetScrollY(std::max(0.0f, ImGui::GetScrollY() + ty * max_speed * io.DeltaTime));
     }
@@ -1117,7 +1239,7 @@ static void draw_piano_roll(Synth& s) {
     const int64_t t_last  = std::min<int64_t>(total_ticks, (int64_t)std::ceil((x_r - x_tick0) / tick_px));
     view_l = t_first;  view_r = t_last;
     view_hi = std::clamp(top_note - (int)std::floor((view_min.y + ROLL_RULER_H - row0_y) / row_h), bot_note, top_note);
-    view_lo = std::clamp(top_note - (int)std::floor((view_max.y - ImGui::GetStyle().ScrollbarSize - row0_y) / row_h), bot_note, top_note);
+    view_lo = std::clamp(top_note - (int)std::floor((view_max.y - row0_y) / row_h), bot_note, top_note);
     for (int64_t k = t_first / grid * grid; k <= t_last; k += grid) {
         const float x = std::floor(x_tick0 + k * tick_px);
         const ImU32 col = (k % bar_ticks == 0) ? IM_COL32(120, 120, 135, 255)
@@ -1569,6 +1691,7 @@ static void draw_control_tab(Synth& s) {
     const int bar_ticks = ts_bar_ticks();
     const int64_t total_ticks = canvas_ticks(t, running, cur_tick);
     const float key_w = ROLL_KEY_W;
+    roll_view_bar(s, ppb, total_ticks, cur_tick);
     const float tick_px = ppb / PPQ;
     const float canvas_w = key_w + total_ticks * tick_px;
 
@@ -1578,14 +1701,16 @@ static void draw_control_tab(Synth& s) {
         tp_h = ImGui::GetFrameHeightWithSpacing() * 7.0f;
         bottom_h = ImGui::GetFrameHeightWithSpacing() + (tp_open ? tp_h + ImGui::GetStyle().ItemSpacing.y : 0.0f);
     }
+    if (g_view_req_x >= 0.0f) { ImGui::SetNextWindowScroll(ImVec2(g_view_req_x, -1.0f));  g_view_req_x = -1.0f; }
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     const bool child_ok = ImGui::BeginChild("##ctl", ImVec2(0, -bottom_h), ImGuiChildFlags_Borders,
-                                            ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+                                            ImGuiWindowFlags_NoScrollWithMouse);                // no horizontal scroll bar: the view bar scrolls
     ImGui::PopStyleVar();
     if (!child_ok) { ImGui::EndChild(); return; }
+    g_roll_view_w = ImGui::GetContentRegionAvail().x - key_w;
     if (ImGui::IsWindowAppearing()) { ImGui::SetScrollX(g_roll_scroll_x);  g_follow_expect = -1.0f; }
 
-    const float canvas_h = std::max(120.0f, ImGui::GetWindowHeight() - ImGui::GetStyle().ScrollbarSize - 2.0f);
+    const float canvas_h = std::max(120.0f, ImGui::GetWindowHeight() - 2.0f);
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     ImGui::InvisibleButton("##ctlcanvas", ImVec2(canvas_w, canvas_h), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
     const bool hovered = ImGui::IsItemHovered();

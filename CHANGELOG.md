@@ -16,9 +16,12 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 - Loop overdub: while recording in a loop you now hear the notes and controller moves of the earlier passes, starting with the next pass (before, they were silent until you stopped). Record a drum pattern, then play a bass line over it, and so on.
 - Tempo at the playhead: when the song has tempo changes, the transport shows "now 144.7" next to the starting-tempo box and follows the playhead.
 - Tempo points list under the Tempo lane (Control tab): the exact tempo changes with their BPM, Remove and Add, as the old Tempo tab had.
+- View bar: a strip with the whole song and a box for the part on screen, in the Channels tab (replacing the "View" slider), the Piano Roll and the Control tab. The box is as wide as the view is (a wider window or less zoom gives a wider box). Drag the box to scroll, click on the strip to jump there, drag an edge of the box to zoom. The red line is the playhead and the yellow band the loop. The Piano Roll and the Control tab share the scroll and zoom, as before.
 - Custom title bar (experimental; Settings > Graphics > "Native window frame", on by default): switch it off and the window loses its frame; the program draws its own title bar with the project name, the render driver in use (for example "| opengl"), FPS, the help button and Minimize / Maximize / Close. Drag the bar to move the window, the outer edges to resize it. Closing asks about unsaved changes like the normal close. It takes effect at once and can be switched back at any time.
 
 ### Changed
+- The Piano Roll and the Control tab no longer have a horizontal scroll bar at the bottom: the view bar above them does that job (the wheel and Follow still scroll).
+- The zoom of the channel previews goes up to 160 px/beat (was 80).
 - The Tempo tab is gone: its list moved into the Control tab, under the Tempo lane ("Tempo points", can be folded away).
 - The master section (SoundFont, master volume, Master Mute and meter) sits in its own tinted box, apart from the channel controls.
 - Every dialog box is centred in the window, also after the window is resized.

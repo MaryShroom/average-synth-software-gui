@@ -10,9 +10,6 @@
   - on a soundfont change (and after import / open), check every channel; if some instruments are missing, a popup lists
     "Channel N: <instrument> (bank/program)" and offers Apply (those channels get the default instrument) or Cancel
     (the soundfont is not changed)                                                                      [0.5.0]
-* View bar (overview strip) for the channels preview, Piano Roll and Control tab: shows the whole song with a box for the part
-  visible in the window; the box width follows the window size and zoom. Drag the box to scroll, its edges to zoom.
-  One shared bar, so the three views stay in step. (Check with the user that this is what "view bar" means)    [0.5.0]
 * Control strip under the Piano Roll (next to the velocity lane): a mini Control tab with a lane picker, pencil only,
   adjustable, same data as the Control tab. Velocity / Control shown one at a time or stacked                [0.6.0]
 * MIDI import / export gaps:

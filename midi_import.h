@@ -1,0 +1,286 @@
+// Reading a Standard MIDI File into the data of a project. No access to the synth or the soundfont: the instrument lookup is a callback,
+// so this part can be tested on its own. import_midi() (midi_import.cpp) applies the result to the Synth.
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "audio.h"
+#include "synth.h"
+
+struct MidiImport {
+    struct Chan {
+        std::vector<NoteEvent> notes;
+        std::vector<CtlEvent>  ctl[CTL_COUNT];
+        int   preset = -1;                 // instrument chosen by the callback (-1: nothing recorded on this channel)
+        bool  drum = false;
+        float volume = 100.0f / 127.0f;    // knob values before the first controller event (General MIDI defaults)
+        float pan = 0.0f;
+        int   bend_range = 2;
+    } ch[Synth::NUM_CHANNELS];
+    std::vector<TempoPoint> tempo;         // tempo[0].tick == 0
+    int ts_num = 4, ts_den = 4;
+    size_t notes = 0;
+    int channels_used = 0;
+    std::string warnings;                  // ", ..." pieces appended to the status text
+};
+
+// Instrument lookup: (drum kit?, bank MSB, program) -> preset index of the soundfont, or -1 when there is none.
+using MidiPresetFn = std::function<int(bool drum, int bank, int program)>;
+
+namespace midi_detail {
+
+struct Reader {
+    const uint8_t* p;  size_t n;  size_t i = 0;  bool ok = true;
+    int  u8()  { if (i >= n) { ok = false; return 0; } return p[i++]; }
+    uint32_t u16() { const uint32_t a = (uint32_t)u8(); return (a << 8) | (uint32_t)u8(); }
+    uint32_t u32() { const uint32_t a = u16(); return (a << 16) | u16(); }
+    uint32_t vlq() { uint32_t v = 0; for (int k = 0; k < 4; ++k) { const int b = u8(); v = (v << 7) | (uint32_t)(b & 0x7F); if (!(b & 0x80)) return v; } ok = false; return v; }
+    bool skip(size_t k) { if (k > n - i) { i = n; ok = false; return false; } i += k; return true; }
+};
+
+enum Kind { K_NOTE_OFF = 0, K_META = 1, K_CC = 2, K_PROG = 3, K_BEND = 4, K_NOTE_ON = 5 };   // also the order of events at the same tick
+
+struct Ev { int64_t tick; int kind; size_t seq; int ch, a, b; };     // meta: ch = 0 tempo (a = microseconds per quarter), 1 time signature (a = numerator, b = power of two)
+
+}  // namespace midi_detail
+
+inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPresetFn& find_preset, MidiImport& out, std::string& err) {
+    using namespace midi_detail;
+    constexpr int64_t MAX_TICK = 1'000'000'000'000;
+    constexpr size_t  MAX_NOTES = 300000, MAX_LANE = 200000, MAX_TEMPO = 2000;
+    err.clear();
+    Reader r{ data.data(), data.size() };
+    if (data.size() < 14 || data[0] != 'M' || data[1] != 'T' || data[2] != 'h' || data[3] != 'd') { err = "Not a MIDI file"; return false; }
+    r.i = 4;
+    const uint32_t hlen = r.u32();
+    const int format = (int)r.u16();
+    const int ntrks  = (int)r.u16();
+    const uint32_t div = r.u16();
+    if (hlen < 6 || !r.ok) { err = "Damaged MIDI header"; return false; }
+    r.i = 8 + hlen;
+    if (format > 2) { err = "Unknown MIDI file format"; return false; }
+    if (format == 2) { err = "MIDI format 2 (several independent songs) is not supported"; return false; }
+    if (div & 0x8000) { err = "MIDI files with SMPTE timing are not supported"; return false; }
+    if (div == 0) { err = "Damaged MIDI header (no time division)"; return false; }
+    auto scale = [&](int64_t t) { return (t * (int64_t)PPQ + (int64_t)div / 2) / (int64_t)div; };
+
+    std::vector<Ev> evs;
+    size_t seq = 0;
+    int truncated = 0, tracks_read = 0;
+    for (int t = 0; t < ntrks && r.i + 8 <= data.size(); ++t) {
+        const uint32_t id = r.u32();
+        const uint32_t len = r.u32();
+        const size_t end = (size_t)std::min<uint64_t>((uint64_t)r.i + len, data.size());
+        if (id != 0x4D54726B) { r.i = end; --t; continue; }                         // not "MTrk": skip the chunk
+        ++tracks_read;
+        Reader tr{ data.data(), end, r.i };
+        int64_t tick = 0;
+        int running = 0;
+        while (tr.i < end && tr.ok) {
+            const uint32_t dt = tr.vlq();
+            tick += dt;
+            if (!tr.ok) break;
+            if (tick > MAX_TICK / PPQ) break;
+            int st = tr.u8();
+            if (st < 0x80) { if (!running) { tr.ok = false; break; } --tr.i; st = running; }
+            else if (st < 0xF0) running = st;
+            else running = 0;                                                         // meta and system messages end running status
+            if (st == 0xFF) {
+                const int type = tr.u8();
+                const uint32_t ml = tr.vlq();
+                if (!tr.ok || ml > end - tr.i) { tr.ok = false; break; }
+                const size_t at = tr.i;
+                if (type == 0x2F) { tr.i = end; break; }
+                if (type == 0x51 && ml >= 3)
+                    evs.push_back({ scale(tick), K_META, seq++, 0, (int)((data[at] << 16) | (data[at + 1] << 8) | data[at + 2]), 0 });
+                else if (type == 0x58 && ml >= 2)
+                    evs.push_back({ scale(tick), K_META, seq++, 1, (int)data[at], (int)data[at + 1] });
+                tr.i = at + ml;
+            } else if (st == 0xF0 || st == 0xF7) {
+                const uint32_t ml = tr.vlq();
+                if (!tr.skip(ml)) break;
+            } else if (st >= 0xF1) {
+                if (st == 0xF2) tr.skip(2); else if (st == 0xF1 || st == 0xF3) tr.skip(1);
+            } else {
+                const int c = st & 15, hi = st & 0xF0;
+                if (hi == 0xC0)      { const int a = tr.u8();  if (tr.ok) evs.push_back({ scale(tick), K_PROG, seq++, c, a & 127, 0 }); }
+                else if (hi == 0xD0) { tr.u8(); }
+                else {
+                    const int a = tr.u8(), b = tr.u8();
+                    if (!tr.ok) break;
+                    if (hi == 0x80)      evs.push_back({ scale(tick), K_NOTE_OFF, seq++, c, a & 127, 0 });
+                    else if (hi == 0x90) evs.push_back({ scale(tick), b > 0 ? K_NOTE_ON : K_NOTE_OFF, seq++, c, a & 127, b & 127 });
+                    else if (hi == 0xB0) evs.push_back({ scale(tick), K_CC, seq++, c, a & 127, b & 127 });
+                    else if (hi == 0xE0) evs.push_back({ scale(tick), K_BEND, seq++, c, 0, (a & 127) | ((b & 127) << 7) });
+                }
+            }
+        }
+        if (!tr.ok) ++truncated;
+        r.i = end;
+    }
+    if (tracks_read == 0) { err = "No tracks in the MIDI file"; return false; }
+    std::stable_sort(evs.begin(), evs.end(), [](const Ev& a, const Ev& b) {
+        return a.tick != b.tick ? a.tick < b.tick : a.kind != b.kind ? a.kind < b.kind : a.seq < b.seq; });
+
+    // which MIDI channels have notes: the others are free for instrument changes that need a channel of their own
+    bool has_notes[16] = {};
+    for (const Ev& e : evs) if (e.kind == K_NOTE_ON) has_notes[e.ch] = true;
+    bool owned[Synth::NUM_CHANNELS] = {};                                        // our channels in use
+    for (int c = 0; c < 16; ++c) owned[c] = has_notes[c];
+
+    struct State { int bank = 0, lsb = 0, program = 0, rpn_m = 127, rpn_l = 127; bool bend_range_set = false; };
+    State st[16];
+    struct Seg { int key; int our; };
+    std::vector<Seg> segs[16];
+    int origin[Synth::NUM_CHANNELS];                                             // the MIDI channel whose controllers each of our channels carries
+    for (int& o : origin) o = -1;
+    std::vector<CtlEvent> lane[16][CTL_COUNT];
+    struct Pending { int our; size_t index; };
+    std::map<int, std::deque<Pending>> open;
+    int ignored_progs = 0, no_kit = 0, expression = 0, clamped_tempo = 0, odd_ts = 0, ts_changes = 0;
+    int64_t last_tick = 0;
+    bool full = false;
+
+    std::vector<std::pair<int64_t, double>> tempos;
+    bool have_ts = false;
+
+    auto add_lane = [&](int mc, int type, int64_t tick, int value) {
+        auto& l = lane[mc][type];
+        if (!l.empty() && l.back().tick == tick) { l.back().value = value;  return; }
+        if (!l.empty() && l.back().value == value) return;
+        if (l.size() >= MAX_LANE) return;
+        l.push_back({ tick, value });
+    };
+
+    for (const Ev& e : evs) {
+        last_tick = std::max(last_tick, e.tick);
+        const int mc = e.ch;
+        switch (e.kind) {
+            case K_META:
+                if (e.ch == 0) {
+                    if (e.a > 0) tempos.push_back({ e.tick, 60000000.0 / (double)e.a });
+                } else {
+                    if (!have_ts) {
+                        have_ts = true;
+                        const int den = 1 << std::min(e.b, 6);
+                        if (e.a >= 1 && e.a <= 16 && (den == 2 || den == 4 || den == 8 || den == 16)) { out.ts_num = e.a;  out.ts_den = den; }
+                        else ++odd_ts;
+                    } else ++ts_changes;
+                }
+                break;
+            case K_PROG:  st[mc].program = e.a;  break;
+            case K_BEND:  add_lane(mc, CTL_BEND, e.tick, std::clamp(e.b, 0, BEND_MAX));  break;
+            case K_CC: {
+                State& s = st[mc];
+                switch (e.a) {
+                    case 0:   s.bank = e.b;  break;
+                    case 32:  s.lsb = e.b;   break;
+                    case 1:   add_lane(mc, CTL_MOD, e.tick, e.b);  break;
+                    case 7:   add_lane(mc, CTL_VOLUME, e.tick, e.b);  break;
+                    case 10:  add_lane(mc, CTL_PAN, e.tick, e.b);  break;
+                    case 64:  add_lane(mc, CTL_SUSTAIN, e.tick, e.b >= 64 ? 127 : 0);  break;
+                    case 11:  ++expression;  break;
+                    case 101: s.rpn_m = e.b;  break;
+                    case 100: s.rpn_l = e.b;  break;
+                    case 6:   if (s.rpn_m == 0 && s.rpn_l == 0) { out.ch[mc].bend_range = std::clamp(e.b, 1, 12);  s.bend_range_set = true; }  break;
+                    default: break;
+                }
+                break;
+            }
+            case K_NOTE_ON: {
+                if (full) break;
+                if (out.notes >= MAX_NOTES) { full = true;  break; }
+                const State& s = st[mc];
+                const bool drum = mc == 9 || s.bank == 128 || s.bank == 120;                 // General MIDI: channel 10 is always the drums
+                const int  bank = drum ? 128 : s.bank;
+                const int  key  = drum ? (1 << 20) | s.program : (bank << 8) | s.program;
+                int our = -1;
+                for (const Seg& g : segs[mc]) if (g.key == key) { our = g.our; break; }
+                if (our < 0) {
+                    if (segs[mc].empty()) our = mc;
+                    else {
+                        for (int c = 0; c < Synth::NUM_CHANNELS && our < 0; ++c) if (!owned[c]) our = c;
+                        if (our < 0) { our = segs[mc][0].our;  ++ignored_progs; }          // no free channel: the first instrument keeps playing
+                        else owned[our] = true;
+                    }
+                    if (std::none_of(segs[mc].begin(), segs[mc].end(), [&](const Seg& g) { return g.our == our; })) {
+                        segs[mc].push_back({ key, our });
+                        origin[our] = mc;
+                        MidiImport::Chan& oc = out.ch[our];
+                        oc.drum = drum;
+                        oc.preset = find_preset(drum, bank, s.program);
+                        if (oc.preset < 0 && drum) ++no_kit;
+                    } else segs[mc].push_back({ key, our });
+                }
+                MidiImport::Chan& oc = out.ch[our];
+                oc.notes.push_back(NoteEvent{ e.tick, -1, e.a, std::max(1, e.b) });
+                open[mc * 128 + e.a].push_back({ our, oc.notes.size() - 1 });
+                ++out.notes;
+                break;
+            }
+            case K_NOTE_OFF: {
+                auto it = open.find(mc * 128 + e.a);
+                if (it == open.end() || it->second.empty()) break;
+                const Pending p = it->second.front();
+                it->second.pop_front();
+                NoteEvent& n = out.ch[p.our].notes[p.index];
+                n.length = std::max<int64_t>(1, e.tick - n.start);
+                if (out.ch[p.our].drum) n.length = std::min<int64_t>(n.length, PPQ / 4);   // a drum hit is one short step, like a recorded one
+                break;
+            }
+        }
+    }
+    for (auto& kv : open)                                                        // notes still sounding at the end of the file
+        for (const Pending& p : kv.second) {
+            NoteEvent& n = out.ch[p.our].notes[p.index];
+            n.length = std::max<int64_t>(PPQ / 4, last_tick - n.start);
+            if (out.ch[p.our].drum) n.length = std::min<int64_t>(n.length, PPQ / 4);
+        }
+    if (out.notes == 0) { err = "The MIDI file has no notes"; return false; }
+
+    // controllers go to every channel that carries a MIDI channel's notes; the knobs start where the file starts
+    for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+        MidiImport::Chan& oc = out.ch[c];
+        if (oc.notes.empty()) { oc = MidiImport::Chan(); continue; }
+        ++out.channels_used;
+        const int mc = origin[c] >= 0 ? origin[c] : c;
+        for (int t = 0; t < CTL_COUNT; ++t) oc.ctl[t] = lane[mc][t];
+        if (!lane[mc][CTL_VOLUME].empty()) oc.volume = (float)lane[mc][CTL_VOLUME].front().value / 127.0f;
+        if (!lane[mc][CTL_PAN].empty()) { const int v = lane[mc][CTL_PAN].front().value;  oc.pan = v <= 64 ? (float)(v - 64) / 64.0f : (float)(v - 64) / 63.0f; }
+        // The bend range sits in the channel that parsed it: copy to channels split from the same MIDI channel
+        if (origin[c] >= 0 && origin[c] != c) oc.bend_range = out.ch[origin[c]].bend_range;
+        std::stable_sort(oc.notes.begin(), oc.notes.end(), [](const NoteEvent& a, const NoteEvent& b) { return a.start < b.start; });
+    }
+
+    // tempo map: the first point is the start tempo; equal neighbours are dropped
+    std::stable_sort(tempos.begin(), tempos.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    out.tempo.clear();
+    out.tempo.push_back({ 0, 120.0 });
+    for (const auto& tp : tempos) {
+        double bpm = tp.second;
+        if (bpm < 20.0 || bpm > 300.0) { ++clamped_tempo;  bpm = std::clamp(bpm, 20.0, 300.0); }
+        if (tp.first <= 0) { out.tempo[0].bpm = bpm;  continue; }
+        if (out.tempo.back().tick == tp.first) { out.tempo.back().bpm = bpm;  continue; }
+        if (std::fabs(out.tempo.back().bpm - bpm) < 0.005) continue;
+        if (out.tempo.size() >= MAX_TEMPO) break;
+        out.tempo.push_back({ tp.first, bpm });
+    }
+
+    if (truncated) out.warnings += ", " + std::to_string(truncated) + " damaged track(s) read as far as possible";
+    if (full) out.warnings += ", stopped at " + std::to_string(MAX_NOTES) + " notes";
+    if (ignored_progs) out.warnings += ", " + std::to_string(ignored_progs) + " instrument change(s) ignored (no free channel)";
+    if (no_kit) out.warnings += ", the soundfont has no drum kit";
+    if (odd_ts) out.warnings += ", time signature not supported (using 4/4)";
+    if (ts_changes) out.warnings += ", later time signature changes ignored";
+    if (clamped_tempo) out.warnings += ", tempo limited to 20-300 BPM";
+    if (expression) out.warnings += ", expression (CC11) ignored";
+    return true;
+}

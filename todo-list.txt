@@ -1,7 +1,6 @@
 // Major
 * Sequencer + channel rack (Rack tab, step grid = same notes as piano roll)     [0.6.0]
 * Mixer view: 16 vertical faders with meters, mute / solo, master on the right  [0.6.0]
-* Import from MIDI (tempo map, channel mapping, drums on MIDI ch 10)            [0.5.0]
 * Tempo lane in the Control tab (graph, shape tools, undo; written as small steps) [0.5.0]
     - global lane (same for every channel), only editable while stopped
     - tick 0 always keeps a point, BPM 20..300; Tempo tab stays for exact numbers
@@ -16,7 +15,6 @@
     - candidates: default octave, autosave interval, knob size, metronome sound
 
 // Features
-* Proper MIDI channel / drum allocation on import (export already does it)      [0.5.0]
 
 // Decided against
 * Expression (CC11) lane: the Volume lane (CC7) is enough for MIDI export

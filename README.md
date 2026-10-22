@@ -11,6 +11,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 - **16 channels**, each with its own instrument, volume, pan, velocity, transpose, tune, mute, solo, sustain and mono/stereo setting.
 - **Pitch bend and modulation** on a joystick pad (with a bend range knob), and a **sustain pedal** on `Space`.
 - **Controllers are recorded** with the notes: pitch bend, modulation, the sustain pedal and the channel's volume and pan knobs. They play back with the song, are saved in projects and are exported to MIDI. While the song plays, the pad and the knobs follow it.
+- **MIDI import and export**: Project tab. Import reads a .mid file (tempo changes, time signature, instruments, controllers; drums on channel 10 go to a kit); export writes one with the same mapping the other way.
 - **Performance pads**: Numpad 1-9 play drum notes or run actions (play, record, metronome, mark loop, ...), Numpad 0 switches between three banks. Programmable in the Pads tab; the default is a General MIDI drum template.
 - **Control tab**: one lane of the selected channel as a graph (Bend, Mod, Sustain, Volume, Pan). Draw points, drag them, erase with the right mouse button; sustain is drawn as bars. Zoom, scroll and playhead are shared with the piano roll, and the tab has its own undo.
 - **Shape tools** for the Control tab: Line, Sine, Triangle, Saw, Ramp, Square and Random, with Rate and Depth (fades, vibrato, auto-pan, a pumping sustain pedal).
@@ -53,6 +54,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 | `limiter.h` | The master safety limiter (look-ahead, header-only) |
 | `help.h` / `help.cpp` | The keyboard and mouse help window |
 | `frame.h` | The window frame: globals shared by the window code and the custom title bar (hit test, bar size) |
+| `midi_import.h` / `midi_import.cpp` | Reading a Standard MIDI File: the parser (header, testable on its own) and applying it to the song |
 | `pads.h` | Performance pads: the pad data (drum notes and actions), the default General MIDI template, the names |
 | `hint.h` | The one-line hint for whatever the pointer is over (shown in the footer) |
 | `piano.h` / `piano.cpp` | On-screen piano |

@@ -1846,6 +1846,7 @@ static void draw_control_tab(Synth& s) {
 // ---------------------------------------------------------------- project tab (in-app file browser)
 
 static ImGui::FileBrowser fb_open(ImGuiFileBrowserFlags_CloseOnEsc);
+static ImGui::FileBrowser fb_import(ImGuiFileBrowserFlags_CloseOnEsc);
 static ImGui::FileBrowser fb_save(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir |
 ImGuiFileBrowserFlags_CloseOnEsc);
 static ImGui::FileBrowser fb_midi(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir |
@@ -1860,7 +1861,8 @@ static bool     want_new     = false;     // the New button was pressed (handled
 static bool     want_save    = false;     // Save on the open project was pressed (same reason)
 static bool     save_quit    = false;     // ... and the program should quit once it is saved (the quit dialog's Save)
 static SaveKind pending_kind = SAVE_PROJECT;
-static fs::path pending_open;             // a project to open, waiting for "Discard changes?"
+static fs::path pending_open;             // a project (or .mid file) to open, waiting for "Discard changes?"
+static bool     pending_midi = false;     // ... and it is a .mid file to import
 static bool     quit_after_save = false;  // quit dialog > Save on a never-saved project: quit once the Save As finished
 static bool     quit_save_seen  = false;  // ... and the Save As browser has been seen open
 static bool     recover_shown   = false;  // the "Recover work?" dialog was opened (once per start)
@@ -1905,6 +1907,13 @@ static void do_new(Synth& s) {
     std::string m;
     new_project(s, m);
     s.status = m;
+}
+
+static void do_import(Synth& s, const fs::path& p) {
+    std::string m;
+    const bool ok = import_midi(s, p, m);
+    s.status = m;
+    if (!ok) ui_toast(m, true);
 }
 
 static void open_project(Synth& s, const fs::path& p) {
@@ -2000,6 +2009,7 @@ static void draw_export_modal(Synth& s) {
 // Call once per frame at the top level of the window (not inside a child).
 static void draw_file_dialogs(Synth& s) {
     fb_open.Display();
+    fb_import.Display();
     fb_save.Display();
     fb_midi.Display();
     fb_wav.Display();
@@ -2008,8 +2018,15 @@ static void draw_file_dialogs(Synth& s) {
         const fs::path p = fb_open.GetSelected();
         fb_open.ClearSelected();
         project_tick(s, true);                                        // are there unsaved changes right now?
-        if (s.dirty) { pending_open = p;  pending_new = false;  ImGui::OpenPopup("Discard changes?"); }
+        if (s.dirty) { pending_open = p;  pending_new = false;  pending_midi = false;  ImGui::OpenPopup("Discard changes?"); }
         else open_project(s, p);
+    }
+    if (fb_import.HasSelected()) {
+        const fs::path p = fb_import.GetSelected();
+        fb_import.ClearSelected();
+        project_tick(s, true);
+        if (s.dirty) { pending_open = p;  pending_new = false;  pending_midi = true;  ImGui::OpenPopup("Discard changes?"); }
+        else do_import(s, p);
     }
     if (want_save) {
         want_save = false;
@@ -2034,7 +2051,7 @@ static void draw_file_dialogs(Synth& s) {
     if (want_new) {
         want_new = false;
         project_tick(s, true);
-        if (s.dirty) { pending_new = true;  ImGui::OpenPopup("Discard changes?"); }
+        if (s.dirty) { pending_new = true;  pending_midi = false;  ImGui::OpenPopup("Discard changes?"); }
         else do_new(s);
     }
     if (fb_save.HasSelected()) {
@@ -2109,11 +2126,12 @@ static void draw_file_dialogs(Synth& s) {
     if (ImGui::BeginPopupModal("Discard changes?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::Text("The current project has changes that are not saved.");
         if (pending_new) ImGui::Text("Start a new project anyway?");
-        else             ImGui::Text("Open %s anyway?", pending_open.filename().string().c_str());
+        else             ImGui::Text(pending_midi ? "Import %s anyway?" : "Open %s anyway?", pending_open.filename().string().c_str());
         ImGui::Spacing();
-        if (ImGui::Button(pending_new ? "Start new" : "Open anyway", ImVec2(110, 0))) {
-            if (pending_new) do_new(s);
-            else             open_project(s, pending_open);
+        if (ImGui::Button(pending_new ? "Start new" : pending_midi ? "Import anyway" : "Open anyway", ImVec2(110, 0))) {
+            if (pending_new)       do_new(s);
+            else if (pending_midi) do_import(s, pending_open);
+            else                   open_project(s, pending_open);
             ImGui::CloseCurrentPopup();
         }
         ImGui::SameLine();
@@ -2180,6 +2198,13 @@ static void draw_project_tab(Synth& s) {
     ImGui::SameLine();
     if (ImGui::Button("Save As..."))
         open_browser(fb_save, "Save project as", ".asproj", dir, stem + ".asproj");
+    ImGui::SameLine();
+    if (ImGui::Button("Import .mid...")) {
+        open_browser(fb_import, "Import MIDI", ".mid", dir);
+        fb_import.SetTypeFilters({ ".mid", ".midi", ".MID", ".MIDI" });
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Replaces the song with a MIDI file: notes, tempo changes, time signature, instruments, volume, pan, bend,\nmodulation and sustain. Drums (MIDI channel 10) go to a drum kit channel. Asks first when there are unsaved changes.");
     ImGui::SameLine();
     if (ImGui::Button("Export .mid..."))
         open_browser(fb_midi, "Export MIDI", ".mid", dir, stem + ".mid");

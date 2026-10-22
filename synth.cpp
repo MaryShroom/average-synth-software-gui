@@ -714,6 +714,36 @@ void Synth::set_tempo_at(int64_t tick, double bpm) {      // tick 0 = starting t
     status = "Tempo " + bpm_text(tempo_at(tick)) + " BPM";
 }
 
+void Synth::push_tempo_undo() {
+    tempo_undo_stack.push_back(g_tempo);
+    tempo_redo_stack.clear();
+    while (tempo_undo_stack.size() > 100) tempo_undo_stack.pop_front();
+}
+
+void Synth::tempo_apply(const std::vector<TempoPoint>& pts) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_transport_running.load()) return;
+    tempo_assign(pts);
+}
+
+void Synth::tempo_undo() {
+    if (tempo_undo_stack.empty() || g_transport_running.load()) return;
+    std::vector<TempoPoint> prev = std::move(tempo_undo_stack.back());
+    tempo_undo_stack.pop_back();
+    tempo_redo_stack.push_back(g_tempo);
+    tempo_apply(prev);
+    status = "Undo (tempo)";
+}
+
+void Synth::tempo_redo() {
+    if (tempo_redo_stack.empty() || g_transport_running.load()) return;
+    std::vector<TempoPoint> next = std::move(tempo_redo_stack.back());
+    tempo_redo_stack.pop_back();
+    tempo_undo_stack.push_back(g_tempo);
+    tempo_apply(next);
+    status = "Redo (tempo)";
+}
+
 void Synth::remove_tempo_at(int64_t tick) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_transport_running.load()) return;
@@ -748,6 +778,8 @@ void Synth::clear_history() {
     redo_stack.clear();
     ctl_undo_stack.clear();
     ctl_redo_stack.clear();
+    tempo_undo_stack.clear();
+    tempo_redo_stack.clear();
 }
 
 // ---- controller data: recording, playback state, undo ----

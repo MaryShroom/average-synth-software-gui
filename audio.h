@@ -35,6 +35,7 @@ struct TempoPoint { int64_t tick; double bpm; };
 extern std::vector<TempoPoint> g_tempo;
 void    tempo_reset(double bpm);                  // a single point at tick 0
 void    tempo_set(int64_t tick, double bpm);      // add a change, or replace the one at that tick (tick 0 = start tempo)
+void    tempo_assign(const std::vector<TempoPoint>& pts);   // replace the whole map (sorted, a point at tick 0 is guaranteed, bpm 20..300)
 bool    tempo_remove(int64_t tick);               // false for tick 0 or when there is no change there
 double  tempo_at(int64_t tick);                   // bpm in force at this tick
 double  tempo_frames_d(double ticks);             // ticks -> frames, fractional

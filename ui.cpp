@@ -1318,6 +1318,37 @@ static const CtlLaneInfo CTL_LANES[CTL_COUNT] = {
     { "Pan",     127,      64,          IM_COL32(255, 120, 170, 255) },
 };
 
+// The Tempo lane: the song's tempo as a sixth lane of the Control tab (one for the whole song, not per channel). A lane value is
+// (BPM - 20) * 2, so 0..560 covers 20..300 BPM in half-BPM steps; the exact numbers stay in the Tempo tab.
+constexpr int LANE_TEMPO = CTL_COUNT;
+constexpr int TEMPO_VMAX = 560;
+static const CtlLaneInfo TEMPO_LANE = { "Tempo", TEMPO_VMAX, -1, IM_COL32(255, 160, 60, 255) };
+static const CtlLaneInfo& lane_info(int l) { return l == LANE_TEMPO ? TEMPO_LANE : CTL_LANES[l]; }
+static int tempo_to_val(double bpm) { return std::clamp((int)std::lround((bpm - 20.0) * 2.0), 0, TEMPO_VMAX); }
+static std::vector<CtlEvent> tempo_to_lane(const std::vector<TempoPoint>& pts) {
+    std::vector<CtlEvent> l;
+    l.reserve(pts.size());
+    for (const TempoPoint& p : pts) l.push_back(CtlEvent{ p.tick, tempo_to_val(p.bpm) });
+    return l;
+}
+// A lane back to a tempo map: a point at tick 0 always exists (the start tempo of `old` when the lane has none), neighbours with the same
+// value merge, and a point that did not change keeps its exact BPM (a tempo imported as 144.7 is not rounded by editing elsewhere).
+static std::vector<TempoPoint> lane_to_tempo(const std::vector<CtlEvent>& lane, const std::vector<TempoPoint>& old) {
+    std::vector<CtlEvent> l = lane;
+    if (l.empty() || l.front().tick > 0) l.insert(l.begin(), CtlEvent{ 0, old.empty() ? tempo_to_val(120.0) : tempo_to_val(old[0].bpm) });
+    std::vector<TempoPoint> out;
+    int prev = -1;
+    for (const CtlEvent& e : l) {
+        if (!out.empty() && e.value == prev) continue;
+        double bpm = 20.0 + e.value * 0.5;
+        for (const TempoPoint& o : old) if (o.tick == e.tick && tempo_to_val(o.bpm) == e.value) { bpm = o.bpm; break; }
+        out.push_back(TempoPoint{ std::max<int64_t>(0, e.tick), bpm });
+        prev = e.value;
+    }
+    out[0].tick = 0;
+    return out;
+}
+
 // A lane value in the units the player knows: bend in semitones of the channel's range, the rest in percent.
 // A channel volume (0..1, the knob position; the sound follows its square) as dB: 0 = full, "-inf" = silent.
 static void vol_db_text(float vol01, char* b, size_t n, int decimals) {
@@ -1336,6 +1367,10 @@ static void ctl_format(int type, int v, int bend_range, char* b, size_t n, bool 
             break;
         }
         case CTL_SUSTAIN: std::snprintf(b, n, "%s", v >= 64 ? "On" : "Off"); break;
+        case LANE_TEMPO:
+            if (axis) std::snprintf(b, n, "%.0f", 20.0 + v * 0.5);
+            else      std::snprintf(b, n, "%.1f BPM", 20.0 + v * 0.5);
+            break;
         case CTL_PAN:
             if (v == 64) std::snprintf(b, n, "C");
             else std::snprintf(b, n, "%c%d", v < 64 ? 'L' : 'R', v < 64 ? (64 - v) * 100 / 64 : (v - 64) * 100 / 63);
@@ -1350,6 +1385,7 @@ static int ctl_initial(const Synth& s, int c, int type) {
     const Synth::ChannelCfg& k = s.ch[c];
     switch (type) {
         case CTL_BEND:    return BEND_CENTER;
+        case LANE_TEMPO:  return tempo_to_val(g_tempo[0].bpm);
         case CTL_MOD:     return (int)std::lround(k.mod * 127.0f);
         case CTL_SUSTAIN: return k.sustain ? 127 : 0;
         case CTL_VOLUME:  return vol_to_value(k.volume);
@@ -1405,49 +1441,60 @@ static void draw_control_tab(Synth& s) {
             if (ImGui::IsKeyPressed(ImGuiKey_Z)) cmd = io.KeyShift ? 2 : 1;
             if (ImGui::IsKeyPressed(ImGuiKey_Y)) cmd = 2;
         }
-        if (cmd == 1) s.ctl_undo(); else if (cmd == 2) s.ctl_redo();
+        if (lane == LANE_TEMPO) { if (cmd == 1) s.tempo_undo(); else if (cmd == 2) s.tempo_redo(); }
+        else                    { if (cmd == 1) s.ctl_undo();   else if (cmd == 2) s.ctl_redo(); }
     }
     pending = 0;
     if (drag != 0 && (!can_edit || drag_lane != lane || drag_ch != s.channel)) drag = 0;
 
     Track& t = s.tracks[s.channel];
-    std::vector<CtlEvent>& L = t.ctl[lane];
-    const CtlLaneInfo& info = CTL_LANES[lane];
+    static std::vector<CtlEvent> tempo_L;                  // the tempo map as a lane (rebuilt every frame: the map is the truth)
+    const bool is_tempo = (lane == LANE_TEMPO);
+    if (is_tempo) tempo_L = tempo_to_lane(g_tempo);
+    std::vector<CtlEvent>& L = is_tempo ? tempo_L : t.ctl[lane];
+    const CtlLaneInfo& info = lane_info(lane);
     int& snap_idx = g_prefs.snap_idx;
     float& ppb = g_prefs.zoom;
     const int cstep = std::max(SNAP_TICKS[snap_idx], PPQ / 8);             // drawn points sit on this grid (1/32 at the finest)
 
     // ---- toolbar ----
     auto tip = [](const char* text) { if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", text); };
-    for (int i = 0; i < CTL_COUNT; ++i) {
+    for (int i = 0; i <= LANE_TEMPO; ++i) {
         if (i) ImGui::SameLine();
         const bool on = (i == lane);
         if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        if (ImGui::Button(CTL_LANES[i].name)) lane = i;
+        if (ImGui::Button(lane_info(i).name)) lane = i;
         if (on) ImGui::PopStyleColor();
-        // a dot in the lane's colour when this channel has data in it
-        if (!t.ctl[i].empty()) {
+        if (i == LANE_TEMPO) tip("The tempo of the whole song (the same for every channel), as a graph. Editable while stopped.\nExact numbers are in the Tempo tab.");
+        // a dot in the lane's colour when this channel has data in it (Tempo: when the song has tempo changes)
+        if (i == LANE_TEMPO ? g_tempo.size() > 1 : !t.ctl[i].empty()) {
             const ImVec2 a = ImGui::GetItemRectMax();
-            ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(a.x - 5.0f, ImGui::GetItemRectMin().y + 5.0f), 2.5f, CTL_LANES[i].color);
+            ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(a.x - 5.0f, ImGui::GetItemRectMin().y + 5.0f), 2.5f, lane_info(i).color);
         }
     }
     ImGui::SameLine();
     ImGui::TextDisabled("|");
     ImGui::SameLine();
-    ImGui::BeginDisabled(!can_edit || s.ctl_undo_stack.empty());
+    ImGui::BeginDisabled(!can_edit || (is_tempo ? s.tempo_undo_stack.empty() : s.ctl_undo_stack.empty()));
     if (ImGui::Button("Undo")) pending = 1;
     ImGui::EndDisabled();
-    tip("Ctrl+Z. Controller edits only: notes have their own undo in the piano roll.");
+    tip(is_tempo ? "Ctrl+Z. Tempo edits only (this lane, the Tempo tab and the BPM box)."
+                 : "Ctrl+Z. Controller edits only: notes have their own undo in the piano roll.");
     ImGui::SameLine();
-    ImGui::BeginDisabled(!can_edit || s.ctl_redo_stack.empty());
+    ImGui::BeginDisabled(!can_edit || (is_tempo ? s.tempo_redo_stack.empty() : s.ctl_redo_stack.empty()));
     if (ImGui::Button("Redo")) pending = 2;
     ImGui::EndDisabled();
     tip("Ctrl+Y or Ctrl+Shift+Z");
     ImGui::SameLine();
-    ImGui::BeginDisabled(!can_edit || L.empty());
-    if (ImGui::Button("Clear lane")) { s.push_ctl_undo(s.channel); L.clear(); drag = 0; }
+    ImGui::BeginDisabled(!can_edit || L.empty() || (is_tempo && L.size() <= 1));
+    if (ImGui::Button("Clear lane")) {
+        if (is_tempo) { s.push_tempo_undo();  s.tempo_apply(std::vector<TempoPoint>{ g_tempo[0] }); }   // every tempo change goes, the start tempo stays
+        else          { s.push_ctl_undo(s.channel);  L.clear(); }
+        drag = 0;
+    }
     ImGui::EndDisabled();
-    tip("Remove every point of this lane on this channel (Undo brings them back).");
+    tip(is_tempo ? "Remove every tempo change (the starting tempo stays). Undo brings them back."
+                 : "Remove every point of this lane on this channel (Undo brings them back).");
     ImGui::SameLine();
     ImGui::TextDisabled("|");
     ImGui::SameLine();
@@ -1500,7 +1547,7 @@ static void draw_control_tab(Synth& s) {
     ImGui::SameLine();
     ImGui::TextDisabled("(?)");
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Channel %d, lane %s. Zoom and scroll are shared with the piano roll.\n"
+        ImGui::SetTooltip("%s lane %s. Zoom and scroll are shared with the piano roll.\n"
                           "Left-drag on empty space: draw with the chosen tool (replaces what it covers)\n"
                           "Pencil: a click adds one point; drag a point to move it\n"
                           "Shapes: press where the wave should be centred, drag right for its length\n"
@@ -1511,8 +1558,9 @@ static void draw_control_tab(Synth& s) {
                           "Right-drag on the ruler: mark the loop region; right-click on the ruler clears it\n"
                           "Wheel: scroll sideways. Ctrl+wheel: zoom\n"
                           "Ctrl+Z / Ctrl+Y: undo / redo controller edits\n"
-                          "Recording writes into these lanes when you stop (pad, pedal, volume and pan knobs).",
-                          s.channel + 1, info.name);
+                          "Recording writes into these lanes when you stop (pad, pedal, volume and pan knobs).\n"
+                          "Tempo: one lane for the whole song, 20-300 BPM in half steps; the point at the start can only move up and down.",
+                          is_tempo ? "Whole song," : ("Channel " + std::to_string(s.channel + 1) + ",").c_str(), info.name);
 
     // ---- canvas ----
     const int64_t cur_tick = frames_to_ticks(g_song_pos.load());
@@ -1594,8 +1642,12 @@ static void draw_control_tab(Synth& s) {
     // ---- editing ----
     auto commit = [&](std::vector<CtlEvent>&& nl) {                        // store a new lane; the first real change saves the undo step
         if (nl.size() == L.size() && std::equal(nl.begin(), nl.end(), L.begin(), [](const CtlEvent& a, const CtlEvent& b) { return a.tick == b.tick && a.value == b.value; })) return;
-        if (!pushed) { s.push_ctl_undo(s.channel); pushed = true; }
+        if (!pushed) { if (is_tempo) s.push_tempo_undo(); else s.push_ctl_undo(s.channel);  pushed = true; }
         L = std::move(nl);
+        if (is_tempo) {                                                    // the lane is the tempo map: write it back
+            s.tempo_apply(lane_to_tempo(L, g_tempo));
+            L = tempo_to_lane(g_tempo);
+        }
     };
     const int64_t tol = (int64_t)std::ceil(6.0f / tick_px);                // erasing reaches a few pixels either side of the mouse
     if (can_edit) {
@@ -1680,7 +1732,7 @@ static void draw_control_tab(Synth& s) {
             if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) drag = 0;
             else {
                 std::vector<CtlEvent> nl = orig;
-                ctl_move(nl, move_i, snap_round(m_tick, cstep), m_val);
+                ctl_move(nl, move_i, is_tempo && move_i == 0 ? 0 : snap_round(m_tick, cstep), m_val);   // the start tempo stays at tick 0
                 commit(std::move(nl));
             }
         }
@@ -2249,6 +2301,7 @@ static void draw_tempo_tab(Synth& s) {
     static int   add_bar  = 2;
     static int   add_beat = 1;
     static float add_bpm  = 120.0f;
+    static bool  tempo_pushed = false;                                     // the drag in progress has saved its undo step
     const bool locked = g_transport_running.load();
 
     ImGui::TextWrapped("The tempo can change inside the song. Each row takes over at its position and lasts until the next row. "
@@ -2276,10 +2329,13 @@ static void draw_tempo_tab(Synth& s) {
             ImGui::TableNextColumn();
             float v = (float)pts[i].bpm;
             ImGui::SetNextItemWidth(-FLT_MIN);
-            if (ImGui::DragFloat("##bpm", &v, 0.5f, 20.0f, 300.0f, "%.1f BPM", ImGuiSliderFlags_AlwaysClamp))
+            if (ImGui::DragFloat("##bpm", &v, 0.5f, 20.0f, 300.0f, "%.1f BPM", ImGuiSliderFlags_AlwaysClamp)) {
+                if (!tempo_pushed) { s.push_tempo_undo();  tempo_pushed = true; }       // one undo step per drag
                 s.set_tempo_at(pts[i].tick, v);
+            }
+            if (ImGui::IsItemDeactivated()) tempo_pushed = false;
             ImGui::TableNextColumn();
-            if (i > 0 && ImGui::Button("Remove")) s.remove_tempo_at(pts[i].tick);
+            if (i > 0 && ImGui::Button("Remove")) { s.push_tempo_undo();  s.remove_tempo_at(pts[i].tick); }
             ImGui::PopID();
         }
         ImGui::EndTable();
@@ -2301,7 +2357,7 @@ static void draw_tempo_tab(Synth& s) {
     ImGui::SetNextItemWidth(110.0f);
     ImGui::DragFloat("##addbpm", &add_bpm, 0.5f, 20.0f, 300.0f, "%.1f BPM", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SameLine();
-    if (ImGui::Button("Add")) s.set_tempo_at((int64_t)((add_bar - 1) * ts_beats_per_bar() + (add_beat - 1)) * ts_beat_ticks(), add_bpm);
+    if (ImGui::Button("Add")) s.push_tempo_undo(), s.set_tempo_at((int64_t)((add_bar - 1) * ts_beats_per_bar() + (add_beat - 1)) * ts_beat_ticks(), add_bpm);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bar 1 beat 1 changes the starting tempo. An existing change at that spot is replaced.");
     ImGui::EndDisabled();
 }
@@ -3158,8 +3214,12 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::BeginDisabled(running);                                 // tempo is locked while playing or recording
         float bpm = (float)g_tempo[0].bpm;
         ImGui::SetNextItemWidth(ImGui::CalcTextSize("000.0 BPM").x + gs.FramePadding.x * 2 + 8.0f);
-        if (ImGui::DragFloat("##bpm", &bpm, 0.5f, 20.0f, 300.0f, "%.1f BPM", ImGuiSliderFlags_AlwaysClamp))
+        static bool bpm_pushed = false;
+        if (ImGui::DragFloat("##bpm", &bpm, 0.5f, 20.0f, 300.0f, "%.1f BPM", ImGuiSliderFlags_AlwaysClamp)) {
+            if (!bpm_pushed) { s.push_tempo_undo();  bpm_pushed = true; }
             s.set_bpm(bpm);
+        }
+        if (ImGui::IsItemDeactivated()) bpm_pushed = false;
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip("Starting tempo: drag, or Ctrl+click to type a value.\nTempo changes inside the song are in the Tempo tab.\nLocked while playing or recording.");

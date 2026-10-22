@@ -19,7 +19,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 - **Level meters**: per-channel bars in the Channels tab and a master meter with a dB scale and peak readout.
 - **SoundFont playback** with a soundfont dropdown and a searchable instrument list.
 - **Keyboard and mouse playing**: computer keys with press and release, plus a scrollable full-range on-screen piano. With "By height" on, striking lower on a key plays harder.
-- **Recording and playback** per channel, with a metronome, a tempo setting and tempo changes inside the song (Tempo tab).
+- **Recording and playback** per channel, with a metronome, a tempo setting and tempo changes inside the song (Tempo tab, or the Tempo lane in the Control tab).
 - **Time signature** (the button next to Metronome): 2/4 to 12/8 presets or any 1-16 beats over a 2, 4, 8 or 16 note. The metronome accents the first beat, and bar lines, bar numbers and the MIDI file follow it.
 - **Loop region**: right-drag on the ruler to mark it, right-click to clear it, or use the Loop checkbox and the Loop it button. Playback and recording jump back from the end to the start with no gap; notes held across the end are split.
 - **Repeat...** copies the selected notes N times, one after another, as real notes (one undo step).

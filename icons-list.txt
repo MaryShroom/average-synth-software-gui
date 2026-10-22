@@ -1,0 +1,42 @@
+Buttons that could become icons (text is the current label). Suggested: square PNG, 64x64 (or SVG), white/grey on transparent,
+so the program can tint them (hover, active). Tell me which ones you want to do first.
+
+TRANSPORT (bottom bar)
+  Play / Stop            (one button, two states)
+  Rec / Stop             (one button, two states)
+  Metronome              (now a checkbox)
+  Loop                   (now a checkbox)
+  Mark loop / Mark end / Clear loop   (one button, three states)
+  Time signature button  (shows e.g. 4/4, probably stays text)
+  Octave - / +
+  Panic
+  Master Mute / Unmute   (two states)
+  Show / Hide mix, Show / Hide piano   (two states each)
+
+PROJECT TAB
+  New, Open..., Save, Save As..., Import .mid..., Export .mid..., Export .wav...
+
+PIANO ROLL TOOLBAR
+  Pencil, Cursor, Drum grid           (mode buttons, active state)
+  Undo, Redo
+  Cut, Copy, Paste, Delete
+  Repeat..., Quantize, Loop it
+  All (select all), Deselect
+  Follow: Page / Smooth / Off / paused   (four states)
+  Velocity (checkbox), Ghost notes (checkbox)
+
+CONTROL TAB
+  Lane buttons: Bend, Mod, Sustain, Volume, Pan, Tempo   (probably stay text)
+  Tools: Pencil, Line, Sine, Triangle, Saw, Ramp, Square, Random   (active state)
+  Undo, Redo, Clear lane
+
+CHANNEL STRIP
+  Mute, Solo, Mono / Stereo           (toggles with on/off look)
+
+TITLE BAR (custom frame, when on)
+  Help (?), Minimize, Maximize / Restore, Close
+
+PADS TAB
+  Bank A / B / C, Reset pads
+
+Not worth icons: Cancel, OK, Save anyway, Don't save, Replace, Discard, Recover, Add, Remove (dialog text buttons).

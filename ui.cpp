@@ -3224,6 +3224,15 @@ void draw_ui(Synth& s, const Stats& st) {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip("Starting tempo: drag, or Ctrl+click to type a value.\nTempo changes inside the song are in the Tempo tab.\nLocked while playing or recording.");
 
+        if (g_tempo.size() > 1) {                                      // the song changes tempo: show the one at the playhead (the box is the start)
+            ImGui::SameLine();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled("now");
+            ImGui::SameLine();
+            ImGui::Text("%.1f", tempo_at(frames_to_ticks(g_song_pos.load())));
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Tempo at the playhead (BPM). The box on the left is the starting tempo.");
+        }
+
         ImGui::SameLine();
         bool met = g_metronome.load();
         if (ImGui::Checkbox("Metronome", &met)) g_metronome = met;

@@ -5,7 +5,27 @@
 * Sample / loop pads (needs a sample engine: WAV load, loop, sync to bar)       [0.7.0+]
 
 // Minor
-* Show the tempo at the playhead next to the BPM box (the box only shows the starting tempo)
+* Tempo tab merged into the Control tab (Tempo lane = graph, plus a small "Tempo & meter" panel for exact numbers:
+  list of tempo points with BPM and bar.beat, add / remove, time signature). The Tempo tab goes away      [0.5.0]
+* Soundfont change keeps each channel's wanted instrument (bank + program) instead of resetting to the first one:
+  - remember the wanted bank/program per channel (saved in the project), so switching back restores it
+  - on a soundfont change (and after import / open), check every channel; if some instruments are missing, a popup lists
+    "Channel N: <instrument> (bank/program)" and offers Apply (those channels get the default instrument) or Cancel
+    (the soundfont is not changed)                                                                      [0.5.0]
+* View bar (overview strip) for the channels preview, Piano Roll and Control tab: shows the whole song with a box for the part
+  visible in the window; the box width follows the window size and zoom. Drag the box to scroll, its edges to zoom.
+  One shared bar, so the three views stay in step. (Check with the user that this is what "view bar" means)    [0.5.0]
+* Control strip under the Piano Roll (next to the velocity lane): a mini Control tab with a lane picker, pencil only,
+  adjustable, same data as the Control tab. Velocity / Control shown one at a time or stacked                [0.6.0]
+* MIDI import / export gaps:
+  - Expression (CC11): fold it into the Volume lane on import (volume x expression / 127), export writes CC7 only. No new
+    lane; a real Expression lane only if round-tripping CC11 matters later                                     [0.6.0]
+  - Tempos outside 20-300 BPM: widen the range (10-400 BPM; the lane scale changes with it)               [0.6.0]
+  - Later time-signature changes: a time-signature map (bar numbers, ruler, metronome follow it), then import / export
+    them. Big change to the beat grid                                                                      [0.7.0+]
+  - Time signatures the metre cannot represent (now falls back to 4/4): extend the denominators (1..32) with the map  [0.7.0+]
+* Icons instead of text on some buttons: list is in icons-list.txt, the user draws them; we load PNG/SVG as textures,
+  with the text as tooltip and as fallback when the file is missing                                        [0.6.0]
 * Custom title bar follow-ups: make it the default once it is tested on more window managers;
   double-click on the bar to maximize (the window manager takes the click while dragging)  [later]
 * App preferences: add options together with the feature that needs them        [ongoing]

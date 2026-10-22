@@ -635,7 +635,7 @@ void Synth::poll_transport() {
     }
     if (g_loop_wraps.load() != loop_wraps_seen) {
         loop_wraps_seen = g_loop_wraps.load();
-        if (recording) handle_loop_wrap();
+        if (recording) { handle_loop_wrap();  refresh_playback_events(); }
     }
 }
 
@@ -673,6 +673,20 @@ void Synth::set_loop_on(bool on) {
 static Synth* g_loop_synth = nullptr;
 static void loop_chase_cb(size_t upto) { if (g_loop_synth) g_loop_synth->chase_locked(g_events, upto); }
 void Synth::install_audio_hooks() { g_loop_synth = this;  g_loop_chase_hook = loop_chase_cb; }
+
+// Loop overdub: the playback list was built when the transport started, so notes recorded since are not in it. After a loop jump the list
+// is built again from the tracks (finished notes only: a key still held is being played live) and the audio thread carries on from the
+// position it is at. Built before the lock, like start_playback, so the audio thread only waits for the swap.
+void Synth::refresh_playback_events() {
+    std::vector<PlayEvent> ev = build_events();
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!recording || !g_transport_running.load()) return;
+    const int64_t pos = g_song_pos.load();
+    g_events.swap(ev);
+    g_next_event = std::lower_bound(g_events.begin(), g_events.end(), pos,
+                                    [](const PlayEvent& e, int64_t f) { return e.frame < f; }) - g_events.begin();
+    chase_locked(g_events, g_next_event);                  // the controllers of the new takes at this position
+}
 
 // Recording across a loop jump (GUI thread). Notes still held end at the loop end and go on from the loop start; the pad, pedal and
 // knob changes of the pass are folded into the lanes (a later pass replaces what an earlier one wrote in the same stretch).

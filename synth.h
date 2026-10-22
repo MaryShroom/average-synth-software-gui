@@ -100,6 +100,7 @@ struct Synth {
     void    sync_loop();                       // ticks -> frames for the audio thread (tempo changes move them; Play / Rec call it)
     void    install_audio_hooks();             // once, before the audio starts: lets the audio thread ask for controller states after a loop jump
     uint32_t loop_wraps_seen = 0;
+    void    refresh_playback_events();         // GUI thread, while recording in a loop: the takes so far become audible from the next pass
     void    handle_loop_wrap();                // GUI thread, while recording: notes still held are closed at the loop end and reopened at its start
     int64_t play_from = 0;                     // ticks: where Play / Rec start (set by clicking the piano roll ruler)
     std::vector<NoteEvent> rec_before[16];     // each channel's notes when recording began, for one undo step per channel

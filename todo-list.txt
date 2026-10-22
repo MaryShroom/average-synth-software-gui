@@ -6,7 +6,6 @@
 
 // Minor
 * Show the tempo at the playhead next to the BPM box (the box only shows the starting tempo)
-* Loop: hear the notes recorded in earlier passes while looping (live overdub)   [0.5.0]
 * Custom title bar follow-ups: make it the default once it is tested on more window managers;
   double-click on the bar to maximize (the window manager takes the click while dragging)  [later]
 * App preferences: add options together with the feature that needs them        [ongoing]

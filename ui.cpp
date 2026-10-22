@@ -1319,7 +1319,7 @@ static const CtlLaneInfo CTL_LANES[CTL_COUNT] = {
 };
 
 // The Tempo lane: the song's tempo as a sixth lane of the Control tab (one for the whole song, not per channel). A lane value is
-// (BPM - 20) * 2, so 0..560 covers 20..300 BPM in half-BPM steps; the exact numbers stay in the Tempo tab.
+// (BPM - 20) * 2, so 0..560 covers 20..300 BPM in half-BPM steps; the exact numbers are in the "Tempo points" list under the graph.
 constexpr int LANE_TEMPO = CTL_COUNT;
 constexpr int TEMPO_VMAX = 560;
 static const CtlLaneInfo TEMPO_LANE = { "Tempo", TEMPO_VMAX, -1, IM_COL32(255, 160, 60, 255) };
@@ -1395,6 +1395,8 @@ static int ctl_initial(const Synth& s, int c, int type) {
 
 // The Control tab: one lane of the selected channel as a graph. It shares zoom, scroll and playhead with the piano roll,
 // and has its own undo (Ctrl+Z here undoes controller edits only; in the piano roll it undoes notes only).
+static void draw_tempo_panel(Synth& s, float h);                // the list of tempo points, under the Tempo lane
+
 static void draw_control_tab(Synth& s) {
     static const char* SNAP_NAMES[] = { "1/4", "1/8", "1/16", "1/32", "Off" };
     static const int   SNAP_TICKS[] = { PPQ, PPQ / 2, PPQ / 4, PPQ / 8, 1 };
@@ -1465,7 +1467,7 @@ static void draw_control_tab(Synth& s) {
         if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
         if (ImGui::Button(lane_info(i).name)) lane = i;
         if (on) ImGui::PopStyleColor();
-        if (i == LANE_TEMPO) tip("The tempo of the whole song (the same for every channel), as a graph. Editable while stopped.\nExact numbers are in the Tempo tab.");
+        if (i == LANE_TEMPO) tip("The tempo of the whole song (the same for every channel), as a graph. Editable while stopped.\nExact numbers: the Tempo points list under the graph.");
         // a dot in the lane's colour when this channel has data in it (Tempo: when the song has tempo changes)
         if (i == LANE_TEMPO ? g_tempo.size() > 1 : !t.ctl[i].empty()) {
             const ImVec2 a = ImGui::GetItemRectMax();
@@ -1478,7 +1480,7 @@ static void draw_control_tab(Synth& s) {
     ImGui::BeginDisabled(!can_edit || (is_tempo ? s.tempo_undo_stack.empty() : s.ctl_undo_stack.empty()));
     if (ImGui::Button("Undo")) pending = 1;
     ImGui::EndDisabled();
-    tip(is_tempo ? "Ctrl+Z. Tempo edits only (this lane, the Tempo tab and the BPM box)."
+    tip(is_tempo ? "Ctrl+Z. Tempo edits only (this lane, the Tempo points list and the BPM box)."
                  : "Ctrl+Z. Controller edits only: notes have their own undo in the piano roll.");
     ImGui::SameLine();
     ImGui::BeginDisabled(!can_edit || (is_tempo ? s.tempo_redo_stack.empty() : s.ctl_redo_stack.empty()));
@@ -1570,8 +1572,14 @@ static void draw_control_tab(Synth& s) {
     const float tick_px = ppb / PPQ;
     const float canvas_w = key_w + total_ticks * tick_px;
 
+    static bool tp_open = true;                            // Tempo lane: the list of tempo points under the graph
+    float tp_h = 0.0f, bottom_h = 0.0f;
+    if (is_tempo) {
+        tp_h = ImGui::GetFrameHeightWithSpacing() * 7.0f;
+        bottom_h = ImGui::GetFrameHeightWithSpacing() + (tp_open ? tp_h + ImGui::GetStyle().ItemSpacing.y : 0.0f);
+    }
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    const bool child_ok = ImGui::BeginChild("##ctl", ImVec2(0, 0), ImGuiChildFlags_Borders,
+    const bool child_ok = ImGui::BeginChild("##ctl", ImVec2(0, -bottom_h), ImGuiChildFlags_Borders,
                                             ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
     if (!child_ok) { ImGui::EndChild(); return; }
@@ -1893,6 +1901,12 @@ static void draw_control_tab(Synth& s) {
 
     g_roll_scroll_x = ImGui::GetScrollX();
     ImGui::EndChild();
+
+    if (is_tempo) {
+        ImGui::Checkbox("Tempo points", &tp_open);
+        tip("The exact tempo changes of the song as a list: edit the BPM, remove a change, or add one at a bar and beat.");
+        if (tp_open) draw_tempo_panel(s, tp_h);
+    }
 }
 
 // ---------------------------------------------------------------- project tab (in-app file browser)
@@ -2295,17 +2309,18 @@ static void draw_project_tab(Synth& s) {
     else        ImGui::TextDisabled("Save writes to the current project. The result shows in the status line below.");
 }
 
-// ---------------------------------------------------------------- tempo tab
+// ---------------------------------------------------------------- tempo points (under the Tempo lane of the Control tab)
 
-static void draw_tempo_tab(Synth& s) {
+static void draw_tempo_panel(Synth& s, float h) {
     static int   add_bar  = 2;
     static int   add_beat = 1;
     static float add_bpm  = 120.0f;
     static bool  tempo_pushed = false;                                     // the drag in progress has saved its undo step
     const bool locked = g_transport_running.load();
 
-    ImGui::TextWrapped("The tempo can change inside the song. Each row takes over at its position and lasts until the next row. "
-                       "Notes are stored in beats, so a change moves everything after it in time, not in beats.");
+    if (!ImGui::BeginChild("##tempopanel", ImVec2(0, h), ImGuiChildFlags_Borders)) { ImGui::EndChild(); return; }
+    // Each row takes over at its position and lasts until the next row. Notes are stored in beats, so a change moves everything
+    // after it in time, not in beats.
     if (locked) ImGui::TextDisabled("Locked while playing or recording.");
     ImGui::BeginDisabled(locked);
 
@@ -2360,6 +2375,7 @@ static void draw_tempo_tab(Synth& s) {
     if (ImGui::Button("Add")) s.push_tempo_undo(), s.set_tempo_at((int64_t)((add_bar - 1) * ts_beats_per_bar() + (add_beat - 1)) * ts_beat_ticks(), add_bpm);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bar 1 beat 1 changes the starting tempo. An existing change at that spot is replaced.");
     ImGui::EndDisabled();
+    ImGui::EndChild();
 }
 
 static void settings_note(const char* text) {                                  // grey explanation under a setting
@@ -2385,7 +2401,7 @@ static void draw_pads_tab(Synth& s) {
         ImGui::SameLine();
         const bool on = ps.bank == b;
         if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        char l[8];  std::snprintf(l, sizeof l, "%c##bank%d", 'A' + b, b);
+        char l[24];  std::snprintf(l, sizeof l, "%c##bank%d", 'A' + b, b);
         if (ImGui::Button(l)) ps.bank = b;
         if (on) ImGui::PopStyleColor();
     }
@@ -3222,7 +3238,7 @@ void draw_ui(Synth& s, const Stats& st) {
         if (ImGui::IsItemDeactivated()) bpm_pushed = false;
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("Starting tempo: drag, or Ctrl+click to type a value.\nTempo changes inside the song are in the Tempo tab.\nLocked while playing or recording.");
+            ImGui::SetTooltip("Starting tempo: drag, or Ctrl+click to type a value.\nTempo changes inside the song: Control tab > Tempo.\nLocked while playing or recording.");
 
         if (g_tempo.size() > 1) {                                      // the song changes tempo: show the one at the playhead (the box is the start)
             ImGui::SameLine();
@@ -3313,7 +3329,6 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::BeginTabItem("Control"))  { draw_control_tab(s); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Notes"))    { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_notes_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Pads"))     { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_pads_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Tempo"))    { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_tempo_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Project"))  { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_project_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Settings")) { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_settings_tab(); } ImGui::EndChild(); ImGui::EndTabItem(); }
             ImGui::EndTabBar();

@@ -110,7 +110,7 @@ struct Synth {
     // Controller data has its own undo (the Control tab), apart from the notes' undo (the piano roll).
     struct CtlSnapshot { int channel; std::vector<CtlEvent> lane[CTL_COUNT]; };    // one channel's lanes before an edit
     std::deque<CtlSnapshot> ctl_undo_stack, ctl_redo_stack;
-    // The tempo map has its own undo (the Tempo lane of the Control tab, the Tempo tab and the BPM box): whole-map snapshots.
+    // The tempo map has its own undo (the Tempo lane of the Control tab, the Tempo points list and the BPM box): whole-map snapshots.
     std::deque<std::vector<TempoPoint>> tempo_undo_stack, tempo_redo_stack;
     void push_tempo_undo();                    // call BEFORE changing the tempo map
     void tempo_undo();

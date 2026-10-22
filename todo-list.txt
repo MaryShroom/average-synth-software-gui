@@ -5,8 +5,6 @@
 * Sample / loop pads (needs a sample engine: WAV load, loop, sync to bar)       [0.7.0+]
 
 // Minor
-* Tempo tab merged into the Control tab (Tempo lane = graph, plus a small "Tempo & meter" panel for exact numbers:
-  list of tempo points with BPM and bar.beat, add / remove, time signature). The Tempo tab goes away      [0.5.0]
 * Soundfont change keeps each channel's wanted instrument (bank + program) instead of resetting to the first one:
   - remember the wanted bank/program per channel (saved in the project), so switching back restores it
   - on a soundfont change (and after import / open), check every channel; if some instruments are missing, a popup lists

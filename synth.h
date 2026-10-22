@@ -36,6 +36,10 @@ struct Track {
     std::vector<CtlEvent>  ctl[CTL_COUNT];   // bend, modulation, sustain
 };
 
+struct Sf2Preset { std::string name; int bank, prog; };
+// The preset list of a SoundFont 2 file, read from its header chunk without loading the samples. False when the file is not a readable .sf2.
+bool sf2_preset_table(const fs::path& file, std::vector<Sf2Preset>& out);
+
 struct Synth {
     std::vector<fs::path> fonts;
     int font_index = -1;
@@ -65,6 +69,9 @@ struct Synth {
 
     struct ChannelCfg {
         int   preset   = 0;        // instrument (preset index): the only copy, use cur().preset
+        int   want_bank = -1, want_prog = -1;   // the instrument this channel is meant to have, as MIDI bank + program (-1: no wish).
+                                                // It differs from `preset` when the soundfont lacks it (a default sounds instead); switching to
+                                                // a soundfont that has it brings it back. Set when the instrument is chosen, imported or loaded.
         float volume   = 1.0f;     // 0..1
         float pan      = 0.0f;     // -1 = left, 0 = centre, +1 = right
         int   velocity = 102;      // MIDI 1-127 for this channel
@@ -158,6 +165,22 @@ struct Synth {
     std::string preset_name;                   // name of the selected channel's instrument
     std::vector<std::string> preset_names;     // "000  Name" for every preset of the loaded font
     std::vector<int> preset_bank;              // the bank of every preset (128 = drum kit)
+    std::vector<int> preset_prog;              // the program number of every preset (-1: not found in the bank/program table)
+    int  resolve_instrument(int bank, int prog, bool* exact = nullptr) const;   // preset of the loaded soundfont for a wanted (bank, program), -1 = none
+    void remember_instrument(int c);           // the channel's wanted instrument := what it plays now
+    // Channels whose wanted instrument the loaded soundfont does not have exactly (a default or the nearest one sounds instead).
+    struct InstrMiss {
+        int  channel;  int bank, prog;         // the channel and the instrument it is meant to have
+        bool substituted;                      // the nearest one sounds (other bank / other kit); otherwise the default piano
+        int  to_bank = -1, to_prog = -1;       // ... which one, for a font checked before it is loaded
+        std::string want_name{}, to_name{};    // names for the dialog (want_name from the loaded font when it has the instrument)
+    };
+    std::vector<InstrMiss> font_missing;
+    // Before a soundfont is loaded: which wished instruments would it lack? Reads only the preset list of the file (fast, no samples).
+    std::vector<InstrMiss> missing_in_font(const fs::path& file);
+    int  font_ask = -1;                        // a soundfont change waits for the "Instruments missing" box (-1 = none)
+    std::vector<InstrMiss> font_ask_list;
+    void scan_missing_instruments();           // refills font_missing from the wishes of the 16 channels
     bool is_drum_preset(int p) const { return p >= 0 && p < (int)preset_bank.size() && preset_bank[p] == 128; }
     bool is_drum_channel(int c) const { return is_drum_preset(ch[c].preset); }
 
@@ -205,7 +228,7 @@ struct Synth {
     void change_preset(int delta);
     void change_soundfont(int delta);
     void select_soundfont(int next);
-    void request_soundfont(int next);          // asks for a load: the main loop shows "Loading ..." first, then calls select_soundfont
+    void request_soundfont(int next, bool confirmed = false);   // asks for a load (unless wished instruments would be lost: then the box asks first, `confirmed` skips that): the main loop shows "Loading ..." first, then calls select_soundfont
     fs::path pending_project;                  // set with pending_font: a project to open once its soundfont "Loading ..." box was drawn
     int  pending_font = -1;                    // soundfont waiting for the "Loading ..." box to be drawn (-1 = none)
     bool pending_font_shown = false;           // the UI drew that box at least once

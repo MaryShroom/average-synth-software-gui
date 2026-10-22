@@ -2268,6 +2268,54 @@ static void draw_file_dialogs(Synth& s) {
         else if (quit_save_seen && !ImGui::IsPopupOpen("Replace file?")) { quit_after_save = false;  quit_save_seen = false; }
     }
 
+    // a soundfont change would lose wished instruments: list them, then Apply (the nearest / the default sounds, the wish is kept) or Cancel
+    if (s.font_ask >= 0 && !ImGui::IsPopupOpen("Instruments missing")) ImGui::OpenPopup("Instruments missing");
+    center_next_window();
+    if (ImGui::BeginPopupModal("Instruments missing", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { s.font_ask = -1;  ImGui::CloseCurrentPopup(); }
+        const std::string name = s.font_ask >= 0 && s.font_ask < (int)s.fonts.size() ? s.fonts[s.font_ask].filename().string() : std::string("The soundfont");
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 34.0f);
+        ImGui::TextWrapped("\"%s\" does not have %d of the instruments in use:", name.c_str(), (int)s.font_ask_list.size());
+        ImGui::PopTextWrapPos();
+        ImGui::Spacing();
+        if (ImGui::BeginTable("##missing", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_ScrollY,
+                              ImVec2(0, std::min(10.0f, (float)s.font_ask_list.size() + 1.0f) * ImGui::GetFrameHeightWithSpacing()))) {
+            ImGui::TableSetupScrollFreeze(0, 1);
+            ImGui::TableSetupColumn("Channel", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Channel 16 (empty)").x + 12.0f);
+            ImGui::TableSetupColumn("Instrument now", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 14.0f);
+            ImGui::TableSetupColumn("Will sound like", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 14.0f);
+            ImGui::TableHeadersRow();
+            for (const Synth::InstrMiss& m : s.font_ask_list) {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::Text("Channel %d%s", m.channel + 1, s.tracks[m.channel].notes.empty() ? " (empty)" : "");
+                ImGui::TableNextColumn();
+                if (m.want_name.empty()) ImGui::Text("%s %d", m.bank == 128 ? "Drum kit" : "Program", m.prog);
+                else                     ImGui::TextUnformatted(m.want_name.c_str());
+                ImGui::TableNextColumn();
+                const char* kind = m.substituted ? "nearest: " : "default: ";
+                if (m.to_name.empty()) ImGui::Text("%sthe first instrument", kind);
+                else                   ImGui::Text("%s%s", kind, m.to_name.c_str());
+            }
+            ImGui::EndTable();
+        }
+        ImGui::Spacing();
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 34.0f);
+        ImGui::TextDisabled("Apply loads the soundfont and gives those channels the instrument shown. Your choices are kept: switching back to "
+                            "a soundfont that has them brings them back. Cancel leaves everything as it is.");
+        ImGui::PopTextWrapPos();
+        ImGui::Spacing();
+        if (ImGui::Button("Apply", ImVec2(110, 0))) {
+            const int next = s.font_ask;
+            s.font_ask = -1;
+            s.request_soundfont(next, true);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(110, 0))) { s.font_ask = -1;  ImGui::CloseCurrentPopup(); }
+        ImGui::EndPopup();
+    }
+
     // a project asked for a soundfont that is not installed: it was opened with the current one instead
     static std::string font_notice;
     if (!s.missing_font.empty()) { font_notice = s.missing_font;  s.missing_font.clear();  ImGui::OpenPopup("Soundfont missing"); }

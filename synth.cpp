@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <fstream>
 #include <iterator>
 
 // ---------------------------------------------------------------- channel settings
@@ -177,13 +179,54 @@ void Synth::on_font_loaded() {
         int def = tsf_get_presetindex(g_sf[0], 0, 0);   // GM piano, if the font has one
         if (def < 0) def = 0;
         preset_count = tsf_get_presetcount(g_sf[0]);    // differs per font
-        for (auto& c : ch) c.preset = def;
+        for (auto& c : ch) {                              // a channel with a wished instrument gets it where the new font has it
+            const int idx = resolve_instrument(c.want_bank, c.want_prog);
+            c.preset = idx >= 0 ? idx : def;
+        }
         apply_channels_locked();
     }
+    scan_missing_instruments();
     key_cache.clear();
     refresh_preset_name();                           // both take the lock themselves
     rebuild_preset_names();
     for (int c = 0; c < NUM_CHANNELS; ++c) update_transpose(c);   // drum or not is known only now
+}
+
+// The preset of the loaded soundfont for a wanted (bank, program). A bank the font lacks falls back to the same program in bank 0 (plain General
+// MIDI); a drum kit it lacks to kit 0, then any kit. `exact` tells whether (bank, program) itself was there. Needs no lock: the preset table only
+// changes when a soundfont is loaded, and that happens on the GUI thread.
+int Synth::resolve_instrument(int bank, int prog, bool* exact) const {
+    if (exact) *exact = false;
+    if (bank < 0 || prog < 0) return -1;
+    int idx = tsf_get_presetindex(g_sf[0], bank, prog);
+    if (idx >= 0) { if (exact) *exact = true;  return idx; }
+    if (bank == 128) {
+        idx = tsf_get_presetindex(g_sf[0], 128, 0);
+        for (int p = 0; p < 128 && idx < 0; ++p) idx = tsf_get_presetindex(g_sf[0], 128, p);
+        return idx;
+    }
+    if (bank != 0) idx = tsf_get_presetindex(g_sf[0], 0, prog);
+    return idx;
+}
+
+void Synth::remember_instrument(int c) {
+    const int p = ch[c].preset;
+    if (p >= 0 && p < (int)preset_bank.size() && p < (int)preset_prog.size() && preset_prog[p] >= 0) {
+        ch[c].want_bank = preset_bank[p];
+        ch[c].want_prog = preset_prog[p];
+    } else {
+        ch[c].want_bank = ch[c].want_prog = -1;
+    }
+}
+
+void Synth::scan_missing_instruments() {
+    font_missing.clear();
+    for (int c = 0; c < NUM_CHANNELS; ++c) {
+        if (ch[c].want_bank < 0 || ch[c].want_prog < 0) continue;
+        bool exact = false;
+        const int idx = resolve_instrument(ch[c].want_bank, ch[c].want_prog, &exact);
+        if (!exact) font_missing.push_back({ c, ch[c].want_bank, ch[c].want_prog, idx >= 0 });
+    }
 }
 
 // Cached so the UI never calls into TSF every frame.
@@ -191,16 +234,18 @@ void Synth::rebuild_preset_names() {
     // The bank of every preset, from one scan of the bank/program table (the list itself is in plain file order).
     // Drum kits live in bank 128 and have ordinary names (Standard, Room, Power ...), so they get a tag to be found by.
     std::vector<int> bank(std::max(preset_count, 0), 0);
+    std::vector<int> prog(bank.size(), -1);
     {
         std::vector<char> seen(bank.size(), 0);
         int left = (int)bank.size();
         for (int b = 0; b <= 128 && left > 0; ++b)
             for (int p = 0; p < 128 && left > 0; ++p) {
                 const int i = tsf_get_presetindex(g_sf[0], b, p);
-                if (i >= 0 && i < (int)bank.size() && !seen[i]) { seen[i] = 1;  bank[i] = b;  --left; }
+                if (i >= 0 && i < (int)bank.size() && !seen[i]) { seen[i] = 1;  bank[i] = b;  prog[i] = p;  --left; }
             }
     }
     preset_bank = bank;
+    preset_prog = prog;
     std::lock_guard<std::mutex> lock(g_mutex);
     preset_names.clear();
     for (int i = 0; i < preset_count; ++i) {
@@ -254,10 +299,12 @@ void Synth::select_preset(int index) {
     if (index < 0 || index >= preset_count || index == cur().preset) return;
     channel_notes_off(channel);
     cur().preset = index;
+    remember_instrument(channel);                    // the player chose it: that is the instrument this channel is meant to have
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         tsf_channel_set_presetindex(g_sf[channel], channel, index);
     }
+    scan_missing_instruments();
     update_transpose(channel);
     refresh_preset_name();
     status = "Instrument " + std::to_string(index) + ": " + preset_name;
@@ -276,8 +323,85 @@ void Synth::change_soundfont(int delta) {
     request_soundfont(next);
 }
 
-void Synth::request_soundfont(int next) {
+// ---- the preset list of a .sf2 file: RIFF "sfbk" > LIST "pdta" > "phdr" (38 bytes per preset: name[20], program, bank, ...; the last record is a terminator)
+bool sf2_preset_table(const fs::path& file, std::vector<Sf2Preset>& out) {
+    out.clear();
+    std::ifstream f(file, std::ios::binary);
+    if (!f) return false;
+    auto u32 = [&](uint32_t& v) { unsigned char b[4]; f.read((char*)b, 4); if (!f) return false; v = b[0] | (b[1] << 8) | (b[2] << 16) | ((uint32_t)b[3] << 24); return true; };
+    char id[4];  uint32_t size = 0;
+    if (!f.read(id, 4) || std::memcmp(id, "RIFF", 4) || !u32(size) || !f.read(id, 4) || std::memcmp(id, "sfbk", 4)) return false;
+    while (f.read(id, 4) && u32(size)) {
+        if (std::memcmp(id, "LIST", 4) != 0 || size < 4) { f.seekg((std::streamoff)size + (size & 1), std::ios::cur);  continue; }
+        char type[4];
+        if (!f.read(type, 4)) return false;
+        if (std::memcmp(type, "pdta", 4) != 0) { f.seekg((std::streamoff)(size - 4) + (size & 1), std::ios::cur);  continue; }
+        uint32_t left = size - 4;
+        while (left >= 8) {
+            char cid[4];  uint32_t csz = 0;
+            if (!f.read(cid, 4) || !u32(csz)) return false;
+            left -= 8;
+            if (std::memcmp(cid, "phdr", 4) == 0) {
+                const uint32_t n = csz / 38;
+                for (uint32_t i = 0; i < n; ++i) {
+                    unsigned char rec[38];
+                    if (!f.read((char*)rec, 38)) return false;
+                    if (i + 1 == n) break;                                      // the terminator record
+                    Sf2Preset p;
+                    p.name.assign((const char*)rec, strnlen((const char*)rec, 20));
+                    p.prog = rec[20] | (rec[21] << 8);
+                    p.bank = rec[22] | (rec[23] << 8);
+                    out.push_back(std::move(p));
+                }
+                return !out.empty();
+            }
+            const uint32_t skip = csz + (csz & 1);
+            if (skip > left) return false;
+            f.seekg((std::streamoff)skip, std::ios::cur);
+            left -= skip;
+        }
+        return false;
+    }
+    return false;
+}
+
+std::vector<Synth::InstrMiss> Synth::missing_in_font(const fs::path& file) {
+    std::vector<InstrMiss> miss;
+    std::vector<Sf2Preset> tab;
+    if (!sf2_preset_table(file, tab)) return miss;                              // not readable here: load it and see
+    auto find = [&](int bank, int prog) -> const Sf2Preset* {
+        for (const Sf2Preset& p : tab) if (p.bank == bank && p.prog == prog) return &p;
+        return nullptr;
+    };
+    for (int c = 0; c < NUM_CHANNELS; ++c) {
+        const int b = ch[c].want_bank, pr = ch[c].want_prog;
+        if (b < 0 || pr < 0 || find(b, pr)) continue;
+        InstrMiss m{ c, b, pr, false };
+        const Sf2Preset* to = nullptr;
+        if (b == 128) {                                                         // the same rule as resolve_instrument(): kit 0, else any kit
+            to = find(128, 0);
+            for (size_t i = 0; i < tab.size() && !to; ++i) if (tab[i].bank == 128) to = &tab[i];
+        } else if (b != 0) {
+            to = find(0, pr);
+        }
+        if (to) { m.substituted = true;  m.to_bank = to->bank;  m.to_prog = to->prog;  m.to_name = to->name; }
+        else if (const Sf2Preset* d = find(0, 0)) { m.to_bank = 0;  m.to_prog = 0;  m.to_name = d->name; }
+        else if (!tab.empty())                    { m.to_bank = tab[0].bank;  m.to_prog = tab[0].prog;  m.to_name = tab[0].name; }
+        bool exact = false;                                                     // its name, from the font that has it now
+        const int idx = resolve_instrument(b, pr, &exact);
+        if (exact) { const char* n = tsf_get_presetname(g_sf[0], idx);  if (n) m.want_name = n; }
+        miss.push_back(std::move(m));
+    }
+    return miss;
+}
+
+void Synth::request_soundfont(int next, bool confirmed) {
     if (next < 0 || next >= (int)fonts.size() || next == font_index) return;
+    if (font_ask >= 0) return;                                                  // the box is open: answer it first
+    if (!confirmed) {
+        std::vector<InstrMiss> miss = missing_in_font(fonts[next]);
+        if (!miss.empty()) { font_ask = next;  font_ask_list = std::move(miss);  return; }
+    }
     pending_font = next;
     pending_font_shown = false;
     pending_project.clear();
@@ -292,6 +416,9 @@ void Synth::select_soundfont(int next) {
         font_index = next;
         on_font_loaded();
         status = "Loaded " + fonts[next].filename().string();
+        if (!font_missing.empty())
+            status += " - " + std::to_string(font_missing.size()) + " channel" + (font_missing.size() > 1 ? "s have" : " has") +
+                      " an instrument this soundfont lacks (the nearest or the default sounds; the wish is kept)";
     } else {
         status = "Failed to load " + fonts[next].filename().string() + ", keeping current soundfont";
     }

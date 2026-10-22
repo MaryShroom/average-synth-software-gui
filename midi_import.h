@@ -20,6 +20,7 @@ struct MidiImport {
         std::vector<NoteEvent> notes;
         std::vector<CtlEvent>  ctl[CTL_COUNT];
         int   preset = -1;                 // instrument chosen by the callback (-1: nothing recorded on this channel)
+        int   want_bank = -1, want_prog = -1;   // what the file asked for (bank 128 = drum kit), kept even when the soundfont lacks it
         bool  drum = false;
         float volume = 100.0f / 127.0f;    // knob values before the first controller event (General MIDI defaults)
         float pan = 0.0f;
@@ -217,6 +218,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                         MidiImport::Chan& oc = out.ch[our];
                         oc.drum = drum;
                         oc.preset = find_preset(drum, bank, s.program);
+                        oc.want_bank = drum ? 128 : bank;  oc.want_prog = s.program;
                         if (oc.preset < 0 && drum) ++no_kit;
                     } else segs[mc].push_back({ key, our });
                 }

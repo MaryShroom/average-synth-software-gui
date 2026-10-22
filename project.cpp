@@ -33,7 +33,7 @@ struct ProjectData {
     int ts_num = 4, ts_den = 4;                        // time signature
     int64_t loop_start = 0, loop_end = 0;  bool loop_on = false;     // loop region (loop_end <= loop_start: none)
     std::string font;                                  // file name of the soundfont, "-" = none
-    struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; int bend_range; float mod; int sustain; } ch[Synth::NUM_CHANNELS];
+    struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; int bend_range; float mod; int sustain; int want_bank, want_prog; } ch[Synth::NUM_CHANNELS];
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS]; // only notes that are long enough to be saved
     std::vector<CtlEvent>  ctl[Synth::NUM_CHANNELS][CTL_COUNT];   // bend, modulation, sustain
     std::string origin;                                // autosave only: the project file this work belongs to
@@ -46,7 +46,7 @@ static ProjectData take_snapshot(const Synth& s) {
     d.loop_start = s.loop_start;  d.loop_end = s.loop_end;  d.loop_on = s.loop_on;
     d.font  = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("-");
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
-        d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0, s.ch[c].transpose, s.ch[c].tune, s.ch[c].muted ? 1 : 0, s.ch[c].bend_range, s.ch[c].mod, s.ch[c].sustain ? 1 : 0 };
+        d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0, s.ch[c].transpose, s.ch[c].tune, s.ch[c].muted ? 1 : 0, s.ch[c].bend_range, s.ch[c].mod, s.ch[c].sustain ? 1 : 0, s.ch[c].want_bank, s.ch[c].want_prog };
         for (const NoteEvent& n : s.tracks[c].notes) if (n.length > 0) d.notes[c].push_back(n);
         for (int t = 0; t < CTL_COUNT; ++t) d.ctl[c][t] = s.tracks[c].ctl[t];
     }
@@ -103,7 +103,8 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
         f << "ch " << c << " preset=" << d.ch[c].preset << " volume=" << d.ch[c].volume << " pan=" << d.ch[c].pan
           << " velocity=" << d.ch[c].velocity << " mono=" << d.ch[c].mono << " transpose=" << d.ch[c].transpose
           << " tune=" << d.ch[c].tune << " muted=" << d.ch[c].muted << " bend_range=" << d.ch[c].bend_range
-          << " mod=" << d.ch[c].mod << " sustain=" << d.ch[c].sustain << "\n";
+          << " mod=" << d.ch[c].mod << " sustain=" << d.ch[c].sustain
+          << " bank=" << d.ch[c].want_bank << " program=" << d.ch[c].want_prog << "\n";     // the wanted instrument (-1: none); older versions skip the keys
     total = 0;
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         f << "track " << c << ' ' << d.notes[c].size() << "\n";
@@ -131,7 +132,7 @@ uint64_t project_fingerprint(const Synth& s) {
     if (s.font_index >= 0) for (char ch : s.fonts[s.font_index].filename().string()) mix((unsigned char)ch);
     else mix(0xFFFF);
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
-        mix((uint64_t)s.ch[c].preset);  mix(bits(s.ch[c].volume));  mix(bits(s.ch[c].pan));
+        mix((uint64_t)s.ch[c].preset);  mix((uint64_t)(int64_t)s.ch[c].want_bank);  mix((uint64_t)(int64_t)s.ch[c].want_prog);  mix(bits(s.ch[c].volume));  mix(bits(s.ch[c].pan));
         mix((uint64_t)s.ch[c].velocity);  mix(g_ch_mono[c].load() ? 1 : 0);
         mix((uint64_t)(int64_t)s.ch[c].tune);  mix(s.ch[c].muted ? 1 : 0);
         uint64_t count = 0;
@@ -192,7 +193,8 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
 
     // Parse everything first, so a bad file never leaves the synth half-loaded.
     struct Cfg { int preset = 0; float volume = 1.0f, pan = 0.0f; int velocity = 102; bool mono = false; int transpose = 0; int tune = 0; bool muted = false;
-                int bend_range = Synth::ChannelCfg{}.bend_range; float mod = Synth::ChannelCfg{}.mod; bool sustain = false; };
+                int bend_range = Synth::ChannelCfg{}.bend_range; float mod = Synth::ChannelCfg{}.mod; bool sustain = false;
+                 int want_bank = -1, want_prog = -1; };
     double bpm = 120.0;
     int ts_num = 4, ts_den = 4;
     int64_t loop_start = 0, loop_end = 0;  bool loop_on = false;
@@ -257,6 +259,8 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 v.bend_range = (int)num("bend_range", v.bend_range, 1, 12);
                 v.mod        = (float)num("mod",      v.mod,        0, 1);
                 v.sustain    = num("sustain",         v.sustain,    0, 1) != 0;
+                v.want_bank  = (int)num("bank",       v.want_bank, -1, 128);
+                v.want_prog  = (int)num("program",    v.want_prog, -1, 127);
                 cfg[c] = v;
             }
         } else if (key == "track") {
@@ -318,6 +322,12 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     s.loop_start = loop_start;  s.loop_end = loop_end;  s.loop_on = loop_on;  s.sync_loop();
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         s.ch[c].preset   = std::clamp(cfg[c].preset, 0, std::max(0, s.preset_count - 1));
+        s.ch[c].want_bank = cfg[c].want_bank;  s.ch[c].want_prog = cfg[c].want_prog;
+        {                                                            // a wished instrument is looked up by bank + program in this font (the saved index is for the project's font)
+            const int idx = s.resolve_instrument(cfg[c].want_bank, cfg[c].want_prog);
+            if (idx >= 0) s.ch[c].preset = idx;
+            else if (cfg[c].want_bank < 0) s.remember_instrument(c);   // an older file: the wish is what the file's index plays
+        }
         s.ch[c].volume   = std::clamp(cfg[c].volume, 0.0f, 1.0f);
         s.ch[c].pan      = std::clamp(cfg[c].pan, -1.0f, 1.0f);
         s.ch[c].velocity = std::clamp(cfg[c].velocity, 1, 127);
@@ -335,6 +345,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         s.apply_channels_locked();
     }
     s.refresh_preset_name();
+    s.scan_missing_instruments();
 
     size_t total = 0;
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
@@ -498,6 +509,7 @@ bool new_project(Synth& s, std::string& msg) {
         s.apply_channels_locked();
     }
     s.refresh_preset_name();
+    s.scan_missing_instruments();
     s.clear_history();
     s.play_from = 0;
     s.project_path.clear();
@@ -542,6 +554,8 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
                 for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
                     if (program[c] < 0 && s.ch[c].preset == idx) { bank[c] = b; program[c] = p; --left; }
             }
+        for (int c = 0; c < Synth::NUM_CHANNELS; ++c)                       // the instrument the channel is meant to have, even if this font lacks it
+            if (s.ch[c].want_bank >= 0 && s.ch[c].want_prog >= 0) { bank[c] = s.ch[c].want_bank;  program[c] = s.ch[c].want_prog; }
         const int count = tsf_get_presetcount(g_sf[0]);
         for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
             if (s.ch[c].preset >= 0 && s.ch[c].preset < count) {

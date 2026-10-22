@@ -52,6 +52,7 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg) {
         MidiImport::Chan& ic = in.ch[c];
         s.ch[c] = Synth::ChannelCfg{};
         s.ch[c].preset = ic.preset >= 0 ? std::min(ic.preset, count - 1) : def;
+        s.ch[c].want_bank = ic.want_bank;  s.ch[c].want_prog = ic.want_prog;       // what the file asked for, also when the font lacks it
         g_ch_mono[c] = false;
         if (!ic.notes.empty()) {
             s.ch[c].volume = std::clamp(ic.volume, 0.0f, 1.0f);
@@ -69,6 +70,7 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg) {
     while (first < Synth::NUM_CHANNELS - 1 && s.tracks[first].notes.empty()) ++first;
     s.select_channel(first);
     s.refresh_preset_name();
+    s.scan_missing_instruments();
     s.clear_history();
     s.play_from = 0;
     s.project_path.clear();
@@ -79,6 +81,8 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg) {
 
     msg = "Imported " + path.filename().string() + " (" + std::to_string(in.notes) + " notes on " + std::to_string(in.channels_used) + " channels, " +
           std::to_string(in.ts_num) + "/" + std::to_string(in.ts_den) + ", " + std::to_string(in.tempo.size() > 1 ? in.tempo.size() - 1 : 0) +
-          " tempo changes)" + in.warnings + " - save it to keep it";
+          " tempo changes)" + in.warnings +
+          (s.font_missing.empty() ? std::string() : ", " + std::to_string(s.font_missing.size()) + " instrument" + (s.font_missing.size() > 1 ? "s" : "") + " not in the soundfont") +
+          " - save it to keep it";
     return true;
 }

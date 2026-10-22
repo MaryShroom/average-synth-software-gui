@@ -12,7 +12,7 @@
 #include <vector>
 
 // ---------------------------------------------------------------- what the keys do
-enum Cat { C_PIANO_W, C_PIANO_B, C_OCTAVE, C_INSTR, C_FONT, C_VOLUME, C_MUTE, C_SUSTAIN, C_PANIC, C_KEYS, C_HELP, C_ROLL, C_COUNT };
+enum Cat { C_PIANO_W, C_PIANO_B, C_OCTAVE, C_INSTR, C_FONT, C_VOLUME, C_MUTE, C_SUSTAIN, C_PANIC, C_KEYS, C_HELP, C_ROLL, C_PADS, C_COUNT };
 
 struct CatInfo { ImU32 color; const char* legend; };
 static const CatInfo CATS[C_COUNT] = {
@@ -28,6 +28,7 @@ static const CatInfo CATS[C_COUNT] = {
     { IM_COL32( 45, 150, 160, 255), "Piano keys on / off" },
     { IM_COL32(110, 120, 150, 255), "This help window" },
     { IM_COL32(205,  95, 140, 255), "Hold Ctrl: piano roll shortcuts" },
+    { IM_COL32(215, 110,  65, 255), "Performance pads (Numpad 1-9; 0 = next bank)" },
 };
 
 struct Bind { Cat cat; char label[16]; const char* desc; };
@@ -50,6 +51,23 @@ static bool binding(const Synth& s, int sc, bool ctrl, bool shift, Bind& b) {
             case SDL_SCANCODE_BACKSPACE: return roll("Delete", "Delete the selected notes");
             default: return false;
         }
+    }
+    if (sc >= SDL_SCANCODE_KP_1 && sc <= SDL_SCANCODE_KP_9) {                  // performance pads
+        static char desc[96];
+        const Pad& p = s.pads.pad[s.pads.bank][sc - SDL_SCANCODE_KP_1];
+        b.cat = C_PADS;
+        std::snprintf(b.label, sizeof(b.label), "%.15s", pad_label(p));
+        std::snprintf(desc, sizeof desc, "Performance pad %d, bank %c: %s%s", sc - SDL_SCANCODE_KP_1 + 1, 'A' + s.pads.bank, pad_label(p), s.pads.enabled ? "" : " (pads are switched off in the Pads tab)");
+        b.desc = desc;
+        return true;
+    }
+    if (sc == SDL_SCANCODE_KP_0) {
+        static char desc[64];
+        b.cat = C_PADS;
+        std::snprintf(b.label, sizeof(b.label), "Bank %c", 'A' + s.pads.bank);
+        std::snprintf(desc, sizeof desc, "Switch the pad bank (now %c, next %c)", 'A' + s.pads.bank, 'A' + (s.pads.bank + 1) % PAD_BANKS);
+        b.desc = desc;
+        return true;
     }
     const int semi = key_piano_semitone(sc);
     if (semi >= 0) {

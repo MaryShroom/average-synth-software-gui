@@ -823,6 +823,7 @@ static void draw_piano_roll(Synth& s) {
     ImGui::EndDisabled();
     tip("Repeat the selected notes N times, one copy after another (real notes, one undo step).");
     if (ImGui::BeginPopup("##repeat")) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();   // Esc closes it (the program takes the key from ImGui otherwise)
         static int times = 3;
         static int unit  = 0;
         ImGui::TextDisabled("Repeat the selection");
@@ -2286,6 +2287,147 @@ static void settings_note(const char* text) {                                  /
     ImGui::PopStyleColor();
 }
 
+// ---------------------------------------------------------------- pads tab
+
+// Numpad 1-9 as pads (7 8 9 on top, like the keys), three banks (Numpad 0 switches). Left-click a pad to play it, right-click to program it.
+static void draw_pads_tab(Synth& s) {
+    ImGuiIO& io = ImGui::GetIO();
+    const ImGuiStyle& gs = ImGui::GetStyle();
+    PadSet& ps = s.pads;
+    static int edit_idx = 0;
+
+    ImGui::Checkbox("Numpad pads on", &ps.enabled);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Numpad 1-9 play the pads of the current bank, Numpad 0 switches to the next bank.\nTurn off to leave the Numpad free.");
+    ImGui::SameLine();
+    ImGui::Text("Bank:");
+    for (int b = 0; b < PAD_BANKS; ++b) {
+        ImGui::SameLine();
+        const bool on = ps.bank == b;
+        if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        char l[8];  std::snprintf(l, sizeof l, "%c##bank%d", 'A' + b, b);
+        if (ImGui::Button(l)) ps.bank = b;
+        if (on) ImGui::PopStyleColor();
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("(Numpad 0: next bank)");
+
+    // where the notes sound
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("Notes sound on:");
+    ImGui::SameLine();
+    {
+        const int now = s.pad_channel_now();
+        char prev[120];
+        if (ps.channel == -1)      std::snprintf(prev, sizeof prev, "Auto: channel %d", now + 1);
+        else if (ps.channel == -2) std::snprintf(prev, sizeof prev, "Selected channel (%d)", s.channel + 1);
+        else                       std::snprintf(prev, sizeof prev, "Channel %d", ps.channel + 1);
+        ImGui::SetNextItemWidth(220.0f);
+        if (ImGui::BeginCombo("##padch", prev)) {
+            if (ImGui::Selectable("Auto (first drum kit, else channel 10)", ps.channel == -1)) ps.channel = -1;
+            if (ImGui::Selectable("Selected channel", ps.channel == -2)) ps.channel = -2;
+            for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+                const int p = s.ch[c].preset;
+                char item[200];
+                std::snprintf(item, sizeof item, "%2d  %s%s", c + 1, p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?", s.is_drum_channel(c) ? "  (drum kit)" : "");
+                if (ImGui::Selectable(item, ps.channel == c)) ps.channel = c;
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("The channel the drum pads play on (and record onto). Auto picks the first channel that has a drum kit selected.");
+        if (!s.is_drum_channel(now)) {
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f), "channel %d is not a drum kit", now + 1);
+        }
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Reset pads")) { const bool en = ps.enabled; const int ch = ps.channel;  ps = PadSet();  ps.enabled = en;  ps.channel = ch; }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back to the General MIDI drum template and the three banks as they came.");
+    ImGui::Spacing();
+
+    // the grid: 7 8 9 / 4 5 6 / 1 2 3
+    const float gap = gs.ItemSpacing.x * 1.5f;
+    const float pw = std::clamp((ImGui::GetContentRegionAvail().x - 2.0f * gap) / 3.0f, 70.0f, 170.0f);
+    const float ph = std::clamp(ImGui::GetContentRegionAvail().y / 3.5f, 44.0f, 80.0f);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    bool hovered_any = false, open_edit = false;
+    for (int row = 0; row < 3; ++row) {
+        for (int col = 0; col < 3; ++col) {
+            const int idx = (2 - row) * 3 + col;                           // top row = pads 7 8 9 (index 6..8)
+            const Pad& p = ps.pad[ps.bank][idx];
+            if (col > 0) ImGui::SameLine(0.0f, gap);
+            ImGui::PushID(idx);
+            ImGui::InvisibleButton("##pad", ImVec2(pw, ph));
+            if (ImGui::IsItemActivated()) s.pad_press(idx, true);          // the mouse plays it like the key
+            if (ImGui::IsItemDeactivated()) s.pad_press(idx, false);
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { edit_idx = idx;  open_edit = true; }   // opened below, outside PushID: the popup id must match BeginPopup
+            const bool hov = ImGui::IsItemHovered();
+            hovered_any |= hov;
+            const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+            const bool down = s.pad_down[idx];
+            ImU32 fill = p.type == PAD_NOTE ? IM_COL32(150, 80, 45, 255) : p.type == PAD_ACTION ? IM_COL32(50, 100, 165, 255) : IM_COL32(48, 48, 56, 255);
+            if (hov) fill = ImColor(ImGui::ColorConvertU32ToFloat4(fill).x + 0.07f, ImGui::ColorConvertU32ToFloat4(fill).y + 0.07f, ImGui::ColorConvertU32ToFloat4(fill).z + 0.07f, 1.0f);
+            if (down) fill = p.type == PAD_ACTION ? IM_COL32(110, 170, 240, 255) : IM_COL32(255, 175, 100, 255);
+            dl->AddRectFilled(a, b, fill, 6.0f);
+            dl->AddRect(a, b, down ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 255, 255, 50), 6.0f, 0, down ? 2.0f : 1.0f);
+            char num[4];  std::snprintf(num, sizeof num, "%d", idx + 1);
+            dl->AddText(ImVec2(a.x + 7.0f, a.y + 4.0f), IM_COL32(255, 255, 255, 150), num);
+            const char* lab = pad_label(p);                                // shrinks to fit
+            ImFont* font = ImGui::GetFont();
+            const float base = ImGui::GetFontSize();
+            const ImVec2 full = font->CalcTextSizeA(base, FLT_MAX, 0.0f, lab);
+            const float size = full.x > pw - 12.0f ? std::max(8.0f, base * (pw - 12.0f) / full.x) : base;
+            const ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0.0f, lab);
+            dl->AddText(font, size, ImVec2((a.x + b.x - sz.x) * 0.5f, (a.y + b.y - sz.y) * 0.5f + 4.0f), down && p.type != PAD_ACTION ? IM_COL32(20, 20, 22, 255) : IM_COL32(255, 255, 255, 240), lab);
+            if (p.type == PAD_NOTE) {
+                char n2[8];  std::snprintf(n2, sizeof n2, "%d", p.value);
+                dl->AddText(ImVec2(b.x - 6.0f - ImGui::CalcTextSize(n2).x, a.y + 4.0f), IM_COL32(255, 255, 255, 110), n2);
+            }
+            ImGui::PopID();
+        }
+    }
+    if (open_edit) ImGui::OpenPopup("##padedit");
+    if (hovered_any) ui_hint("Pad: click plays it | right-click programs it | Numpad 1-9 play, Numpad 0 = next bank");
+
+    // programming one pad
+    if (ImGui::BeginPopup("##padedit")) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();   // Esc closes it (the program takes the key from ImGui otherwise)
+        Pad& p = ps.pad[ps.bank][edit_idx];
+        ImGui::TextDisabled("Pad %d, bank %c", edit_idx + 1, 'A' + ps.bank);
+        int type = p.type;
+        ImGui::SetNextItemWidth(160.0f);
+        if (ImGui::Combo("##padtype", &type, "Empty\0Drum / note\0Action\0")) {
+            if (type != p.type) { p.type = type;  p.value = type == PAD_NOTE ? 36 : 0; }
+        }
+        if (p.type == PAD_NOTE) {
+            ImGui::SetNextItemWidth(160.0f);
+            if (ImGui::BeginCombo("##paddrum", pad_drum_name(p.value))) {
+                for (int n = 35; n <= 81; ++n) {
+                    char it[48];  std::snprintf(it, sizeof it, "%d  %s", n, pad_drum_name(n));
+                    if (ImGui::Selectable(it, n == p.value)) p.value = n;
+                    if (n == p.value) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SetNextItemWidth(110.0f);
+            ImGui::InputInt("note", &p.value, 1, 12);
+            p.value = std::clamp(p.value, 0, 127);
+        } else if (p.type == PAD_ACTION) {
+            ImGui::SetNextItemWidth(160.0f);
+            if (ImGui::BeginCombo("##padact", pad_action_name(p.value))) {
+                for (int a = 0; a < PA_COUNT; ++a) if (ImGui::Selectable(pad_action_name(a), a == p.value)) p.value = a;
+                ImGui::EndCombo();
+            }
+        }
+        ImGui::EndPopup();
+    }
+    (void)io;
+
+    ImGui::Spacing();
+    ImGui::TextDisabled("Left-click a pad to play it, right-click to program it. The pads are saved with the program settings, not with a project.");
+    ImGui::TextDisabled("A drum pad plays the note on the channel above at that channel's velocity; with recording on it is recorded there.");
+}
+
 static void draw_settings_tab() {
     // ---- Recording
     ImGui::SeparatorText("Recording");
@@ -3012,6 +3154,7 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                 ImGui::SetTooltip("Time signature: beats per bar and the note that gets one beat.\nIt moves the metronome accent, the bar lines and numbers, and the MIDI file's label.\nLocked while playing or recording.");
             if (ImGui::BeginPopup("##tspopup")) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();   // Esc closes it (the program takes the key from ImGui otherwise)
                 static const int PRESETS[][2] = { {2,4}, {3,4}, {4,4}, {5,4}, {6,8}, {7,8}, {9,8}, {12,8} };
                 ImGui::TextDisabled("Common");
                 for (int i = 0; i < 8; ++i) {
@@ -3049,35 +3192,21 @@ void draw_ui(Synth& s, const Stats& st) {
         // ---- Mark loop: press for the start, again for the end (the loop starts), a third time clears it ----
         ImGui::SameLine();
         {
-            static int64_t mark_start = -1;                                  // the first mark, waiting for the second
-            const int64_t beat = ts_beat_ticks();
-            auto nearest_beat = [&]() {                                      // the playhead (or the start position while stopped), rounded to the nearest beat
-                const int64_t t = frames_to_ticks(g_song_pos.load());
-                return (t + beat / 2) / beat * beat;
-            };
-            auto pos_name = [&](int64_t t) { return std::to_string(t / ts_bar_ticks() + 1) + "." + std::to_string(t % ts_bar_ticks() / ts_beat_ticks() + 1); };
-            if (s.has_loop()) mark_start = -1;
-            const int state = s.has_loop() ? 2 : mark_start >= 0 ? 1 : 0;
+            const int beat = ts_beat_ticks();
+            auto pos_name = [&](int64_t t) { return std::to_string(t / ts_bar_ticks() + 1) + "." + std::to_string(t % ts_bar_ticks() / beat + 1); };
+            const int state = s.loop_mark_state();
             static const char* LABELS[3] = { "Mark loop###markloop", "Mark end###markloop", "Clear loop###markloop" };
             const float mw = std::max({ ImGui::CalcTextSize("Mark loop").x, ImGui::CalcTextSize("Mark end").x, ImGui::CalcTextSize("Clear loop").x }) + pad;
             if (state == 1) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
             if (ImGui::Button(LABELS[state], ImVec2(mw, 0))) {
-                if (state == 0) {
-                    mark_start = nearest_beat();
-                    s.status = "Loop start marked at " + pos_name(mark_start) + ": press Mark end at the end of the loop";
-                } else if (state == 1) {
-                    const int64_t e = nearest_beat();
-                    if (e == mark_start) ui_toast("Move the playhead to the end of the loop first");
-                    else { s.set_loop(std::min(mark_start, e), std::max(mark_start, e), true);  mark_start = -1; }
-                } else {
-                    s.loop_start = s.loop_end = 0;  s.loop_on = false;  s.sync_loop();
-                    s.status = "Loop cleared";
-                }
+                const bool same_beat = state == 1 && (frames_to_ticks(g_song_pos.load()) + beat / 2) / beat * beat == s.loop_mark_start;
+                s.mark_loop();
+                if (same_beat) ui_toast("Move the playhead to the end of the loop first");
             }
             if (state == 1) ImGui::PopStyleColor();
             if (ImGui::IsItemHovered()) {
-                if (state == 0)      ImGui::SetTooltip("Press at the start of the loop (while playing or stopped): the start is the nearest beat of the playhead.\nPress again at the end: the loop is marked and starts.");
-                else if (state == 1) ImGui::SetTooltip("Loop start: %s. Press at the end of the loop to mark it and start looping.", pos_name(mark_start).c_str());
+                if (state == 0)      ImGui::SetTooltip("Press at the start of the loop (while playing or stopped): the start is the nearest beat of the playhead.\nPress again at the end: the loop is marked and starts. Also a performance pad action.");
+                else if (state == 1) ImGui::SetTooltip("Loop start: %s. Press at the end of the loop to mark it and start looping.", pos_name(s.loop_mark_start).c_str());
                 else                 ImGui::SetTooltip("Clear the marked loop region.");
             }
         }
@@ -3089,6 +3218,7 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::BeginTabItem("Piano Roll")) { draw_piano_roll(s); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Control"))  { draw_control_tab(s); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Notes"))    { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_notes_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Pads"))     { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_pads_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Tempo"))    { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_tempo_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Project"))  { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_project_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Settings")) { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_settings_tab(); } ImGui::EndChild(); ImGui::EndTabItem(); }

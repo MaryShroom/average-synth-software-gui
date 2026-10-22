@@ -315,9 +315,10 @@ static int64_t record_pos_frames() {
 }
 
 // Start MIDI note `note` (0-127), remembered under `id` so the matching release stops the same note
-void Synth::start_note(int id, int note, int vel) {
+void Synth::start_note(int id, int note, int vel, int ch_to) {
     if (note < 0 || note > 127) return;
-    const int v = std::clamp(vel > 0 ? vel : cur().velocity, 1, 127);   // -1 means "use the slider"
+    const int channel = ch_to >= 0 && ch_to < NUM_CHANNELS ? ch_to : this->channel;   // -1: the selected channel
+    const int v = std::clamp(vel > 0 ? vel : ch[channel].velocity, 1, 127);          // -1 means "use the slider"
     std::lock_guard<std::mutex> lock(g_mutex);
 
     auto old = held.find(id);                                     // same id still holding a note? release it first
@@ -356,6 +357,7 @@ void Synth::note_off(int scancode) {
 // note the player is holding (computer keyboard, mouse piano, piano-roll preview) and close the notes being recorded.
 // Notes that the transport plays (playback, the metronome) have their own end and keep going.
 void Synth::release_held_notes() {
+    for (bool& d : pad_down) d = false;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         for (auto& kv : held) {
@@ -397,6 +399,75 @@ void Synth::panic() {
         clear_play_marks();
     }
     status = "Panic: all sound stopped";
+}
+
+
+// ---------------------------------------------------------------- performance pads
+
+int Synth::pad_channel_now() const {
+    if (pads.channel >= 0 && pads.channel < NUM_CHANNELS) return pads.channel;
+    if (pads.channel == -2) return channel;
+    for (int c = 0; c < NUM_CHANNELS; ++c) if (is_drum_channel(c)) return c;
+    return 9;                                                                         // General MIDI channel 10
+}
+
+void Synth::pad_press(int idx, bool down) {
+    if (idx < 0 || idx >= PAD_COUNT) return;
+    const int id = PAD_ID_BASE + idx;
+    if (!down) {
+        pad_down[idx] = false;
+        note_off(id);                                                                 // does nothing when no note is held under this id
+        return;
+    }
+    const Pad p = pads.pad[pads.bank][idx];
+    pad_down[idx] = true;
+    if (p.type == PAD_NOTE) {
+        const int c = pad_channel_now();
+        start_note(id, p.value, ch[c].velocity, c);
+    } else if (p.type == PAD_ACTION) {
+        run_action(p.value);
+    }
+}
+
+void Synth::pad_next_bank() {
+    pads.bank = (pads.bank + 1) % PAD_BANKS;
+    status = std::string("Pad bank ") + (char)('A' + pads.bank);
+}
+
+void Synth::run_action(int action) {
+    const bool running = g_transport_running.load();
+    switch (action) {
+        case PA_PLAY:      if (recording) status = "Recording: use the Record pad or button to stop";
+                           else if (running) stop_transport(); else start_playback();
+                           break;
+        case PA_RECORD:    if (recording) stop_transport(); else start_recording();   break;
+        case PA_METRONOME: g_metronome = !g_metronome.load();  status = g_metronome.load() ? "Metronome on" : "Metronome off";  break;
+        case PA_MARK_LOOP: mark_loop();                         break;
+        case PA_LOOP_ON:   set_loop_on(!loop_on);               break;
+        case PA_UNDO:      if (!running && !undo_stack.empty()) undo();  break;      // like the Undo button: only while stopped
+        case PA_MUTE:      toggle_mute();                       break;
+        case PA_PANIC:     panic();                             break;
+        default: break;
+    }
+}
+
+// Mark loop: the first press marks the start at the nearest beat of the playhead (4.1.400 becomes 4.1), the second marks the end and
+// starts the loop, a third press (or a right-click on the ruler) clears it.
+void Synth::mark_loop() {
+    const int64_t beat = ts_beat_ticks();
+    auto nearest = [&]() { return (frames_to_ticks(g_song_pos.load()) + beat / 2) / beat * beat; };
+    auto name = [&](int64_t t) { return std::to_string(t / ts_bar_ticks() + 1) + "." + std::to_string(t % ts_bar_ticks() / beat + 1); };
+    if (has_loop()) {
+        loop_start = loop_end = 0;  loop_on = false;  loop_mark_start = -1;  sync_loop();
+        status = "Loop cleared";
+    } else if (loop_mark_start < 0) {
+        loop_mark_start = nearest();
+        status = "Loop start marked at " + name(loop_mark_start) + ": mark the end at the end of the loop";
+    } else {
+        const int64_t e = nearest();
+        if (e == loop_mark_start) { status = "Move the playhead to the end of the loop first"; return; }
+        set_loop(std::min(loop_mark_start, e), std::max(loop_mark_start, e), true);       // also resets the pending mark
+    }
 }
 
 // ---------------------------------------------------------------- global
@@ -579,6 +650,7 @@ void Synth::sync_loop() {
 
 void Synth::set_loop(int64_t start, int64_t end, bool on) {
     start = std::max<int64_t>(0, start);
+    loop_mark_start = -1;
     if (end - start < ts_beat_ticks()) end = start + ts_beat_ticks();               // at least one beat
     loop_start = start;  loop_end = end;  loop_on = on;
     sync_loop();

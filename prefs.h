@@ -17,6 +17,7 @@ struct Prefs {
     bool  win_max = false;
     bool  native_frame = true;   // true = the window manager's title bar; false = our own title bar (borderless window)
     std::string render_driver = "auto";   // SDL render driver: "auto" = a GPU driver first, or a name from SDL (opengl, software, ...); used at the next start
+    PadSet pads;                 // performance pads, read at start (prefs_apply gives them to the Synth)
     bool  copy_font = true;      // Project tab: copy the soundfont beside an exported .mid
 
     // Collected from / applied to the live objects at startup and exit.

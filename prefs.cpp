@@ -39,6 +39,15 @@ void prefs_load() {
                 g_prefs.render_driver = name;
             continue;
         }
+        if (key == "pad") {                                          // pad <bank> <number 0..8> <type> <value>
+            int b = -1, i = -1, t = -1, val = -1;
+            if (in >> b >> i >> t >> val && b >= 0 && b < PAD_BANKS && i >= 0 && i < PAD_COUNT) {
+                if (t == PAD_NOTE && val >= 0 && val <= 127)             g_prefs.pads.pad[b][i] = { PAD_NOTE, val };
+                else if (t == PAD_ACTION && val >= 0 && val < PA_COUNT)  g_prefs.pads.pad[b][i] = { PAD_ACTION, val };
+                else if (t == PAD_NONE)                                  g_prefs.pads.pad[b][i] = { PAD_NONE, 0 };
+            }
+            continue;
+        }
         double v = 0;
         if (!(in >> v) || !std::isfinite(v)) continue;
         if      (key == "snap")       g_prefs.snap_idx   = (int)std::clamp(v, 0.0, 4.0);
@@ -64,6 +73,9 @@ void prefs_load() {
         else if (key == "metronome")  g_prefs.metronome  = v != 0;
         else if (key == "latency_ms") g_prefs.latency_ms = (int)std::clamp(v, -1.0, 250.0);
         else if (key == "keys")       g_prefs.keys       = v != 0;
+        else if (key == "pads_on")    g_prefs.pads.enabled = v != 0;
+        else if (key == "pad_bank")   g_prefs.pads.bank    = (int)std::clamp(v, 0.0, (double)PAD_BANKS - 1);
+        else if (key == "pad_channel") g_prefs.pads.channel = (int)std::clamp(v, -2.0, (double)Synth::NUM_CHANNELS - 1);
         else if (key == "mid_font")   g_prefs.copy_font  = v != 0;
         // unknown keys are skipped, so a newer file still loads in an older build
     }
@@ -78,6 +90,7 @@ void prefs_apply(Synth& s) {
     g_metro_vol     = g_prefs.metro_vol;
     g_metronome     = g_prefs.metronome;
     s.keys_enabled  = g_prefs.keys;
+    s.pads          = g_prefs.pads;
 }
 
 void prefs_save(const Synth& s) {
@@ -110,6 +123,11 @@ void prefs_save(const Synth& s) {
         f << "win_w "      << g_prefs.win_w << "\n";
         f << "win_h "      << g_prefs.win_h << "\n";
         f << "win_max "    << (g_prefs.win_max ? 1 : 0) << "\n";
+        f << "pads_on "    << (s.pads.enabled ? 1 : 0) << "\n";
+        f << "pad_bank "   << s.pads.bank << "\n";
+        f << "pad_channel " << s.pads.channel << "\n";
+        for (int b = 0; b < PAD_BANKS; ++b)
+            for (int i = 0; i < PAD_COUNT; ++i) f << "pad " << b << ' ' << i << ' ' << s.pads.pad[b][i].type << ' ' << s.pads.pad[b][i].value << "\n";
         f << "native_frame " << (g_prefs.native_frame ? 1 : 0) << "\n";
         f << "follow_pos " << g_prefs.follow_pos << "\n";
         f << "pencil "     << (g_prefs.pencil ? 1 : 0) << "\n";

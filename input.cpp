@@ -27,6 +27,18 @@ bool handle_key(Synth& s, const SDL_KeyboardEvent& k) {
     // Key releases still go through below, so a note that is already sounding can end.
     if (down && (k.keysym.mod & KMOD_CTRL)) return true;
 
+    // Performance pads: Numpad 1-9 (a release always goes through), Numpad 0 = next bank
+    if (sc >= SDL_SCANCODE_KP_1 && sc <= SDL_SCANCODE_KP_9) {
+        const int idx = sc - SDL_SCANCODE_KP_1;
+        if (!down) s.pad_press(idx, false);
+        else if (!k.repeat && s.pads.enabled) s.pad_press(idx, true);
+        return true;
+    }
+    if (sc == SDL_SCANCODE_KP_0) {
+        if (down && !k.repeat && s.pads.enabled) s.pad_next_bank();
+        return true;
+    }
+
     // Piano keys: releases must always go through, even if ImGui grabbed the keyboard meanwhile
     auto it = key_to_semitone.find(sc);
     if (it != key_to_semitone.end()) {

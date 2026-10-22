@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <deque>
 #include "audio.h"
+#include "pads.h"
 
 namespace fs = std::filesystem;
 
@@ -42,6 +43,8 @@ struct Synth {
     int octave_shift = 0;                      // in octaves
     bool pedal_down = false;                   // the Space key (sustain pedal) is held ...
     int  pedal_ch   = 0;                       // ... for the channel that was selected when it went down
+    PadSet pads;                               // performance pads (Numpad); kept in the preferences
+    bool   pad_down[PAD_COUNT] = {};           // pads being held (keyboard or mouse), for the Pads tab
     bool keys_enabled = true;                  // computer-keyboard piano keys on/off (Tab toggles)
     bool muted = false;
     float master_db = -4.0f;                   // master volume in dB: MASTER_DB_MIN (= silence) .. MASTER_DB_MAX, whole steps
@@ -201,7 +204,14 @@ struct Synth {
     bool pending_font_shown = false;           // the UI drew that box at least once
 
     // ---- notes ----
-    void start_note(int id, int note, int vel = -1);
+    void start_note(int id, int note, int vel = -1, int ch = -1);   // ch: the channel to sound on (-1 = the selected one)
+    void pad_press(int idx, bool down);        // a performance pad (0..8): a drum note while held, or an action on press
+    void pad_next_bank();
+    int  pad_channel_now() const;              // where pad notes sound now (see PadSet::channel)
+    void run_action(int action);               // PadAction: Play / Record / Metronome / Mark loop / ...
+    void mark_loop();                          // Mark loop button: start, then end (loop starts), then clear
+    int  loop_mark_state() const { return has_loop() ? 2 : loop_mark_start >= 0 ? 1 : 0; }   // 0 = press marks the start, 1 = press marks the end, 2 = press clears
+    int64_t loop_mark_start = -1;              // the first mark, waiting for the second
     void note_on(int scancode, int semitone, int vel = -1);
     void note_off(int scancode);
     void all_notes_off();

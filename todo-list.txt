@@ -17,8 +17,6 @@
 
 // Features
 * Proper MIDI channel / drum allocation on import (export already does it)      [0.5.0]
-* Performance pads: Numpad 1-9 play drum notes, default GM template,
-  user-programmable, Numpad 0 = pad bank switch, saved in settings              [0.5.0]
 
 // Decided against
 * Expression (CC11) lane: the Volume lane (CC7) is enough for MIDI export

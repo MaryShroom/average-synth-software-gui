@@ -173,17 +173,23 @@ void Synth::select_channel(int c) {
 
 // Call right after switch_soundfont() succeeded (also for the first load at startup).
 // Every channel goes back to the new font's default instrument; volume, pan and velocity are kept.
-void Synth::on_font_loaded() {
-    {
+// Caller holds g_mutex. Every channel's instrument in the new font: a wished one where the font has it, else the default (GM piano).
+void Synth::font_swapped_locked() {
+    int def = tsf_get_presetindex(g_sf[0], 0, 0);       // GM piano, if the font has one
+    if (def < 0) def = 0;
+    preset_count = tsf_get_presetcount(g_sf[0]);        // differs per font
+    for (auto& c : ch) {                                // a channel with a wished instrument gets it where the new font has it
+        const int idx = resolve_instrument(c.want_bank, c.want_prog);
+        c.preset = idx >= 0 ? idx : def;
+    }
+    apply_channels_locked();
+}
+
+// presets_done: font_swapped_locked() already ran inside the swap (select_soundfont); the first load at startup does it here.
+void Synth::on_font_loaded(bool presets_done) {
+    if (!presets_done) {
         std::lock_guard<std::mutex> lock(g_mutex);
-        int def = tsf_get_presetindex(g_sf[0], 0, 0);   // GM piano, if the font has one
-        if (def < 0) def = 0;
-        preset_count = tsf_get_presetcount(g_sf[0]);    // differs per font
-        for (auto& c : ch) {                              // a channel with a wished instrument gets it where the new font has it
-            const int idx = resolve_instrument(c.want_bank, c.want_prog);
-            c.preset = idx >= 0 ? idx : def;
-        }
-        apply_channels_locked();
+        font_swapped_locked();
     }
     scan_missing_instruments();
     key_cache.clear();
@@ -412,9 +418,9 @@ void Synth::select_soundfont(int next) {
     if (next < 0 || next >= (int)fonts.size() || next == font_index) return;
 
     all_notes_off();
-    if (switch_soundfont(fonts[next].string())) {
+    if (switch_soundfont(fonts[next].string(), [this] { font_swapped_locked(); })) {   // the instruments are set inside the swap
         font_index = next;
-        on_font_loaded();
+        on_font_loaded(true);
         status = "Loaded " + fonts[next].filename().string();
         if (!font_missing.empty())
             status += " - " + std::to_string(font_missing.size()) + " channel" + (font_missing.size() > 1 ? "s have" : " has") +

@@ -270,7 +270,7 @@ void audio_set_max_voices(int n) {
 }
 
 // Swap soundfont at runtime
-bool switch_soundfont(const std::string& path) {
+bool switch_soundfont(const std::string& path, const std::function<void()>& under_lock) {
     tsf* base = tsf_load_filename(path.c_str());
     if (!base) return false;
     if (tsf_get_presetcount(base) == 0) { tsf_close(base); return false; }
@@ -289,6 +289,7 @@ bool switch_soundfont(const std::string& path) {
         std::lock_guard<std::mutex> lock(g_mutex);
         for (int c = 0; c < AUDIO_CHANNELS; ++c) { old[c] = g_sf[c]; g_sf[c] = fresh[c]; }
         g_sample_names.swap(names);
+        if (under_lock) under_lock();
     }
     for (int c = 0; c < AUDIO_CHANNELS; ++c) if (old[c]) tsf_close(old[c]);
     return true;

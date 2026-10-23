@@ -7,6 +7,7 @@
 #include <mutex>
 #include <string>
 #include <cstdint>
+#include <functional>
 #include <vector>
 #include <cmath>
 
@@ -110,7 +111,9 @@ void clear_play_marks();
 int64_t song_pos_now_locked();                         // caller holds g_mutex; finer than the buffer size
 
 // Load a soundfont and swap it in (also used for the first load). Returns false and keeps the old one on failure.
-bool switch_soundfont(const std::string& path);
+// `under_lock` (optional) runs right after the swap with g_mutex still held, so the audio thread never renders a note on the new
+// soundfont before the channels' instruments are set (the slow loading itself happens before the lock).
+bool switch_soundfont(const std::string& path, const std::function<void()>& under_lock = {});
 
 // Which keys an instrument can play, and what the soundfont calls the sample on each one.
 // name[k] is empty when the soundfont gives no usable name. Takes g_mutex itself.

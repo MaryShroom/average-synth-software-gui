@@ -221,7 +221,8 @@ struct Synth {
     void select_channel(int c);
 
     // ---- instruments and soundfonts ----
-    void on_font_loaded();                     // after switch_soundfont() succeeded: reset instruments, refresh names
+    void on_font_loaded(bool presets_done = false);   // after switch_soundfont() succeeded: set the instruments, refresh names
+    void font_swapped_locked();                // g_mutex held, new soundfont in place: every channel's instrument (switch_soundfont's under_lock)
     void rebuild_preset_names();
     void refresh_preset_name();
     void select_preset(int index);             // one entry point for the dropdown and the Left/Right keys

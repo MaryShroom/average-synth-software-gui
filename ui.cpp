@@ -3469,7 +3469,7 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Repeat the marked region while playing or recording.\n"
                                   "Mark it with a right-drag on the ruler (Piano Roll or Control tab), or tick this to take 4 bars from the start position.\n"
-                                  "Right-click the ruler to clear it. Recording across the end adds a take every pass; notes from earlier passes are not heard until you stop.");
+                                  "Right-click the ruler to clear it. Recording across the end adds a take every pass; notes from earlier passes are heard from the next pass.");
         }
 
         // ---- Mark loop: press for the start, again for the end (the loop starts), a third time clears it ----

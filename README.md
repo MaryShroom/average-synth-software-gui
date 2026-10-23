@@ -13,22 +13,23 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 - **Controllers are recorded** with the notes: pitch bend, modulation, the sustain pedal and the channel's volume and pan knobs. They play back with the song, are saved in projects and are exported to MIDI. While the song plays, the pad and the knobs follow it.
 - **MIDI import and export**: Project tab. Import reads a .mid file (tempo changes, time signature, instruments, controllers; drums on channel 10 go to a kit); export writes one with the same mapping the other way.
 - **Performance pads**: Numpad 1-9 play drum notes or run actions (play, record, metronome, mark loop, ...), Numpad 0 switches between three banks. Programmable in the Pads tab; the default is a General MIDI drum template.
-- **Control tab**: one lane of the selected channel as a graph (Bend, Mod, Sustain, Volume, Pan). Draw points, drag them, erase with the right mouse button; sustain is drawn as bars. Zoom, scroll and playhead are shared with the piano roll, and the tab has its own undo.
+- **Control tab**: one lane of the selected channel as a graph (Bend, Mod, Sustain, Volume, Pan), plus a Tempo lane for the whole song with a list of the exact tempo points under it. Draw points, drag them, erase with the right mouse button; sustain is drawn as bars. Zoom, scroll and playhead are shared with the piano roll, and the tab has its own undo (the tempo has one too).
+- **View bar** (Channels, Piano Roll and Control tab): a strip with the whole song and a box for the part on screen. Drag the box to scroll, click to jump, drag its edges to zoom.
 - **Shape tools** for the Control tab: Line, Sine, Triangle, Saw, Ramp, Square and Random, with Rate and Depth (fades, vibrato, auto-pan, a pumping sustain pedal).
 - **Keyboard help window** (`F1` or the `?` button): the whole keyboard with every key's function; keys light up as you press them, and holding `Ctrl` shows the piano roll shortcuts.
 - **Level meters**: per-channel bars in the Channels tab and a master meter with a dB scale and peak readout.
-- **SoundFont playback** with a soundfont dropdown and a searchable instrument list.
+- **SoundFont playback** with a soundfont dropdown and a searchable instrument list. Each channel remembers the instrument it is meant to have (MIDI bank and program), so switching soundfonts keeps your choices: a box lists the instruments a soundfont lacks before you switch, and switching back restores them.
 - **Keyboard and mouse playing**: computer keys with press and release, plus a scrollable full-range on-screen piano. With "By height" on, striking lower on a key plays harder.
 - **Recording and playback** per channel, with a metronome, a tempo setting and tempo changes inside the song (the Tempo lane in the Control tab: a graph, with a list of exact tempo points under it).
 - **Time signature** (the button next to Metronome): 2/4 to 12/8 presets or any 1-16 beats over a 2, 4, 8 or 16 note. The metronome accents the first beat, and bar lines, bar numbers and the MIDI file follow it.
-- **Loop region**: right-drag on the ruler to mark it, right-click to clear it, or use the Loop checkbox and the Loop it button. Playback and recording jump back from the end to the start with no gap; notes held across the end are split.
+- **Loop region**: right-drag on the ruler to mark it, right-click to clear it, or use the Loop checkbox and the Loop it button. Playback and recording jump back from the end to the start with no gap; notes held across the end are split. Recording in a loop plays back what earlier passes recorded (overdub).
 - **Repeat...** copies the selected notes N times, one after another, as real notes (one undo step).
 - **Playhead follow** while playing: Page, Smooth or Off, with an adjustable playhead position, and it pauses when you scroll by hand.
 - **Master section**: the master volume is in dB, with a Mute and a safety limiter that keeps the output under full scale. Settings has a voice limit per channel with a live voice count.
 - **Mouse help**: the F1 window lists the mouse gestures, and a hint line at the bottom of the window explains whatever the pointer is over.
 - **UI scale** (75% to 200%, or Auto) for high-resolution and small screens, and the window remembers its size.
-- **Render driver** choice in Settings (Auto uses a GPU driver first; software drawing is available as a fallback).
-- **Piano roll** with snap (1/4, 1/8, 1/16, 1/32 or off), select, copy, cut, paste, delete, undo/redo, quantize and ghost notes from other channels. Note names are drawn inside the notes, with a thin line showing each note's velocity, and the keys on the left light up while the channel sounds a note.
+- **Render driver** choice in Settings (Auto uses a GPU driver first; software drawing is available as a fallback), and an experimental custom title bar (Settings > Graphics > Native window frame).
+- **Piano roll** with snap (1/4, 1/8, 1/16, 1/32 or off), select, copy, cut, paste, delete, undo/redo, quantize and ghost notes from other channels. Note names are drawn inside the notes, with a thin line showing each note's velocity, and the keys on the left light up while the channel sounds a note. A velocity lane under the roll shows one bar per note: drag a bar to change it.
 - **Drum grid** for percussion channels. Rows show the instrument's real sounds, named by sample name, then GM drum name, then "Note x".
 - **Projects** (`.asproj`) that store the notes, controller data, tempo, soundfont and every channel's settings. Open, Save, Save As and New are available.
 - **Unsaved-changes protection**: warnings on New, Open and closing the window, and a hidden autosave file (`~/AverageSynthSoftware/.unsaved.autosave`) that offers to recover your work after a crash.
@@ -61,6 +62,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 | `project.h` / `project.cpp` | `.asproj` save/load (named, versioned format), MIDI export, dirty tracking, autosave |
 | `prefs.h` / `prefs.cpp` | Saved settings (`~/.config/average-synth-software/settings.conf`) |
 | `instance.h` / `instance.cpp` | Single-instance guard |
+| `version.h` | The name and version shown on the splash screen (the version comes from CMakeLists.txt) |
 | `stats.h` | CPU, memory and FPS readout |
 | `knob.h` / `toggle.h` / `xypad.h` | Custom ImGui widgets: knob, glowing on/off switch, bend/mod pad |
 | `imfilebrowser.h` | File dialog for Dear ImGui |

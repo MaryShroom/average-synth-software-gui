@@ -4,6 +4,8 @@ All notable changes to this project are listed here. Newest version first.
 The format follows https://keepachangelog.com and the version numbers follow https://semver.org.
 
 ## [Unreleased]
+
+## [0.5.0] - 2026-10-23
 ### Added
 - The window opens at the size it had when the program was closed (and maximised again if it was).
 - UI scale (Settings > Graphics): 75% to 200%, or Auto from the display's DPI. It takes effect at once and the text stays sharp; the smallest window size grows with it.
@@ -30,7 +32,10 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ### Fixed
 - Resizing the window at a UI scale other than 100% no longer cuts the interface off or shifts the mouse.
-- Scrolling in the Settings, Project, Tempo, Notes and Channels tabs no longer moves the header with it.
+- Scrolling in the Settings, Project, Notes and Channels tabs no longer moves the header with it.
+- Changing the soundfont while a song plays no longer lets a note sound with the wrong instrument for a moment: the channels' instruments are set inside the same step that swaps the soundfont.
+- The Loop tooltip no longer says that notes from earlier passes are not heard until you stop.
+- A compiler warning about a too-small text buffer in the Pads tab (seen with newer GCC).
 
 ## [0.4.0] - 2026-10-21
 ### Added

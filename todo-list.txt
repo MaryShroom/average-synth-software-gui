@@ -1,3 +1,13 @@
+// Bugs / to check
+* Playhead position 50% (Follow) in the Piano Roll and the Control tab: the playhead is not in the centre, a bit to the right.
+  Suspect: the width used for the percentage includes the key column / scroll bar, while the lane starts after the keys  [0.6.0]
+* Custom title bar (Native window frame off): Shift+wheel in a tab shifts the whole UI sideways (every tab except the Piano Roll,
+  which has its own hidden scroll). Suspect: the tab body or the root window is a pixel wider than the window and scrolls
+  horizontally; switch off horizontal scrolling for them (NoScrollWithMouse / no content overflow)                 [0.6.0]
+* Loudness differs between the program and a player (fluidsynth) playing the exported MIDI. Find out why: the player's master gain
+  (fluidsynth default 0.2), velocity curve, how CC7 / CC11 are applied, our channel volume curve (squared) and the limiter.
+  Compare a rendered .wav with the player's output with the same soundfont, same file; may be only a player difference   [0.6.0]
+
 // Major
 * Sequencer + channel rack (Rack tab, step grid = same notes as piano roll)     [0.6.0]
 * Mixer view: 16 vertical faders with meters, mute / solo, master on the right  [0.6.0]
@@ -5,6 +15,8 @@
 * Sample / loop pads (needs a sample engine: WAV load, loop, sync to bar)       [0.7.0+]
 
 // Minor
+* Toolbars wider than a narrow window: the Control tab's toolbar needs about 960 px and the Piano Roll's about 730 px, so in a window down
+  to the 640 px minimum their right part is cut off. Let them wrap onto a second row                                    [0.6.0]
 * Control strip under the Piano Roll (next to the velocity lane): a mini Control tab with a lane picker, pencil only,
   adjustable, same data as the Control tab. Velocity / Control shown one at a time or stacked                [0.6.0]
 * MIDI import / export gaps:

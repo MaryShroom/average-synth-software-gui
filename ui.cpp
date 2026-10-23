@@ -95,10 +95,18 @@ static void item_text(const char* txt, float pad_l = 10.0f) {
 static bool  g_follow_paused = false;
 static float g_follow_expect = -1.0f;          // the scroll position the program set last frame in the roll / Control tab (< 0: none)
 
-static int64_t follow_view_start(int64_t start, int64_t width, int64_t cur_tick) {
+// How many ticks from the left edge of the time area the playhead sits, for "playhead at N%". `lane_w` is the time area in pixels; `key_w` the fixed
+// column left of it (the piano keys, the drum names; 0 for the previews). The percentage is measured over the whole view, that column included, so 50% is
+// the middle of the window, not of the lane (which would look pushed to the right by half the key column).
+static int64_t follow_lead_ticks(float lane_w, float key_w, float tick_px) {
+    float px = (lane_w + key_w) * (float)(g_prefs.follow_pos / 100.0) - key_w;
+    px = std::clamp(px, lane_w * 0.05f, lane_w * 0.95f);
+    return (int64_t)(px / tick_px);
+}
+
+static int64_t follow_view_start(int64_t start, int64_t width, int64_t cur_tick, int64_t lead) {
     const int mode = g_prefs.follow_mode;
     if (mode == 2 || g_follow_paused || width <= 0) return start;
-    const int64_t lead = (int64_t)(width * (g_prefs.follow_pos / 100.0));
     if (cur_tick < start) return std::max<int64_t>(0, cur_tick - lead);
     const int64_t at = cur_tick - start;
     if (mode == 1) return at > lead ? cur_tick - lead : start;
@@ -108,12 +116,18 @@ static int64_t follow_view_start(int64_t start, int64_t width, int64_t cur_tick)
 // Where to draw the playhead in the piano roll / Control tab. The scroll position set this frame only takes effect next frame,
 // so a playhead drawn at its true tick wobbles against the window while the view follows it smoothly (the clock moves in
 // audio-buffer steps). While Smooth is locked on, draw it at the fixed spot instead, the way the previews do.
-static float playhead_x(float x_tick0, float x_l, float tick_px, int64_t cur_tick, float scroll_x, float visible_w) {
+static float playhead_x(float x_tick0, float x_l, float tick_px, int64_t cur_tick, float scroll_x, float visible_w, float key_w) {
     const float true_x = x_tick0 + cur_tick * tick_px;
     if (g_prefs.follow_mode != 1 || g_follow_paused) return true_x;
     const int64_t first = (int64_t)std::floor(scroll_x / tick_px);
-    const int64_t lead  = (int64_t)(visible_w / tick_px * (g_prefs.follow_pos / 100.0));
+    const int64_t lead  = follow_lead_ticks(visible_w, key_w, tick_px);
     return cur_tick - first >= lead ? std::floor(x_l + lead * tick_px) : true_x;
+}
+
+// Width in pixels of the part of the roll / Control tab where time is drawn: inside the border and the vertical scroll bar, right of the keys.
+// (The window width is wider than that, and the playhead position in per cent would be measured against the wrong width.) Call inside the child.
+static float view_lane_w(float key_w) {
+    return std::max(1.0f, ImGui::GetContentRegionAvail().x - key_w);
 }
 
 // The roll's / Control tab's part of following: scrolls the view, and notices when somebody else did (the wheel, the scroll bar).
@@ -121,9 +135,9 @@ static void follow_scroll(float tick_px, float key_w, int64_t cur_tick) {
     const float sx = ImGui::GetScrollX();
     if (!g_follow_paused && g_follow_expect >= 0.0f && std::fabs(sx - g_follow_expect) > 2.0f) g_follow_paused = true;
     if (g_follow_paused) { g_follow_expect = -1.0f; return; }
-    const float vw = ImGui::GetWindowWidth() - key_w;
+    const float vw = view_lane_w(key_w);
     const int64_t first  = (int64_t)std::floor(sx / tick_px);
-    const int64_t nfirst = follow_view_start(first, (int64_t)(vw / tick_px), cur_tick);
+    const int64_t nfirst = follow_view_start(first, (int64_t)(vw / tick_px), cur_tick, follow_lead_ticks(vw, key_w, tick_px));
     if (nfirst != first) {
         g_follow_expect = std::max(0.0f, (float)nfirst * tick_px);
         ImGui::SetScrollX(g_follow_expect);
@@ -425,7 +439,7 @@ static void draw_channel_list(Synth& s) {
         const float  w  = ImGui::GetContentRegionAvail().x;
         pv_w = w;
         if (c == 0 && running) {                                           // same width for every row: update the view once
-            pv_start = follow_view_start(pv_start, (int64_t)(w / tick_px), cur_tick);
+            pv_start = follow_view_start(pv_start, (int64_t)(w / tick_px), cur_tick, follow_lead_ticks(w, 0.0f, tick_px));
         }
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
         ImGui::PushStyleColor(ImGuiCol_HeaderActive,  ImVec4(0, 0, 0, 0));
@@ -1354,7 +1368,7 @@ static void draw_piano_roll(Synth& s) {
         dl->AddLine(ImVec2(x, row0_y), ImVec2(x, row0_y + nrows * row_h), IM_COL32(90, 170, 255, 200), 1.0f);
     }
     if (running) {
-        const float x = playhead_x(x_tick0, x_l, tick_px, cur_tick, ImGui::GetScrollX(), ImGui::GetWindowWidth() - key_w);
+        const float x = playhead_x(x_tick0, x_l, tick_px, cur_tick, ImGui::GetScrollX(), view_lane_w(key_w), key_w);
         dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_max.y), IM_COL32(230, 70, 60, 255), 2.0f);
         follow_scroll(tick_px, key_w, cur_tick);
     }
@@ -1517,6 +1531,14 @@ static int ctl_initial(const Synth& s, int c, int type) {
 
 // The Control tab: one lane of the selected channel as a graph. It shares zoom, scroll and playhead with the piano roll,
 // and has its own undo (Ctrl+Z here undoes controller edits only; in the piano roll it undoes notes only).
+// Containers that never scroll sideways (the tab bodies, the main area, the master box ...). ImGui scrolls any hovered window that is even a pixel
+// wider than itself when Shift+wheel is used, which slid the whole interface (the custom title bar's buttons reach the window edge). Setting the
+// scroll before the window begins keeps it at 0 in the same frame; the roll and the Control canvas have their own horizontal scrolling.
+static bool begin_fixed_child(const char* id, const ImVec2& size, ImGuiChildFlags cflags = 0, ImGuiWindowFlags wflags = 0) {
+    ImGui::SetNextWindowScroll(ImVec2(0.0f, -1.0f));
+    return ImGui::BeginChild(id, size, cflags, wflags);
+}
+
 static void draw_tempo_panel(Synth& s, float h);                // the list of tempo points, under the Tempo lane
 
 static void draw_control_tab(Synth& s) {
@@ -1974,7 +1996,7 @@ static void draw_control_tab(Synth& s) {
         dl->AddLine(ImVec2(x, origin.y + ROLL_RULER_H), ImVec2(x, origin.y + canvas_h), IM_COL32(90, 170, 255, 200), 1.0f);
     }
     if (running) {
-        const float x = playhead_x(x_tick0, x_l, tick_px, cur_tick, ImGui::GetScrollX(), ImGui::GetWindowWidth() - key_w);
+        const float x = playhead_x(x_tick0, x_l, tick_px, cur_tick, ImGui::GetScrollX(), view_lane_w(key_w), key_w);
         dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_max.y), IM_COL32(230, 70, 60, 255), 2.0f);
         follow_scroll(tick_px, key_w, cur_tick);
     }
@@ -2451,7 +2473,9 @@ static void draw_project_tab(Synth& s) {
     ImGui::Checkbox("with soundfont", &g_prefs.copy_font);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Also copy the soundfont (.sf2) next to the .mid.\n"
-        "A .mid can't contain the sounds, so another player needs this file to sound the same.");
+        "A .mid can't contain the sounds, so another player needs this file to sound the same.\n"
+        "A .mid has no master volume: players apply their own gain, and some are much quieter than this program\n"
+        "(fluidsynth starts at 0.2, about 14 dB lower; run it with -g 1 to match).");
     ImGui::EndDisabled();
 
     ImGui::Spacing();
@@ -2491,7 +2515,7 @@ static void draw_tempo_panel(Synth& s, float h) {
     static bool  tempo_pushed = false;                                     // the drag in progress has saved its undo step
     const bool locked = g_transport_running.load();
 
-    if (!ImGui::BeginChild("##tempopanel", ImVec2(0, h), ImGuiChildFlags_Borders)) { ImGui::EndChild(); return; }
+    if (!begin_fixed_child("##tempopanel", ImVec2(0, h), ImGuiChildFlags_Borders)) { ImGui::EndChild(); return; }
     // Each row takes over at its position and lasts until the next row. Notes are stored in beats, so a change moves everything
     // after it in time, not in beats.
     if (locked) ImGui::TextDisabled("Locked while playing or recording.");
@@ -2787,6 +2811,7 @@ static void draw_settings_tab() {
         ImGui::EndDisabled();
         settings_note("What the Channels previews, the Piano Roll and the Control tab do while the song plays. Page: the view jumps when the "
                       "playhead reaches the right edge, and the playhead then sits at the chosen position (a low value shows more of what is ahead). "
+                      "In the Piano Roll and the Control tab the percentage is measured over the whole width including the keys, so 50% is the middle of the window. "
                       "Smooth: the view scrolls steadily once the playhead passes that position. Off: the view stays where it is. "
                       "The Follow button next to each Zoom slider changes the mode quickly.");
     }
@@ -2975,8 +3000,10 @@ void draw_ui(Synth& s, const Stats& st) {
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(io.DisplaySize);
+    ImGui::SetNextWindowScroll(ImVec2(0.0f, -1.0f));                       // never scrolls sideways (see begin_fixed_child)
     ImGui::Begin("ASS", nullptr,
-                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                 ImGuiWindowFlags_NoScrollWithMouse);        // the title bar's buttons reach the window edge, past the padding: without this Shift+wheel slid the whole window
 
     ui_hint_slot() = nullptr;                                              // hovering widgets set it again below
     s.poll_transport();
@@ -3013,7 +3040,7 @@ void draw_ui(Synth& s, const Stats& st) {
     const float piano_total = show_piano ? piano_h + S : 0.0f;
     const bool custom_bar = g_custom_frame.load();
     if (custom_bar) draw_title_bar(s, st);
-    if (ImGui::BeginChild("main", ImVec2(0, -(footer_h + piano_total)), ImGuiChildFlags_None)) {
+    if (begin_fixed_child("main", ImVec2(0, -(footer_h + piano_total)), ImGuiChildFlags_None)) {
         // ---- Header/Title ---- (with our own title bar these live in the bar)
         if (!custom_bar) {
         ImGui::Text("Average Synth Software");
@@ -3037,7 +3064,7 @@ void draw_ui(Synth& s, const Stats& st) {
 
         // ---- Master area: SoundFont, master volume, mute and meter in their own tinted box, apart from the channel controls ----
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(1.0f, 1.0f, 1.0f, 0.045f));
-        const bool master_ok = ImGui::BeginChild("##master", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY,
+        const bool master_ok = begin_fixed_child("##master", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY,
                                                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         ImGui::PopStyleColor();
         if (master_ok) {
@@ -3497,13 +3524,13 @@ void draw_ui(Synth& s, const Stats& st) {
         // ---- Tabs ----
         ImGui::Spacing();
         if (ImGui::BeginTabBar("##tabs")) {
-            if (ImGui::BeginTabItem("Channels")) { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_channel_list(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Channels")) { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_channel_list(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Piano Roll")) { draw_piano_roll(s); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Control"))  { draw_control_tab(s); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Notes"))    { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_notes_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Pads"))     { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_pads_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Project"))  { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_project_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Settings")) { if (ImGui::BeginChild("##body", ImVec2(0, 0))) { draw_settings_tab(); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Notes"))    { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_notes_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Pads"))     { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_pads_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Project"))  { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_project_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Settings")) { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_settings_tab(); } ImGui::EndChild(); ImGui::EndTabItem(); }
             ImGui::EndTabBar();
         }
 

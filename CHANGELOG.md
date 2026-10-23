@@ -4,6 +4,16 @@ All notable changes to this project are listed here. Newest version first.
 The format follows https://keepachangelog.com and the version numbers follow https://semver.org.
 
 ## [Unreleased]
+### Fixed
+- The playhead position of the Follow setting (for example 50%) is now measured over the part of the Piano Roll / Control tab where time is drawn, so 50% is the middle of it (before, the vertical scroll bar made it sit a few pixels to the right).
+- With the custom title bar (Native window frame off), Shift+wheel in a tab no longer slides the whole window sideways.
+
+### Changed
+- The Export .mid tooltip and the README explain that a .mid has no master volume: a player sets the loudness itself (fluidsynth starts about 14 dB quieter than this program).
+
+### Fixed
+- The playhead at "50%" was not in the middle in the Piano Roll and the Control tab: the percentage was measured over the time area only, which starts after the key column. It now covers the whole width, keys included (the drum grid's wide name column is allowed for, within limits).
+- With the custom title bar (Native window frame off), Shift+wheel could slide the interface sideways in any tab but the Piano Roll. Every area that is not meant to scroll sideways (the tab bodies, the main area, the master box, the tempo list) now stays put.
 
 ## [0.5.0] - 2026-10-23
 ### Added

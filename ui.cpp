@@ -165,6 +165,25 @@ static void follow_button(const char* id) {
                           "The playhead position is in the Settings tab.");
 }
 
+// A toolbar that wraps: an item that would not fit on the line starts a new one. Make one where the toolbar starts (the cursor at a line start),
+// call next(w) just before each item that would otherwise follow SameLine() (w = the item's width) and sep(w) for a "|" separator with the item
+// after it (the "|" is dropped at a line end). Pass `prev` (the right edge of the item before) when a popup or a combo list was submitted in between.
+struct TbWrap {
+    float right;
+    TbWrap() : right(ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x) {}
+    bool fits(float w, float prev = -1.0f) const {
+        if (prev < 0.0f) prev = ImGui::GetItemRectMax().x;
+        return prev + ImGui::GetStyle().ItemSpacing.x + w <= right + 0.5f;
+    }
+    void next(float w, float prev = -1.0f) const { if (fits(w, prev)) ImGui::SameLine(); }
+    void sep(float w, float prev = -1.0f) const {
+        if (fits(ImGui::CalcTextSize("|").x + ImGui::GetStyle().ItemSpacing.x + w, prev)) { ImGui::SameLine();  ImGui::TextDisabled("|");  ImGui::SameLine(); }
+    }
+    static float btn(const char* l) { return ImGui::CalcTextSize(l, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f; }
+    static float chk(const char* l) { return ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(l, nullptr, true).x; }
+    static float txt(const char* l) { return ImGui::CalcTextSize(l).x; }
+};
+
 // ---------------------------------------------------------------- view bar
 // An overview strip of the whole song with a box for the part that is on screen (the same bar under the channel previews, the Piano Roll and the
 // Control tab). The box is as wide as the view is: a wider window or a lower zoom gives a wider box. Drag the box to scroll, click elsewhere on the
@@ -531,6 +550,8 @@ static void draw_notes_tab(Synth& s) {
 constexpr float ROLL_ROW_H   = 14.0f;     // pixels per semitone
 constexpr float ROLL_KEY_W   = 56.0f;     // keyboard column (stays fixed on the left)
 constexpr float ROLL_RULER_H = 20.0f;     // bar ruler (stays fixed on top)
+// The keyboard column is at least ROLL_KEY_W wide and wide enough for the lane names of the strip under the roll ("Velocity" is the longest).
+static float roll_key_w() { return std::max(ROLL_KEY_W, ImGui::CalcTextSize("Velocity").x + 18.0f); }
 
 constexpr float DRUM_ROW_H   = 18.0f;     // drum grid: pixels per drum
 constexpr float DRUM_KEY_W   = 120.0f;    // drum grid: name column
@@ -663,8 +684,17 @@ static void center_next_window() {
 
 // ---------------------------------------------------------------- velocity lane (under the piano roll)
 
-constexpr float VEL_LANE_H = 78.0f;        // height of the lane, border included
-constexpr float ROLL_MIN_H = 90.0f;        // the roll never gets less than this: the lanes under it give way (the Control strip first) in a short window
+constexpr float VEL_LANE_H = 96.0f;        // height of the strip under the roll (six lane names), border included
+constexpr float ROLL_MIN_H = 90.0f;        // the roll never gets less than this: the strip gives way in a short window
+
+// The strip under the roll shows one lane at a time: the velocity of the notes, or a controller lane of the channel (the Control tab's data).
+// Its names sit in a column on the left (strip_labels, drawn by whichever lane is on show); a click picks the lane.
+constexpr int STRIP_VEL  = -1;             // g_strip_lane: the velocity of the notes (otherwise a CtlType: CTL_BEND ...)
+constexpr int STRIP_ROWS = CTL_COUNT + 1;  // Velocity, then the controller lanes
+static int  g_strip_lane  = STRIP_VEL;
+static bool g_strip_hover = false;         // the mouse is over a controller lane of the strip (last frame): Ctrl+Z then undoes controller edits
+static bool g_strip_drag  = false;         // a controller lane of the strip is being drawn on (last frame)
+static void strip_labels(ImDrawList* dl, ImVec2 view_min, ImVec2 view_max, float x_l, bool in_label, const Track& t);
 
 // One bar per note of the channel at the note's start, as high as its velocity. It scrolls and zooms with the roll above it.
 // Drag a bar to set that note's velocity (when it is selected, all selected notes move by the same amount). Drag over empty space
@@ -683,7 +713,7 @@ static void draw_velocity_lane(Synth& s, Track& t, bool can_edit, float key_w, f
 
     ImGui::SetNextWindowScroll(ImVec2(g_roll_scroll_x, -1.0f));            // the same scroll as the roll, this very frame
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    const bool ok = ImGui::BeginChild("##vel", ImVec2(0, VEL_LANE_H), ImGuiChildFlags_Borders,
+    const bool ok = ImGui::BeginChild("##ctlstrip", ImVec2(0, VEL_LANE_H), ImGuiChildFlags_Borders,
                                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_HorizontalScrollbar);
     ImGui::PopStyleVar();
     if (!ok) { ImGui::EndChild(); return; }
@@ -703,7 +733,8 @@ static void draw_velocity_lane(Synth& s, Track& t, bool can_edit, float key_w, f
     auto y_val = [&](float y) { return std::clamp((int)std::lround((yb - y) / (yb - yt) * 127.0f), 1, 127); };
 
     const ImVec2 mp = ImGui::GetMousePos();
-    const bool in_plot = hovered && mp.x > x_l;
+    const bool in_plot  = hovered && mp.x > x_l;
+    const bool in_label = hovered && mp.x <= x_l;
 
     // The bar under the mouse: the nearest start within a few pixels (ties: the bar whose top is closest to the mouse)
     int hit = -1;
@@ -788,18 +819,13 @@ static void draw_velocity_lane(Synth& s, Track& t, bool can_edit, float key_w, f
         }
 
     dl->PopClipRect();
-    dl->PushClipRect(view_min, ImVec2(x_l, view_max.y), true);            // fixed label on the left, like the roll's keyboard
-    dl->AddRectFilled(view_min, ImVec2(x_l, view_max.y), IM_COL32(30, 30, 36, 255));
-    dl->AddText(ImVec2(view_min.x + 5.0f, view_min.y + 4.0f), IM_COL32(200, 200, 210, 255), "Velocity");
-    dl->AddText(ImVec2(view_min.x + 5.0f, yt + 14.0f), IM_COL32(130, 130, 145, 255), "127");
-    dl->AddText(ImVec2(view_min.x + 5.0f, yb - ImGui::GetTextLineHeight()), IM_COL32(130, 130, 145, 255), "0");
-    dl->PopClipRect();
+    dl->AddText(ImVec2(x_l + 4.0f, yt), IM_COL32(110, 110, 125, 255), "127");                         // the scale, inside the plot
+    dl->AddText(ImVec2(x_l + 4.0f, yb - ImGui::GetTextLineHeight()), IM_COL32(110, 110, 125, 255), "0");
+    strip_labels(dl, view_min, view_max, x_l, in_label, t);                // the lane names on the left
     (void)io;
     ImGui::EndChild();
 }
 
-static bool g_strip_hover = false;        // the mouse is over the Control strip under the roll (last frame): Ctrl+Z then undoes controller edits
-static bool g_strip_drag  = false;        // the Control strip is being drawn on (last frame)
 static void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, float tick_px, float canvas_w, float vbar, int cstep);
 
 static void draw_piano_roll(Synth& s) {
@@ -820,8 +846,7 @@ static void draw_piano_roll(Synth& s) {
     static bool    marq_add    = false;       // Ctrl held: add to the selection instead of replacing it
     static float   marq_t0 = 0, marq_p0 = 0;  // marquee start: ticks, pitch (note n spans n .. n+1)
     static bool    seek_drag   = false;       // the mouse went down on the ruler
-    static bool    vel_lane    = true;        // the velocity lane under the roll
-    static bool    ctl_strip   = false;       // the Control strip under the roll (one lane of the Control tab)
+    static bool    ctl_strip   = true;        // the strip under the roll: Velocity, or one controller lane of the Control tab
     static bool    drum_grid   = true;        // drum kit selected: show the drum grid (button to turn it off)
     static bool    last_drum   = false;       // was the drum grid showing last frame (to reset the scroll when it changes)
     static bool    paint       = false;       // drum grid: the mouse went down on an empty cell and paints hits along the row
@@ -882,7 +907,7 @@ static void draw_piano_roll(Synth& s) {
     }
     const int   nrows = top_note - bot_note + 1;
     const float row_h = drum ? DRUM_ROW_H : ROLL_ROW_H;
-    const float key_w = drum ? DRUM_KEY_W : ROLL_KEY_W;
+    const float key_w = drum ? DRUM_KEY_W : roll_key_w();
     const int   cell  = step >= PPQ / 8 ? step : PPQ / 4;                 // a hit is one cell wide (snap size; 1/16 if snap is off)
     const int   gstep = drum ? cell : step;                               // the grid that clicks and drags snap to
     if (drag_note >= (int)t.notes.size()) drag_note = -1;
@@ -892,19 +917,12 @@ static void draw_piano_roll(Synth& s) {
     const bool cursor_mode = (!pencil) != io.KeyShift;    // the mode in effect: the chosen one, swapped while Shift is held
     for (const NoteEvent& n : t.notes) if (n.selected) { any_sel = true; break; }
 
-    // The toolbar wraps: an item that would not fit on the line starts a new one (a "|" separator is dropped at a line end).
-    const float tb_right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-    auto tb_fits = [&](float w, float prev) {                              // prev: right edge of the item before (< 0: the last item)
-        if (prev < 0.0f) prev = ImGui::GetItemRectMax().x;
-        return prev + ImGui::GetStyle().ItemSpacing.x + w <= tb_right + 0.5f;
-    };
-    auto tb_next = [&](float w, float prev = -1.0f) { if (tb_fits(w, prev)) ImGui::SameLine(); };   // call just before the next item
-    auto tb_sep  = [&](float w) {                                          // "|" and then an item w wide, or nothing (the item starts a line)
-        if (tb_fits(ImGui::CalcTextSize("|").x + ImGui::GetStyle().ItemSpacing.x + w, -1.0f)) { ImGui::SameLine();  ImGui::TextDisabled("|");  ImGui::SameLine(); }
-    };
-    auto tb_btn = [](const char* l) { return ImGui::CalcTextSize(l, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f; };
-    auto tb_chk = [](const char* l) { return ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(l, nullptr, true).x; };
-    auto tb_txt = [](const char* l) { return ImGui::CalcTextSize(l).x; };
+    const TbWrap tbw;                                                      // the toolbar wraps (see TbWrap)
+    auto tb_next = [&](float w, float prev = -1.0f) { tbw.next(w, prev); };
+    auto tb_sep  = [&](float w) { tbw.sep(w); };
+    auto tb_btn  = &TbWrap::btn;
+    auto tb_chk  = &TbWrap::chk;
+    auto tb_txt  = &TbWrap::txt;
 
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Snap:");
@@ -934,15 +952,14 @@ static void draw_piano_roll(Synth& s) {
     ImGui::Checkbox("Ghost notes", &ghost);
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show the other channels' notes faintly, in their channel colour.\nThey can't be edited from here.");
-    tb_next(tb_chk("Velocity"));
-    ImGui::Checkbox("Velocity", &vel_lane);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show the velocity lane under the roll: one bar per note, drag a bar to change its velocity.\nIt is hidden while the window is too short to leave room for the roll.");
     tb_next(tb_chk("Control"));
     ImGui::Checkbox("Control", &ctl_strip);
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Show a mini Control tab under the roll: click a lane name on its left (Bend, Mod, Sustain, Volume, Pan) and draw with the pencil.\n"
-                          "It is the same data as the Control tab. Ctrl+Z over the strip undoes controller edits.\n"
-                          "With Velocity on too, the two lanes are stacked. In a short window the Control strip hides first, then the velocity lane.");
+        ImGui::SetTooltip("Show the strip under the roll. Click a lane name on its left:\n"
+                          "Velocity: one bar per note, drag a bar to change its velocity (selected notes move together)\n"
+                          "Bend, Mod, Sustain, Volume, Pan: draw with the pencil, right-drag erases; the same data as the Control tab\n"
+                          "Ctrl+Z over a controller lane undoes controller edits.\n"
+                          "The strip hides while the window is too short to leave room for the roll.");
 
     // second row: edit buttons and the mode
     auto tip = [](const char* text) {
@@ -1077,10 +1094,8 @@ static void draw_piano_roll(Synth& s) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     const float lane_cost = VEL_LANE_H + ImGui::GetStyle().ItemSpacing.y;
     const float roll_room = ImGui::GetContentRegionAvail().y;
-    bool show_vel = vel_lane, show_ctl = ctl_strip;
-    if (show_vel && show_ctl && roll_room - 2.0f * lane_cost < ROLL_MIN_H) show_ctl = false;       // too short for both: the Control strip gives way ...
-    if ((show_vel || show_ctl) && roll_room - lane_cost < ROLL_MIN_H) show_vel = show_ctl = false;   // ... and then the other one
-    const int  strips = (show_vel ? 1 : 0) + (show_ctl ? 1 : 0);           // the lanes under the roll
+    const bool show_strip = ctl_strip && roll_room - lane_cost >= ROLL_MIN_H;   // in a short window the strip gives way: the roll keeps its room
+    const int  strips = show_strip ? 1 : 0;
     const bool child_ok = ImGui::BeginChild("##roll", ImVec2(0, strips ? -(float)strips * lane_cost : 0.0f),
                                             ImGuiChildFlags_Borders);                       // no horizontal scroll bar: the view bar scrolls (the wheel and Follow still do)
     ImGui::PopStyleVar();
@@ -1470,8 +1485,10 @@ static void draw_piano_roll(Synth& s) {
     g_roll_scroll_x = ImGui::GetScrollX();
     const float roll_vbar = ImGui::GetScrollMaxY() > 0.0f ? ImGui::GetStyle().ScrollbarSize : 0.0f;   // the lane keeps the same room
     ImGui::EndChild();
-    if (show_vel) draw_velocity_lane(s, t, can_edit, key_w, tick_px, canvas_w, roll_vbar, hue);
-    if (show_ctl) draw_control_strip(s, t, can_edit && !s.recording, key_w, tick_px, canvas_w, roll_vbar, std::max(step, PPQ / 8));
+    if (show_strip) {
+        if (g_strip_lane == STRIP_VEL) draw_velocity_lane(s, t, can_edit, key_w, tick_px, canvas_w, roll_vbar, hue);
+        else                           draw_control_strip(s, t, can_edit && !s.recording, key_w, tick_px, canvas_w, roll_vbar, std::max(step, PPQ / 8));
+    }
 }
 
 // ---------------------------------------------------------------- control tab
@@ -1561,13 +1578,41 @@ static int ctl_initial(const Synth& s, int c, int type) {
     }
 }
 
-// ---------------------------------------------------------------- control strip (under the piano roll)
-// A mini Control tab under the roll, next to the velocity lane: one lane of the selected channel (the same data as the Control tab), pencil only.
-// The five lane names in the left column pick the lane. Left-drag draws (it replaces what the mouse passes over; on Sustain it draws an On bar),
+// The fixed column on the left of the strip: one row per lane (Velocity, Bend, Mod, Sustain, Volume, Pan), the lane on show lit, a dot on the
+// controller lanes that have data on this channel. A click on a name picks the lane (it shows from the next frame).
+static void strip_labels(ImDrawList* dl, ImVec2 view_min, ImVec2 view_max, float x_l, bool in_label, const Track& t) {
+    const float row_h = (view_max.y - view_min.y - 4.0f) / (float)STRIP_ROWS;
+    const ImVec2 mp = ImGui::GetMousePos();
+    const int row = in_label ? (int)std::floor((mp.y - view_min.y - 2.0f) / row_h) : -1;
+    if (row >= 0 && row < STRIP_ROWS) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        ui_hint("Strip under the roll: click a name to pick the lane (Velocity, or a controller lane: the same data as the Control tab)");
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) g_strip_lane = row == 0 ? STRIP_VEL : row - 1;
+    }
+    dl->PushClipRect(view_min, ImVec2(x_l, view_max.y), true);
+    dl->AddRectFilled(view_min, ImVec2(x_l, view_max.y), IM_COL32(30, 30, 36, 255));
+    for (int r = 0; r < STRIP_ROWS; ++r) {
+        const int ln = r == 0 ? STRIP_VEL : r - 1;
+        const char* name = ln == STRIP_VEL ? "Velocity" : CTL_LANES[ln].name;
+        const ImU32 col  = ln == STRIP_VEL ? IM_COL32(120, 190, 255, 255) : CTL_LANES[ln].color;
+        const float y0 = view_min.y + 2.0f + r * row_h;
+        const bool on = ln == g_strip_lane, hot = r == row;
+        if (on) dl->AddRectFilled(ImVec2(view_min.x + 1.0f, y0), ImVec2(x_l - 1.0f, y0 + row_h), (col & 0x00FFFFFF) | (50u << 24));
+        else if (hot) dl->AddRectFilled(ImVec2(view_min.x + 1.0f, y0), ImVec2(x_l - 1.0f, y0 + row_h), IM_COL32(255, 255, 255, 18));
+        dl->AddText(ImVec2(view_min.x + 5.0f, y0 + (row_h - ImGui::GetTextLineHeight()) * 0.5f), on ? col : IM_COL32(150, 150, 165, 255), name);
+        if (ln != STRIP_VEL && !t.ctl[ln].empty())
+            dl->AddCircleFilled(ImVec2(x_l - 6.0f, y0 + row_h * 0.5f), 2.0f, col);
+    }
+    dl->PopClipRect();
+}
+
+// ---------------------------------------------------------------- control lanes of the strip (under the piano roll)
+// A mini Control tab under the roll, in the strip next to Velocity: one lane of the selected channel (the same data as the Control tab), pencil only.
+// The lane names in the left column pick the lane. Left-drag draws (it replaces what the mouse passes over; on Sustain it draws an On bar),
 // right-drag erases. It scrolls and zooms with the roll, and its edits go to the Control tab's undo (Ctrl+Z while the mouse is over the strip).
 // canvas_w, vbar and key_w are the roll's, as for the velocity lane; cstep is the grid the drawn points sit on.
 static void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, float tick_px, float canvas_w, float vbar, int cstep) {
-    static int  lane = CTL_VOLUME;                          // the lane on show
+    const int   lane = g_strip_lane;                        // the lane on show (a controller lane here); a click on a name changes it for the next frame
     static int  drag = 0;                                   // 0 = none, 1 = draw, 2 = erase
     static int  drag_lane = 0, drag_ch = 0;                 // ... on this lane of this channel
     static std::vector<CtlEvent> orig;                      // the lane when the drag began (each frame is built from it)
@@ -1601,13 +1646,6 @@ static void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, f
     const int64_t m_tick = (int64_t)std::floor((mp.x - x_tick0) / tick_px);
     const bool in_plot  = hovered && mp.x > x_l;
     const bool in_label = hovered && mp.x <= x_l;
-    const float row_h = (lane_h - 4.0f) / (float)CTL_COUNT;               // the lane names on the left: one row each
-    const int   row = in_label ? (int)std::floor((mp.y - view_min.y - 2.0f) / row_h) : -1;
-    if (row >= 0 && row < CTL_COUNT) {
-        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        ui_hint("Control strip: click a name to pick the lane (the same data as the Control tab)");
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { lane = row;  drag = 0; }
-    }
     const CtlLaneInfo& info = CTL_LANES[lane];
     auto val_y = [&](int v) { return yb - (yb - yt) * (float)v / (float)info.vmax; };
     int m_val = std::clamp((int)std::lround((yb - mp.y) / (yb - yt) * (float)info.vmax), 0, info.vmax);   // what drawing here would write
@@ -1743,20 +1781,7 @@ static void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, f
     dl->PopClipRect();
     dl->PopClipRect();
 
-    // ---- fixed column on the left: the lane names (click to pick) ----
-    dl->PushClipRect(view_min, ImVec2(x_l, view_max.y), true);
-    dl->AddRectFilled(view_min, ImVec2(x_l, view_max.y), IM_COL32(30, 30, 36, 255));
-    for (int r = 0; r < CTL_COUNT; ++r) {
-        const float y0 = view_min.y + 2.0f + r * row_h;
-        const bool on = (r == lane), hot = (r == row);
-        if (on) dl->AddRectFilled(ImVec2(view_min.x + 1.0f, y0), ImVec2(x_l - 1.0f, y0 + row_h), (CTL_LANES[r].color & 0x00FFFFFF) | (50u << 24));
-        else if (hot) dl->AddRectFilled(ImVec2(view_min.x + 1.0f, y0), ImVec2(x_l - 1.0f, y0 + row_h), IM_COL32(255, 255, 255, 18));
-        dl->AddText(ImVec2(view_min.x + 5.0f, y0 + (row_h - ImGui::GetTextLineHeight()) * 0.5f),
-                    on ? CTL_LANES[r].color : IM_COL32(150, 150, 165, 255), CTL_LANES[r].name);
-        if (!t.ctl[r].empty())                                             // a dot when this channel has data in the lane
-            dl->AddCircleFilled(ImVec2(x_l - 6.0f, y0 + row_h * 0.5f), 2.0f, CTL_LANES[r].color);
-    }
-    dl->PopClipRect();
+    strip_labels(dl, view_min, view_max, x_l, in_label, t);                // the lane names on the left
 
     if (can_edit && in_plot && drag == 0) {                                // tooltip: where, and what is there
         char vb[24], bb[64];
@@ -1849,8 +1874,9 @@ static void draw_control_tab(Synth& s) {
 
     // ---- toolbar ----
     auto tip = [](const char* text) { if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", text); };
+    const TbWrap tb;                                       // the toolbar wraps (see TbWrap)
     for (int i = 0; i <= LANE_TEMPO; ++i) {
-        if (i) ImGui::SameLine();
+        if (i) tb.next(TbWrap::btn(lane_info(i).name));
         const bool on = (i == lane);
         if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
         if (ImGui::Button(lane_info(i).name)) lane = i;
@@ -1862,20 +1888,18 @@ static void draw_control_tab(Synth& s) {
             ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(a.x - 5.0f, ImGui::GetItemRectMin().y + 5.0f), 2.5f, lane_info(i).color);
         }
     }
-    ImGui::SameLine();
-    ImGui::TextDisabled("|");
-    ImGui::SameLine();
+    tb.sep(TbWrap::btn("Undo"));
     ImGui::BeginDisabled(!can_edit || (is_tempo ? s.tempo_undo_stack.empty() : s.ctl_undo_stack.empty()));
     if (ImGui::Button("Undo")) pending = 1;
     ImGui::EndDisabled();
     tip(is_tempo ? "Ctrl+Z. Tempo edits only (this lane, the Tempo points list and the BPM box)."
                  : "Ctrl+Z. Controller edits only: notes have their own undo in the piano roll.");
-    ImGui::SameLine();
+    tb.next(TbWrap::btn("Redo"));
     ImGui::BeginDisabled(!can_edit || (is_tempo ? s.tempo_redo_stack.empty() : s.ctl_redo_stack.empty()));
     if (ImGui::Button("Redo")) pending = 2;
     ImGui::EndDisabled();
     tip("Ctrl+Y or Ctrl+Shift+Z");
-    ImGui::SameLine();
+    tb.next(TbWrap::btn("Clear lane"));
     ImGui::BeginDisabled(!can_edit || L.empty() || (is_tempo && L.size() <= 1));
     if (ImGui::Button("Clear lane")) {
         if (is_tempo) { s.push_tempo_undo();  s.tempo_apply(std::vector<TempoPoint>{ g_tempo[0] }); }   // every tempo change goes, the start tempo stays
@@ -1885,28 +1909,32 @@ static void draw_control_tab(Synth& s) {
     ImGui::EndDisabled();
     tip(is_tempo ? "Remove every tempo change (the starting tempo stays). Undo brings them back."
                  : "Remove every point of this lane on this channel (Undo brings them back).");
-    ImGui::SameLine();
-    ImGui::TextDisabled("|");
-    ImGui::SameLine();
+    tb.sep(TbWrap::txt("Snap:") + ImGui::GetStyle().ItemSpacing.x + 70.0f);
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Snap:");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(70.0f);
     ImGui::Combo("##ctlsnap", &snap_idx, SNAP_NAMES, IM_ARRAYSIZE(SNAP_NAMES));
     tip("Grid for the points you draw (shared with the piano roll; 1/32 is the finest).");
-    ImGui::SameLine();
+    tb.next(TbWrap::txt("Zoom:") + ImGui::GetStyle().ItemSpacing.x + 120.0f);
+    ImGui::AlignTextToFramePadding();
     ImGui::Text("Zoom:");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
     ImGui::SliderFloat("##ctlzoom", &ppb, 20.0f, 300.0f, "%.0f px/beat");
-    ImGui::SameLine();
+    tb.next(TbWrap::btn("Follow: Smooth"));
     follow_button("##ctlfollow");
-    if (!can_edit) { ImGui::SameLine(); ImGui::TextDisabled(s.recording ? "locked while recording" : "locked while playing"); }
-    else { ImGui::SameLine(); ImGui::TextDisabled("%zu points", L.size()); }
+    {
+        char note[40];
+        if (!can_edit) std::snprintf(note, sizeof note, "%s", s.recording ? "locked while recording" : "locked while playing");
+        else           std::snprintf(note, sizeof note, "%zu points", L.size());
+        tb.next(TbWrap::txt(note));
+        ImGui::TextDisabled("%s", note);
+    }
 
     // second row: the drawing tools
     for (int i = 0; i < SHAPE_COUNT; ++i) {
-        if (i) ImGui::SameLine();
+        if (i) tb.next(TbWrap::btn(TOOL_NAMES[i]));
         const bool on = (i == tool);
         if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
         if (ImGui::Button(TOOL_NAMES[i])) tool = i;
@@ -1914,9 +1942,7 @@ static void draw_control_tab(Synth& s) {
         tip(TOOL_HELP[i]);
     }
     const bool wave = tool >= SHAPE_SINE;
-    ImGui::SameLine();
-    ImGui::TextDisabled("|");
-    ImGui::SameLine();
+    tb.sep(TbWrap::txt("Rate:") + ImGui::GetStyle().ItemSpacing.x + 70.0f);
     ImGui::BeginDisabled(!wave);
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Rate:");
@@ -1925,8 +1951,9 @@ static void draw_control_tab(Synth& s) {
     ImGui::Combo("##ctlrate", &rate_idx, RATE_NAMES, IM_ARRAYSIZE(RATE_NAMES));
     ImGui::EndDisabled();
     tip("How long one cycle lasts (1/4 = one beat). Fit: one cycle over the whole drag.");
-    ImGui::SameLine();
+    tb.next(TbWrap::txt("Depth:") + ImGui::GetStyle().ItemSpacing.x + 90.0f);
     ImGui::BeginDisabled(!wave || lane == CTL_SUSTAIN);
+    ImGui::AlignTextToFramePadding();
     ImGui::Text("Depth:");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(90.0f);
@@ -1934,7 +1961,7 @@ static void draw_control_tab(Synth& s) {
     if (ImGui::SliderFloat("##ctldepth", &depth_pct, 1.0f, 100.0f, "%.0f%%")) depth = depth_pct / 100.0f;
     ImGui::EndDisabled();
     tip("How far the wave swings around the height you press at (100% = half the lane each way).");
-    ImGui::SameLine();
+    tb.next(TbWrap::txt("(?)"));
     ImGui::TextDisabled("(?)");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s lane %s. Zoom and scroll are shared with the piano roll.\n"
@@ -1956,7 +1983,7 @@ static void draw_control_tab(Synth& s) {
     const int64_t cur_tick = frames_to_ticks(g_song_pos.load());
     const int bar_ticks = ts_bar_ticks();
     const int64_t total_ticks = canvas_ticks(t, running, cur_tick);
-    const float key_w = ROLL_KEY_W;
+    const float key_w = roll_key_w();
     roll_view_bar(s, ppb, total_ticks, cur_tick);
     const float tick_px = ppb / PPQ;
     const float canvas_w = key_w + total_ticks * tick_px;
@@ -2834,22 +2861,25 @@ static void draw_pads_tab(Synth& s) {
     PadSet& ps = s.pads;
     static int edit_idx = 0;
 
+    const TbWrap tb;                                                       // the rows wrap (see TbWrap)
     ImGui::Checkbox("Numpad pads on", &ps.enabled);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Numpad 1-9 play the pads of the current bank, Numpad 0 switches to the next bank.\nTurn off to leave the Numpad free.");
-    ImGui::SameLine();
+    tb.next(TbWrap::txt("Bank:"));
+    ImGui::AlignTextToFramePadding();
     ImGui::Text("Bank:");
     for (int b = 0; b < PAD_BANKS; ++b) {
-        ImGui::SameLine();
+        tb.next(TbWrap::btn("A"));
         const bool on = ps.bank == b;
         if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
         char l[24];  std::snprintf(l, sizeof l, "%c##bank%d", 'A' + b, b);
         if (ImGui::Button(l)) ps.bank = b;
         if (on) ImGui::PopStyleColor();
     }
-    ImGui::SameLine();
+    tb.next(TbWrap::txt("(Numpad 0: next bank)"));
     ImGui::TextDisabled("(Numpad 0: next bank)");
 
     // where the notes sound
+    float row2_right = 0.0f;                                               // right edge of the last item of this row (a combo list changes "the last item")
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Notes sound on:");
     ImGui::SameLine();
@@ -2860,7 +2890,9 @@ static void draw_pads_tab(Synth& s) {
         else if (ps.channel == -2) std::snprintf(prev, sizeof prev, "Selected channel (%d)", s.channel + 1);
         else                       std::snprintf(prev, sizeof prev, "Channel %d", ps.channel + 1);
         ImGui::SetNextItemWidth(220.0f);
-        if (ImGui::BeginCombo("##padch", prev)) {
+        const bool padch_open = ImGui::BeginCombo("##padch", prev);
+        row2_right = ImGui::GetItemRectMax().x;
+        if (padch_open) {
             if (ImGui::Selectable("Auto (first drum kit, else channel 10)", ps.channel == -1)) ps.channel = -1;
             if (ImGui::Selectable("Selected channel", ps.channel == -2)) ps.channel = -2;
             for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
@@ -2874,11 +2906,13 @@ static void draw_pads_tab(Synth& s) {
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("The channel the drum pads play on (and record onto). Auto picks the first channel that has a drum kit selected.");
         if (!s.is_drum_channel(now)) {
-            ImGui::SameLine();
-            ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f), "channel %d is not a drum kit", now + 1);
+            char warn[48];  std::snprintf(warn, sizeof warn, "channel %d is not a drum kit", now + 1);
+            tb.next(TbWrap::txt(warn), row2_right);
+            ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f), "%s", warn);
+            row2_right = ImGui::GetItemRectMax().x;
         }
     }
-    ImGui::SameLine();
+    tb.next(TbWrap::btn("Reset pads"), row2_right);
     if (ImGui::Button("Reset pads")) { const bool en = ps.enabled; const int ch = ps.channel;  ps = PadSet();  ps.enabled = en;  ps.channel = ch; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back to the General MIDI drum template and the three banks as they came.");
     ImGui::Spacing();
@@ -2962,8 +2996,10 @@ static void draw_pads_tab(Synth& s) {
     (void)io;
 
     ImGui::Spacing();
+    ImGui::PushTextWrapPos(0.0f);                                          // long notes wrap instead of running out of the window
     ImGui::TextDisabled("Left-click a pad to play it, right-click to program it. The pads are saved with the program settings, not with a project.");
     ImGui::TextDisabled("A drum pad plays the note on the channel above at that channel's velocity; with recording on it is recorded there.");
+    ImGui::PopTextWrapPos();
 }
 
 static void draw_settings_tab() {

@@ -5,11 +5,13 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
-- Control strip under the Piano Roll (checkbox "Control" in the toolbar): a mini Control tab. Click a lane name on its left (Bend, Mod, Sustain, Volume, Pan; a dot marks the lanes that have data) and draw with the pencil; right-drag erases, and Sustain is drawn as On bars. It is the same data as the Control tab, scrolls and zooms with the roll, and shows next to the velocity lane (the two are stacked). Ctrl+Z / Ctrl+Y over the strip undo controller edits, like in the Control tab. The tempo lane stays in the Control tab.
-- In a short window the lanes under the roll make room for it: the Control strip hides first, then the velocity lane (the roll keeps at least 90 px).
+- Control strip under the Piano Roll (checkbox "Control" in the toolbar): one strip with six lanes, picked by clicking a name in the column on its left: Velocity (one bar per note, as before), Bend, Mod, Sustain, Volume and Pan. A controller lane is a mini Control tab: draw with the pencil, right-drag erases, Sustain is drawn as On bars; it is the same data as the Control tab, and a dot marks the lanes that have data on the channel. It scrolls and zooms with the roll. Ctrl+Z / Ctrl+Y over a controller lane undo controller edits, over Velocity they undo notes. The tempo lane stays in the Control tab.
+- In a short window the strip hides, so the roll keeps at least 90 px.
 
 ### Changed
-- The Piano Roll toolbar wraps onto more lines in a narrow window instead of cutting buttons off (before, the Control checkbox and others were out of sight at the minimum width). The other tabs' toolbars are still to do.
+- The Velocity lane under the Piano Roll is now the first lane of the Control strip: the "Velocity" checkbox is gone, and "Control" shows the strip (it is on by default, with Velocity picked). The strip is a little taller (six lane names). Velocity gets a lane in the Control tab later.
+- The keyboard column of the Piano Roll and the Control tab is wider, so the lane names fit.
+- The toolbars of the Piano Roll, the Control tab and the Pads tab wrap onto more lines in a narrow window instead of being cut off (before, the Control checkbox and the right part of the Control tab's toolbar were out of sight at the minimum width). The two grey notes at the bottom of the Pads tab wrap too.
 - The tempo range is now 10-400 BPM (it was 20-300). The Tempo lane scale grows with it (half-BPM steps, 780 steps), and so do the BPM boxes. A tempo in an imported .mid is only limited when it is outside 10-400 BPM.
 - Import .mid now reads expression (CC11): it is merged into the Volume lane (volume x expression / 127), so a file that fades with CC11 fades here too. Export still writes the Volume lane as CC7 only.
 - The Export .mid tooltip and the README explain that a .mid has no master volume: a player sets the loudness itself (fluidsynth starts about 14 dB quieter than this program).

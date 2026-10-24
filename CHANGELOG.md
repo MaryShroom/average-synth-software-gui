@@ -5,6 +5,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Smooth text (Settings > Graphics): the interface is drawn with a smooth system font (DejaVu Sans, Noto Sans, Liberation Sans or Ubuntu, whichever is found first in the usual font folders) instead of the built-in pixel font. It is on by default, the checkbox switches it back at once, it follows the UI scale, and when no such font is found (or one fails to load) the built-in font is used and the checkbox says so. Saved as `smooth_text` in settings.conf. The font file is read once at start (about 0.7 MB stays in memory so a change of scale can rebuild the text).
 - Control strip under the Piano Roll (checkbox "Control" in the toolbar): one strip with six lanes, picked by clicking a name in the column on its left: Velocity (one bar per note, as before), Bend, Mod, Sustain, Volume and Pan. A controller lane is a mini Control tab: draw with the pencil, right-drag erases, Sustain is drawn as On bars; it is the same data as the Control tab, and a dot marks the lanes that have data on the channel. It scrolls and zooms with the roll. Ctrl+Z / Ctrl+Y over a controller lane undo controller edits, over Velocity they undo notes. The tempo lane stays in the Control tab.
 - In a short window the strip hides, so the roll keeps at least 90 px.
 

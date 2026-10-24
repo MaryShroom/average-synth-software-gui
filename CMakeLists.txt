@@ -77,6 +77,7 @@ add_executable(AverageSynthSoftwareGUI
     project.cpp
     midi_import.cpp
     prefs.cpp
+    uifont.cpp
     export_audio.cpp
     instance.cpp
 )

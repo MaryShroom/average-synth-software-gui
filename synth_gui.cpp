@@ -78,6 +78,7 @@
 #include "synth.h"
 #include "ui.h"
 #include "prefs.h"
+#include "uifont.h"
 #include "project.h"
 #include "export_audio.h"
 #include "instance.h"
@@ -236,16 +237,16 @@ int main(int argc, char* argv[]) {
         }
         return (float)std::clamp(pct, 75, 200) / 100.0f;
     };
-    auto apply_scale = [&](float s) {
+    bool font_pref = false;                   // the "Smooth text" setting the fonts were last built for
+    auto build_fonts = [&](float s) {
         ImGuiIO& fio = ImGui::GetIO();
-        fio.Fonts->Clear();
-        ImFontConfig cfg;
-        cfg.SizePixels = 13.0f * s;                                       // the built-in font, at the scaled size
-        cfg.OversampleH = cfg.OversampleV = 1;
-        cfg.PixelSnapH = true;
-        fio.Fonts->AddFontDefault(&cfg);
+        font_pref = g_prefs.smooth_text;
+        ui_fonts_build(fio.Fonts, s, font_pref);                          // a system font (Smooth text) or the built-in one, at the scaled size
         fio.FontGlobalScale = 1.0f / s;
         ImGui_ImplSDLRenderer2_DestroyDeviceObjects();                    // the font texture is made again in the next NewFrame
+    };
+    auto apply_scale = [&](float s) {
+        build_fonts(s);
         SDL_RenderSetScale(renderer, s, s);
         SDL_Rect usable{0, 0, 100000, 100000};                            // the minimum window size grows with the scale, but never past the screen
         SDL_GetDisplayUsableBounds(std::max(0, SDL_GetWindowDisplayIndex(window)), &usable);
@@ -255,7 +256,7 @@ int main(int argc, char* argv[]) {
     {
         const float s0 = wanted_scale();
         if (s0 != 1.0f) apply_scale(s0);
-        else            SDL_SetWindowMinimumSize(window, 640, 620);
+        else { build_fonts(1.0f);  SDL_SetWindowMinimumSize(window, 640, 620); }
         if (!have_saved_size && s0 != 1.0f) SDL_SetWindowSize(window, (int)std::lround(640 * s0), (int)std::lround(640 * s0));
     }
     // One frame start for every frame (splash and main loop): backend frames, then the scale corrections.
@@ -395,6 +396,7 @@ int main(int argc, char* argv[]) {
             if (!custom) { g_tb_h = 0;  g_tb_nodrag_x = 0;  g_tb_logical_h = 0.0f; }
         }
         if (const float want = wanted_scale(); std::fabs(want - ui_scale) > 0.001f) apply_scale(want);   // Settings > UI scale (or the DPI changed)
+        else if (g_prefs.smooth_text != font_pref) build_fonts(ui_scale);                                // Settings > Smooth text
         {
             const Uint32 wf = SDL_GetWindowFlags(window);
             if (!(wf & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)))

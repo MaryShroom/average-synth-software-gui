@@ -8,6 +8,7 @@
 #include "project.h"
 #include "export_audio.h"
 #include "prefs.h"
+#include "uifont.h"
 #include "version.h"
 #include "knob.h"
 #include "toggle.h"
@@ -3068,6 +3069,20 @@ static void draw_settings_tab() {
             if (ImGui::Combo("##uiscale", &si, SCALE_NAMES, 9)) g_prefs.ui_scale = SCALES[si];
             settings_note("Makes the whole window larger or smaller (for a high-resolution or a small screen). It takes effect at once; "
                           "Auto follows the display's DPI. The smallest window size grows with it.");
+        }
+        {
+            const bool have = ui_font_available();
+            bool sm = g_prefs.smooth_text && have;
+            ImGui::BeginDisabled(!have);
+            if (ImGui::Checkbox("Smooth text", &sm)) g_prefs.smooth_text = sm;
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (!have)                                  ImGui::TextDisabled("(no system font found: the built-in font is used)");
+            else if (!ui_font_in_use_name().empty())    ImGui::TextDisabled("(using %s)", ui_font_in_use_name().c_str());
+            else                                        ImGui::TextDisabled("(off: the built-in font; %s is available)", ui_font_found_name().c_str());
+            settings_note("Draws the text with a smooth system font (DejaVu Sans, Noto Sans, Liberation Sans or Ubuntu, whichever is found first) instead of the "
+                          "built-in pixel font. It takes effect at once and costs nothing while the program runs. If no such font is installed, "
+                          "or one fails to load, the built-in font is used.");
         }
         settings_note("How the window is drawn. Auto uses a GPU driver and only falls back to the software (CPU) renderer when none starts. "
                       "A different choice is used the next time the program starts; if it can't start, the program falls back to Auto and says so. "

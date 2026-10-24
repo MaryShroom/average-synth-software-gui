@@ -15,23 +15,15 @@
 * Sample / loop pads (needs a sample engine: WAV load, loop, sync to bar)       [0.7.0+]
 
 // Minor
-* Toolbars wider than a narrow window: the Control tab's toolbar needs about 960 px and the Piano Roll's about 730 px, so in a window down
-  to the 640 px minimum their right part is cut off. Let them wrap onto a second row                                    [0.6.0]
-* Control strip under the Piano Roll (next to the velocity lane): a mini Control tab with a lane picker, pencil only,
-  adjustable, same data as the Control tab. Velocity / Control shown one at a time or stacked                [0.6.0]
+* Control tab: a Velocity lane (the same one-bar-per-note editor as the strip under the Piano Roll), whole channel, pencil and shapes where they make sense  [0.6.0]
+* Control strip under the Piano Roll follows the Piano Roll's snap (where drawn points land and the grid lines). Today the points use the roll's snap,
+  but never finer than 1/32 (also when Snap is Off)                                                         [0.6.0]
 * MIDI import / export gaps:
-  - Expression (CC11): fold it into the Volume lane on import (volume x expression / 127), export writes CC7 only. No new
-    lane; a real Expression lane only if round-tripping CC11 matters later                                     [0.6.0]
-  - Tempos outside 20-300 BPM: widen the range (10-400 BPM; the lane scale changes with it)               [0.6.0]
   - Later time-signature changes: a time-signature map (bar numbers, ruler, metronome follow it), then import / export
     them. Big change to the beat grid                                                                      [0.7.0+]
   - Time signatures the metre cannot represent (now falls back to 4/4): extend the denominators (1..32) with the map  [0.7.0+]
 * Icons instead of text on some buttons: list is in icons-list.txt, the user draws them; we load PNG/SVG as textures,
   with the text as tooltip and as fallback when the file is missing                                        [0.6.0]
-* Smooth text: use a system font (try DejaVu Sans, Noto Sans, Liberation Sans, Ubuntu ...), and if none is found or loading
-  fails, fall back to the built-in ImGui font. Settings > Graphics checkbox "Smooth text" so it can be switched back at once.
-  Costs nothing per frame (the glyphs are drawn once into the font texture); check fixed-width buttons for clipping.
-  Do it together with the app theme below, since a theme picks the font too                                [0.6.0]
 * App theme (later): colours and font as one selectable theme. Ideas: light / dark, own palettes, a font per theme  [0.7.0+]
 * Custom title bar follow-ups: make it the default once it is tested on more window managers;
   double-click on the bar to maximize (the window manager takes the click while dragging)  [later]

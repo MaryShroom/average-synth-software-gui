@@ -28,6 +28,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 - **Master section**: the master volume is in dB, with a Mute and a safety limiter that keeps the output under full scale. Settings has a voice limit per channel with a live voice count.
 - **Mouse help**: the F1 window lists the mouse gestures, and a hint line at the bottom of the window explains whatever the pointer is over.
 - **UI scale** (75% to 200%, or Auto) for high-resolution and small screens, and the window remembers its size.
+- **Smooth text** (Settings > Graphics): the interface uses a smooth system font (DejaVu Sans, Noto Sans, Liberation Sans or Ubuntu, whichever is found first) and falls back to the built-in pixel font when none is installed. It can be switched back at once.
 - **Render driver** choice in Settings (Auto uses a GPU driver first; software drawing is available as a fallback), and an experimental custom title bar (Settings > Graphics > Native window frame).
 - **Piano roll** with snap (1/4, 1/8, 1/16, 1/32 or off), select, copy, cut, paste, delete, undo/redo, quantize and ghost notes from other channels. Note names are drawn inside the notes, with a thin line showing each note's velocity, and the keys on the left light up while the channel sounds a note. A strip under the roll (checkbox "Control") holds one lane at a time, picked by clicking its name: Velocity shows one bar per note (drag a bar to change it), and Bend, Mod, Sustain, Volume and Pan are a mini Control tab (draw with the pencil, right-drag erases; the same data as the Control tab). In a short window the strip hides to leave room for the roll.
 - **Drum grid** for percussion channels. Rows show the instrument's real sounds, named by sample name, then GM drum name, then "Note x".
@@ -60,6 +61,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 | `hint.h` | The one-line hint for whatever the pointer is over (shown in the footer) |
 | `piano.h` / `piano.cpp` | On-screen piano |
 | `project.h` / `project.cpp` | `.asproj` save/load (named, versioned format), MIDI export, dirty tracking, autosave |
+| `uifont.h` / `uifont.cpp` | The interface font: finds a system font for Smooth text (built-in font as fallback) and builds the font atlas |
 | `prefs.h` / `prefs.cpp` | Saved settings (`~/.config/average-synth-software/settings.conf`) |
 | `instance.h` / `instance.cpp` | Single-instance guard |
 | `version.h` | The name and version shown on the splash screen (the version comes from CMakeLists.txt) |

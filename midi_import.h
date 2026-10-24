@@ -147,6 +147,8 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
     struct Pending { int our; size_t index; };
     std::map<int, std::deque<Pending>> open;
     int ignored_progs = 0, no_kit = 0, expression = 0, clamped_tempo = 0, odd_ts = 0, ts_changes = 0;
+    int cc7[16], cc11[16];                                                       // volume and expression per MIDI channel; the Volume lane is their product
+    for (int i = 0; i < 16; ++i) { cc7[i] = 127;  cc11[i] = 127; }
     int64_t last_tick = 0;
     bool full = false;
 
@@ -185,10 +187,10 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                     case 0:   s.bank = e.b;  break;
                     case 32:  s.lsb = e.b;   break;
                     case 1:   add_lane(mc, CTL_MOD, e.tick, e.b);  break;
-                    case 7:   add_lane(mc, CTL_VOLUME, e.tick, e.b);  break;
+                    case 7:   cc7[mc] = e.b;   add_lane(mc, CTL_VOLUME, e.tick, (cc7[mc] * cc11[mc] + 63) / 127);  break;
                     case 10:  add_lane(mc, CTL_PAN, e.tick, e.b);  break;
                     case 64:  add_lane(mc, CTL_SUSTAIN, e.tick, e.b >= 64 ? 127 : 0);  break;
-                    case 11:  ++expression;  break;
+                    case 11:  ++expression;  cc11[mc] = e.b;  add_lane(mc, CTL_VOLUME, e.tick, (cc7[mc] * cc11[mc] + 63) / 127);  break;
                     case 101: s.rpn_m = e.b;  break;
                     case 100: s.rpn_l = e.b;  break;
                     case 6:   if (s.rpn_m == 0 && s.rpn_l == 0) { out.ch[mc].bend_range = std::clamp(e.b, 1, 12);  s.bend_range_set = true; }  break;
@@ -268,7 +270,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
     out.tempo.push_back({ 0, 120.0 });
     for (const auto& tp : tempos) {
         double bpm = tp.second;
-        if (bpm < 20.0 || bpm > 300.0) { ++clamped_tempo;  bpm = std::clamp(bpm, 20.0, 300.0); }
+        if (bpm < BPM_MIN || bpm > BPM_MAX) { ++clamped_tempo;  bpm = std::clamp(bpm, BPM_MIN, BPM_MAX); }
         if (tp.first <= 0) { out.tempo[0].bpm = bpm;  continue; }
         if (out.tempo.back().tick == tp.first) { out.tempo.back().bpm = bpm;  continue; }
         if (std::fabs(out.tempo.back().bpm - bpm) < 0.005) continue;
@@ -282,7 +284,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
     if (no_kit) out.warnings += ", the soundfont has no drum kit";
     if (odd_ts) out.warnings += ", time signature not supported (using 4/4)";
     if (ts_changes) out.warnings += ", later time signature changes ignored";
-    if (clamped_tempo) out.warnings += ", tempo limited to 20-300 BPM";
-    if (expression) out.warnings += ", expression (CC11) ignored";
+    if (clamped_tempo) out.warnings += ", tempo limited to 10-400 BPM";
+    if (expression) out.warnings += ", expression (CC11) merged into volume";
     return true;
 }

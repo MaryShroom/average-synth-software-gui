@@ -29,13 +29,13 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 - **Mouse help**: the F1 window lists the mouse gestures, and a hint line at the bottom of the window explains whatever the pointer is over.
 - **UI scale** (75% to 200%, or Auto) for high-resolution and small screens, and the window remembers its size.
 - **Render driver** choice in Settings (Auto uses a GPU driver first; software drawing is available as a fallback), and an experimental custom title bar (Settings > Graphics > Native window frame).
-- **Piano roll** with snap (1/4, 1/8, 1/16, 1/32 or off), select, copy, cut, paste, delete, undo/redo, quantize and ghost notes from other channels. Note names are drawn inside the notes, with a thin line showing each note's velocity, and the keys on the left light up while the channel sounds a note. A velocity lane under the roll shows one bar per note: drag a bar to change it.
+- **Piano roll** with snap (1/4, 1/8, 1/16, 1/32 or off), select, copy, cut, paste, delete, undo/redo, quantize and ghost notes from other channels. Note names are drawn inside the notes, with a thin line showing each note's velocity, and the keys on the left light up while the channel sounds a note. A velocity lane under the roll shows one bar per note: drag a bar to change it. A Control strip under it is a mini Control tab: click a lane name (Bend, Mod, Sustain, Volume, Pan) and draw with the pencil (right-drag erases); it is the same data as the Control tab, and in a short window it hides to leave room for the roll.
 - **Drum grid** for percussion channels. Rows show the instrument's real sounds, named by sample name, then GM drum name, then "Note x".
 - **Projects** (`.asproj`) that store the notes, controller data, tempo, soundfont and every channel's settings. Open, Save, Save As and New are available.
 - **Unsaved-changes protection**: warnings on New, Open and closing the window, and a hidden autosave file (`~/AverageSynthSoftware/.unsaved.autosave`) that offers to recover your work after a crash.
 - **Missing soundfont handling**: a project that needs a soundfont you don't have still opens with the current one, is marked unsaved, and asks before Save replaces the stored name.
 - **Audio export** (`.wav`): the whole song rendered offline, 16-bit, 24-bit or 32-bit float, optionally normalized.
-- **MIDI export** (`.mid`) with pitch bend, mod, sustain, volume and pan (and the bend range), optionally copying the soundfont next to it.
+- **MIDI export** (`.mid`) with pitch bend, mod, sustain, volume and pan (and the bend range), optionally copying the soundfont next to it. A .mid has no master volume, so a player sets the loudness itself: fluidsynth starts at gain 0.2 (about 14 dB quieter than this program; `fluidsynth -g 1` matches it within about 1.5 dB).
 - **Latency compensation** setting for recording.
 - **Single instance**: a second copy shows a message instead of starting.
 - **Low CPU use**: the window only redraws on input or ten times a second for the readouts, and not at all while minimised. SDL receives keys through window focus, so no `input`/`evdev` group is needed.

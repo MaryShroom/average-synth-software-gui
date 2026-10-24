@@ -4,11 +4,14 @@ All notable changes to this project are listed here. Newest version first.
 The format follows https://keepachangelog.com and the version numbers follow https://semver.org.
 
 ## [Unreleased]
-### Fixed
-- The playhead position of the Follow setting (for example 50%) is now measured over the part of the Piano Roll / Control tab where time is drawn, so 50% is the middle of it (before, the vertical scroll bar made it sit a few pixels to the right).
-- With the custom title bar (Native window frame off), Shift+wheel in a tab no longer slides the whole window sideways.
+### Added
+- Control strip under the Piano Roll (checkbox "Control" in the toolbar): a mini Control tab. Click a lane name on its left (Bend, Mod, Sustain, Volume, Pan; a dot marks the lanes that have data) and draw with the pencil; right-drag erases, and Sustain is drawn as On bars. It is the same data as the Control tab, scrolls and zooms with the roll, and shows next to the velocity lane (the two are stacked). Ctrl+Z / Ctrl+Y over the strip undo controller edits, like in the Control tab. The tempo lane stays in the Control tab.
+- In a short window the lanes under the roll make room for it: the Control strip hides first, then the velocity lane (the roll keeps at least 90 px).
 
 ### Changed
+- The Piano Roll toolbar wraps onto more lines in a narrow window instead of cutting buttons off (before, the Control checkbox and others were out of sight at the minimum width). The other tabs' toolbars are still to do.
+- The tempo range is now 10-400 BPM (it was 20-300). The Tempo lane scale grows with it (half-BPM steps, 780 steps), and so do the BPM boxes. A tempo in an imported .mid is only limited when it is outside 10-400 BPM.
+- Import .mid now reads expression (CC11): it is merged into the Volume lane (volume x expression / 127), so a file that fades with CC11 fades here too. Export still writes the Volume lane as CC7 only.
 - The Export .mid tooltip and the README explain that a .mid has no master volume: a player sets the loudness itself (fluidsynth starts about 14 dB quieter than this program).
 
 ### Fixed

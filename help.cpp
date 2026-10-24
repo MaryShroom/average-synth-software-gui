@@ -39,8 +39,8 @@ static bool binding(const Synth& s, int sc, bool ctrl, bool shift, Bind& b) {
     if (ctrl) {
         auto roll = [&b](const char* label, const char* desc) { b.cat = C_ROLL; std::snprintf(b.label, sizeof(b.label), "%s", label); b.desc = desc; return true; };
         switch (sc) {
-            case SDL_SCANCODE_Z:         return shift ? roll("Redo", "Ctrl+Shift+Z: redo (piano roll: notes; Control tab: controller data)")
-                                                      : roll("Undo", "Ctrl+Z: undo (piano roll: notes; Control tab: controller data)");
+            case SDL_SCANCODE_Z:         return shift ? roll("Redo", "Ctrl+Shift+Z: redo (piano roll: notes; Control tab and the Control strip: controller data)")
+                                                      : roll("Undo", "Ctrl+Z: undo (piano roll: notes; Control tab and the Control strip: controller data)");
             case SDL_SCANCODE_Y:         return roll("Redo", "Ctrl+Y: redo");
             case SDL_SCANCODE_C:         return roll("Copy", "Ctrl+C: copy the selected notes");
             case SDL_SCANCODE_X:         return roll("Cut", "Ctrl+X: copy the selected notes and remove them");

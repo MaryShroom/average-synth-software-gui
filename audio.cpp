@@ -49,12 +49,12 @@ static void tempo_rebuild() {
 }
 
 void tempo_reset(double bpm) {
-    g_tempo.assign(1, TempoPoint{ 0, std::clamp(bpm, 20.0, 300.0) });
+    g_tempo.assign(1, TempoPoint{ 0, std::clamp(bpm, BPM_MIN, BPM_MAX) });
     tempo_rebuild();
 }
 
 void tempo_set(int64_t tick, double bpm) {
-    bpm = std::clamp(bpm, 20.0, 300.0);
+    bpm = std::clamp(bpm, BPM_MIN, BPM_MAX);
     tick = std::max<int64_t>(0, tick);
     auto it = std::lower_bound(g_tempo.begin(), g_tempo.end(), tick,
                                [](const TempoPoint& p, int64_t t) { return p.tick < t; });
@@ -69,7 +69,7 @@ void tempo_assign(const std::vector<TempoPoint>& pts) {
     std::vector<TempoPoint> out;
     for (TempoPoint p : v) {
         p.tick = std::max<int64_t>(0, p.tick);
-        p.bpm  = std::clamp(p.bpm, 20.0, 300.0);
+        p.bpm  = std::clamp(p.bpm, BPM_MIN, BPM_MAX);
         if (!out.empty() && out.back().tick == p.tick) out.back() = p;                  // the later one at a tick wins
         else out.push_back(p);
     }

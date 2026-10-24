@@ -664,6 +664,7 @@ static void center_next_window() {
 // ---------------------------------------------------------------- velocity lane (under the piano roll)
 
 constexpr float VEL_LANE_H = 78.0f;        // height of the lane, border included
+constexpr float ROLL_MIN_H = 90.0f;        // the roll never gets less than this: the lanes under it give way (the Control strip first) in a short window
 
 // One bar per note of the channel at the note's start, as high as its velocity. It scrolls and zooms with the roll above it.
 // Drag a bar to set that note's velocity (when it is selected, all selected notes move by the same amount). Drag over empty space
@@ -797,6 +798,10 @@ static void draw_velocity_lane(Synth& s, Track& t, bool can_edit, float key_w, f
     ImGui::EndChild();
 }
 
+static bool g_strip_hover = false;        // the mouse is over the Control strip under the roll (last frame): Ctrl+Z then undoes controller edits
+static bool g_strip_drag  = false;        // the Control strip is being drawn on (last frame)
+static void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, float tick_px, float canvas_w, float vbar, int cstep);
+
 static void draw_piano_roll(Synth& s) {
     static const char* SNAP_NAMES[] = { "1/4", "1/8", "1/16", "1/32", "Off" };
     static const int   SNAP_TICKS[] = { PPQ, PPQ / 2, PPQ / 4, PPQ / 8, 1 };
@@ -816,6 +821,7 @@ static void draw_piano_roll(Synth& s) {
     static float   marq_t0 = 0, marq_p0 = 0;  // marquee start: ticks, pitch (note n spans n .. n+1)
     static bool    seek_drag   = false;       // the mouse went down on the ruler
     static bool    vel_lane    = true;        // the velocity lane under the roll
+    static bool    ctl_strip   = false;       // the Control strip under the roll (one lane of the Control tab)
     static bool    drum_grid   = true;        // drum kit selected: show the drum grid (button to turn it off)
     static bool    last_drum   = false;       // was the drum grid showing last frame (to reset the scroll when it changes)
     static bool    paint       = false;       // drum grid: the mouse went down on an empty cell and paints hits along the row
@@ -841,7 +847,9 @@ static void draw_piano_roll(Synth& s) {
     };
 
     // ---- shortcuts (before anything holds a reference to a track: undo can change the selected channel) ----
-    if (can_edit && drag_note < 0 && !marquee && !io.WantTextInput) {
+    const bool strip_focus = g_strip_hover && ctl_strip, strip_busy = g_strip_drag && ctl_strip;     // from the last frame
+    g_strip_hover = g_strip_drag = false;
+    if (can_edit && drag_note < 0 && !marquee && !strip_busy && !io.WantTextInput) {
         int cmd = pending;
         if (io.KeyCtrl) {
             if (ImGui::IsKeyPressed(ImGuiKey_Z)) cmd = io.KeyShift ? 2 : 1;
@@ -853,7 +861,8 @@ static void draw_piano_roll(Synth& s) {
             if (ImGui::IsKeyPressed(ImGuiKey_D, false)) s.select_none();
         }
         if (ImGui::IsKeyPressed(ImGuiKey_Delete) || ImGui::IsKeyPressed(ImGuiKey_Backspace)) s.delete_selected();
-        if (cmd == 1) s.undo(); else if (cmd == 2) s.redo();
+        if (strip_focus) { if (cmd == 1) s.ctl_undo(); else if (cmd == 2) s.ctl_redo(); }                 // the mouse is over the Control strip
+        else             { if (cmd == 1) s.undo();     else if (cmd == 2) s.redo(); }
     }
     pending = 0;
 
@@ -883,19 +892,34 @@ static void draw_piano_roll(Synth& s) {
     const bool cursor_mode = (!pencil) != io.KeyShift;    // the mode in effect: the chosen one, swapped while Shift is held
     for (const NoteEvent& n : t.notes) if (n.selected) { any_sel = true; break; }
 
+    // The toolbar wraps: an item that would not fit on the line starts a new one (a "|" separator is dropped at a line end).
+    const float tb_right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    auto tb_fits = [&](float w, float prev) {                              // prev: right edge of the item before (< 0: the last item)
+        if (prev < 0.0f) prev = ImGui::GetItemRectMax().x;
+        return prev + ImGui::GetStyle().ItemSpacing.x + w <= tb_right + 0.5f;
+    };
+    auto tb_next = [&](float w, float prev = -1.0f) { if (tb_fits(w, prev)) ImGui::SameLine(); };   // call just before the next item
+    auto tb_sep  = [&](float w) {                                          // "|" and then an item w wide, or nothing (the item starts a line)
+        if (tb_fits(ImGui::CalcTextSize("|").x + ImGui::GetStyle().ItemSpacing.x + w, -1.0f)) { ImGui::SameLine();  ImGui::TextDisabled("|");  ImGui::SameLine(); }
+    };
+    auto tb_btn = [](const char* l) { return ImGui::CalcTextSize(l, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f; };
+    auto tb_chk = [](const char* l) { return ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(l, nullptr, true).x; };
+    auto tb_txt = [](const char* l) { return ImGui::CalcTextSize(l).x; };
+
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Snap:");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(70.0f);
     ImGui::Combo("##snap", &snap_idx, SNAP_NAMES, IM_ARRAYSIZE(SNAP_NAMES));
-    ImGui::SameLine();
+    tb_next(tb_txt("Zoom:") + ImGui::GetStyle().ItemSpacing.x + 120.0f);
+    ImGui::AlignTextToFramePadding();
     ImGui::Text("Zoom:");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
     ImGui::SliderFloat("##zoom", &ppb, 20.0f, 300.0f, "%.0f px/beat");
-    ImGui::SameLine();
+    tb_next(tb_btn("Follow: Smooth"));
     follow_button("##rollfollow");
-    ImGui::SameLine();
+    tb_next(tb_btn("Quantize"));
     ImGui::BeginDisabled(!can_edit || t.notes.empty() || step <= 1);
     if (ImGui::Button("Quantize")) {
         s.push_undo(s.channel);
@@ -905,14 +929,20 @@ static void draw_piano_roll(Synth& s) {
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("Move every note's start and length to the nearest snap step.");
-    ImGui::SameLine();
+    tb_next(tb_chk("Ghost notes"));
     ImGui::BeginDisabled(drum);                                           // other channels' notes don't fit the drum rows
     ImGui::Checkbox("Ghost notes", &ghost);
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show the other channels' notes faintly, in their channel colour.\nThey can't be edited from here.");
-    ImGui::SameLine();
+    tb_next(tb_chk("Velocity"));
     ImGui::Checkbox("Velocity", &vel_lane);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show the velocity lane under the roll: one bar per note, drag a bar to change its velocity.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show the velocity lane under the roll: one bar per note, drag a bar to change its velocity.\nIt is hidden while the window is too short to leave room for the roll.");
+    tb_next(tb_chk("Control"));
+    ImGui::Checkbox("Control", &ctl_strip);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Show a mini Control tab under the roll: click a lane name on its left (Bend, Mod, Sustain, Volume, Pan) and draw with the pencil.\n"
+                          "It is the same data as the Control tab. Ctrl+Z over the strip undoes controller edits.\n"
+                          "With Velocity on too, the two lanes are stacked. In a short window the Control strip hides first, then the velocity lane.");
 
     // second row: edit buttons and the mode
     auto tip = [](const char* text) {
@@ -922,39 +952,38 @@ static void draw_piano_roll(Synth& s) {
     if (ImGui::Button("Undo")) pending = 1;
     ImGui::EndDisabled();
     tip("Ctrl+Z");
-    ImGui::SameLine();
+    tb_next(tb_btn("Redo"));
     ImGui::BeginDisabled(!can_edit || s.redo_stack.empty());
     if (ImGui::Button("Redo")) pending = 2;
     ImGui::EndDisabled();
     tip("Ctrl+Y or Ctrl+Shift+Z");
 
-    ImGui::SameLine();
-    ImGui::TextDisabled("|");
-    ImGui::SameLine();
+    tb_sep(tb_btn("Cut"));
     ImGui::BeginDisabled(!can_edit || !any_sel);
     if (ImGui::Button("Cut")) s.copy_selection(true);
     ImGui::EndDisabled();
     tip("Copy the selected notes and remove them (Ctrl+X).");
-    ImGui::SameLine();
+    tb_next(tb_btn("Copy"));
     ImGui::BeginDisabled(!can_edit || !any_sel);
     if (ImGui::Button("Copy")) s.copy_selection(false);
     ImGui::EndDisabled();
     tip("Copy the selected notes (Ctrl+C).");
-    ImGui::SameLine();
+    tb_next(tb_btn("Paste"));
     ImGui::BeginDisabled(!can_edit || s.clipboard.empty());
     if (ImGui::Button("Paste")) do_paste();
     ImGui::EndDisabled();
     tip("Paste where they came from, or into the current view if that is scrolled out of sight (Ctrl+V).");
-    ImGui::SameLine();
+    tb_next(tb_btn("Delete"));
     ImGui::BeginDisabled(!can_edit || !any_sel);
     if (ImGui::Button("Delete")) s.delete_selected();
     ImGui::EndDisabled();
     tip("Delete the selected notes (Delete or Backspace).");
-    ImGui::SameLine();
+    tb_next(tb_btn("Repeat..."));
     ImGui::BeginDisabled(!can_edit || !any_sel);
     if (ImGui::Button("Repeat...")) ImGui::OpenPopup("##repeat");
     ImGui::EndDisabled();
     tip("Repeat the selected notes N times, one copy after another (real notes, one undo step).");
+    const float repeat_right = ImGui::GetItemRectMax().x;                  // (the popup below changes "the last item")
     if (ImGui::BeginPopup("##repeat")) {
         if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();   // Esc closes it (the program takes the key from ImGui otherwise)
         static int times = 3;
@@ -973,7 +1002,7 @@ static void draw_piano_roll(Synth& s) {
         if (ImGui::Button("Repeat", ImVec2(110.0f, 0))) { s.repeat_selection(times, unit); ImGui::CloseCurrentPopup(); }
         ImGui::EndPopup();
     }
-    ImGui::SameLine();
+    tb_next(tb_btn("Loop it"), repeat_right);
     ImGui::BeginDisabled(!any_sel);
     if (ImGui::Button("Loop it")) {
         int64_t first = INT64_MAX, last = 0;
@@ -986,21 +1015,18 @@ static void draw_piano_roll(Synth& s) {
     ImGui::EndDisabled();
     tip("Loop the bars the selected notes are in (turns the loop on). Works while playing, too.");
 
-    ImGui::SameLine();
-    ImGui::TextDisabled("|");
-    ImGui::SameLine();
+    tb_sep(tb_btn("All"));
     ImGui::BeginDisabled(!can_edit || t.notes.empty());
     if (ImGui::Button("All")) s.select_all();
     ImGui::EndDisabled();
     tip("Select every note in this channel (Ctrl+A).");
-    ImGui::SameLine();
+    tb_next(tb_btn("Deselect"));
     ImGui::BeginDisabled(!can_edit || !any_sel);
     if (ImGui::Button("Deselect")) s.select_none();
     ImGui::EndDisabled();
     tip("Clear the selection (Ctrl+D).");
 
-    ImGui::SameLine();
-    ImGui::TextDisabled("|");
+    tb_sep(tb_btn("Pencil"));
     auto mode_button = [&](const char* label, bool active, const char* text) {
         if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
         const bool clicked = ImGui::Button(label);
@@ -1008,18 +1034,17 @@ static void draw_piano_roll(Synth& s) {
         tip(text);
         return clicked;
     };
-    ImGui::SameLine();
     if (mode_button("Pencil", !cursor_mode, "Pencil mode: click on empty space to write a note (drag right to lengthen).\nHold Shift to use the other mode.")) pencil = true;
-    ImGui::SameLine();
+    tb_next(tb_btn("Cursor"));
     if (mode_button("Cursor", cursor_mode, "Cursor mode: click on empty space to deselect, drag to select a box.\nNotes can still be moved, resized and right-click deleted.\nHold Shift to use the other mode.")) pencil = false;
     if (is_kit) {                                                         // only when a drum kit is selected
-        ImGui::SameLine();
+        tb_next(tb_btn("Drum grid"));
         if (mode_button("Drum grid", drum_grid, "Drum kit: one row per drum, one-step hits. Click a cell to add or remove a hit,\ndrag along a row to paint. Turn off to see the normal piano roll.")) drum_grid = !drum_grid;
         const Synth::KeyInfo& kk = s.key_info(s.cur().preset);
-        if (kk.any) { ImGui::SameLine();  ImGui::TextDisabled("%d sounds, keys %d-%d", kk.count, kk.lo, kk.hi); }
+        if (kk.any) { char kb[48];  std::snprintf(kb, sizeof kb, "%d sounds, keys %d-%d", kk.count, kk.lo, kk.hi);  tb_next(tb_txt(kb));  ImGui::TextDisabled("%s", kb); }
     }
 
-    ImGui::SameLine();
+    tb_next(tb_txt("(?)"));
     ImGui::TextDisabled("(?)");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Drum kit selected: the drum grid. Pencil: click a cell to add a hit, click it again to remove it,\n"
@@ -1037,7 +1062,7 @@ static void draw_piano_roll(Synth& s) {
                           "Click or drag on the ruler: set the start position (Play and Rec begin there; works while playing)\n"
                           "Right-drag on the ruler: mark the loop region; right-click on the ruler clears it\n"
                           "Ctrl+wheel: zoom");
-    if (!can_edit) { ImGui::SameLine(); ImGui::TextDisabled("locked while playing"); }
+    if (!can_edit) { tb_next(tb_txt("locked while playing"));  ImGui::TextDisabled("locked while playing"); }
 
     // ---- canvas size ----
     const int64_t cur_tick = frames_to_ticks(g_song_pos.load());
@@ -1050,7 +1075,13 @@ static void draw_piano_roll(Synth& s) {
 
     if (g_view_req_x >= 0.0f) { ImGui::SetNextWindowScroll(ImVec2(g_view_req_x, -1.0f));  g_view_req_x = -1.0f; }   // the view bar's scroll, this very frame
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    const bool child_ok = ImGui::BeginChild("##roll", ImVec2(0, vel_lane ? -(VEL_LANE_H + ImGui::GetStyle().ItemSpacing.y) : 0.0f),
+    const float lane_cost = VEL_LANE_H + ImGui::GetStyle().ItemSpacing.y;
+    const float roll_room = ImGui::GetContentRegionAvail().y;
+    bool show_vel = vel_lane, show_ctl = ctl_strip;
+    if (show_vel && show_ctl && roll_room - 2.0f * lane_cost < ROLL_MIN_H) show_ctl = false;       // too short for both: the Control strip gives way ...
+    if ((show_vel || show_ctl) && roll_room - lane_cost < ROLL_MIN_H) show_vel = show_ctl = false;   // ... and then the other one
+    const int  strips = (show_vel ? 1 : 0) + (show_ctl ? 1 : 0);           // the lanes under the roll
+    const bool child_ok = ImGui::BeginChild("##roll", ImVec2(0, strips ? -(float)strips * lane_cost : 0.0f),
                                             ImGuiChildFlags_Borders);                       // no horizontal scroll bar: the view bar scrolls (the wheel and Follow still do)
     ImGui::PopStyleVar();
     if (!child_ok) { ImGui::EndChild(); return; }
@@ -1439,7 +1470,8 @@ static void draw_piano_roll(Synth& s) {
     g_roll_scroll_x = ImGui::GetScrollX();
     const float roll_vbar = ImGui::GetScrollMaxY() > 0.0f ? ImGui::GetStyle().ScrollbarSize : 0.0f;   // the lane keeps the same room
     ImGui::EndChild();
-    if (vel_lane) draw_velocity_lane(s, t, can_edit, key_w, tick_px, canvas_w, roll_vbar, hue);
+    if (show_vel) draw_velocity_lane(s, t, can_edit, key_w, tick_px, canvas_w, roll_vbar, hue);
+    if (show_ctl) draw_control_strip(s, t, can_edit && !s.recording, key_w, tick_px, canvas_w, roll_vbar, std::max(step, PPQ / 8));
 }
 
 // ---------------------------------------------------------------- control tab
@@ -1455,12 +1487,12 @@ static const CtlLaneInfo CTL_LANES[CTL_COUNT] = {
 };
 
 // The Tempo lane: the song's tempo as a sixth lane of the Control tab (one for the whole song, not per channel). A lane value is
-// (BPM - 20) * 2, so 0..560 covers 20..300 BPM in half-BPM steps; the exact numbers are in the "Tempo points" list under the graph.
+// (BPM - BPM_MIN) * 2, so 0..780 covers 10..400 BPM in half-BPM steps; the exact numbers are in the "Tempo points" list under the graph.
 constexpr int LANE_TEMPO = CTL_COUNT;
-constexpr int TEMPO_VMAX = 560;
+constexpr int TEMPO_VMAX = (int)((BPM_MAX - BPM_MIN) * 2.0);
 static const CtlLaneInfo TEMPO_LANE = { "Tempo", TEMPO_VMAX, -1, IM_COL32(255, 160, 60, 255) };
 static const CtlLaneInfo& lane_info(int l) { return l == LANE_TEMPO ? TEMPO_LANE : CTL_LANES[l]; }
-static int tempo_to_val(double bpm) { return std::clamp((int)std::lround((bpm - 20.0) * 2.0), 0, TEMPO_VMAX); }
+static int tempo_to_val(double bpm) { return std::clamp((int)std::lround((bpm - BPM_MIN) * 2.0), 0, TEMPO_VMAX); }
 static std::vector<CtlEvent> tempo_to_lane(const std::vector<TempoPoint>& pts) {
     std::vector<CtlEvent> l;
     l.reserve(pts.size());
@@ -1476,7 +1508,7 @@ static std::vector<TempoPoint> lane_to_tempo(const std::vector<CtlEvent>& lane, 
     int prev = -1;
     for (const CtlEvent& e : l) {
         if (!out.empty() && e.value == prev) continue;
-        double bpm = 20.0 + e.value * 0.5;
+        double bpm = BPM_MIN + e.value * 0.5;
         for (const TempoPoint& o : old) if (o.tick == e.tick && tempo_to_val(o.bpm) == e.value) { bpm = o.bpm; break; }
         out.push_back(TempoPoint{ std::max<int64_t>(0, e.tick), bpm });
         prev = e.value;
@@ -1504,8 +1536,8 @@ static void ctl_format(int type, int v, int bend_range, char* b, size_t n, bool 
         }
         case CTL_SUSTAIN: std::snprintf(b, n, "%s", v >= 64 ? "On" : "Off"); break;
         case LANE_TEMPO:
-            if (axis) std::snprintf(b, n, "%.0f", 20.0 + v * 0.5);
-            else      std::snprintf(b, n, "%.1f BPM", 20.0 + v * 0.5);
+            if (axis) std::snprintf(b, n, "%.0f", BPM_MIN + v * 0.5);
+            else      std::snprintf(b, n, "%.1f BPM", BPM_MIN + v * 0.5);
             break;
         case CTL_PAN:
             if (v == 64) std::snprintf(b, n, "C");
@@ -1527,6 +1559,218 @@ static int ctl_initial(const Synth& s, int c, int type) {
         case CTL_VOLUME:  return vol_to_value(k.volume);
         default:          return pan_to_value(k.pan);
     }
+}
+
+// ---------------------------------------------------------------- control strip (under the piano roll)
+// A mini Control tab under the roll, next to the velocity lane: one lane of the selected channel (the same data as the Control tab), pencil only.
+// The five lane names in the left column pick the lane. Left-drag draws (it replaces what the mouse passes over; on Sustain it draws an On bar),
+// right-drag erases. It scrolls and zooms with the roll, and its edits go to the Control tab's undo (Ctrl+Z while the mouse is over the strip).
+// canvas_w, vbar and key_w are the roll's, as for the velocity lane; cstep is the grid the drawn points sit on.
+static void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, float tick_px, float canvas_w, float vbar, int cstep) {
+    static int  lane = CTL_VOLUME;                          // the lane on show
+    static int  drag = 0;                                   // 0 = none, 1 = draw, 2 = erase
+    static int  drag_lane = 0, drag_ch = 0;                 // ... on this lane of this channel
+    static std::vector<CtlEvent> orig;                      // the lane when the drag began (each frame is built from it)
+    static std::map<int64_t, int> drawn;                    // draw: what the mouse has written so far
+    static int64_t anchor = 0, last_t = 0, sweep_lo = 0, sweep_hi = 0;
+    static int  last_v = 0;
+    static bool pushed = false;                             // this drag has already saved its undo step
+    const ImGuiIO& io = ImGui::GetIO();
+    if (!can_edit || !(ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsMouseDown(ImGuiMouseButton_Right)) ||
+        drag_lane != lane || drag_ch != s.channel) drag = 0;
+
+    ImGui::SetNextWindowScroll(ImVec2(g_roll_scroll_x, -1.0f));            // the same scroll as the roll, this very frame
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    const bool ok = ImGui::BeginChild("##ctlstrip", ImVec2(0, VEL_LANE_H), ImGuiChildFlags_Borders,
+                                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_HorizontalScrollbar);
+    ImGui::PopStyleVar();
+    if (!ok) { ImGui::EndChild();  g_strip_hover = false;  g_strip_drag = false;  return; }
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    const float  lane_h = ImGui::GetContentRegionAvail().y;
+    ImGui::InvisibleButton("##ctlstripcanvas", ImVec2(canvas_w + vbar, lane_h));
+    const bool hovered = ImGui::IsItemHovered();
+
+    const ImVec2 view_min(origin.x + ImGui::GetScrollX(), origin.y);
+    const ImVec2 view_max(view_min.x + ImGui::GetWindowWidth(), view_min.y + lane_h);
+    const float x_tick0 = origin.x + key_w;
+    const float x_l = view_min.x + key_w;
+    const float yt = view_min.y + 6.0f, yb = view_max.y - 5.0f;           // top (max) and bottom (0) of the graph
+    const ImVec2 mp = ImGui::GetMousePos();
+    const int64_t m_tick = (int64_t)std::floor((mp.x - x_tick0) / tick_px);
+    const bool in_plot  = hovered && mp.x > x_l;
+    const bool in_label = hovered && mp.x <= x_l;
+    const float row_h = (lane_h - 4.0f) / (float)CTL_COUNT;               // the lane names on the left: one row each
+    const int   row = in_label ? (int)std::floor((mp.y - view_min.y - 2.0f) / row_h) : -1;
+    if (row >= 0 && row < CTL_COUNT) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        ui_hint("Control strip: click a name to pick the lane (the same data as the Control tab)");
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { lane = row;  drag = 0; }
+    }
+    const CtlLaneInfo& info = CTL_LANES[lane];
+    auto val_y = [&](int v) { return yb - (yb - yt) * (float)v / (float)info.vmax; };
+    int m_val = std::clamp((int)std::lround((yb - mp.y) / (yb - yt) * (float)info.vmax), 0, info.vmax);   // what drawing here would write
+    if (info.center >= 0 && !io.KeyAlt && std::abs(m_val - info.center) <= info.vmax / 50) m_val = info.center;
+    if (in_plot) ui_hint(lane == CTL_SUSTAIN
+        ? "Control strip, Sustain: drag to draw an On bar | right-drag removes it | click a lane name on the left to switch"
+        : "Control strip: drag to draw | right-drag erases | Alt = no snap to centre | click a lane name on the left to switch | Ctrl+Z undoes it while the mouse is here");
+
+    // ---- editing ----
+    auto commit = [&](std::vector<CtlEvent>&& nl) {                       // store a new lane; the first real change saves the undo step
+        std::vector<CtlEvent>& L = t.ctl[lane];
+        if (nl.size() == L.size() && std::equal(nl.begin(), nl.end(), L.begin(), [](const CtlEvent& a, const CtlEvent& b) { return a.tick == b.tick && a.value == b.value; })) return;
+        if (!pushed) { s.push_ctl_undo(s.channel);  pushed = true; }
+        L = std::move(nl);
+    };
+    const int64_t tol = (int64_t)std::ceil(6.0f / tick_px);               // erasing reaches a few pixels either side of the mouse
+    if (can_edit) {
+        if (in_plot && drag == 0) {
+            const bool lc = ImGui::IsMouseClicked(ImGuiMouseButton_Left), rc = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
+            if (lc || rc) {
+                drag_lane = lane;  drag_ch = s.channel;  pushed = false;  orig = t.ctl[lane];
+                const int64_t tk = std::max<int64_t>(0, snap_round(m_tick, cstep));
+                if (rc) { drag = 2;  anchor = last_t = std::max<int64_t>(0, m_tick);  sweep_lo = sweep_hi = anchor; }
+                else if (lane == CTL_SUSTAIN) { drag = 1;  anchor = last_t = tk; }
+                else { drag = 1;  anchor = last_t = tk;  drawn.clear();  drawn[tk] = m_val;  last_v = m_val;  sweep_lo = sweep_hi = tk; }
+            }
+        }
+        if (drag == 1) {
+            const int64_t tk = std::max<int64_t>(0, snap_round(m_tick, cstep));
+            if (lane == CTL_SUSTAIN) {
+                std::vector<CtlEvent> nl = orig;
+                const int64_t a = std::min(anchor, tk), b = std::max(anchor, tk);
+                ctl_set_state(nl, a, b > a ? b : a + cstep, 127, 0);
+                commit(std::move(nl));
+            } else {
+                if (tk != last_t) {                                        // fill the ticks the mouse skipped, on a straight line
+                    const int dir = tk > last_t ? 1 : -1;
+                    const int64_t n = std::llabs(tk - last_t) / cstep;
+                    for (int64_t i = 1; i <= n; ++i)
+                        drawn[last_t + dir * i * cstep] = (int)std::lround(last_v + (double)(m_val - last_v) * (double)i / (double)n);
+                    last_t = tk;
+                }
+                drawn[tk] = m_val;
+                last_v = m_val;
+                sweep_lo = std::min(sweep_lo, drawn.begin()->first);
+                sweep_hi = std::max(sweep_hi, drawn.rbegin()->first);
+                commit(ctl_replace_range(orig, sweep_lo, sweep_hi, drawn));
+            }
+        } else if (drag == 2) {
+            const int64_t mt = std::max<int64_t>(0, m_tick);
+            sweep_lo = std::min(sweep_lo, mt);  sweep_hi = std::max(sweep_hi, mt);
+            std::vector<CtlEvent> nl = orig;
+            if (lane == CTL_SUSTAIN) ctl_set_state(nl, sweep_lo, sweep_hi > sweep_lo ? sweep_hi : sweep_lo + cstep, 0, 0);
+            else ctl_erase_range(nl, sweep_lo - tol, sweep_hi + tol);
+            commit(std::move(nl));
+        }
+    } else drag = 0;
+    g_strip_hover = hovered;
+    g_strip_drag  = drag != 0;
+
+    // ---- draw: background, grid ----
+    const std::vector<CtlEvent>& L = t.ctl[lane];
+    dl->PushClipRect(view_min, view_max, true);
+    dl->AddRectFilled(view_min, view_max, IM_COL32(24, 24, 28, 255));
+    const int beat_ticks = ts_beat_ticks(), bar_ticks = ts_bar_ticks();
+    const int64_t t_first = std::max<int64_t>(0, (int64_t)std::floor((x_l - x_tick0) / tick_px));
+    const int64_t t_last  = (int64_t)std::ceil((view_max.x - x_tick0) / tick_px);
+    const bool show_beats = beat_ticks * tick_px >= 14.0f;
+    for (int64_t k = t_first / beat_ticks * beat_ticks; k <= t_last; k += beat_ticks) {
+        const bool bar = k % bar_ticks == 0;
+        if (!bar && !show_beats) continue;
+        const float x = std::floor(x_tick0 + k * tick_px);
+        dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_max.y), bar ? IM_COL32(90, 90, 105, 255) : IM_COL32(48, 48, 56, 255));
+    }
+    for (int q = 0; q <= 4; ++q) {
+        const float y = std::floor(val_y(info.vmax * q / 4));
+        dl->AddLine(ImVec2(x_l, y), ImVec2(view_max.x, y), IM_COL32(255, 255, 255, q == 0 || q == 4 ? 34 : 18));
+    }
+    if (info.center >= 0) { const float y = std::floor(val_y(info.center)); dl->AddLine(ImVec2(x_l, y), ImVec2(view_max.x, y), IM_COL32(100, 100, 115, 255)); }
+
+    // ---- draw: the lane ----
+    dl->PushClipRect(ImVec2(x_l, view_min.y), view_max, true);
+    const ImU32 col = info.color;
+    const ImU32 col_fill = (col & 0x00FFFFFF) | (60u << 24);
+    const ImU32 col_dim  = (col & 0x00FFFFFF) | (110u << 24);
+    const int   init = ctl_initial(s, s.channel, lane);
+    size_t i = (size_t)(std::upper_bound(L.begin(), L.end(), t_first, [](int64_t tk, const CtlEvent& e) { return tk < e.tick; }) - L.begin());   // first event after the left edge
+    const int at_left = ctl_value_at(L, t_first, init);
+    if (lane == CTL_SUSTAIN) {
+        bool on = at_left >= 64;
+        float x_on = x_l;
+        for (; i < L.size(); ++i) {
+            const float x = x_tick0 + L[i].tick * tick_px;
+            if (x > view_max.x) break;
+            const bool v = L[i].value >= 64;
+            if (!on && v) { x_on = x;  on = true; }
+            else if (on && !v) {
+                dl->AddRectFilled(ImVec2(x_on, yt), ImVec2(x, yb), col_fill);
+                dl->AddRect(ImVec2(x_on, yt), ImVec2(x, yb), col, 3.0f);
+                on = false;
+            }
+        }
+        if (on) { dl->AddRectFilled(ImVec2(x_on, yt), ImVec2(view_max.x, yb), col_fill);  dl->AddRect(ImVec2(x_on, yt), ImVec2(view_max.x + 4.0f, yb), col, 3.0f); }
+    } else {
+        const float base = val_y(info.center >= 0 ? info.center : 0);
+        float px = x_l, py = val_y(at_left);
+        bool open = L.empty() || L.front().tick > t_first;                 // before the first point the channel's own setting holds
+        auto seg = [&](float x1) {                                         // a horizontal piece from px to x1 at py, with its fill
+            const float a = std::max(px, x_l), b = std::min(x1, view_max.x);
+            if (b > a) {
+                dl->AddRectFilled(ImVec2(a, std::min(py, base)), ImVec2(b, std::max(py, base)), col_fill);
+                dl->AddLine(ImVec2(a, py), ImVec2(b, py), open ? col_dim : col, 2.0f);
+            }
+        };
+        for (size_t k = i; k < L.size(); ++k) {
+            const float x = x_tick0 + L[k].tick * tick_px, y = val_y(L[k].value);
+            if (x > view_max.x + 40.0f) break;
+            seg(x);
+            dl->AddLine(ImVec2(x, py), ImVec2(x, y), col, 2.0f);
+            px = x;  py = y;  open = false;
+        }
+        seg(view_max.x);
+        for (size_t k = i; k < L.size(); ++k) {                            // the points
+            const float x = x_tick0 + L[k].tick * tick_px;
+            if (x > view_max.x + 6.0f) break;
+            dl->AddCircleFilled(ImVec2(x, val_y(L[k].value)), 2.5f, col);
+        }
+        if (can_edit && in_plot && drag == 0) {                            // a ghost of what a click would write
+            const float gx = x_tick0 + std::max<int64_t>(0, snap_round(m_tick, cstep)) * tick_px;
+            dl->AddCircle(ImVec2(gx, val_y(m_val)), 4.0f, IM_COL32(255, 255, 255, 150), 0, 1.5f);
+        }
+    }
+    dl->PopClipRect();
+    dl->PopClipRect();
+
+    // ---- fixed column on the left: the lane names (click to pick) ----
+    dl->PushClipRect(view_min, ImVec2(x_l, view_max.y), true);
+    dl->AddRectFilled(view_min, ImVec2(x_l, view_max.y), IM_COL32(30, 30, 36, 255));
+    for (int r = 0; r < CTL_COUNT; ++r) {
+        const float y0 = view_min.y + 2.0f + r * row_h;
+        const bool on = (r == lane), hot = (r == row);
+        if (on) dl->AddRectFilled(ImVec2(view_min.x + 1.0f, y0), ImVec2(x_l - 1.0f, y0 + row_h), (CTL_LANES[r].color & 0x00FFFFFF) | (50u << 24));
+        else if (hot) dl->AddRectFilled(ImVec2(view_min.x + 1.0f, y0), ImVec2(x_l - 1.0f, y0 + row_h), IM_COL32(255, 255, 255, 18));
+        dl->AddText(ImVec2(view_min.x + 5.0f, y0 + (row_h - ImGui::GetTextLineHeight()) * 0.5f),
+                    on ? CTL_LANES[r].color : IM_COL32(150, 150, 165, 255), CTL_LANES[r].name);
+        if (!t.ctl[r].empty())                                             // a dot when this channel has data in the lane
+            dl->AddCircleFilled(ImVec2(x_l - 6.0f, y0 + row_h * 0.5f), 2.0f, CTL_LANES[r].color);
+    }
+    dl->PopClipRect();
+
+    if (can_edit && in_plot && drag == 0) {                                // tooltip: where, and what is there
+        char vb[24], bb[64];
+        const int shown = lane == CTL_SUSTAIN ? ctl_value_at(L, m_tick, init) : m_val;
+        ctl_format(lane, shown, s.cur().bend_range, vb, sizeof vb);
+        const int64_t tk = std::max<int64_t>(0, m_tick);
+        std::snprintf(bb, sizeof bb, "%s  bar %d.%d", vb, (int)(tk / bar_ticks) + 1, (int)(tk % bar_ticks / beat_ticks) + 1);
+        ImGui::SetTooltip("%s", bb);
+    } else if (drag == 1 && lane != CTL_SUSTAIN) {
+        char vb[24];
+        ctl_format(lane, m_val, s.cur().bend_range, vb, sizeof vb);
+        ImGui::SetTooltip("%s", vb);
+    }
+    ImGui::EndChild();
 }
 
 // The Control tab: one lane of the selected channel as a graph. It shares zoom, scroll and playhead with the piano roll,
@@ -1705,7 +1949,7 @@ static void draw_control_tab(Synth& s) {
                           "Wheel: scroll sideways. Ctrl+wheel: zoom\n"
                           "Ctrl+Z / Ctrl+Y: undo / redo controller edits\n"
                           "Recording writes into these lanes when you stop (pad, pedal, volume and pan knobs).\n"
-                          "Tempo: one lane for the whole song, 20-300 BPM in half steps; the point at the start can only move up and down.",
+                          "Tempo: one lane for the whole song, 10-400 BPM in half steps; the point at the start can only move up and down.",
                           is_tempo ? "Whole song," : ("Channel " + std::to_string(s.channel + 1) + ",").c_str(), info.name);
 
     // ---- canvas ----
@@ -2541,7 +2785,7 @@ static void draw_tempo_panel(Synth& s, float h) {
             ImGui::TableNextColumn();
             float v = (float)pts[i].bpm;
             ImGui::SetNextItemWidth(-FLT_MIN);
-            if (ImGui::DragFloat("##bpm", &v, 0.5f, 20.0f, 300.0f, "%.1f BPM", ImGuiSliderFlags_AlwaysClamp)) {
+            if (ImGui::DragFloat("##bpm", &v, 0.5f, (float)BPM_MIN, (float)BPM_MAX, "%.1f BPM", ImGuiSliderFlags_AlwaysClamp)) {
                 if (!tempo_pushed) { s.push_tempo_undo();  tempo_pushed = true; }       // one undo step per drag
                 s.set_tempo_at(pts[i].tick, v);
             }
@@ -2567,7 +2811,7 @@ static void draw_tempo_panel(Synth& s, float h) {
     add_beat = std::clamp(add_beat, 1, ts_beats_per_bar());
     ImGui::SameLine();
     ImGui::SetNextItemWidth(110.0f);
-    ImGui::DragFloat("##addbpm", &add_bpm, 0.5f, 20.0f, 300.0f, "%.1f BPM", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::DragFloat("##addbpm", &add_bpm, 0.5f, (float)BPM_MIN, (float)BPM_MAX, "%.1f BPM", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SameLine();
     if (ImGui::Button("Add")) s.push_tempo_undo(), s.set_tempo_at((int64_t)((add_bar - 1) * ts_beats_per_bar() + (add_beat - 1)) * ts_beat_ticks(), add_bpm);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bar 1 beat 1 changes the starting tempo. An existing change at that spot is replaced.");
@@ -3431,7 +3675,7 @@ void draw_ui(Synth& s, const Stats& st) {
         float bpm = (float)g_tempo[0].bpm;
         ImGui::SetNextItemWidth(ImGui::CalcTextSize("000.0 BPM").x + gs.FramePadding.x * 2 + 8.0f);
         static bool bpm_pushed = false;
-        if (ImGui::DragFloat("##bpm", &bpm, 0.5f, 20.0f, 300.0f, "%.1f BPM", ImGuiSliderFlags_AlwaysClamp)) {
+        if (ImGui::DragFloat("##bpm", &bpm, 0.5f, (float)BPM_MIN, (float)BPM_MAX, "%.1f BPM", ImGuiSliderFlags_AlwaysClamp)) {
             if (!bpm_pushed) { s.push_tempo_undo();  bpm_pushed = true; }
             s.set_bpm(bpm);
         }

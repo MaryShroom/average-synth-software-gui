@@ -32,11 +32,12 @@ inline int ts_bar_ticks()      { return ts_beat_ticks() * g_ts_num.load(); }
 // g_tempo[i] is in force from its tick until the next point. g_tempo[0].tick is always 0 (the starting tempo).
 // Edit it only while the transport is stopped and with g_mutex held (Synth::set_tempo_at does that). The GUI thread
 // reads it freely (it is also the only editor); the audio thread reads it under g_mutex, and only while running.
+constexpr double BPM_MIN = 10.0, BPM_MAX = 400.0;   // the tempo range of the whole program (the Tempo lane scale follows it)
 struct TempoPoint { int64_t tick; double bpm; };
 extern std::vector<TempoPoint> g_tempo;
 void    tempo_reset(double bpm);                  // a single point at tick 0
 void    tempo_set(int64_t tick, double bpm);      // add a change, or replace the one at that tick (tick 0 = start tempo)
-void    tempo_assign(const std::vector<TempoPoint>& pts);   // replace the whole map (sorted, a point at tick 0 is guaranteed, bpm 20..300)
+void    tempo_assign(const std::vector<TempoPoint>& pts);   // replace the whole map (sorted, a point at tick 0 is guaranteed, bpm BPM_MIN..BPM_MAX)
 bool    tempo_remove(int64_t tick);               // false for tick 0 or when there is no change there
 double  tempo_at(int64_t tick);                   // bpm in force at this tick
 double  tempo_frames_d(double ticks);             // ticks -> frames, fractional

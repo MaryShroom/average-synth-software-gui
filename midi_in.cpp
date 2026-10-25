@@ -9,6 +9,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -74,8 +75,11 @@ bool midi_compiled() {
 
 uint32_t midi_sdl_event() { return g_wake_event; }
 
+namespace { void load_bindings(); }
+
 void midi_init() {
     if (!g_wake_event) g_wake_event = SDL_RegisterEvents(1);
+    load_bindings();
 #ifdef ASS_HAVE_MIDI
     try {
         g_in = std::make_unique<RtMidiIn>(RtMidi::UNSPECIFIED, "Average Synth Software");
@@ -151,6 +155,83 @@ void midi_counts_odd(int& pressed_twice, int& released_unpressed) { pressed_twic
 std::vector<std::string> midi_log() { return std::vector<std::string>(g_log.begin(), g_log.end()); }
 void midi_log_clear() { g_log.clear();  g_on_count = g_off_count = g_dup_on = g_stray_off = 0; }
 
+// ---- controls: which message moves which function (MIDI learn) ----
+// A "source" is a number: 0..127 = control change (CC) n, SRC_PITCHBEND, SRC_SYSEX_MASTER. g_bind[target] = the source bound to that target (-1 = none).
+// A source moves at most one target. The bindings are kept in g_prefs.midi_bind (index = target, value = source, -2 = the default) and saved with the prefs.
+namespace {
+constexpr int SRC_PITCHBEND = 200, SRC_SYSEX_MASTER = 201;
+int g_bind[MT_COUNT];
+int g_learn = -1;                                         // the target waiting for the next control message (-1 = not learning)
+
+int default_source(int t) {
+    switch (t) {
+        case MT_MASTER_VOLUME:  return SRC_SYSEX_MASTER;
+        case MT_CHANNEL_VOLUME: return 7;
+        case MT_CHANNEL_PAN:    return 10;
+        case MT_MODULATION:     return 1;
+        case MT_PITCH_BEND:     return SRC_PITCHBEND;
+        case MT_SUSTAIN:        return 64;
+    }
+    return -1;
+}
+
+void store_bindings() {
+    g_prefs.midi_bind.assign(MT_COUNT, -2);
+    for (int t = 0; t < MT_COUNT; ++t) if (g_bind[t] != default_source(t)) g_prefs.midi_bind[t] = g_bind[t];   // only the changes are saved
+}
+
+void bind(int t, int src) {                              // a source moves one target only
+    if (src >= 0) for (int u = 0; u < MT_COUNT; ++u) if (g_bind[u] == src) g_bind[u] = -1;
+    g_bind[t] = src;
+    store_bindings();
+}
+
+void load_bindings() {
+    for (int t = 0; t < MT_COUNT; ++t) {
+        const int v = t < (int)g_prefs.midi_bind.size() ? g_prefs.midi_bind[t] : -2;
+        g_bind[t] = v == -2 ? default_source(t) : v;
+    }
+}
+
+void apply_target(Synth& s, int t, float v) {            // v is 0..1
+    switch (t) {
+        case MT_MASTER_VOLUME:
+            s.master_db = v < 0.004f ? Synth::MASTER_DB_MIN : std::round(Synth::MASTER_DB_MIN + v * (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN));   // the master fader's scale
+            s.apply_volume();
+            break;
+        case MT_CHANNEL_VOLUME: s.set_channel_volume(v); break;
+        case MT_CHANNEL_PAN:    s.set_channel_pan(std::fabs(v - 0.5f) < 0.01f ? 0.0f : v * 2.0f - 1.0f); break;      // the middle of the slider is the centre
+        case MT_MODULATION:     s.set_channel_mod(v); break;
+        case MT_PITCH_BEND: {
+            float b = v * 2.0f - 1.0f;
+            if (std::fabs(b) < 0.01f) b = 0.0f;                                    // a wheel that rests a little off centre
+            s.set_channel_bend(std::clamp(b, -1.0f, 1.0f));
+            break;
+        }
+        case MT_SUSTAIN:        s.pedal(v >= 0.5f); break;
+    }
+}
+}  // namespace
+
+const char* midi_target_name(int t) {
+    static const char* N[MT_COUNT] = { "Master volume", "Channel volume", "Channel pan", "Modulation", "Pitch bend", "Sustain pedal" };
+    return t >= 0 && t < MT_COUNT ? N[t] : "?";
+}
+int midi_target_source(int t) { return t >= 0 && t < MT_COUNT ? g_bind[t] : -1; }
+std::string midi_source_name(int src) {
+    char b[48];
+    if (src < 0) return "(none)";
+    if (src == SRC_PITCHBEND) return "Pitch bend";
+    if (src == SRC_SYSEX_MASTER) return "SysEx master volume";
+    std::snprintf(b, sizeof b, "CC %d", src);
+    return b;
+}
+void midi_learn_start(int t) { g_learn = t; }
+void midi_learn_cancel() { g_learn = -1; }
+int  midi_learning() { return g_learn; }
+void midi_bind_default(int t) { if (t >= 0 && t < MT_COUNT) bind(t, default_source(t)); }
+void midi_bind_clear(int t)   { if (t >= 0 && t < MT_COUNT) bind(t, -1); }
+
 // MIDI notes use ids of their own in the synth's held-notes table (the computer keyboard uses scancodes, below 512)
 static constexpr int MIDI_NOTE_ID = 0x10000;
 
@@ -158,14 +239,14 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
     if (n < 1 || !(m[0] & 0x80)) return;
     const int cmd = m[0] & 0xF0;
     const int a = n > 1 ? m[1] & 0x7F : 0, b = n > 2 ? m[2] & 0x7F : 0;
-    char t[96];
+    char t[112];
+    int src = -1;  float val = 0.0f;                       // a control message: which source, value 0..1
     if (m[0] == 0xF0) {
         // Universal real-time SysEx "master volume": F0 7F <device> 04 01 <lsb> <msb> F7 (14 bit). Some keyboards' volume slider sends this, not CC 7.
         if (n >= 8 && m[1] == 0x7F && m[3] == 0x04 && m[4] == 0x01) {
-            const float pos = std::clamp(((m[5] & 0x7F) | ((m[6] & 0x7F) << 7)) / 16383.0f, 0.0f, 1.0f);
-            s.master_db = pos < 0.004f ? Synth::MASTER_DB_MIN : std::round(Synth::MASTER_DB_MIN + pos * (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN));   // the same scale as the master fader
-            s.apply_volume();
-            std::snprintf(t, sizeof t, "SysEx master volume %.0f%% (%.0f dB)", pos * 100.0f, s.master_db);
+            val = std::clamp(((m[5] & 0x7F) | ((m[6] & 0x7F) << 7)) / 16383.0f, 0.0f, 1.0f);
+            src = SRC_SYSEX_MASTER;
+            std::snprintf(t, sizeof t, "SysEx master volume %.0f%%", val * 100.0f);
         } else {
             std::snprintf(t, sizeof t, "SysEx, %d bytes (not used)", n);
         }
@@ -180,28 +261,39 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
         ++g_off_count;
         std::snprintf(t, sizeof t, "Note off %s%d", note_name(a), a / 12 - 1);
     } else if (cmd == 0xE0 && n >= 3) {                                         // pitch bend, 14 bit, 8192 = centre
-        const int v = a | (b << 7);
-        float bend = (v - 8192) / 8192.0f;
-        if (std::fabs(bend) < 0.01f) bend = 0.0f;                               // a wheel that rests a little off centre
-        s.set_channel_bend(std::clamp(bend, -1.0f, 1.0f));
-        std::snprintf(t, sizeof t, "Pitch bend %+.2f", bend);
+        val = (a | (b << 7)) / 16383.0f;
+        src = SRC_PITCHBEND;
+        std::snprintf(t, sizeof t, "Pitch bend %+.2f", (val - 0.5f) * 2.0f);
     } else if (cmd == 0xB0 && n >= 3) {
-        const char* what = "ignored";
-        if (a == 1)       { s.set_channel_mod(b / 127.0f);              what = "modulation"; }
-        else if (a == 7)  { s.set_channel_volume(b / 127.0f);           what = "volume"; }
-        else if (a == 64) { s.pedal(b >= 64);                           what = "sustain pedal"; }
-        else if (a == 120 || a == 123) {                                         // all sound / all notes off: let go of every key held through MIDI
+        if (a == 120 || a == 123) {                                             // all sound / all notes off: let go of every key held through MIDI
             std::vector<int> ids;
             for (const auto& kv : s.held) if (kv.first >= MIDI_NOTE_ID) ids.push_back(kv.first);
             for (int id : ids) s.note_off(id);
-            what = "all notes off";
+            std::snprintf(t, sizeof t, "CC %d = %d (all notes off)", a, b);
+        } else {
+            src = a;  val = b / 127.0f;
+            std::snprintf(t, sizeof t, "CC %d = %d", a, b);
         }
-        std::snprintf(t, sizeof t, "CC %d = %d (%s)", a, b, what);
     } else {
-        std::snprintf(t, sizeof t, "Not used (status %02X)", m[0]);                // aftertouch, program change ...
+        std::snprintf(t, sizeof t, "Not used (status %02X)", m[0]);             // aftertouch, program change ...
+    }
+
+    if (src >= 0) {
+        std::string what;
+        if (g_learn >= 0) {                                                     // MIDI learn: this message becomes the control of the waiting function
+            bind(g_learn, src);
+            what = std::string("  learned: ") + midi_target_name(g_learn) + " = " + midi_source_name(src);
+            g_learn = -1;
+        } else {
+            for (int tg = 0; tg < MT_COUNT; ++tg)
+                if (g_bind[tg] == src) { apply_target(s, tg, val);  what += (what.empty() ? "  -> " : ", ") + std::string(midi_target_name(tg)); }
+            if (what.empty()) what = "  (not assigned)";
+        }
+        size_t k = std::strlen(t);
+        std::snprintf(t + k, sizeof t - k, "%s", what.c_str());
     }
     g_last = t;
-    char line[160];
+    char line[200];
     std::string hex;
     for (int i = 0; i < n && i < 12; ++i) hex += (i ? " " : "") + hex2(m[i]);
     if (n > 12) hex += " ...";

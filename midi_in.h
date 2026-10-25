@@ -26,5 +26,16 @@ void midi_log_clear();       // how many note-on / note-off messages arrived sin
 std::string midi_last_message();                      // a text for the last message ("Note on C4 vel 90", "CC 7 = 64 (volume)" ...), "" = none yet
 uint32_t midi_sdl_event();                            // the SDL user event the callback pushes to wake the loop (0 = none)
 
+// ---- MIDI learn: which control moves which function ----
+enum MidiTarget { MT_MASTER_VOLUME, MT_CHANNEL_VOLUME, MT_CHANNEL_PAN, MT_MODULATION, MT_PITCH_BEND, MT_SUSTAIN, MT_COUNT };
+const char* midi_target_name(int target);
+int         midi_target_source(int target);            // the control (a number, see midi_source_name) that moves it; -1 = none
+std::string midi_source_name(int source);              // "CC 7", "Pitch bend", "SysEx master volume", "(none)"
+void midi_learn_start(int target);                     // the next control message (not a key) becomes the control of this function
+void midi_learn_cancel();
+int  midi_learning();                                  // the target waiting for a message, -1 = not learning
+void midi_bind_default(int target);                    // back to the usual control (CC 7 for the channel volume ...)
+void midi_bind_clear(int target);                      // no control
+
 // Applies one raw MIDI message to the synth (what midi_pump does for each queued message; also used by the tests).
 void midi_handle(Synth& s, const uint8_t* m, int n);

@@ -3860,9 +3860,45 @@ static void draw_settings_tab() {
             ImGui::TextDisabled("No MIDI device found. Plug the keyboard in; it shows up here.");
         }
         if (!midi_error().empty()) ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "%s", midi_error().c_str());
+
+        // MIDI learn: which control of the keyboard moves which function
+        ImGui::Spacing();
+        ImGui::TextUnformatted("Controls (MIDI learn)");
+        if (ImGui::BeginTable("##midimap", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+            ImGui::TableSetupColumn("fn", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Channel volume (selected)").x + 12.0f);
+            ImGui::TableSetupColumn("src", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("SysEx master volume").x + 12.0f);
+            ImGui::TableSetupColumn("learn", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Move a control ...").x + 20.0f);
+            ImGui::TableSetupColumn("reset", ImGuiTableColumnFlags_WidthStretch);
+            for (int t = 0; t < MT_COUNT; ++t) {
+                ImGui::PushID(t);
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted(t == MT_CHANNEL_VOLUME || t == MT_CHANNEL_PAN || t == MT_MODULATION || t == MT_PITCH_BEND || t == MT_SUSTAIN
+                                           ? (std::string(midi_target_name(t)) + (t == MT_CHANNEL_VOLUME ? " (selected)" : "")).c_str() : midi_target_name(t));
+                ImGui::TableNextColumn();
+                const bool waiting = midi_learning() == t;
+                ImGui::TextDisabled("%s", midi_source_name(midi_target_source(t)).c_str());
+                ImGui::TableNextColumn();
+                if (waiting) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.55f, 0.10f, 1.0f));
+                if (ImGui::Button(waiting ? "Move a control ..." : "Learn", ImVec2(ImGui::CalcTextSize("Move a control ...").x + 14.0f, 0.0f))) {
+                    if (waiting) midi_learn_cancel(); else midi_learn_start(t);
+                }
+                if (waiting) ImGui::PopStyleColor();
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip(waiting ? "Click to cancel." : "Click, then move the knob, slider or wheel (or press the button) you want for this.");
+                ImGui::TableNextColumn();
+                if (ImGui::SmallButton("Default")) midi_bind_default(t);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("The usual control for this function.");
+                ImGui::SameLine();
+                if (ImGui::SmallButton("None")) midi_bind_clear(t);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("No control moves this function.");
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
         settings_note("Keys play the selected channel, with the velocity of your keys, and are recorded like the computer keyboard. "
                       "Pitch bend and modulation move the Bend / Mod pad of the selected channel (and are recorded in the Control tab), "
-                      "CC 7 (volume) the channel volume, and a sustain pedal the Sustain. A volume slider that sends the universal \"master volume\" message moves the master volume. A keyboard's slider sends one of these, depending on its mode. "
+                      "CC 7 (volume) the channel volume, and a sustain pedal the Sustain. A volume slider that sends the universal \"master volume\" message moves the master volume. A keyboard's slider sends one of these, depending on its mode; with Learn you choose which control moves which function (a control moves one function). "
                       "The last message above shows what it sends. The device is remembered and connected again when it is plugged in.");
     }
 

@@ -138,19 +138,24 @@ void Synth::set_channel_transpose(int semitones) {
     update_transpose(channel);                    // notes already sounding keep their pitch; new ones use the new value
 }
 
-void Synth::set_channel_volume(float v) {
-    cur().volume = std::clamp(v, 0.0f, 1.0f);
+void Synth::set_channel_volume(float v) { set_volume(channel, v); }
+void Synth::set_channel_pan(float p)    { set_pan(channel, p); }
+
+void Synth::set_volume(int c, float v) {
+    if (c < 0 || c >= NUM_CHANNELS) return;
+    ch[c].volume = std::clamp(v, 0.0f, 1.0f);
     std::lock_guard<std::mutex> lock(g_mutex);
-    g_ch_vol[channel] = cur().volume;
-    audio_apply_volume(channel);
-    record_ctl_locked(channel, CTL_VOLUME, vol_to_value(cur().volume));
+    g_ch_vol[c] = ch[c].volume;
+    audio_apply_volume(c);
+    record_ctl_locked(c, CTL_VOLUME, vol_to_value(ch[c].volume));
 }
 
-void Synth::set_channel_pan(float p) {
-    cur().pan = std::clamp(p, -1.0f, 1.0f);
+void Synth::set_pan(int c, float p) {
+    if (c < 0 || c >= NUM_CHANNELS) return;
+    ch[c].pan = std::clamp(p, -1.0f, 1.0f);
     std::lock_guard<std::mutex> lock(g_mutex);
-    apply_pan_locked(channel);
-    record_ctl_locked(channel, CTL_PAN, pan_to_value(cur().pan));
+    apply_pan_locked(c);
+    record_ctl_locked(c, CTL_PAN, pan_to_value(ch[c].pan));
 }
 
 void Synth::set_mono(bool m) {

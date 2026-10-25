@@ -10,7 +10,6 @@
 
 // Major
 * Sequencer + channel rack (Rack tab, step grid = same notes as piano roll)     [0.6.0]
-* Mixer view: 16 vertical faders with meters, mute / solo, master on the right  [0.6.0]
 * Master effects: reverb + chorus of our own (TSF ignores the SoundFont's sends) [0.7.0]
 * Sample / loop pads (needs a sample engine: WAV load, loop, sync to bar)       [0.7.0+]
 

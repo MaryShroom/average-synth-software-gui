@@ -12,6 +12,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 - **Pitch bend and modulation** on a joystick pad (with a bend range knob), and a **sustain pedal** on `Space`.
 - **Controllers are recorded** with the notes: pitch bend, modulation, the sustain pedal and the channel's volume and pan knobs. They play back with the song, are saved in projects and are exported to MIDI. While the song plays, the pad and the knobs follow it.
 - **MIDI import and export**: Project tab. Import reads a .mid file (tempo changes, time signature, instruments, controllers; drums on channel 10 go to a kit); export writes one with the same mapping the other way.
+- **Mixer tab**: 16 vertical channel strips (select, instrument, pan knob, volume fader with level meter and dB readout, Mute and Solo) and the master strip pinned on the right. In a narrow window the channel strips scroll sideways. Under the strips is the selected channel's knob panel (velocity, transpose, tune, bend / mod, sustain, mono); hide it with "Hide channel settings" for taller faders. Double-click a fader or knob to reset it.
 - **Performance pads**: Numpad 1-9 play drum notes or run actions (play, record, metronome, mark loop, ...), Numpad 0 switches between three banks. Programmable in the Pads tab; the default is a General MIDI drum template.
 - **Control tab**: one lane of the selected channel as a graph (Bend, Mod, Sustain, Volume, Pan), plus a Tempo lane for the whole song with a list of the exact tempo points under it. Draw points, drag them, erase with the right mouse button; sustain is drawn as bars. Zoom, scroll and playhead are shared with the piano roll, and the tab has its own undo (the tempo has one too).
 - **View bar** (Channels, Piano Roll and Control tab): a strip with the whole song and a box for the part on screen. Drag the box to scroll, click to jump, drag its edges to zoom.
@@ -50,7 +51,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 | `audio.h` / `audio.cpp` | TinySoundFont instances, miniaudio device, audio callback, soundfont key and sample names |
 | `soundfonts.h` / `soundfonts.cpp` | Finding and loading `.sf2` files |
 | `input.h` / `input.cpp` | Computer keyboard to notes and shortcuts |
-| `ui.h` / `ui.cpp` | All tabs: Channels, Piano Roll, Control, Notes, Pads, Project, Settings, and the mix row |
+| `ui.h` / `ui.cpp` | All tabs: Channels, Mixer, Piano Roll, Control, Notes, Pads, Project, Settings |
 | `ctl_edit.h` | Editing a controller lane: erase, put, replace, on/off bars and the shape generators |
 | `export_audio.h` / `export_audio.cpp` | Export .wav: offline renderer on a background thread, WAV writer |
 | `limiter.h` | The master safety limiter (look-ahead, header-only) |

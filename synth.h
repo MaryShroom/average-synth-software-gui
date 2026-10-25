@@ -64,7 +64,7 @@ struct Synth {
     int channel = 0;                           // selected channel 0-15 (shown as 1-16)
 
     bool show_piano = false;                   // hidden at startup: the Show button brings it back
-    bool show_mix   = false;                   // the selected channel's volume / pan / velocity rows
+    bool show_mix   = true;                    // Mixer tab: the selected channel's knob panel is open
     bool show_help  = false;                   // the keyboard help window (the "?" button or F1)
 
     struct ChannelCfg {
@@ -201,8 +201,10 @@ struct Synth {
     // ---- channel settings ----
     void apply_pan_locked(int c);              // caller must hold g_mutex
     void apply_channels_locked();              // same: after a soundfont load or tsf_reset, all channel state is gone
-    void set_channel_volume(float v);
+    void set_channel_volume(float v);          // selected channel
     void set_channel_pan(float p);
+    void set_volume(int c, float v);           // any channel (the Mixer): same as set_channel_volume, but for channel c
+    void set_pan(int c, float p);
     void set_channel_muted(bool m);              // selected channel
     void pedal(bool down);                       // Space: sustain pedal for the selected channel (released with the key)
     void set_channel_sustain(bool on);           // selected channel: latch sustain on / off with the button

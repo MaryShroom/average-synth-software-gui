@@ -38,6 +38,7 @@ inline bool Knob(const char* id, const char* label, float* value, float vmin, fl
     const ImVec2 p = ImGui::GetCursorScreenPos();
 
     ImGui::InvisibleButton(id, ImVec2(w, diameter + lab_h));
+    ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);                   // the wheel turns the knob, it must not scroll the window under it
     const bool hovered = ImGui::IsItemHovered();
     const bool active  = ImGui::IsItemActive();
     if (hovered) ui_hint("Knob: drag up or right for more (Shift = fine) | mouse wheel | double-click resets");

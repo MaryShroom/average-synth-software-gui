@@ -12,6 +12,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 - **Pitch bend and modulation** on a joystick pad (with a bend range knob), and a **sustain pedal** on `Space`.
 - **Controllers are recorded** with the notes: pitch bend, modulation, the sustain pedal and the channel's volume and pan knobs. They play back with the song, are saved in projects and are exported to MIDI. While the song plays, the pad and the knobs follow it.
 - **MIDI import and export**: Project tab. Import reads a .mid file (tempo changes, time signature, instruments, controllers; drums on channel 10 go to a kit); export writes one with the same mapping the other way.
+- **Rack tab**: a step grid for all 16 channels (one row per channel, one button per step of the shown bar; resolution 1/8, 1/16 or 1/32). Click a step to add or remove a note, drag to paint across steps and rows. The notes are the same ones the Piano Roll shows, with undo. Each row has a pitch box (drag or wheel; Shift = octave); a step that only has notes of other pitches shows a small dot. Louder notes are brighter, and the grid follows the song while it plays. A drum channel has a fold-out arrow: it opens one row per drum of the kit (name and key), each with the same step buttons, so clicking adds or removes that drum's hit; "+ Add a drum" gives a row to another drum.
 - **Mixer tab**: 16 vertical channel strips (select, instrument, pan knob, volume fader with level meter and dB readout, Mute and Solo) and the master strip pinned on the right. In a narrow window the channel strips scroll sideways. Under the strips is the selected channel's knob panel (velocity, transpose, tune, bend / mod, sustain, mono); hide it with "Hide channel settings" for taller faders. Double-click a fader or knob to reset it.
 - **Performance pads**: Numpad 1-9 play drum notes or run actions (play, record, metronome, mark loop, ...), Numpad 0 switches between three banks. Programmable in the Pads tab; the default is a General MIDI drum template.
 - **Control tab**: one lane of the selected channel as a graph (Bend, Mod, Sustain, Volume, Pan), plus a Tempo lane for the whole song with a list of the exact tempo points under it. Draw points, drag them, erase with the right mouse button; sustain is drawn as bars. Zoom, scroll and playhead are shared with the piano roll, and the tab has its own undo (the tempo has one too).
@@ -51,7 +52,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 | `audio.h` / `audio.cpp` | TinySoundFont instances, miniaudio device, audio callback, soundfont key and sample names |
 | `soundfonts.h` / `soundfonts.cpp` | Finding and loading `.sf2` files |
 | `input.h` / `input.cpp` | Computer keyboard to notes and shortcuts |
-| `ui.h` / `ui.cpp` | All tabs: Channels, Mixer, Piano Roll, Control, Notes, Pads, Project, Settings |
+| `ui.h` / `ui.cpp` | All tabs: Channels, Mixer, Rack, Piano Roll, Control, Notes, Pads, Project, Settings |
 | `ctl_edit.h` | Editing a controller lane: erase, put, replace, on/off bars and the shape generators |
 | `export_audio.h` / `export_audio.cpp` | Export .wav: offline renderer on a background thread, WAV writer |
 | `limiter.h` | The master safety limiter (look-ahead, header-only) |

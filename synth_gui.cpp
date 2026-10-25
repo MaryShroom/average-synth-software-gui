@@ -82,6 +82,7 @@
 #include "project.h"
 #include "export_audio.h"
 #include "instance.h"
+#include "midi_in.h"
 #include "version.h"
 #include "frame.h"
 
@@ -167,6 +168,7 @@ int main(int argc, char* argv[]) {
         std::cerr << "SDL_Init failed: " << SDL_GetError() << "\n";
         return 1;
     }
+    midi_init();                              // the MIDI input (closed; the saved device is opened by midi_pump)
     // The window opens at the size it had when the program was closed last time (and maximised again if it was).
     const bool have_saved_size = g_prefs.win_w >= 320 && g_prefs.win_h >= 320;
     SDL_Window* window = SDL_CreateWindow(APP_NAME,
@@ -481,6 +483,7 @@ int main(int argc, char* argv[]) {
             }
             got = SDL_PollEvent(&e) != 0;
         }
+        midi_pump(synth);                     // MIDI keyboard messages that arrived (and the saved device, when it appears)
         if (synth.quit_now) running = false;  // the UI's "Save" / "Don't save"
         if (!running) break;
         if (minimized) continue;              // nothing to see, just keep waiting for events
@@ -514,6 +517,7 @@ int main(int argc, char* argv[]) {
     g_prefs.win_w = norm_w;  g_prefs.win_h = norm_h;                 // window size for the next start
     g_prefs.win_max = (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0;
     prefs_save(synth);
+    midi_shutdown();
     audio_export_shutdown();                  // a running export is cancelled (its half-written file is removed)
     audio_close();                            // stop audio before freeing the soundfont
     ImGui_ImplSDLRenderer2_Shutdown();

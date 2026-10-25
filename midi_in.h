@@ -1,0 +1,30 @@
+// MIDI keyboard input (RtMidi). One input device at a time. The device's callback runs on RtMidi's own thread and only queues the
+// message; midi_pump() (GUI thread, every loop) applies the queue to the Synth, so every Synth call happens on the thread that already
+// owns the Synth. Without RtMidi in the build (no ALSA headers) all of it is a harmless stub: midi_compiled() is false, no ports.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+class Synth;
+
+bool midi_compiled();                                  // true when the program was built with RtMidi
+void midi_init();                                      // once, after SDL_Init: the wake-up event type and the (closed) input
+void midi_shutdown();
+std::vector<std::string> midi_ports();                // the input ports there are right now (full names)
+bool midi_open(const std::string& name);              // opens the port with that name (a replug may change its numbers, the rest must match)
+void midi_close();
+bool midi_connected();
+const std::string& midi_device_name();                // the open device ("" = none)
+const std::string& midi_error();                      // why the last open failed ("" = no error)
+void midi_pump(Synth& s);                             // GUI thread, every loop: apply what arrived, and retry the saved device now and then
+void midi_counts(int& notes_on, int& notes_off);
+void midi_counts_odd(int& pressed_twice, int& released_unpressed);   // a key pressed again while still down / a release of a key that was not down
+std::vector<std::string> midi_log();                  // the last messages, oldest first ("0123.456  Note on C4, velocity 90  [90 3C 5A]")
+void midi_log_clear();       // how many note-on / note-off messages arrived since the start (a stuck note shows as on > off)
+std::string midi_last_message();                      // a text for the last message ("Note on C4 vel 90", "CC 7 = 64 (volume)" ...), "" = none yet
+uint32_t midi_sdl_event();                            // the SDL user event the callback pushes to wake the loop (0 = none)
+
+// Applies one raw MIDI message to the synth (what midi_pump does for each queued message; also used by the tests).
+void midi_handle(Synth& s, const uint8_t* m, int n);

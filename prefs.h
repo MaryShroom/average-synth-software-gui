@@ -30,6 +30,7 @@ struct Prefs {
     float metro_vol  = 0.8f;
     bool  metronome  = false;
     int   latency_ms = -1;       // -1 = keep the value measured from the audio device
+    std::string midi_device;     // the MIDI keyboard to open at start and when it is plugged in ("" = none), see midi_in.h
     bool  keys       = true;     // computer-keyboard piano keys on/off (Tab)
 };
 

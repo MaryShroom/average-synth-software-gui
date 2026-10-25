@@ -42,6 +42,27 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(miniaudio tinysoundfont imgui)
 
+# RtMidi (MIDI keyboard input through ALSA). Optional: it needs the ALSA development files (sudo apt install libasound2-dev);
+# without them the program still builds, just without MIDI input (Settings says so).
+# Fedora: alsa-lib-devel, Arch: alsa-lib (its package includes the headers).
+find_package(ALSA QUIET)
+if(ALSA_FOUND)
+    FetchContent_Declare(
+        rtmidi
+        GIT_REPOSITORY  https://github.com/thestk/rtmidi.git
+        GIT_TAG         6.0.0
+        GIT_SHALLOW     TRUE
+        USES_TERMINAL_DOWNLOAD  TRUE
+    )
+    set(RTMIDI_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    set(RTMIDI_BUILD_STATIC_LIBS ON  CACHE BOOL "" FORCE)
+    set(RTMIDI_BUILD_TESTING     OFF CACHE BOOL "" FORCE)
+    set(RTMIDI_API_JACK          OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(rtmidi)
+else()
+    message(WARNING "ALSA development files not found: building without MIDI keyboard input (Debian / Ubuntu: libasound2-dev, Fedora: alsa-lib-devel, Arch: alsa-lib)")
+endif()
+
 find_package(Threads REQUIRED)
 find_package(SDL2 REQUIRED)   # sudo apt install libsdl2-dev
 
@@ -80,6 +101,7 @@ add_executable(AverageSynthSoftwareGUI
     uifont.cpp
     export_audio.cpp
     instance.cpp
+    midi_in.cpp
 )
 
 target_compile_definitions(AverageSynthSoftwareGUI PRIVATE APP_VERSION_STRING="${PROJECT_VERSION}")
@@ -88,6 +110,12 @@ target_include_directories(AverageSynthSoftwareGUI PRIVATE
     ${miniaudio_SOURCE_DIR}
     ${tinysoundfont_SOURCE_DIR}
 )
+
+if(ALSA_FOUND)
+    target_compile_definitions(AverageSynthSoftwareGUI PRIVATE ASS_HAVE_MIDI=1)
+    target_include_directories(AverageSynthSoftwareGUI PRIVATE ${rtmidi_SOURCE_DIR})
+    target_link_libraries(AverageSynthSoftwareGUI PRIVATE rtmidi)
+endif()
 
 target_link_libraries(AverageSynthSoftwareGUI PRIVATE
     imgui

@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "midi_in.h"
 
 #include "audio.h"
 #include "piano.h"
@@ -2374,7 +2375,7 @@ static void draw_rack_tab(Synth& s) {
             if (ImGui::InvisibleButton("##sel", ImVec2(24.0f + 6.0f + name_w, rh - 6.0f))) s.select_channel(c);
             const bool nh = ImGui::IsItemHovered();
             dl->AddRectFilled(ImVec2(org.x + 6.0f, y + 2.0f), ImVec2(org.x + 30.0f, y + rh - 4.0f), ImColor::HSV(c / 16.0f, 0.75f, nh ? 0.72f : 0.62f), 3.0f);
-            { char t[8]; std::snprintf(t, sizeof t, "%d", c + 1); const float tw = ImGui::CalcTextSize(t).x;
+            { char t[16]; std::snprintf(t, sizeof t, "%d", c + 1); const float tw = ImGui::CalcTextSize(t).x;
               dl->AddText(ImVec2(std::floor(org.x + 18.0f - tw * 0.5f), ty), IM_COL32(255, 255, 255, 255), t); }
             if (drum_ch) {                                                               // fold arrow: open / close the drum rows
                 ImGui::SetCursorScreenPos(ImVec2(org.x + 32.0f, y + 2.0f));
@@ -3813,6 +3814,57 @@ static void draw_settings_tab() {
     ImGui::SetNextItemWidth(180.0f);
     if (ImGui::SliderFloat("##metvol", &mv, 0.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) g_metro_vol = mv / 100.0f;
     settings_note("The metronome ignores the master volume and Mute, so you can record silently to the click.");
+
+    // ---- MIDI keyboard
+    ImGui::Spacing();
+    ImGui::SeparatorText("MIDI keyboard");
+    if (!midi_compiled()) {
+        ImGui::TextWrapped("This build has no MIDI input. Install the ALSA development files (Debian / Ubuntu: libasound2-dev, Fedora: alsa-lib-devel, Arch: alsa-lib) and run cmake again.");
+    } else {
+        static std::vector<std::string> ports;
+        static double last_scan = -10.0;
+        const double now = ImGui::GetTime();
+        if (now - last_scan > 1.0) { ports = midi_ports();  last_scan = now; }         // look again every second while this tab is open
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Device:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(std::min(360.0f, std::max(120.0f, ImGui::GetContentRegionAvail().x - 100.0f)));
+        if (ImGui::BeginCombo("##mididev", midi_connected() ? midi_device_name().c_str() : "(none)")) {
+            if (ImGui::Selectable("(none)", !midi_connected())) { midi_close();  g_prefs.midi_device.clear(); }
+            for (const std::string& p : ports)
+                if (ImGui::Selectable(p.c_str(), p == midi_device_name())) { if (midi_open(p)) g_prefs.midi_device = p; }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Refresh")) { ports = midi_ports();  last_scan = now; }
+        if (midi_connected()) {
+            int n_on = 0, n_off = 0;  midi_counts(n_on, n_off);
+            ImGui::TextDisabled("Connected. Last message: %s", midi_last_message().empty() ? "none yet" : midi_last_message().c_str());
+            int twice = 0, stray = 0;  midi_counts_odd(twice, stray);
+            ImGui::TextDisabled("Keys pressed: %d, released: %d (pressed again without a release: %d, release without a press: %d)", n_on, n_off, twice, stray);
+            static bool show_log = false;
+            ImGui::Checkbox("Message log", &show_log);
+            if (show_log) {
+                ImGui::SameLine();
+                if (ImGui::Button("Clear##midilog")) midi_log_clear();
+                if (ImGui::BeginChild("##midilog", ImVec2(0, 150), ImGuiChildFlags_Borders)) {
+                    const std::vector<std::string> lines = midi_log();
+                    for (const std::string& l : lines) ImGui::TextUnformatted(l.c_str());
+                    if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 2.0f) ImGui::SetScrollHereY(1.0f);          // follow the newest line
+                }
+                ImGui::EndChild();
+            }
+        } else if (!g_prefs.midi_device.empty()) {
+            ImGui::TextDisabled("Waiting for %s ... (it connects by itself when it is plugged in)", g_prefs.midi_device.c_str());
+        } else if (ports.empty()) {
+            ImGui::TextDisabled("No MIDI device found. Plug the keyboard in; it shows up here.");
+        }
+        if (!midi_error().empty()) ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "%s", midi_error().c_str());
+        settings_note("Keys play the selected channel, with the velocity of your keys, and are recorded like the computer keyboard. "
+                      "Pitch bend and modulation move the Bend / Mod pad of the selected channel (and are recorded in the Control tab), "
+                      "CC 7 (volume) the channel volume, and a sustain pedal the Sustain. A volume slider that sends the universal \"master volume\" message moves the master volume. A keyboard's slider sends one of these, depending on its mode. "
+                      "The last message above shows what it sends. The device is remembered and connected again when it is plugged in.");
+    }
 
     // ---- Output
     ImGui::Spacing();

@@ -39,6 +39,14 @@ void prefs_load() {
                 g_prefs.render_driver = name;
             continue;
         }
+        if (key == "midi_device") {                                  // the rest of the line (a device name has spaces)
+            std::string name;
+            std::getline(in, name);
+            while (!name.empty() && (name.front() == ' ' || name.front() == '\t')) name.erase(name.begin());
+            while (!name.empty() && (name.back() == '\r' || name.back() == ' ')) name.pop_back();
+            if (name.size() <= 200) g_prefs.midi_device = name;
+            continue;
+        }
         if (key == "pad") {                                          // pad <bank> <number 0..8> <type> <value>
             int b = -1, i = -1, t = -1, val = -1;
             if (in >> b >> i >> t >> val && b >= 0 && b < PAD_BANKS && i >= 0 && i < PAD_COUNT) {
@@ -120,6 +128,7 @@ void prefs_save(const Synth& s) {
         f << "ghost "      << (g_prefs.ghost ? 1 : 0) << "\n";
         f << "follow "     << g_prefs.follow_mode << "\n";
         f << "render_driver " << g_prefs.render_driver << "\n";
+        if (!g_prefs.midi_device.empty()) f << "midi_device " << g_prefs.midi_device << "\n";
         f << "ui_scale "   << g_prefs.ui_scale << "\n";
         f << "win_w "      << g_prefs.win_w << "\n";
         f << "win_h "      << g_prefs.win_h << "\n";

@@ -12,6 +12,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 - **Pitch bend and modulation** on a joystick pad (with a bend range knob), and a **sustain pedal** on `Space`.
 - **Controllers are recorded** with the notes: pitch bend, modulation, the sustain pedal and the channel's volume and pan knobs. They play back with the song, are saved in projects and are exported to MIDI. While the song plays, the pad and the knobs follow it.
 - **MIDI import and export**: Project tab. Import reads a .mid file (tempo changes, time signature, instruments, controllers; drums on channel 10 go to a kit); export writes one with the same mapping the other way.
+- **MIDI keyboard**: pick the keyboard in Settings > MIDI keyboard (it is remembered and connected again when plugged in). Keys play the selected channel with their velocity and are recorded like the computer keyboard; pitch bend and modulation move the channel's Bend / Mod pad (and are recorded in the Control tab), CC 7 sets the channel volume, a sustain pedal (CC 64) the Sustain, and the universal "master volume" SysEx message (what some keyboards' volume sliders send) the master volume. The settings show the last message received, which tells what a slider or knob of the keyboard sends. Building needs the ALSA development files: `libasound2-dev` (Debian / Ubuntu), `alsa-lib-devel` (Fedora) or `alsa-lib` (Arch; on Arch the headers come with the normal package).
 - **Rack tab**: a step grid for all 16 channels (one row per channel, one button per step of the shown bar; resolution 1/8, 1/16 or 1/32). Click a step to add or remove a note, drag to paint across steps and rows. The notes are the same ones the Piano Roll shows, with undo. Each row has a pitch box (drag or wheel; Shift = octave); a step that only has notes of other pitches shows a small dot. Louder notes are brighter, and the grid follows the song while it plays. A drum channel has a fold-out arrow: it opens one row per drum of the kit (name and key), each with the same step buttons, so clicking adds or removes that drum's hit; "+ Add a drum" gives a row to another drum.
 - **Mixer tab**: 16 vertical channel strips (select, instrument, pan knob, volume fader with level meter and dB readout, Mute and Solo) and the master strip pinned on the right. In a narrow window the channel strips scroll sideways. Under the strips is the selected channel's knob panel (velocity, transpose, tune, bend / mod, sustain, mono); hide it with "Hide channel settings" for taller faders. Double-click a fader or knob to reset it.
 - **Performance pads**: Numpad 1-9 play drum notes or run actions (play, record, metronome, mark loop, ...), Numpad 0 switches between three banks. Programmable in the Pads tab; the default is a General MIDI drum template.
@@ -63,6 +64,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 | `hint.h` | The one-line hint for whatever the pointer is over (shown in the footer) |
 | `piano.h` / `piano.cpp` | On-screen piano |
 | `project.h` / `project.cpp` | `.asproj` save/load (named, versioned format), MIDI export, dirty tracking, autosave |
+| `midi_in.h` / `midi_in.cpp` | MIDI keyboard input (RtMidi): the device list, a queue between RtMidi's thread and the GUI, and what each message does |
 | `uifont.h` / `uifont.cpp` | The interface font: finds a system font for Smooth text (built-in font as fallback) and builds the font atlas |
 | `prefs.h` / `prefs.cpp` | Saved settings (`~/.config/average-synth-software/settings.conf`) |
 | `instance.h` / `instance.cpp` | Single-instance guard |
@@ -73,23 +75,23 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 
 ## Dependencies & Prerequisites
 
-You need a C++17 compiler, CMake and the SDL2 development library. `miniaudio`, `TinySoundFont` and `Dear ImGui` are fetched by CMake during configuration, so the first build needs internet access.
+You need a C++17 compiler, CMake and the SDL2 development library. For MIDI keyboard input also the ALSA development files (`libasound2-dev` on Debian / Ubuntu, `alsa-lib-devel` on Fedora, `alsa-lib` on Arch; optional: without them the program builds, just without MIDI input). `miniaudio`, `TinySoundFont`, `Dear ImGui` and `RtMidi` are fetched by CMake during configuration, so the first build needs internet access.
 
 ### Ubuntu / Debian
 ```bash
 sudo apt update
-sudo apt install build-essential cmake libsdl2-dev
+sudo apt install build-essential cmake libsdl2-dev libasound2-dev
 ```
 
 ### Fedora / RHEL
 ```bash
 sudo dnf groupinstall "Development Tools"
-sudo dnf install cmake SDL2-devel
+sudo dnf install cmake SDL2-devel alsa-lib-devel
 ```
 
 ### Arch
 ```bash
-sudo pacman -S base-devel cmake sdl2
+sudo pacman -S base-devel cmake sdl2 alsa-lib
 ```
 
 ## Build Instructions

@@ -10,6 +10,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 - In a short window the strip hides, so the roll keeps at least 90 px.
 
 ### Changed
+- The note previews in the Channels tab give each channel its own note thickness: only a channel with a wide pitch range gets thin notes (before, every preview used the thinnest one that any channel needed). Notes are a whole number of pixels thick, so every note in a preview has the same thickness (before, a fractional height drew some notes 1 px and some 2 px thick).
 - The Velocity lane under the Piano Roll is now the first lane of the Control strip: the "Velocity" checkbox is gone, and "Control" shows the strip (it is on by default, with Velocity picked). The strip is a little taller (six lane names). Velocity gets a lane in the Control tab later.
 - The keyboard column of the Piano Roll and the Control tab is wider, so the lane names fit.
 - The toolbars of the Piano Roll, the Control tab and the Pads tab wrap onto more lines in a narrow window instead of being cut off (before, the Control checkbox and the right part of the Control tab's toolbar were out of sight at the minimum width). The two grey notes at the bottom of the Pads tab wrap too.

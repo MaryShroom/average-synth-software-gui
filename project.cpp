@@ -33,7 +33,7 @@ struct ProjectData {
     int ts_num = 4, ts_den = 4;                        // time signature
     int64_t loop_start = 0, loop_end = 0;  bool loop_on = false;     // loop region (loop_end <= loop_start: none)
     std::string font;                                  // file name of the soundfont, "-" = none
-    struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; int bend_range; float mod; int sustain; int want_bank, want_prog; } ch[Synth::NUM_CHANNELS];
+    struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; int bend_range; float mod; int sustain; int want_bank, want_prog; float expression; } ch[Synth::NUM_CHANNELS];
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS]; // only notes that are long enough to be saved
     std::vector<CtlEvent>  ctl[Synth::NUM_CHANNELS][CTL_COUNT];   // bend, modulation, sustain
     std::string origin;                                // autosave only: the project file this work belongs to
@@ -46,7 +46,7 @@ static ProjectData take_snapshot(const Synth& s) {
     d.loop_start = s.loop_start;  d.loop_end = s.loop_end;  d.loop_on = s.loop_on;
     d.font  = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("-");
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
-        d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0, s.ch[c].transpose, s.ch[c].tune, s.ch[c].muted ? 1 : 0, s.ch[c].bend_range, s.ch[c].mod, s.ch[c].sustain ? 1 : 0, s.ch[c].want_bank, s.ch[c].want_prog };
+        d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0, s.ch[c].transpose, s.ch[c].tune, s.ch[c].muted ? 1 : 0, s.ch[c].bend_range, s.ch[c].mod, s.ch[c].sustain ? 1 : 0, s.ch[c].want_bank, s.ch[c].want_prog, s.ch[c].expression };
         for (const NoteEvent& n : s.tracks[c].notes) if (n.length > 0) d.notes[c].push_back(n);
         for (int t = 0; t < CTL_COUNT; ++t) d.ctl[c][t] = s.tracks[c].ctl[t];
     }
@@ -104,7 +104,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
           << " velocity=" << d.ch[c].velocity << " mono=" << d.ch[c].mono << " transpose=" << d.ch[c].transpose
           << " tune=" << d.ch[c].tune << " muted=" << d.ch[c].muted << " bend_range=" << d.ch[c].bend_range
           << " mod=" << d.ch[c].mod << " sustain=" << d.ch[c].sustain
-          << " bank=" << d.ch[c].want_bank << " program=" << d.ch[c].want_prog << "\n";     // the wanted instrument (-1: none); older versions skip the keys
+          << " bank=" << d.ch[c].want_bank << " program=" << d.ch[c].want_prog << " expression=" << d.ch[c].expression << "\n";     // the wanted instrument (-1: none); older versions skip the keys
     total = 0;
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         f << "track " << c << ' ' << d.notes[c].size() << "\n";
@@ -147,7 +147,7 @@ uint64_t project_fingerprint(const Synth& s) {
             for (const CtlEvent& e : s.tracks[c].ctl[t]) { mix((uint64_t)e.tick);  mix((uint64_t)(uint32_t)e.value); }
         }
         mix((uint64_t)(int64_t)s.ch[c].transpose);
-        mix((uint64_t)(int64_t)s.ch[c].bend_range);  mix(bits(s.ch[c].mod));  mix(s.ch[c].sustain ? 1 : 0);
+        mix((uint64_t)(int64_t)s.ch[c].bend_range);  mix(bits(s.ch[c].mod));  mix(s.ch[c].sustain ? 1 : 0);  mix(bits(s.ch[c].expression));
     }
     return h;
 }
@@ -193,7 +193,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
 
     // Parse everything first, so a bad file never leaves the synth half-loaded.
     struct Cfg { int preset = 0; float volume = 1.0f, pan = 0.0f; int velocity = 102; bool mono = false; int transpose = 0; int tune = 0; bool muted = false;
-                int bend_range = Synth::ChannelCfg{}.bend_range; float mod = Synth::ChannelCfg{}.mod; bool sustain = false;
+                int bend_range = Synth::ChannelCfg{}.bend_range; float mod = Synth::ChannelCfg{}.mod; bool sustain = false; float expression = 1.0f;
                  int want_bank = -1, want_prog = -1; };
     double bpm = 120.0;
     int ts_num = 4, ts_den = 4;
@@ -259,6 +259,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 v.bend_range = (int)num("bend_range", v.bend_range, 1, 12);
                 v.mod        = (float)num("mod",      v.mod,        0, 1);
                 v.sustain    = num("sustain",         v.sustain,    0, 1) != 0;
+                v.expression = (float)num("expression", v.expression, 0, 1);
                 v.want_bank  = (int)num("bank",       v.want_bank, -1, 128);
                 v.want_prog  = (int)num("program",    v.want_prog, -1, 127);
                 cfg[c] = v;
@@ -338,6 +339,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         s.ch[c].bend_range = cfg[c].bend_range;
         s.ch[c].mod        = cfg[c].mod;
         s.ch[c].sustain    = cfg[c].sustain;
+        s.ch[c].expression = std::clamp(cfg[c].expression, 0.0f, 1.0f);
         s.ch[c].solo       = false;                                  // solo is never saved
     }
     {
@@ -649,6 +651,7 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
             const bool pitchfx = !drum[cc0];                                      // drum kits ignore bend and modulation
 
             // volume (CC 7) and pan (CC 10): the engine squares the volume like General MIDI does, so the numbers carry over
+            if (chn.expression < 0.999f) cc(0, 11, (int)std::lround(chn.expression * 127.0f));   // expression (CC 11): a second volume, multiplied with CC 7 by players
             if (first_tick(CTL_VOLUME) != 0) cc(0, 7, vol_to_value(chn.volume));
             for (const CtlEvent& e : tr.ctl[CTL_VOLUME]) cc(e.tick, 7, e.value);
             if (g_ch_mono[cc0].load()) {                                                       // mono ignores pan here, so the file does too

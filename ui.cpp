@@ -102,7 +102,7 @@ static float g_follow_expect = -1.0f;          // the scroll position the progra
 // the middle of the window, not of the lane (which would look pushed to the right by half the key column).
 static int64_t follow_lead_ticks(float lane_w, float key_w, float tick_px) {
     float px = (lane_w + key_w) * (float)(g_prefs.follow_pos / 100.0) - key_w;
-    px = std::clamp(px, lane_w * 0.05f, lane_w * 0.95f);
+    px = std::clamp(px, 0.0f, lane_w * 0.99f);                          // 0% = the left edge, 100% = the right edge
     return (int64_t)(px / tick_px);
 }
 
@@ -295,16 +295,19 @@ static void draw_channel_preview(const Synth& s, int c, ImVec2 p0, float w, floa
         dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), (k % bar_ticks == 0) ? IM_COL32(95, 95, 110, 255) : IM_COL32(45, 45, 54, 255));
     }
 
-    // vertical range: this channel's lowest..highest note. The note height is this channel's own: as thick as the range allows (up to 8 px),
+    // vertical range: this channel's lowest..highest note. The note height is this channel's own: as thick as the range allows (up to 40 px),
     // so only a channel with a wide pitch range gets thin notes.
     const std::vector<NoteEvent>& notes = s.tracks[c].notes;
     int lo, hi;
     preview_range(notes, lo, hi);
     const float rows = (float)(hi - lo + 1);
-    const float pitch = std::min(8.0f, (h - 2.0f * 4.0f) / rows);          // pixels per semitone that would just fit
+    const float pitch = std::min(40.0f, (h - 2.0f * 4.0f) / rows);          // pixels per semitone that would just fit
     const bool  tight = pitch < 1.0f;                                      // more semitones than pixels: every note is 1 px, its row rounded
-    const float nh = tight ? pitch : std::floor(pitch);                    // whole pixels, so every note has the same thickness (no 1 px / 2 px mix)
-    const float top = std::floor(p0.y + (h - nh * rows) * 0.5f);           // centre the notes when they are few
+    // Thin notes (under 4 px per semitone) are a whole number of pixels, so every note has the same thickness (no 1 px / 2 px mix). Thicker ones follow
+    // the row height smoothly: a note edge sits on the rounded row boundary, so a note differs by at most a pixel while the Height slider moves.
+    const bool  smooth = pitch >= 4.0f;
+    const float nh = tight ? pitch : smooth ? pitch : std::floor(pitch);
+    const float top = smooth ? p0.y + (h - nh * rows) * 0.5f : std::floor(p0.y + (h - nh * rows) * 0.5f);           // centre the notes when they are few
 
     const float hue = c / 16.0f;                                           // same colour as the piano roll and the cell on the left
     for (const NoteEvent& n : notes) {
@@ -313,10 +316,25 @@ static void draw_channel_preview(const Synth& s, int c, ImVec2 p0, float w, floa
         const float x1 = std::max(x0 + 2.0f, std::floor(p0.x + (n.start + len - pv_start) * tick_px));
         if (x1 < p0.x || x0 > p1.x) continue;
         const float y0 = std::floor(top + (hi - n.note) * nh + (tight ? 0.5f : 0.0f));
+        const float y1 = tight ? y0 + 1.0f : y0 + std::max(1.0f, nh - 1.0f);
         const bool sounding = cur_tick >= 0 && cur_tick >= n.start && (n.length < 0 || cur_tick < n.start + n.length);
         const ImU32 fill = sounding ? ImColor::HSV(hue, 0.25f, 1.0f)
         : ImColor::HSV(hue, 0.80f, 0.55f + 0.45f * n.velocity / 127.0f);
-        dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y0 + (tight ? 1.0f : std::max(1.0f, nh - 1.0f))), fill);
+        if (smooth && !tight) {                                            // thick notes: edges at fractional heights, the edge pixel rows blended by coverage
+            const float fy0 = top + (hi - n.note) * nh, fy1 = fy0 + nh - 1.0f;
+            const float iy0 = std::floor(fy0), iy1 = std::floor(fy1);
+            auto part = [&](float ya, float yb, float cover) {
+                if (cover <= 0.0f || yb <= ya) return;
+                const ImU32 a = (ImU32)std::lround(255.0f * std::min(cover, 1.0f) * (float)((fill >> 24) & 255) / 255.0f);
+                dl->AddRectFilled(ImVec2(x0, ya), ImVec2(x1, yb), (fill & 0x00FFFFFFu) | (a << 24));
+            };
+            if (iy0 == iy1) part(iy0, iy0 + 1.0f, fy1 - fy0);
+            else {
+                part(iy0, iy0 + 1.0f, 1.0f - (fy0 - iy0));
+                if (iy1 > iy0 + 1.0f) dl->AddRectFilled(ImVec2(x0, iy0 + 1.0f), ImVec2(x1, iy1), fill);
+                part(iy1, iy1 + 1.0f, fy1 - iy1);
+            }
+        } else dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), fill);
     }
 
     if (cur_tick >= 0) {                                                   // playhead
@@ -354,6 +372,12 @@ static void draw_channel_list(Synth& s) {
     ImGui::SetNextItemWidth(120.0f);
     ImGui::SliderFloat("##pvzoom", &pv_ppb, PV_PPB_MIN, PV_PPB_MAX, "%.0f px/beat");
     ImGui::SameLine();
+    ImGui::Text("Height:");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(90.0f);
+    ImGui::SliderFloat("##pvrowh", &g_prefs.ch_row_h, 56.0f, 400.0f, "%.0f px", ImGuiSliderFlags_AlwaysClamp);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Height of a channel row (the notes in it get thicker too).");
+    ImGui::SameLine();
     follow_button("##pvfollow");
     ImGui::SameLine();
     ImGui::Text("View:");
@@ -367,26 +391,27 @@ static void draw_channel_list(Synth& s) {
         vb.vmax    = (int64_t)(std::max(pv_w, 100.0f) * PPQ / PV_PPB_MIN);
         vb.cur     = cur_tick;
         if (s.loop_on && s.has_loop()) { vb.loop_s = s.loop_start;  vb.loop_e = s.loop_end; }
-        vb.enabled = !running;
         int64_t ns, nv;
         if (view_bar("##pvbar", vb, ns, nv)) {
+            if (running) g_follow_paused = true;                           // scrolling by hand while playing: the view stays (Follow button resumes)
             pv_start = std::max<int64_t>(0, ns);
             if (nv != vb.visible && pv_w > 1.0f) pv_ppb = std::clamp(pv_w * PPQ / (float)nv, PV_PPB_MIN, PV_PPB_MAX);
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("The whole song; the box is what the previews show.\nDrag the box to scroll, click to jump, drag its edges to zoom.\nOr drag any preview left and right (while stopped).");
+            ImGui::SetTooltip("The whole song; the box is what the previews show.\nDrag the box to scroll, click to jump, drag its edges to zoom.\nOr drag any preview left and right. While playing, scrolling by hand pauses following (click Follow to resume).");
     }
 
     // Dragging a preview pans all of them. The drag is detected in the loop below (it needs the row that is active),
     // and applied here, before any row is drawn, so every row uses the same start in the same frame.
     // It follows the total mouse movement since the press, so the preview stays under the pointer.
-    if (pv_dragging && !running && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+    if (pv_dragging && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
         pv_start = std::clamp<int64_t>(pv_origin - (int64_t)std::llround(ImGui::GetMouseDragDelta(ImGuiMouseButton_Left, 0.0f).x / tick_px), 0, end_tick);
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
     }
 
     if (pv_wheel != 0.0f) {                                                // Shift + wheel: one notch = 60 px, wheel up = earlier
-        if (!running) pv_start = std::clamp<int64_t>(pv_start - (int64_t)std::llround(pv_wheel * 60.0f / tick_px), 0, end_tick);
+        if (running) g_follow_paused = true;
+        pv_start = std::clamp<int64_t>(pv_start - (int64_t)std::llround(pv_wheel * 60.0f / tick_px), 0, end_tick);
         pv_wheel = 0.0f;
     }
 
@@ -397,7 +422,7 @@ static void draw_channel_list(Synth& s) {
     ImGui::TableSetupColumn("Channel", ImGuiTableColumnFlags_WidthFixed, ch_w);
     ImGui::TableSetupColumn("Notes", ImGuiTableColumnFlags_WidthStretch);
 
-    const float row_h = ImGui::GetFrameHeight() * 4.0f;
+    const float row_h = std::clamp(g_prefs.ch_row_h, 56.0f, 400.0f);
 
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         ImGui::PushID(c);
@@ -453,9 +478,9 @@ static void draw_channel_list(Synth& s) {
         const bool clicked = ImGui::Selectable("##preview", false, ImGuiSelectableFlags_None, ImVec2(0, row_h));
         ImGui::PopStyleColor(2);
         if (ImGui::IsItemActivated()) pv_origin = pv_start;                // remember where the view was when the mouse went down
-        if (!running && ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) pv_dragging = true;
+        if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) { pv_dragging = true;  if (running) g_follow_paused = true; }
         if (clicked && !pv_dragging) s.select_channel(c);                  // a drag is a pan, not a click
-        if (ImGui::IsItemHovered()) ui_hint("Click: select this channel | drag: scroll the previews (while stopped) | Shift+wheel: scroll sideways");
+        if (ImGui::IsItemHovered()) ui_hint("Click: select this channel | drag: scroll the previews | Shift+wheel: scroll sideways");
         if (ImGui::IsItemHovered()) {                                      // Shift + wheel over a preview scrolls them sideways
             const ImGuiIO& io = ImGui::GetIO();
             const float wheel = io.MouseWheelH != 0.0f ? io.MouseWheelH : (io.KeyShift ? io.MouseWheel : 0.0f);
@@ -535,7 +560,7 @@ static void draw_notes_tab(Synth& s) {
 
 // ---------------------------------------------------------------- piano roll
 
-constexpr float ROLL_ROW_H   = 14.0f;     // pixels per semitone
+constexpr float ROLL_ROW_H_DEF = 14.0f;   // (the old fixed value: the drum rows scale from it)
 constexpr float ROLL_KEY_W   = 56.0f;     // keyboard column (stays fixed on the left)
 constexpr float ROLL_RULER_H = 20.0f;     // bar ruler (stays fixed on top)
 // The keyboard column is at least ROLL_KEY_W wide and wide enough for the lane names of the strip under the roll ("Velocity" is the longest).
@@ -901,7 +926,8 @@ static void draw_piano_roll(Synth& s) {
         for (const NoteEvent& n : t.notes) { top_note = std::max(top_note, n.note);  bot_note = std::min(bot_note, n.note); }
     }
     const int   nrows = top_note - bot_note + 1;
-    const float row_h = drum ? DRUM_ROW_H : ROLL_ROW_H;
+    const float RH = g_prefs.roll_row_h;                                  // pixels per semitone (Height slider)
+    const float row_h = drum ? std::floor(RH * DRUM_ROW_H / ROLL_ROW_H_DEF) : RH;
     const float key_w = drum ? DRUM_KEY_W : roll_key_w();
     const int   cell  = step >= PPQ / 8 ? step : PPQ / 4;                 // a hit is one cell wide (snap size; 1/16 if snap is off)
     const int   gstep = drum ? cell : step;                               // the grid that clicks and drags snap to
@@ -930,6 +956,13 @@ static void draw_piano_roll(Synth& s) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
     ImGui::SliderFloat("##zoom", &ppb, 20.0f, 300.0f, "%.0f px/beat");
+    tb_next(tb_txt("Height:") + ImGui::GetStyle().ItemSpacing.x + 90.0f);
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("Height:");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(90.0f);
+    ImGui::SliderFloat("##rowh", &g_prefs.roll_row_h, 10.0f, 80.0f, "%.0f px", ImGuiSliderFlags_AlwaysClamp);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Height of a key row (vertical zoom). The drum grid follows it.");
     tb_next(tb_btn("Follow: Smooth"));
     follow_button("##rollfollow");
     tb_next(tb_btn("Quantize"));
@@ -1085,7 +1118,15 @@ static void draw_piano_roll(Synth& s) {
     const float canvas_w = key_w + total_ticks * tick_px;
     const float canvas_h = ROLL_RULER_H + nrows * row_h;
 
-    if (g_view_req_x >= 0.0f) { ImGui::SetNextWindowScroll(ImVec2(g_view_req_x, -1.0f));  g_view_req_x = -1.0f; }   // the view bar's scroll, this very frame
+    static float last_row_h = 0.0f, last_sy = 0.0f;                         // a new row height: keep the same keys in the middle of the view
+    float req_y = -1.0f;
+    if (last_row_h > 0.0f && std::fabs(row_h - last_row_h) > 0.01f && drum == last_drum) {
+        const float half = ImGui::GetContentRegionAvail().y * 0.5f;
+        req_y = std::max(0.0f, (last_sy + half - ROLL_RULER_H) * row_h / last_row_h + ROLL_RULER_H - half);
+    }
+    last_row_h = row_h;
+    if (g_view_req_x >= 0.0f || req_y >= 0.0f) ImGui::SetNextWindowScroll(ImVec2(g_view_req_x, req_y));   // the view bar's scroll / the height change, this very frame
+    g_view_req_x = -1.0f;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     const float lane_cost = VEL_LANE_H + ImGui::GetStyle().ItemSpacing.y;
     const float roll_room = ImGui::GetContentRegionAvail().y;
@@ -1098,7 +1139,7 @@ static void draw_piano_roll(Synth& s) {
     g_roll_view_w = ImGui::GetContentRegionAvail().x - key_w;
 
     if (ImGui::IsWindowAppearing() || drum != last_drum)                  // first time, or the view changed kind
-        ImGui::SetScrollY(drum ? canvas_h : (127 - 84) * ROLL_ROW_H);       // drums: the bottom (kick, snare, hats); piano: around C4..C6
+        ImGui::SetScrollY(drum ? canvas_h : (127 - 84) * RH);       // drums: the bottom (kick, snare, hats); piano: around C4..C6
     if (ImGui::IsWindowAppearing()) { ImGui::SetScrollX(g_roll_scroll_x);  g_follow_expect = -1.0f; }   // where the Control tab left it
     last_drum = drum;
 
@@ -1320,8 +1361,8 @@ static void draw_piano_roll(Synth& s) {
             for (int k = 0; k < 128; ++k) run1[k] = -1.0e9f;
             auto flush = [&](int p) {
                 if (run1[p] < -1.0e8f) return;
-                const float y0 = row0_y + (127 - p) * ROLL_ROW_H;
-                dl->AddRectFilled(ImVec2(run0[p], y0 + 1), ImVec2(run1[p], y0 + ROLL_ROW_H - 1), gfill);
+                const float y0 = row0_y + (127 - p) * RH;
+                dl->AddRectFilled(ImVec2(run0[p], y0 + 1), ImVec2(run1[p], y0 + RH - 1), gfill);
                 run1[p] = -1.0e9f;
                 --budget;
             };
@@ -1332,8 +1373,8 @@ static void draw_piano_roll(Synth& s) {
             for (; i < v.size() && budget > 0; ++i) {
                 const NoteEvent& n = v[i];
                 if (n.start > right_tick && !s.recording) break;
-                const float y0 = row0_y + (127 - n.note) * ROLL_ROW_H;
-                if (y0 + ROLL_ROW_H < view_min.y || y0 > view_max.y) continue;
+                const float y0 = row0_y + (127 - n.note) * RH;
+                if (y0 + RH < view_min.y || y0 > view_max.y) continue;
                 const float x0 = x_tick0 + n.start * tick_px;
                 const float x1 = x0 + std::max(2.0f, note_len(n) * tick_px);
                 if (x1 < x_l || x0 > x_r) continue;
@@ -1348,7 +1389,7 @@ static void draw_piano_roll(Synth& s) {
     // ---- draw: notes (selected ones are brighter, with a white outline) ----
     const float hue = s.channel / 16.0f;                                  // same colour as the channel list
     ImFont* const name_font = ImGui::GetFont();
-    const float   name_fs   = std::min(ImGui::GetFontSize(), ROLL_ROW_H - 3.0f);   // note names are a little smaller than the row
+    const float   name_fs   = std::min(ImGui::GetFontSize(), RH - 3.0f);   // note names are a little smaller than the row
     float name_w[128];                                                    // width of each name, measured the first time it is needed
     for (float& w : name_w) w = -1.0f;
     for (int i = 0; i < (int)t.notes.size(); ++i) {
@@ -1478,6 +1519,7 @@ static void draw_piano_roll(Synth& s) {
     dl->AddRectFilled(view_min, ImVec2(x_l, view_min.y + ROLL_RULER_H), IM_COL32(30, 30, 36, 255));   // corner
 
     g_roll_scroll_x = ImGui::GetScrollX();
+    last_sy = ImGui::GetScrollY();
     const float roll_vbar = ImGui::GetScrollMaxY() > 0.0f ? ImGui::GetStyle().ScrollbarSize : 0.0f;   // the lane keeps the same room
     ImGui::EndChild();
     if (show_strip) {
@@ -1808,140 +1850,6 @@ static bool begin_fixed_child(const char* id, const ImVec2& size, ImGuiChildFlag
     return ImGui::BeginChild(id, size, cflags, wflags);
 }
 
-// ---- the selected channel's knobs: velocity, transpose, tune, bend / mod pad, Sustain and Mono (Mixer tab; volume, pan, Mute, Solo are in the strips) ----
-// Boxes in one row, as tall as channel_knobs_h(). Add new per-channel knobs here.
-static float channel_knobs_h() {
-    return 56.0f + (ImGui::GetTextLineHeight() + 3.0f) + 2.0f + ImGui::GetFrameHeight() + 2.0f * 6.0f + 2.0f;    // knob + label + switch under it + box padding
-}
-static void draw_channel_knobs(Synth& s) {
-    // ---- Channel volume, pan, velocity, transpose and tune: five knobs, then the Mono and By height tick-boxes ----
-    const Synth::ChannelCfg def{};
-    const float knob_d = 56.0f;
-    const float knob_gap = 14.0f;
-    char lab[32], txt[16];
-
-    const bool drum = s.is_drum_channel(s.channel);
-    bool mono = g_ch_mono[s.channel].load();
-    const float fh = ImGui::GetFrameHeight();
-    const float box_pad = 6.0f;
-
-    // A box: the same dark backing as the Mute / Solo switches of the channel list, with a thin border. Draw the content
-    // between box_begin() and box_end(); the backing is painted behind it afterwards (two draw-list layers).
-    ImDrawListSplitter box_split;
-    ImVec2 box_start(0, 0);
-    const ImVec2 row_start = ImGui::GetCursorScreenPos();
-    float row_bottom = row_start.y;                                    // lowest edge of anything in the row
-    const float knob_lab_h = ImGui::GetTextLineHeight() + 3.0f;
-    const float tall_h = knob_d + knob_lab_h + 2.0f + fh;                  // the tallest content: a knob with a switch under it
-    float item_top = 0.0f;                                                  // y shared by the items of the box being built
-    auto box_begin = [&](float content_h) {
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        box_start = ImGui::GetCursorScreenPos();
-        box_split.Split(dl, 2);
-        box_split.SetCurrentChannel(dl, 1);
-        item_top = box_start.y + box_pad + std::floor((tall_h - content_h) * 0.5f);   // shorter content sits in the middle of the box
-        ImGui::SetCursorScreenPos(ImVec2(box_start.x + box_pad, item_top));
-        ImGui::BeginGroup();
-    };
-    // Next item of the same box: to the right of the last one, at the same top (SameLine would drift by a few pixels)
-    auto next_in_box = [&]() { ImGui::SetCursorScreenPos(ImVec2(ImGui::GetItemRectMax().x + knob_gap, item_top)); };
-    auto box_end = [&]() {
-        ImGui::EndGroup();
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-        const ImVec2 r0(a.x - box_pad, box_start.y), r1(b.x + box_pad, box_start.y + tall_h + 2.0f * box_pad);   // every box is as tall as the tallest
-        box_split.SetCurrentChannel(dl, 0);
-        dl->AddRectFilled(r0, r1, IM_COL32(0, 0, 0, 110), 4.0f);
-        dl->AddRect(r0, r1, IM_COL32(255, 255, 255, 38), 4.0f);
-        box_split.Merge(dl);
-        row_bottom = std::max(row_bottom, r1.y);
-        ImGui::SetCursorScreenPos(box_start);                              // one item the size of the whole box, so SameLine works
-        ImGui::Dummy(ImVec2(r1.x - r0.x, r1.y - r0.y));
-    };
-
-    // ---- Velocity, Transpose, Tune ----
-    box_begin(knob_d + knob_lab_h);
-    {
-        std::snprintf(lab, sizeof lab, "VEL");
-        float vel = (float)s.cur().velocity;
-        std::snprintf(txt, sizeof txt, "%d", s.cur().velocity);
-        if (Knob("##velocity", lab, &vel, 1.0f, 127.0f, (float)def.velocity, txt, knob_d, false, 1.0f))
-            s.cur().velocity = (int)std::lround(vel);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Velocity for notes you play on this channel.\nDouble-click to reset to %d.", def.velocity);
-
-        next_in_box();
-        ImGui::BeginDisabled(drum);                                   // drum kits are never transposed
-        std::snprintf(lab, sizeof lab, "TRN");
-        float trn = (float)s.cur().transpose;
-        if (drum || s.cur().transpose == 0) std::snprintf(txt, sizeof txt, "0");
-        else std::snprintf(txt, sizeof txt, "%+d", s.cur().transpose);
-        if (Knob("##transpose", lab, &trn, -24.0f, 24.0f, (float)def.transpose, txt, knob_d, true, 1.0f))
-            s.set_channel_transpose((int)std::lround(trn));
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip(drum ? "Drum kits are not transposed (each key is a different drum)."
-                                   : "Transpose in semitones (-24..+24): changes what you hear,\nthe notes you recorded stay as played.\nDouble-click to reset to 0.");
-        ImGui::EndDisabled();
-
-        next_in_box();
-        std::snprintf(lab, sizeof lab, "TUNE");
-        float tune = (float)s.cur().tune;
-        if (s.cur().tune == 0) std::snprintf(txt, sizeof txt, "0");
-        else std::snprintf(txt, sizeof txt, "%+d", s.cur().tune);
-        if (Knob("##tune", lab, &tune, -100.0f, 100.0f, (float)def.tune, txt, knob_d, true, 1.0f))
-            s.set_channel_tune((int)std::lround(tune));
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Fine tuning in cents (100 cents = 1 semitone), -100..+100.\nDouble-click to reset to 0.");
-    }
-    box_end();
-
-    // ---- Pitch bend / modulation pad and its range ----
-    ImGui::SameLine(0.0f, knob_gap);
-    box_begin(knob_d + knob_lab_h);
-    {
-        ImGui::BeginDisabled(drum);                                   // drum kits have no pitch to bend
-        float bend = g_ch_bend[s.channel].load(), mod = g_ch_mod[s.channel].load();       // live values: the pad follows the song while it plays
-        if (XYPad("##bendmod", "BEND / MOD", &bend, &mod, knob_d, true, false)) {
-            s.set_channel_bend(bend);
-            s.set_channel_mod(mod);
-        }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip(drum ? "Drum kits have no pitch bend or modulation."
-                                   : "Left / right: pitch bend (springs back to the middle when released).\n"
-                                     "Up: modulation = vibrato (stays where you leave it).\n"
-                                     "Bend %+.2f of the range, modulation %.0f%%.\nDouble-click: reset both.",
-                              bend, mod * 100.0f);
-
-        next_in_box();
-        std::snprintf(lab, sizeof lab, "RANGE");
-        float rng = (float)s.cur().bend_range;
-        std::snprintf(txt, sizeof txt, "%d", s.cur().bend_range);
-        if (Knob("##bendrange", lab, &rng, 1.0f, 12.0f, (float)def.bend_range, txt, knob_d, false, 1.0f))
-            s.set_channel_bend_range((int)std::lround(rng));
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("Pitch bend range in semitones (1..12) for the pad's full left / right.\nDouble-click to reset to %d.", def.bend_range);
-        ImGui::EndDisabled();
-    }
-    box_end();
-
-    // ---- Sustain and Mono: loose switches, one above the other (volume, pan, Mute and Solo are in the strip above) ----
-    ImGui::SameLine(0.0f, knob_gap);
-    ImGui::SetCursorScreenPos(ImVec2(ImGui::GetCursorScreenPos().x, row_start.y + std::floor((tall_h + 2.0f * box_pad - 2.0f * fh) * 0.5f)));
-    ImGui::BeginGroup();
-    {
-        bool sus = s.sustain_active(s.channel);                      // lit by the button or by the Space pedal
-        if (Toggle("##sustain", &sus, "Sustain", nullptr, IM_COL32(190, 130, 255, 255))) s.set_channel_sustain(!s.cur().sustain);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Sustain pedal: released keys keep ringing until it goes off.\nHold Space for the pedal, or click to latch it on / off.\nLive only for now (not recorded or saved).");
-        if (Toggle("##mono", &mono, "Mono", "Stereo", IM_COL32(80, 200, 255, 255))) s.set_mono(mono);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Mono: both speakers get the same signal from this channel (pan is ignored).\nStereo: pan places this channel between left and right.");
-    }
-    ImGui::EndGroup();
-    row_bottom = std::max(row_bottom, ImGui::GetItemRectMax().y);
-    ImGui::SetCursorScreenPos(ImVec2(row_start.x, row_bottom));           // the next line starts below the tallest box
-    ImGui::Dummy(ImVec2(1.0f, 1.0f));
-}
-
 // ---- Mixer tab ----
 // A vertical fader with a slot, tick lines and a two-bar level meter on its right. p = top-left, w x h = the whole thing. *v01 is 0 (bottom) .. 1 (top).
 // Drag the handle (it keeps the spot you grabbed it at) or click the slot to jump there; wheel = small steps (Shift = finer); double-click = def01.
@@ -1991,25 +1899,36 @@ static bool mixer_fader(const char* id, ImVec2 p, float w, float h, float* v01, 
     return v != before;
 }
 
-// 16 channel strips side by side (scroll sideways when the window is narrow) and the master strip, always visible on the right.
-// Every strip: header (click = select the channel), instrument, pan knob, fader + meter, dB, Mute / Solo.
+// The master strip (left) and 16 channel strips side by side (they scroll sideways when the window is narrow).
+// Every channel strip: header (click = select the channel), instrument, pan knob, [the channel's knobs: velocity, transpose, tune, bend range,
+// expression and the bend / mod pad, with Sustain and Mono], fader + meter, dB, Mute / Solo. "Hide knobs" folds the knob rows away (narrower strips).
 static void draw_mixer_tab(Synth& s) {
     const ImGuiStyle& gs = ImGui::GetStyle();
     const float fh = ImGui::GetFrameHeight(), lh = ImGui::GetTextLineHeight();
+    const bool  kn = s.show_mix;
+
+    ImGui::AlignTextToFramePadding();
+    if (ImGui::Button(kn ? "Hide knobs###cs" : "Show knobs###cs")) s.show_mix = !s.show_mix;
+    if (ImGui::IsItemHovered()) ui_hint("Every strip has its own knobs: velocity, transpose, tune, bend range, expression, bend / mod pad, Sustain and Mono");
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("Channel %d selected: click a strip's number to select another.", s.channel + 1);
+
     const float master_w = std::max(88.0f, ImGui::CalcTextSize("Limit -00.0 dB").x + 14.0f);
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float chans_w = std::max(100.0f, avail.x - master_w - gs.ItemSpacing.x);
     const int   N = Synth::NUM_CHANNELS;
-    const float strip_w = std::clamp(std::floor(chans_w / N), 52.0f, 96.0f);
+    const float strip_w = std::clamp(std::floor(chans_w / N), kn ? 84.0f : 52.0f, 96.0f);      // with the knobs a strip holds two columns of them
     const bool  need_scroll = strip_w * N > chans_w + 0.5f;
-    const float panel_h = fh + gs.ItemSpacing.y + (s.show_mix ? channel_knobs_h() + gs.ItemSpacing.y : 0.0f);   // the selected channel's panel under the strips
     const float sb_h = need_scroll ? gs.ScrollbarSize : 0.0f;
-    const float H = std::max(150.0f, avail.y - panel_h - gs.ItemSpacing.y - sb_h - 3.0f);       // height of one strip
+    const float H = std::max(150.0f, avail.y - gs.ItemSpacing.y - sb_h - 3.0f);                 // height of one strip
 
     const float pad = 3.0f, gap = 4.0f;
     const float hdr_h = fh, name_h = lh + 2.0f, db_h = lh + 2.0f, ms_h = fh;
     const float knob_d = std::clamp(strip_w - 22.0f, 24.0f, 38.0f), pan_h = knob_d + 2.0f;
-    const float fixed_h = 2.0f * pad + hdr_h + name_h + pan_h + db_h + ms_h + 5.0f * gap;      // everything but the fader, margins included
+    const float kd = 34.0f, kcell_h = kd + lh + 3.0f;                                           // a small knob and its label
+    const float knobs_h = kn ? 3.0f * kcell_h + 3.0f * 3.0f + 4.0f + fh : 0.0f;                 // 3 rows of knobs, a row of Sustain / Mono
+    const float fixed_h = 2.0f * pad + hdr_h + name_h + pan_h + db_h + ms_h + 5.0f * gap + (kn ? knobs_h + gap : 0.0f);   // everything but the fader, margins included
     const float fader_h = std::max(70.0f, H - fixed_h);
     const float SH = fixed_h + fader_h;                                                        // the strip's real height (H, or more in a very short window)
     const float child_h = SH + sb_h + 3.0f;                                                    // a window too short for all of it scrolls the whole tab
@@ -2028,7 +1947,68 @@ static void draw_mixer_tab(Synth& s) {
         dl->PopClipRect();
     };
 
+    // ---- master (on the left, always visible) ----
+    if (begin_fixed_child("##mixmaster", ImVec2(master_w, child_h), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+        const ImVec2 org = ImGui::GetCursorScreenPos();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const float x0 = org.x, ix = x0 + pad, iw = master_w - 2.0f * pad;
+        float y = org.y;
+        dl->AddRectFilled(ImVec2(x0 + 1.0f, y), ImVec2(x0 + master_w - 1.0f, y + SH), IM_COL32(255, 255, 255, 18), 4.0f);
+        dl->AddRect(ImVec2(x0 + 1.0f, y), ImVec2(x0 + master_w - 1.0f, y + SH), IM_COL32(255, 255, 255, 60), 4.0f);
+        dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), IM_COL32(95, 95, 105, 255), 3.0f);
+        centred(ix, iw, y + pad + (hdr_h - lh) * 0.5f, "Master", IM_COL32(255, 255, 255, 255));
+        y += pad + hdr_h + gap;
+
+        // peak hold (1.5 s), or how much the limiter takes off
+        {
+            static float hold = 0.0f;
+            static double hold_t = 0.0;
+            const float ml = g_master_level[0].load(), mr = g_master_level[1].load(), now_v = std::max(ml, mr);
+            const double now_t = ImGui::GetTime();
+            if (now_v <= 0.0f || now_v >= hold || now_t - hold_t > 1.5) { hold = now_v; hold_t = now_t; }
+            char pk[24];
+            const float lim = g_limiter_gr.load();
+            if (lim > 0.0f) std::snprintf(pk, sizeof pk, "Limit -%.1f dB", lim);
+            else if (hold <= 0.0f) std::snprintf(pk, sizeof pk, "Peak -inf");
+            else std::snprintf(pk, sizeof pk, "Peak %.1f dB", 20.0f * std::log10(hold));
+            centred(ix, iw, y, pk, lim > 0.0f ? IM_COL32(240, 170, 40, 255) : hold >= 0.89f ? IM_COL32(230, 70, 60, 255) : IM_COL32(150, 150, 160, 255));
+        }
+        y += name_h + gap;
+
+        const float mfader_h = SH - (2.0f * pad + hdr_h + name_h + db_h + ms_h + 4.0f * gap);      // no instrument, pan or knobs here: the fader takes their room
+        {
+            const float range = Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN;
+            float v = (s.master_db - Synth::MASTER_DB_MIN) / range;
+            if (mixer_fader("##mvol", ImVec2(ix, y), iw, mfader_h, &v, (Synth::MASTER_DB_DEFAULT - Synth::MASTER_DB_MIN) / range, master_pos, 5,
+                            g_master_level[0].load(), g_master_level[1].load())) {
+                s.master_db = std::round(Synth::MASTER_DB_MIN + v * range);
+                s.apply_volume();
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Master volume in dB (0 dB = full level).\nDrag, wheel (Shift = fine), double-click = %.0f dB.", Synth::MASTER_DB_DEFAULT);
+        }
+        y += mfader_h + gap;
+
+        {
+            char t[16];
+            if (s.master_db <= Synth::MASTER_DB_MIN + 0.5f) std::snprintf(t, sizeof t, "-inf"); else std::snprintf(t, sizeof t, "%.0f", s.master_db);
+            centred(ix, iw, y, t, IM_COL32(200, 200, 210, 255));
+        }
+        y += db_h + gap;
+
+        {
+            const bool m = s.muted;
+            ImGui::SetCursorScreenPos(ImVec2(ix, y));
+            if (m) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.22f, 0.22f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.32f, 0.30f, 1)); }
+            if (ImGui::Button(m ? "Unmute###mm" : "Mute###mm", ImVec2(iw, ms_h))) s.toggle_mute();
+            if (m) ImGui::PopStyleColor(2);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Master mute: silences all instruments (the metronome keeps going).");
+        }
+    }
+    ImGui::EndChild();
+
     // ---- the 16 channels ----
+    ImGui::SameLine();
     if (ImGui::BeginChild("##mixchans", ImVec2(chans_w, child_h), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {   // plain child: this one scrolls sideways
         ImGui::SetScrollY(0.0f);                                                      // no vertical scrolling: the faders take the height
         const ImVec2 org = ImGui::GetCursorScreenPos();
@@ -2073,6 +2053,81 @@ static void draw_mixer_tab(Synth& s) {
             }
             y += pan_h + gap;
 
+            // the channel's knobs: two columns, three rows, then Sustain / Mono
+            if (kn) {
+                const Synth::ChannelCfg def{};
+                const bool drum = s.is_drum_channel(c);
+                char txt[16];
+                const float cx0 = x0 + strip_w * 0.25f, cx1 = x0 + strip_w * 0.75f;
+                auto place = [&](float cx, float row_y, const char* label) {            // put the cursor so a knob (or pad) with this label is centred on cx
+                    const float w = std::max(kd, ImGui::CalcTextSize(label).x);
+                    ImGui::SetCursorScreenPos(ImVec2(std::floor(cx - w * 0.5f), row_y));
+                };
+                const float r0 = y, r1 = y + kcell_h + 3.0f, r2 = y + 2.0f * (kcell_h + 3.0f);
+
+                place(cx0, r0, "VEL");
+                float vel = (float)s.ch[c].velocity;
+                std::snprintf(txt, sizeof txt, "%d", s.ch[c].velocity);
+                if (Knob("##vel", "VEL", &vel, 1.0f, 127.0f, (float)def.velocity, txt, kd, false, 1.0f)) s.ch[c].velocity = (int)std::lround(vel);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Channel %d velocity: for the notes you play on it.\nDouble-click to reset to %d.", c + 1, def.velocity);
+
+                place(cx1, r0, "TRN");
+                ImGui::BeginDisabled(drum);
+                float trn = (float)s.ch[c].transpose;
+                if (drum || s.ch[c].transpose == 0) std::snprintf(txt, sizeof txt, "0"); else std::snprintf(txt, sizeof txt, "%+d", s.ch[c].transpose);
+                if (Knob("##trn", "TRN", &trn, -24.0f, 24.0f, 0.0f, txt, kd, true, 1.0f)) s.set_transpose(c, (int)std::lround(trn));
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip(drum ? "Drum kits are not transposed (each key is a different drum)." : "Transpose in semitones (-24..+24): changes what you hear,\nthe notes you recorded stay as played.\nDouble-click to reset to 0.");
+                ImGui::EndDisabled();
+
+                place(cx0, r1, "TUNE");
+                float tune = (float)s.ch[c].tune;
+                if (s.ch[c].tune == 0) std::snprintf(txt, sizeof txt, "0"); else std::snprintf(txt, sizeof txt, "%+d", s.ch[c].tune);
+                if (Knob("##tune", "TUNE", &tune, -100.0f, 100.0f, 0.0f, txt, kd, true, 1.0f)) s.set_tune(c, (int)std::lround(tune));
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Fine tuning in cents (100 cents = 1 semitone), -100..+100.\nDouble-click to reset to 0.");
+
+                place(cx1, r1, "RNG");
+                ImGui::BeginDisabled(drum);
+                float rng = (float)s.ch[c].bend_range;
+                std::snprintf(txt, sizeof txt, "%d", s.ch[c].bend_range);
+                if (Knob("##rng", "RNG", &rng, 1.0f, 12.0f, (float)def.bend_range, txt, kd, false, 1.0f)) s.set_bend_range(c, (int)std::lround(rng));
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip("Pitch bend range in semitones (1..12) for the pad's full left / right.\nDouble-click to reset to %d.", def.bend_range);
+                ImGui::EndDisabled();
+
+                place(cx0, r2, "EXP");
+                float ex = std::round(s.ch[c].expression * 127.0f);
+                std::snprintf(txt, sizeof txt, "%d", (int)ex);
+                if (Knob("##exp", "EXP", &ex, 0.0f, 127.0f, 127.0f, txt, kd, false, 1.0f)) s.set_expression(c, ex / 127.0f);
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Expression (like MIDI CC 11): a second volume that multiplies the channel volume,\nfor balancing a channel without touching its fader (127 = full).\nSaved in the project and written to .mid and .wav. Double-click to reset to 127.");
+
+                place(cx1, r2, "B/M");
+                ImGui::BeginDisabled(drum);
+                float bend = g_ch_bend[c].load(), mod = g_ch_mod[c].load();           // live values: the pad follows the song while it plays
+                if (XYPad("##bm", "B/M", &bend, &mod, kd, true, false)) { s.set_bend(c, bend);  s.set_mod(c, mod); }
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip(drum ? "Drum kits have no pitch bend or modulation."
+                                           : "Left / right: pitch bend (springs back to the middle when released).\nUp: modulation = vibrato (stays where you leave it).\nBend %+.2f of the range, modulation %.0f%%.\nDouble-click: reset both.",
+                                      bend, mod * 100.0f);
+                ImGui::EndDisabled();
+
+                y += 3.0f * kcell_h + 3.0f * 3.0f + 4.0f;
+                const float bw = std::floor((iw - 2.0f) * 0.5f);
+                bool sus = s.sustain_active(c), mono = g_ch_mono[c].load();
+                ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                if (sus) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.38f, 0.85f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.48f, 0.92f, 1)); }
+                if (ImGui::Button("Sus##sus", ImVec2(bw, fh))) s.set_sustain(c, !s.ch[c].sustain);
+                if (sus) ImGui::PopStyleColor(2);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sustain pedal of channel %d: released keys keep ringing until it goes off.\nClick to latch it on / off (the Space key is the pedal for the selected channel).", c + 1);
+                ImGui::SetCursorScreenPos(ImVec2(ix + bw + 2.0f, y));
+                if (mono) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.55f, 0.75f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.65f, 0.85f, 1)); }
+                if (ImGui::Button("Mono##mono", ImVec2(bw, fh))) s.set_mono(c, !mono);
+                if (mono) ImGui::PopStyleColor(2);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mono: both speakers get the same signal from channel %d (pan is ignored).\nOff = stereo: pan places it between left and right.", c + 1);
+                y += fh + gap;
+            }
+
             // fader + meter
             {
                 float vol = g_ch_vol[c].load();                                       // what sounds now: it follows the song while it plays
@@ -2110,75 +2165,6 @@ static void draw_mixer_tab(Synth& s) {
         ImGui::Dummy(ImVec2(strip_w * N, 0.0f));                                      // the scrollable width
     }
     ImGui::EndChild();
-
-    // ---- master ----
-    ImGui::SameLine();
-    if (begin_fixed_child("##mixmaster", ImVec2(master_w, child_h), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-        const ImVec2 org = ImGui::GetCursorScreenPos();
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        const float x0 = org.x, ix = x0 + pad, iw = master_w - 2.0f * pad;
-        float y = org.y;
-        dl->AddRectFilled(ImVec2(x0 + 1.0f, y), ImVec2(x0 + master_w - 1.0f, y + SH), IM_COL32(255, 255, 255, 18), 4.0f);
-        dl->AddRect(ImVec2(x0 + 1.0f, y), ImVec2(x0 + master_w - 1.0f, y + SH), IM_COL32(255, 255, 255, 60), 4.0f);
-        dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), IM_COL32(95, 95, 105, 255), 3.0f);
-        centred(ix, iw, y + pad + (hdr_h - lh) * 0.5f, "Master", IM_COL32(255, 255, 255, 255));
-        y += pad + hdr_h + gap;
-
-        // peak hold (1.5 s), or how much the limiter takes off
-        {
-            static float hold = 0.0f;
-            static double hold_t = 0.0;
-            const float ml = g_master_level[0].load(), mr = g_master_level[1].load(), now_v = std::max(ml, mr);
-            const double now_t = ImGui::GetTime();
-            if (now_v <= 0.0f || now_v >= hold || now_t - hold_t > 1.5) { hold = now_v; hold_t = now_t; }
-            char pk[24];
-            const float lim = g_limiter_gr.load();
-            if (lim > 0.0f) std::snprintf(pk, sizeof pk, "Limit -%.1f dB", lim);
-            else if (hold <= 0.0f) std::snprintf(pk, sizeof pk, "Peak -inf");
-            else std::snprintf(pk, sizeof pk, "Peak %.1f dB", 20.0f * std::log10(hold));
-            centred(ix, iw, y, pk, lim > 0.0f ? IM_COL32(240, 170, 40, 255) : hold >= 0.89f ? IM_COL32(230, 70, 60, 255) : IM_COL32(150, 150, 160, 255));
-        }
-        y += name_h + gap + pan_h + gap;
-
-        {
-            const float range = Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN;
-            float v = (s.master_db - Synth::MASTER_DB_MIN) / range;
-            if (mixer_fader("##mvol", ImVec2(ix, y), iw, fader_h, &v, (Synth::MASTER_DB_DEFAULT - Synth::MASTER_DB_MIN) / range, master_pos, 5,
-                            g_master_level[0].load(), g_master_level[1].load())) {
-                s.master_db = std::round(Synth::MASTER_DB_MIN + v * range);
-                s.apply_volume();
-            }
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Master volume in dB (0 dB = full level).\nDrag, wheel (Shift = fine), double-click = %.0f dB.", Synth::MASTER_DB_DEFAULT);
-        }
-        y += fader_h + gap;
-
-        {
-            char t[16];
-            if (s.master_db <= Synth::MASTER_DB_MIN + 0.5f) std::snprintf(t, sizeof t, "-inf"); else std::snprintf(t, sizeof t, "%.0f", s.master_db);
-            centred(ix, iw, y, t, IM_COL32(200, 200, 210, 255));
-        }
-        y += db_h + gap;
-
-        {
-            const bool m = s.muted;
-            ImGui::SetCursorScreenPos(ImVec2(ix, y));
-            if (m) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.22f, 0.22f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.32f, 0.30f, 1)); }
-            if (ImGui::Button(m ? "Unmute###mm" : "Mute###mm", ImVec2(iw, ms_h))) s.toggle_mute();
-            if (m) ImGui::PopStyleColor(2);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Master mute: silences all instruments (the metronome keeps going).");
-        }
-    }
-    ImGui::EndChild();
-
-    // ---- the selected channel: all its knobs ----
-    ImGui::AlignTextToFramePadding();
-    if (ImGui::Button(s.show_mix ? "Hide channel settings###cs" : "Show channel settings###cs")) s.show_mix = !s.show_mix;
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Volume, pan, velocity, transpose, tune, bend and sustain of the selected channel.");
-    ImGui::SameLine();
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("Channel %d: click a strip's number to select it.", s.channel + 1);
-    if (s.show_mix) draw_channel_knobs(s);
 }
 
 // ---- Rack tab ----
@@ -2218,7 +2204,7 @@ static void draw_rack_tab(Synth& s) {
     int64_t end_tick = 0;
     for (const Track& t : s.tracks) for (const NoteEvent& n : t.notes) end_tick = std::max(end_tick, n.start);
     const int pages = (int)(end_tick / bar_t) + 2;                     // the song's bars plus one empty bar to add to
-    if (running && cur_tick >= 0) page = (int)(cur_tick / bar_t);      // while playing the grid follows the song
+    if (running && cur_tick >= 0 && !g_follow_paused && g_prefs.follow_mode != 2) page = (int)(cur_tick / bar_t);   // while playing the grid follows the song (until you scroll)
     page = std::clamp(page, 0, std::max(pages, page + 1) - 1);
     const int64_t page_t0 = (int64_t)page * bar_t;
 
@@ -2262,15 +2248,13 @@ static void draw_rack_tab(Synth& s) {
         const float pg_w = TbWrap::btn("<") + TbWrap::btn(">") + TbWrap::txt("Bar 000 / 000") + 2.0f * ImGui::GetStyle().ItemSpacing.x;
         const float prev = ImGui::GetItemRectMax().x;
         tb.sep(pg_w, prev);
-        ImGui::BeginDisabled(running);
-        if (ImGui::Button("<##rackprev") && page > 0) --page;
+        if (ImGui::Button("<##rackprev")) { if (page > 0) --page;  if (running) g_follow_paused = true; }
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(pg);
         ImGui::SameLine();
-        if (ImGui::Button(">##racknext")) ++page;
-        ImGui::EndDisabled();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ui_hint("Bar buttons: the grid shows one bar at a time and follows the song while it plays");
+        if (ImGui::Button(">##racknext")) { ++page;  if (running) g_follow_paused = true; }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ui_hint("Bar buttons: the grid shows one bar at a time and follows the song while it plays (a click pauses following; Follow resumes)");
         const float cl_w = TbWrap::btn("Clear bar");
         tb.sep(cl_w);
         ImGui::BeginDisabled(!can_edit);
@@ -2287,6 +2271,20 @@ static void draw_rack_tab(Synth& s) {
         }
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Remove the selected channel's steps (notes of its row pitch) in this bar.");
+
+        // second line: Follow, and the view bar of the whole song (the box is the bar on show)
+        follow_button("##rackfollow");
+        ImGui::SameLine();
+        ViewBarInfo vb;
+        vb.total = (int64_t)pages * bar_t;  vb.visible = bar_t;  vb.start = page_t0;  vb.vmin = vb.vmax = bar_t;
+        vb.cur = cur_tick;
+        if (s.loop_on && s.has_loop()) { vb.loop_s = s.loop_start;  vb.loop_e = s.loop_end; }
+        int64_t ns, nv;
+        if (view_bar("##rackviewbar", vb, ns, nv)) {
+            const int np = (int)std::max<int64_t>(0, (ns + bar_t / 2) / bar_t);
+            if (np != page) { page = np;  if (running) g_follow_paused = true; }
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The whole song; the box is the bar on show.\nDrag the box or click to jump to a bar. While playing, scrolling pauses following (click Follow to resume).");
     }
 
     // ---- sizes ----
@@ -3935,7 +3933,7 @@ static void draw_settings_tab() {
         ImGui::SameLine();
         ImGui::BeginDisabled(g_prefs.follow_mode == 2);
         ImGui::SetNextItemWidth(180.0f);
-        ImGui::SliderInt("##followpos", &g_prefs.follow_pos, 10, 90, "playhead at %d%%", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderInt("##followpos", &g_prefs.follow_pos, 0, 100, "playhead at %d%%", ImGuiSliderFlags_AlwaysClamp);
         ImGui::EndDisabled();
         settings_note("What the Channels previews, the Piano Roll and the Control tab do while the song plays. Page: the view jumps when the "
                       "playhead reaches the right edge, and the playhead then sits at the chosen position (a low value shows more of what is ahead). "
@@ -4050,6 +4048,16 @@ static void draw_settings_tab() {
         if (ImGui::Checkbox("Safety limiter on the master output", &lim)) g_limiter_on = lim;
         settings_note("Smoothly holds the master output just under full scale, so many notes or a high master volume don't clip. "
                       "While it works, the readout under the master volume shows how many dB it takes off. It adds about 1.5 ms of delay.");
+        static const char* VEL_NAMES[] = { "Linear", "GM (like fluidsynth)" };
+        int vc = g_vel_curve.load();
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Velocity response:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(190.0f);
+        if (ImGui::Combo("##velcurve", &vc, VEL_NAMES, 2)) g_vel_curve = vc;
+        settings_note("How a note's velocity sets its loudness. GM: the amplitude follows the velocity squared, as the General MIDI / SoundFont standard "
+                      "says (what fluidsynth and most players do): soft notes are clearly softer, and a velocity of 100 is about 2 dB below 127. "
+                      "Linear: the amplitude follows the velocity directly (louder soft notes, as in earlier versions). It applies to playing, recording and the .wav export.");
     }
 
     // ---- Performance

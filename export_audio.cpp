@@ -23,6 +23,7 @@ namespace {
 
 constexpr int BLOCK = 256;                                  // frames per step, like the audio buffer: the vibrato is refreshed once per block
 constexpr int64_t MAX_TAIL = 10 * (int64_t)SAMPLE_RATE;     // render at most this long after the last event (a latched pedal can ring forever)
+constexpr int   RENDER_CHUNK = 8;                           // frames per call of tsf_render_float (the live engine uses tsf's own block of 16)
 constexpr float SILENCE = 1.0e-5f;                          // about -100 dBFS
 constexpr float VIB_HZ_E = 5.5f, VIB_DEPTH_E = 0.5f;        // must match audio.cpp
 
@@ -30,7 +31,7 @@ struct Snapshot {
     std::vector<PlayEvent> events;                          // the whole song, sorted by frame, as playback would fire them
     struct Ch {
         int preset = 0;  float vol = 1.0f, pan = 0.0f;  bool mono = false;  int transpose = 0;  bool pitchfx = true;
-        int tune = 0;  int bend_range = 2;  float mod = 0.0f;  bool latch = false;  bool muted = false;  bool solo = false;
+        int tune = 0;  int bend_range = 2;  float mod = 0.0f;  float expr = 1.0f;  bool latch = false;  bool muted = false;  bool solo = false;
     } ch[AUDIO_CHANNELS];
     float master_gain = 1.0f;
     bool  limiter = true;
@@ -126,7 +127,7 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
     int8_t trans_applied[AUDIO_CHANNELS][128] = {};
     bool any_solo = false;
 
-    auto apply_volume = [&](int c) { tsf_channel_set_volume(sf[c], c, vol[c] * vol[c]); };                      // squared, like the live engine
+    auto apply_volume = [&](int c) { const float v = vol[c] * S.ch[c].expr;  tsf_channel_set_volume(sf[c], c, v * v); };                      // squared, like the live engine
     auto apply_pan    = [&](int c) { tsf_channel_set_pan(sf[c], c, S.ch[c].mono ? 0.5f : 0.5f + 0.5f * pan[c]); };
     auto apply_sustain = [&](int c) { tsf_channel_set_sustain(sf[c], c, (play_sustain[c] || S.ch[c].latch) ? 1 : 0); };
 
@@ -191,7 +192,7 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
                     const int tr = S.ch[c].transpose;
                     const int key = e.note + tr;
                     trans_applied[c][e.note] = (int8_t)tr;
-                    if (key >= 0 && key <= 127) tsf_channel_note_on(sf[c], c, key, e.velocity / 127.0f);
+                    if (key >= 0 && key <= 127) tsf_channel_note_on(sf[c], c, key, vel_to_gain(e.velocity));
                 } else {
                     const int key = e.note + trans_applied[c][e.note];
                     if (key >= 0 && key <= 127) tsf_channel_note_off(sf[c], c, key);
@@ -204,7 +205,8 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
                 const bool silent = S.ch[c].muted || (any_solo && !S.ch[c].solo);
                 const float mute_target = silent ? 0.0f : 1.0f;
                 if (tsf_active_voice_count(sf[c]) == 0) { mute_gain[c] = mute_target; continue; }
-                tsf_render_float(sf[c], scratch, n, 0);
+                for (int o = 0; o < n; o += RENDER_CHUNK)       // tsf holds its envelopes constant inside one call: small calls make smooth fades (no clicks)
+                    tsf_render_float(sf[c], scratch + 2 * o, std::min(RENDER_CHUNK, n - o), 0);
                 if (S.ch[c].mono)
                     for (int i = 0; i < n; ++i) { const float m = 0.5f * (scratch[2 * i] + scratch[2 * i + 1]); scratch[2 * i] = scratch[2 * i + 1] = m; }
                 if (mute_gain[c] == 1.0f && mute_target == 1.0f) {
@@ -348,7 +350,7 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
         const Synth::ChannelCfg& cfg = s.ch[c];
         k.preset = cfg.preset;  k.vol = cfg.volume;  k.pan = cfg.pan;  k.mono = g_ch_mono[c].load();
         k.transpose = g_ch_transpose[c].load();  k.pitchfx = g_ch_pitchfx[c].load();
-        k.tune = cfg.tune;  k.bend_range = cfg.bend_range;  k.mod = cfg.mod;  k.latch = cfg.sustain;
+        k.tune = cfg.tune;  k.bend_range = cfg.bend_range;  k.mod = cfg.mod;  k.expr = cfg.expression;  k.latch = cfg.sustain;
         k.muted = g_ch_muted[c].load();  k.solo = g_ch_solo[c].load();
     }
     {

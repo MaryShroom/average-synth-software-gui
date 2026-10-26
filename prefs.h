@@ -8,6 +8,8 @@ struct Prefs {
     // Kept live here: the piano roll reads and writes these directly.
     int   snap_idx = 2;          // piano roll snap (index into the Snap list; 2 = 1/16)
     float zoom     = 80.0f;      // piano roll zoom, pixels per beat
+    float roll_row_h = 18.0f;    // piano roll: pixels per key row (the drum grid scales with it), 10..80
+    float ch_row_h   = 112.0f;   // Channels tab: height of a channel row in pixels, 56..400
     bool  ghost    = true;       // ghost notes of the other channels
     bool  pencil   = true;       // piano roll mode: true = pencil, false = cursor
     int   follow_mode = 0;       // playhead follow while playing: 0 = Page, 1 = Smooth, 2 = Off
@@ -24,6 +26,7 @@ struct Prefs {
     // Collected from / applied to the live objects at startup and exit.
     float master_db  = Synth::MASTER_DB_DEFAULT;   // master volume, dB
     bool  limiter    = true;     // safety limiter on the master output
+    int   vel_curve  = 1;        // velocity -> loudness: 0 = linear, 1 = GM (squared, like fluidsynth)
     int   max_voices = MAX_VOICES_DEFAULT;   // voice limit per channel
     int   wav_format = 1;        // Export .wav: 0 = 16 bit, 1 = 24 bit, 2 = 32 bit float
     bool  wav_normalize = false; // Export .wav: scale to -1 dBFS

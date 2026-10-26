@@ -68,6 +68,8 @@ void prefs_load() {
         if (!(in >> v) || !std::isfinite(v)) continue;
         if      (key == "snap")       g_prefs.snap_idx   = (int)std::clamp(v, 0.0, 4.0);
         else if (key == "zoom")       g_prefs.zoom       = (float)std::clamp(v, 20.0, 300.0);
+        else if (key == "roll_row_h") g_prefs.roll_row_h = (float)std::clamp(v, 10.0, 80.0);
+        else if (key == "ch_row_h")   g_prefs.ch_row_h   = (float)std::clamp(v, 56.0, 400.0);
         else if (key == "ghost")      g_prefs.ghost      = v != 0;
         else if (key == "ui_scale")   g_prefs.ui_scale   = v < 37.5 ? 0 : (int)std::clamp(v, 75.0, 200.0);
         else if (key == "win_w")      g_prefs.win_w      = (int)std::clamp(v, 0.0, 16384.0);
@@ -76,13 +78,14 @@ void prefs_load() {
         else if (key == "native_frame") g_prefs.native_frame = v != 0;
         else if (key == "smooth_text") g_prefs.smooth_text = v != 0;
         else if (key == "follow")     g_prefs.follow_mode = (int)std::clamp(v, 0.0, 2.0);
-        else if (key == "follow_pos") g_prefs.follow_pos  = (int)std::clamp(v, 10.0, 90.0);
+        else if (key == "follow_pos") g_prefs.follow_pos  = (int)std::clamp(v, 0.0, 100.0);
         else if (key == "pencil")     g_prefs.pencil     = v != 0;
         else if (key == "master_db")  { g_prefs.master_db = (float)std::clamp(v, (double)Synth::MASTER_DB_MIN, (double)Synth::MASTER_DB_MAX); have_db = true; }
         else if (key == "volume" && !have_db)                     // before 0.4.0: a 0..1 slider that was squared
             g_prefs.master_db = v <= 0.0 ? Synth::MASTER_DB_MIN
                                          : (float)std::clamp(40.0 * std::log10(v), (double)Synth::MASTER_DB_MIN, (double)Synth::MASTER_DB_MAX);
         else if (key == "limiter")    g_prefs.limiter    = v != 0;
+        else if (key == "vel_curve")  g_prefs.vel_curve  = v != 0.0 ? 1 : 0;
         else if (key == "wav_format")    g_prefs.wav_format    = (int)std::clamp(v, 0.0, 2.0);
         else if (key == "wav_normalize") g_prefs.wav_normalize = v != 0;
         else if (key == "max_voices") g_prefs.max_voices = (int)std::clamp(v, (double)MAX_VOICES_MIN, (double)MAX_VOICES_MAX);
@@ -103,6 +106,7 @@ void prefs_apply(Synth& s) {
     if (g_prefs.latency_ms >= 0) g_latency_ms = g_prefs.latency_ms;
     s.master_db     = g_prefs.master_db;
     g_limiter_on    = g_prefs.limiter;
+    g_vel_curve     = g_prefs.vel_curve;
     audio_set_max_voices(g_prefs.max_voices);                        // the first soundfont is already loaded: limit it now, later ones follow g_max_voices
     g_metro_vol     = g_prefs.metro_vol;
     g_metronome     = g_prefs.metronome;
@@ -124,6 +128,7 @@ void prefs_save(const Synth& s) {
         f << "# Average Synth Software preferences (one 'name value' per line; 1 = on, 0 = off)\n";
         f << "master_db "  << s.master_db << "\n";
         f << "limiter "    << (g_limiter_on.load() ? 1 : 0) << "\n";
+        f << "vel_curve "  << g_vel_curve.load() << "\n";
         f << "max_voices " << g_max_voices.load() << "\n";
         f << "wav_format " << g_prefs.wav_format << "\n";
         f << "wav_normalize " << (g_prefs.wav_normalize ? 1 : 0) << "\n";
@@ -133,6 +138,8 @@ void prefs_save(const Synth& s) {
         f << "keys "       << (s.keys_enabled ? 1 : 0) << "\n";
         f << "snap "       << g_prefs.snap_idx << "\n";
         f << "zoom "       << g_prefs.zoom << "\n";
+        f << "roll_row_h " << g_prefs.roll_row_h << "\n";
+        f << "ch_row_h "   << g_prefs.ch_row_h << "\n";
         f << "ghost "      << (g_prefs.ghost ? 1 : 0) << "\n";
         f << "follow "     << g_prefs.follow_mode << "\n";
         f << "render_driver " << g_prefs.render_driver << "\n";

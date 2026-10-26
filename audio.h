@@ -52,6 +52,11 @@ extern std::atomic<float> g_level[AUDIO_CHANNELS][2];
 extern std::atomic<float> g_master_level[2];       // left / right peak of the final output (after master volume, limiter and metronome)
 extern std::atomic<float> g_limiter_gr;            // how far the safety limiter is pulling the level down right now, in dB (0 = idle)
 extern std::atomic<bool>  g_limiter_on;            // safety limiter on the master output (see limiter.h)
+extern std::atomic<int>   g_vel_curve;             // how a note's velocity sets its loudness: 0 = linear, 1 = GM (concave: amplitude follows velocity squared, like fluidsynth)
+inline float vel_to_gain(int velocity) {           // the value handed to tsf as the note's velocity (0..1)
+    const float x = (float)std::clamp(velocity, 1, 127) / 127.0f;
+    return g_vel_curve.load(std::memory_order_relaxed) == 1 ? x * x : x;
+}
 extern std::atomic<int>   g_voices;                // voices sounding right now, all channels together (for the Settings tab)
 constexpr int MAX_VOICES_MIN = 32, MAX_VOICES_MAX = 1024, MAX_VOICES_DEFAULT = 256;
 extern std::atomic<int>   g_max_voices;            // voice limit of each channel (see audio_set_max_voices)
@@ -102,6 +107,7 @@ extern std::atomic<float> g_ch_vol[AUDIO_CHANNELS];         // the channel volum
 extern std::atomic<float> g_ch_pan[AUDIO_CHANNELS];         // the pan that sounds now, -1..+1
 void audio_apply_volume(int c);                             // caller holds g_mutex: send g_ch_vol to the channel
 void audio_apply_pan(int c);                                // same for g_ch_pan (the centre while the channel is mono)
+extern std::atomic<float> g_ch_expr[AUDIO_CHANNELS];        // expression: a second volume (MIDI CC 11), 0..1, multiplied with the channel volume
 extern std::atomic<float> g_ch_mod[AUDIO_CHANNELS];         // modulation (vibrato depth), 0..1
 extern std::atomic<bool>  g_ch_pitchfx[AUDIO_CHANNELS];     // false for drum kits: bend and modulation are ignored there
 extern std::atomic<int>  g_ch_transpose[AUDIO_CHANNELS];   // semitones added to every note this channel sounds (0 for drum kits)

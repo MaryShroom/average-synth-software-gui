@@ -24,6 +24,7 @@ void Synth::apply_channels_locked() {
     for (int c = 0; c < NUM_CHANNELS; ++c) {
         tsf_channel_set_presetindex(g_sf[c], c, ch[c].preset);
         g_ch_vol[c] = ch[c].volume;
+        g_ch_expr[c] = ch[c].expression;
         audio_apply_volume(c);
         apply_pan_locked(c);
         tsf_channel_set_tuning(g_sf[c], c, ch[c].tune / 100.0f);       // TSF counts tuning in semitones
@@ -49,7 +50,9 @@ int Synth::sound_key(int c, int note) const {
     return (k >= 0 && k <= 127) ? k : -1;
 }
 
-void Synth::set_channel_bend(float b) {
+void Synth::set_channel_bend(float b) { set_bend(channel, b); }
+void Synth::set_bend(int channel, float b) {
+    if (channel < 0 || channel >= NUM_CHANNELS) return;
     g_ch_bend[channel] = std::clamp(b, -1.0f, 1.0f);
     if (!recording) return;
     // MIDI pitch wheel value, rounded to steps of 32 (512 steps each way): a pad drag makes a few dozen events, not hundreds
@@ -60,11 +63,13 @@ void Synth::set_channel_bend(float b) {
     if (g_ch_pitchfx[channel].load()) record_ctl_locked(channel, CTL_BEND, v);
 }
 
-void Synth::set_channel_mod(float m) {
-    cur().mod = std::clamp(m, 0.0f, 1.0f);
-    g_ch_mod[channel] = cur().mod;
+void Synth::set_channel_mod(float m) { set_mod(channel, m); }
+void Synth::set_mod(int channel, float m) {
+    if (channel < 0 || channel >= NUM_CHANNELS) return;
+    ch[channel].mod = std::clamp(m, 0.0f, 1.0f);
+    g_ch_mod[channel] = ch[channel].mod;
     if (!recording) return;
-    const int v = (int)std::lround(cur().mod * 127.0f);
+    const int v = (int)std::lround(ch[channel].mod * 127.0f);
     if (rec_ctl_last[channel][CTL_MOD] == v) return;
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_ch_pitchfx[channel].load()) record_ctl_locked(channel, CTL_MOD, v);
@@ -95,9 +100,11 @@ void Synth::pedal(bool down) {
     record_ctl_locked(pedal_ch, CTL_SUSTAIN, sustain_active(pedal_ch) ? 127 : 0);
 }
 
-void Synth::set_channel_sustain(bool on) {
+void Synth::set_channel_sustain(bool on) { set_sustain(channel, on); }
+void Synth::set_sustain(int channel, bool on) {
+    if (channel < 0 || channel >= NUM_CHANNELS) return;
     std::lock_guard<std::mutex> lock(g_mutex);
-    cur().sustain = on;
+    ch[channel].sustain = on;
     apply_sustain_locked(channel);
     record_ctl_locked(channel, CTL_SUSTAIN, sustain_active(channel) ? 127 : 0);
     status = "Channel " + std::to_string(channel + 1) + (on ? ": sustain on" : ": sustain off");
@@ -121,20 +128,26 @@ void Synth::set_solo(int c, bool on) {
     status = "Channel " + std::to_string(c + 1) + (on ? ": solo" : ": solo off");
 }
 
-void Synth::set_channel_bend_range(int semitones) {
-    cur().bend_range = std::clamp(semitones, 1, 12);
+void Synth::set_channel_bend_range(int semitones) { set_bend_range(channel, semitones); }
+void Synth::set_bend_range(int channel, int semitones) {
+    if (channel < 0 || channel >= NUM_CHANNELS) return;
+    ch[channel].bend_range = std::clamp(semitones, 1, 12);
     std::lock_guard<std::mutex> lock(g_mutex);
-    tsf_channel_set_pitchrange(g_sf[channel], channel, (float)cur().bend_range);
+    tsf_channel_set_pitchrange(g_sf[channel], channel, (float)ch[channel].bend_range);
 }
 
-void Synth::set_channel_tune(int cents) {
-    cur().tune = std::clamp(cents, -100, 100);
+void Synth::set_channel_tune(int cents) { set_tune(channel, cents); }
+void Synth::set_tune(int channel, int cents) {
+    if (channel < 0 || channel >= NUM_CHANNELS) return;
+    ch[channel].tune = std::clamp(cents, -100, 100);
     std::lock_guard<std::mutex> lock(g_mutex);
-    tsf_channel_set_tuning(g_sf[channel], channel, cur().tune / 100.0f);
+    tsf_channel_set_tuning(g_sf[channel], channel, ch[channel].tune / 100.0f);
 }
 
-void Synth::set_channel_transpose(int semitones) {
-    cur().transpose = std::clamp(semitones, -24, 24);
+void Synth::set_channel_transpose(int semitones) { set_transpose(channel, semitones); }
+void Synth::set_transpose(int channel, int semitones) {
+    if (channel < 0 || channel >= NUM_CHANNELS) return;
+    ch[channel].transpose = std::clamp(semitones, -24, 24);
     update_transpose(channel);                    // notes already sounding keep their pitch; new ones use the new value
 }
 
@@ -150,6 +163,14 @@ void Synth::set_volume(int c, float v) {
     record_ctl_locked(c, CTL_VOLUME, vol_to_value(ch[c].volume));
 }
 
+void Synth::set_expression(int c, float e) {
+    if (c < 0 || c >= NUM_CHANNELS) return;
+    ch[c].expression = std::clamp(e, 0.0f, 1.0f);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_ch_expr[c] = ch[c].expression;
+    audio_apply_volume(c);
+}
+
 void Synth::set_pan(int c, float p) {
     if (c < 0 || c >= NUM_CHANNELS) return;
     ch[c].pan = std::clamp(p, -1.0f, 1.0f);
@@ -158,7 +179,9 @@ void Synth::set_pan(int c, float p) {
     record_ctl_locked(c, CTL_PAN, pan_to_value(ch[c].pan));
 }
 
-void Synth::set_mono(bool m) {
+void Synth::set_mono(bool m) { set_mono(channel, m); }
+void Synth::set_mono(int channel, bool m) {
+    if (channel < 0 || channel >= NUM_CHANNELS) return;
     g_ch_mono[channel] = m;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -474,7 +497,7 @@ void Synth::start_note(int id, int note, int vel, int ch_to) {
     held[id] = Held{note, channel, rec_index, key};
 
     last_velocity = v;
-    if (key >= 0) tsf_channel_note_on(g_sf[channel], channel, key, v / 127.0f);
+    if (key >= 0) tsf_channel_note_on(g_sf[channel], channel, key, vel_to_gain(v));
 }
 
 // Computer keyboard: semitone 0-16 above the current octave's C
@@ -1164,7 +1187,7 @@ void Synth::audition_on(int note, int vel) {
     aud_note = note;
     aud_ch   = channel;
     aud_key  = sound_key(channel, note);
-    if (aud_key >= 0) tsf_channel_note_on(g_sf[channel], channel, aud_key, std::clamp(vel, 1, 127) / 127.0f);
+    if (aud_key >= 0) tsf_channel_note_on(g_sf[channel], channel, aud_key, vel_to_gain(vel));
 }
 
 void Synth::audition_off() {

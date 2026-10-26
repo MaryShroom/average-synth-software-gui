@@ -7,6 +7,9 @@
 #include <cstdio>
 #include <cstring>
 
+// tsf recomputes envelopes and LFOs once per block of samples and holds them constant inside it: the default 64 samples turns every fast
+// release or attack into a staircase (small clicks, heard as crackle). 16 is four times finer for a few per cent more CPU.
+#define TSF_RENDER_EFFECTSAMPLEBLOCK 16
 #define TSF_IMPLEMENTATION
 #include "tsf.h"
 
@@ -18,6 +21,7 @@ std::atomic<float> g_level[AUDIO_CHANNELS][2];
 std::atomic<float> g_master_level[2];
 std::atomic<float> g_limiter_gr{0.0f};
 std::atomic<bool>  g_limiter_on{true};
+std::atomic<int>   g_vel_curve{1};
 std::atomic<int>   g_voices{0};
 std::atomic<int>   g_max_voices{MAX_VOICES_DEFAULT};
 std::mutex g_mutex;
@@ -130,11 +134,14 @@ std::atomic<bool>  g_ch_solo[AUDIO_CHANNELS];
 std::atomic<int>   g_ch_transpose[AUDIO_CHANNELS];
 std::atomic<float> g_ch_bend[AUDIO_CHANNELS];
 std::atomic<float> g_ch_mod[AUDIO_CHANNELS];
+std::atomic<float> g_ch_expr[AUDIO_CHANNELS];
+static const bool g_expr_init = [] { for (auto& e : g_ch_expr) e = 1.0f; return true; }();   // atomics start at 0: expression starts at full
 std::atomic<float> g_ch_vol[AUDIO_CHANNELS];
 std::atomic<float> g_ch_pan[AUDIO_CHANNELS];
 
 void audio_apply_volume(int c) {
-    if (g_sf[c]) tsf_channel_set_volume(g_sf[c], c, g_ch_vol[c].load() * g_ch_vol[c].load());     // squared: a more natural curve
+    const float v = g_ch_vol[c].load() * g_ch_expr[c].load();                                   // volume and expression multiply, like CC 7 and CC 11
+    if (g_sf[c]) tsf_channel_set_volume(g_sf[c], c, v * v);                                      // squared: a more natural curve
 }
 
 void audio_apply_pan(int c) {
@@ -380,7 +387,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                         const int tr  = g_ch_transpose[e.channel].load(std::memory_order_relaxed);
                         const int key = e.note + tr;
                         g_trans_applied[e.channel][e.note] = (int8_t)tr;
-                        if (key >= 0 && key <= 127) tsf_channel_note_on(g_sf[e.channel], e.channel, key, e.velocity / 127.0f);
+                        if (key >= 0 && key <= 127) tsf_channel_note_on(g_sf[e.channel], e.channel, key, vel_to_gain(e.velocity));
                         g_playing[e.note].fetch_or((uint16_t)(1u << e.channel));
                     } else {
                         const int key = e.note + g_trans_applied[e.channel][e.note];    // the pitch this note really started on

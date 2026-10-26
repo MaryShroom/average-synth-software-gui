@@ -79,6 +79,7 @@ struct Synth {
         bool  solo  = false;       // soloed: while any channel is, only the soloed ones are heard (not saved in projects)
         bool  muted = false;       // silent (live notes and playback still run; un-mute and it is back)
         float mod = 0.0f;          // modulation (vibrato depth) 0..1: stays where you leave it (saved in projects)
+        float expression = 1.0f;   // 0..1: a second volume that multiplies the channel volume (MIDI CC 11); not recorded, saved in projects
         int   bend_range = 2;      // pitch bend range in semitones, 1..12 (saved in projects)
         int   tune = 0;            // cents, -100..+100: fine tuning of the whole channel (also while a note rings)
         int   transpose = 0;       // semitones, -24..+24: shifts what you hear, the stored notes stay as played (ignored for drum kits)
@@ -205,6 +206,14 @@ struct Synth {
     void set_channel_pan(float p);
     void set_volume(int c, float v);           // any channel (the Mixer): same as set_channel_volume, but for channel c
     void set_pan(int c, float p);
+    void set_expression(int c, float e);       // any channel, 0..1
+    void set_bend(int c, float b);             // any channel (the Mixer): same as set_channel_bend ...
+    void set_mod(int c, float m);
+    void set_sustain(int c, bool on);
+    void set_bend_range(int c, int semitones);
+    void set_tune(int c, int cents);
+    void set_transpose(int c, int semitones);
+    void set_mono(int c, bool m);
     void set_channel_muted(bool m);              // selected channel
     void pedal(bool down);                       // Space: sustain pedal for the selected channel (released with the key)
     void set_channel_sustain(bool on);           // selected channel: latch sustain on / off with the button

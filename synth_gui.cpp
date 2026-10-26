@@ -79,6 +79,7 @@
 #include "ui.h"
 #include "prefs.h"
 #include "uifont.h"
+#include "icons.h"
 #include "project.h"
 #include "export_audio.h"
 #include "instance.h"
@@ -246,6 +247,7 @@ int main(int argc, char* argv[]) {
         ui_fonts_build(fio.Fonts, s, font_pref);                          // a system font (Smooth text) or the built-in one, at the scaled size
         fio.FontGlobalScale = 1.0f / s;
         ImGui_ImplSDLRenderer2_DestroyDeviceObjects();                    // the font texture is made again in the next NewFrame
+        icons_upload(renderer, s);                                        // the icons are drawn again at this size (none: the buttons show text)
     };
     auto apply_scale = [&](float s) {
         build_fonts(s);
@@ -299,6 +301,7 @@ int main(int argc, char* argv[]) {
     auto fail = [&](const std::string& why) {
         std::cerr << why << "\n";
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, APP_NAME, why.c_str(), window);
+        icons_shutdown();
         ImGui_ImplSDLRenderer2_Shutdown();
         ImGui_ImplSDL2_Shutdown();
         ImGui::DestroyContext();
@@ -520,6 +523,7 @@ int main(int argc, char* argv[]) {
     midi_shutdown();
     audio_export_shutdown();                  // a running export is cancelled (its half-written file is removed)
     audio_close();                            // stop audio before freeing the soundfont
+    icons_shutdown();
     ImGui_ImplSDLRenderer2_Shutdown();
     ImGui_ImplSDL2_Shutdown();
     ImGui::DestroyContext();

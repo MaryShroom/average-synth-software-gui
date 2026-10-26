@@ -40,7 +40,17 @@ FetchContent_Declare(
     USES_TERMINAL_DOWNLOAD  TRUE
 )
 
-FetchContent_MakeAvailable(miniaudio tinysoundfont imgui)
+# nanosvg (draws the SVG icons in icons/ at the size the interface needs). Header only, it has a CMake file we do not want.
+FetchContent_Declare(
+    nanosvg
+    GIT_REPOSITORY  https://github.com/memononen/nanosvg.git
+    GIT_TAG         master
+    GIT_SHALLOW     TRUE
+    SOURCE_SUBDIR   src
+    USES_TERMINAL_DOWNLOAD  TRUE
+)
+
+FetchContent_MakeAvailable(miniaudio tinysoundfont imgui nanosvg)
 
 # RtMidi (MIDI keyboard input through ALSA). Optional: it needs the ALSA development files (sudo apt install libasound2-dev);
 # without them the program still builds, just without MIDI input (Settings says so).
@@ -86,6 +96,21 @@ else()
     target_link_libraries(imgui PUBLIC ${SDL2_LIBRARIES})
 endif()
 
+# The icons: every icons/*.svg is written into icons_data.cpp (a string per file) so the program needs no files next to it.
+# Add or change an svg and run cmake again (or just build: the folder is watched).
+file(GLOB ICON_SVGS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/icons/*.svg)
+set(ICON_DATA_CPP ${CMAKE_CURRENT_BINARY_DIR}/icons_data.cpp)
+set(ICON_DATA_TEXT "#include \"icons.h\"\nconst IconSource ICON_SOURCES[] = {\n")
+foreach(svg ${ICON_SVGS})
+    get_filename_component(icon_name ${svg} NAME_WE)
+    file(READ ${svg} icon_text)
+    string(APPEND ICON_DATA_TEXT "{ \"${icon_name}\", R\"ICONSVG(${icon_text})ICONSVG\" },\n")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${svg})
+endforeach()
+string(APPEND ICON_DATA_TEXT "{ nullptr, nullptr } };\n")
+file(WRITE ${ICON_DATA_CPP}.tmp "${ICON_DATA_TEXT}")
+execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ICON_DATA_CPP}.tmp ${ICON_DATA_CPP})
+
 add_executable(AverageSynthSoftwareGUI
     synth_gui.cpp
     audio.cpp
@@ -102,6 +127,8 @@ add_executable(AverageSynthSoftwareGUI
     export_audio.cpp
     instance.cpp
     midi_in.cpp
+    icons.cpp
+    ${ICON_DATA_CPP}
 )
 
 target_compile_definitions(AverageSynthSoftwareGUI PRIVATE APP_VERSION_STRING="${PROJECT_VERSION}")
@@ -110,6 +137,8 @@ target_include_directories(AverageSynthSoftwareGUI PRIVATE
     ${miniaudio_SOURCE_DIR}
     ${tinysoundfont_SOURCE_DIR}
 )
+target_include_directories(AverageSynthSoftwareGUI SYSTEM PRIVATE ${nanosvg_SOURCE_DIR}/src)
+target_include_directories(AverageSynthSoftwareGUI PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 if(ALSA_FOUND)
     target_compile_definitions(AverageSynthSoftwareGUI PRIVATE ASS_HAVE_MIDI=1)

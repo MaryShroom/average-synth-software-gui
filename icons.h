@@ -1,0 +1,40 @@
+// Icons for the buttons: the single-colour SVG files in icons/ are compiled into the program (CMake writes icons_data.cpp from them), drawn with
+// nanosvg into one atlas texture at the size the interface needs (so they are sharp at every UI scale), and tinted by the UI (white on the atlas).
+// A button whose icon is missing or has nothing drawable in it (an SVG that still holds <text>: use Path > Object to Path) shows its text instead.
+#pragma once
+
+#include <vector>
+#include "imgui.h"
+
+enum Icon {
+    IC_CLEAR_LOOP, IC_COPY, IC_CURSOR, IC_CUT, IC_DELETE, IC_DRUM_GRID, IC_GRID, IC_LOOP, IC_MARK_END, IC_MARK_START, IC_METRONOME,
+    IC_MUTE, IC_UNMUTE, IC_OCT_DOWN, IC_OCT_UP, IC_PIANO, IC_PANIC, IC_PASTE, IC_PENCIL, IC_PLAY, IC_PAUSE, IC_REC, IC_REC_STOP, IC_REDO, IC_STOP, IC_UNDO,
+    IC_CH_MUTE, IC_CH_SOLO, IC_CONTROL, IC_DESELECT, IC_SELECT_ALL, IC_DRUM, IC_GHOST, IC_QUANTIZE, IC_REPEAT, IC_LOOP_IT,
+    IC_FOLLOW_OFF, IC_FOLLOW_PAGE, IC_FOLLOW_PAUSE, IC_FOLLOW_SMOOTH, IC_HIDE_SETTINGS, IC_SHOW_SETTINGS,
+    IC_NEW_FILE, IC_OPEN_FILE, IC_SAVE_FILE, IC_SAVE_AS, IC_IMPORT_MIDI, IC_EXPORT_MIDI, IC_EXPORT_WAV, IC_PROJECT_FILE,
+    IC_COUNT
+};
+
+struct IconSource { const char* name; const char* svg; };          // one entry per icons/*.svg (generated), ends with { nullptr, nullptr }
+extern const IconSource ICON_SOURCES[];
+
+constexpr int ICON_LOGICAL_PX = 18;                                 // the size icons are drawn at, in the interface's own pixels
+
+// The atlas: ICON_COLS icons per row, every cell `cell` pixels (physical) with a 1 px clear border around it.
+struct IconAtlas {
+    int cell = 0, cols = 8, w = 0, h = 0;
+    std::vector<unsigned char> rgba;                                // w * h * 4, straight alpha, white
+    bool ok[IC_COUNT] = {};                                         // the icon exists and drew something
+};
+
+bool icons_rasterize(float scale, IconAtlas& out);                  // for a UI scale (1.0 = 100%); false when there is no icon at all
+
+// What the UI draws with. g_icon_tex is set by whoever uploaded the atlas (icons_upload, or a test harness): 0 = no icons, the buttons use text.
+extern ImTextureID g_icon_tex;
+extern IconAtlas   g_icons;
+bool icon_available(Icon ic);
+void icon_uv(Icon ic, ImVec2& uv0, ImVec2& uv1);
+
+struct SDL_Renderer;
+bool icons_upload(SDL_Renderer* r, float scale);                    // GUI thread: (re)build the atlas for this UI scale and make the texture
+void icons_shutdown();

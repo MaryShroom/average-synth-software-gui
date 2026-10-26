@@ -17,12 +17,14 @@
 #include "help.h"
 #include "ctl_edit.h"
 #include "hint.h"
+#include "icons.h"
 #include "frame.h"
 #include <SDL.h>
 
 #include <algorithm>
 #include <cfloat>
 #include <cstdio>
+#include <cstring>
 #include <cassert>
 #include <cstdint>
 #include <iterator>
@@ -148,23 +150,34 @@ static void follow_scroll(float tick_px, float key_w, int64_t cur_tick) {
     }
 }
 
+static bool  IconButton(const char* id, Icon ic, const char* fallback, bool active = false, ImU32 active_col = IM_COL32(120, 200, 255, 255));
+static float icon_btn_w(Icon ic, const char* fallback);
+
+static Icon follow_icon() {
+    static const Icon IC[3] = { IC_FOLLOW_PAGE, IC_FOLLOW_SMOOTH, IC_FOLLOW_OFF };
+    const bool paused = g_follow_paused && g_prefs.follow_mode != 2 && g_transport_running.load();
+    return paused ? IC_FOLLOW_PAUSE : IC[std::clamp(g_prefs.follow_mode, 0, 2)];
+}
+static float follow_btn_w() {
+    return icon_available(follow_icon()) ? icon_btn_w(follow_icon(), "") : ImGui::CalcTextSize("Follow: Smooth", nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+}
+
 // The small "Follow: Page" button: click cycles Page -> Smooth -> Off. Same setting everywhere.
 static void follow_button(const char* id) {
     static const char* NAMES[] = { "Page", "Smooth", "Off" };
     char b[32];
     const bool paused = g_follow_paused && g_prefs.follow_mode != 2 && g_transport_running.load();
-    std::snprintf(b, sizeof b, "Follow: %s###%s", paused ? "paused" : NAMES[std::clamp(g_prefs.follow_mode, 0, 2)], id);
-    if (paused) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-    if (ImGui::Button(b)) { if (paused) g_follow_paused = false; else g_prefs.follow_mode = (g_prefs.follow_mode + 1) % 3; }
-    if (paused) ImGui::PopStyleColor();
+    std::snprintf(b, sizeof b, "Follow: %s", paused ? "paused" : NAMES[std::clamp(g_prefs.follow_mode, 0, 2)]);
+    std::string bid = std::string(id[0] == '#' && id[1] == '#' ? id + 2 : id);
+    if (IconButton(bid.c_str(), follow_icon(), b, paused)) { if (paused) g_follow_paused = false; else g_prefs.follow_mode = (g_prefs.follow_mode + 1) % 3; }
     if (ImGui::IsItemHovered() && paused)
         ImGui::SetTooltip("You scrolled, so the view stays where it is.\nClick to follow the playhead again (Play, Stop and a click on the ruler do too).");
     else if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("What the view does while playing (click to change):\n"
+        ImGui::SetTooltip("%s: what the view does while playing (click to change):\n"
                           "Page: jumps when the playhead reaches the right edge\n"
                           "Smooth: scrolls steadily\n"
                           "Off: stays where it is\n"
-                          "The playhead position is in the Settings tab.");
+                          "The playhead position is in the Settings tab.", b);
 }
 
 // A toolbar that wraps: an item that would not fit on the line starts a new one. Make one where the toolbar starts (the cursor at a line start),
@@ -185,6 +198,85 @@ struct TbWrap {
     static float chk(const char* l) { return ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(l, nullptr, true).x; }
     static float txt(const char* l) { return ImGui::CalcTextSize(l).x; }
 };
+
+// ---------------------------------------------------------------- icon buttons
+// No background: the icon alone, grey, white under the mouse, in `active_col` while the button is switched on. Disabled ones fade with BeginDisabled like every button. When the icon is missing the button is the usual text button, so the program
+// works without the icons/ folder. Put the explanation in a tooltip (tip) after the call: the icon has no label.
+static float icon_btn_w(Icon ic, const char* fallback) {
+    return icon_available(ic) ? ImGui::GetFrameHeight() * 1.25f : TbWrap::btn(fallback);
+}
+
+static bool IconButton(const char* id, Icon ic, const char* fallback, bool active, ImU32 active_col) {
+    char lab[96];
+    std::snprintf(lab, sizeof lab, "%s###%s", fallback, id);
+    if (!icon_available(ic)) {
+        if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        const bool c = ImGui::Button(lab);
+        if (active) ImGui::PopStyleColor();
+        return c;
+    }
+    const float h = ImGui::GetFrameHeight();
+    const ImVec2 p0 = ImGui::GetCursorScreenPos(), sz(icon_btn_w(ic, fallback), h);
+    const bool clicked = ImGui::InvisibleButton(id, sz);
+    const bool hov = ImGui::IsItemHovered(), down = ImGui::IsItemActive();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImU32 col = active ? active_col : (hov || down) ? IM_COL32(255, 255, 255, 255) : IM_COL32(176, 180, 190, 255);   // only the icon lights up
+    col = ImGui::GetColorU32(ImGui::ColorConvertU32ToFloat4(col));       // the style alpha (disabled)
+    const float is = std::min((float)ICON_LOGICAL_PX, h - 2.0f);
+    const ImVec2 c(std::floor(p0.x + sz.x * 0.5f), std::floor(p0.y + sz.y * 0.5f));
+    ImVec2 uv0, uv1;  icon_uv(ic, uv0, uv1);
+    dl->AddImage(g_icon_tex, ImVec2(c.x - is * 0.5f, c.y - is * 0.5f), ImVec2(c.x + is * 0.5f, c.y + is * 0.5f), uv0, uv1, col);
+    return clicked;
+}
+
+// An icon with its label beside it (no background), for places with room such as the Project tab. Without the icon: the usual text button.
+static bool IconLabelButton(Icon ic, const char* label) {
+    if (!icon_available(ic)) return ImGui::Button(label);
+    const ImGuiStyle& gs = ImGui::GetStyle();
+    const float h = ImGui::GetFrameHeight(), is = std::min((float)ICON_LOGICAL_PX, h - 2.0f);
+    const char* shown_end = std::strstr(label, "##");
+    const ImVec2 ts = ImGui::CalcTextSize(label, shown_end);
+    const ImVec2 p0 = ImGui::GetCursorScreenPos(), sz(gs.FramePadding.x + is + 4.0f + ts.x + gs.FramePadding.x, h);
+    const bool clicked = ImGui::InvisibleButton(label, sz);
+    const bool hov = ImGui::IsItemHovered(), down = ImGui::IsItemActive();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImU32 col = ImGui::GetColorU32((hov || down) ? ImVec4(1, 1, 1, 1) : ImVec4(0.69f, 0.71f, 0.75f, 1));
+    ImVec2 uv0, uv1;  icon_uv(ic, uv0, uv1);
+    const float iy = std::floor(p0.y + (h - is) * 0.5f), ix = p0.x + gs.FramePadding.x;
+    dl->AddImage(g_icon_tex, ImVec2(ix, iy), ImVec2(ix + is, iy + is), uv0, uv1, col);
+    dl->AddText(ImVec2(ix + is + 4.0f, p0.y + (h - ts.y) * 0.5f), col, label, shown_end);
+    return clicked;
+}
+
+// A pill: a rounded plate in `colour` with a white icon (Play / Stop, Rec / Stop). `fallback` is the text button's label when there is no icon.
+static float pill_btn_w(Icon ic, const char* fallback) {
+    return icon_available(ic) ? ImGui::GetFrameHeight() * 1.7f : TbWrap::btn(fallback);
+}
+
+static bool PillButton(const char* id, Icon ic, const char* fallback, ImVec4 colour, int side) {   // side: 0 = left half of the pill, 1 = right half
+    char lab[96];
+    std::snprintf(lab, sizeof lab, "%s###%s", fallback, id);
+    if (!icon_available(ic)) {
+        ImGui::PushStyleColor(ImGuiCol_Button, colour);
+        const bool c = ImGui::Button(lab);
+        ImGui::PopStyleColor();
+        return c;
+    }
+    const float h = ImGui::GetFrameHeight();
+    const ImVec2 p0 = ImGui::GetCursorScreenPos(), sz(pill_btn_w(ic, fallback), h);
+    const bool clicked = ImGui::InvisibleButton(id, sz);
+    const bool hov = ImGui::IsItemHovered(), down = ImGui::IsItemActive();
+    ImVec4 f = colour;
+    if (down)     { f.x *= 0.8f;  f.y *= 0.8f;  f.z *= 0.8f; }
+    else if (hov) { f.x = std::min(1.0f, f.x * 1.25f + 0.04f);  f.y = std::min(1.0f, f.y * 1.25f + 0.04f);  f.z = std::min(1.0f, f.z * 1.25f + 0.04f); }
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), ImGui::GetColorU32(f), h * 0.5f, side == 0 ? ImDrawFlags_RoundCornersLeft : ImDrawFlags_RoundCornersRight);
+    const float is = std::min((float)ICON_LOGICAL_PX, h - 4.0f);
+    const ImVec2 c(std::floor(p0.x + sz.x * 0.5f), std::floor(p0.y + sz.y * 0.5f));
+    ImVec2 uv0, uv1;  icon_uv(ic, uv0, uv1);
+    dl->AddImage(g_icon_tex, ImVec2(c.x - is * 0.5f, c.y - is * 0.5f), ImVec2(c.x + is * 0.5f, c.y + is * 0.5f), uv0, uv1, ImGui::GetColorU32(ImVec4(1, 1, 1, 1)));
+    return clicked;
+}
 
 // ---------------------------------------------------------------- view bar
 // An overview strip of the whole song with a box for the part that is on screen (the same bar under the channel previews, the Piano Roll and the
@@ -941,7 +1033,6 @@ static void draw_piano_roll(Synth& s) {
     const TbWrap tbw;                                                      // the toolbar wraps (see TbWrap)
     auto tb_next = [&](float w, float prev = -1.0f) { tbw.next(w, prev); };
     auto tb_sep  = [&](float w) { tbw.sep(w); };
-    auto tb_btn  = &TbWrap::btn;
     auto tb_chk  = &TbWrap::chk;
     auto tb_txt  = &TbWrap::txt;
 
@@ -963,27 +1054,29 @@ static void draw_piano_roll(Synth& s) {
     ImGui::SetNextItemWidth(90.0f);
     ImGui::SliderFloat("##rowh", &g_prefs.roll_row_h, 10.0f, 80.0f, "%.0f px", ImGuiSliderFlags_AlwaysClamp);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Height of a key row (vertical zoom). The drum grid follows it.");
-    tb_next(tb_btn("Follow: Smooth"));
+    tb_next(follow_btn_w());
     follow_button("##rollfollow");
-    tb_next(tb_btn("Quantize"));
+    tb_next(icon_btn_w(IC_QUANTIZE, "Quantize"));
     ImGui::BeginDisabled(!can_edit || t.notes.empty() || step <= 1);
-    if (ImGui::Button("Quantize")) {
+    if (IconButton("quantize", IC_QUANTIZE, "Quantize")) {
         s.push_undo(s.channel);
         quantize_track(t, step);
         s.status = "Quantized channel " + std::to_string(s.channel + 1) + " to " + SNAP_NAMES[snap_idx];
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("Move every note's start and length to the nearest snap step.");
-    tb_next(tb_chk("Ghost notes"));
+        ImGui::SetTooltip("Quantize: move every note's start and length to the nearest snap step.");
+    tb_next(icon_available(IC_GHOST) ? icon_btn_w(IC_GHOST, "") : tb_chk("Ghost notes"));
     ImGui::BeginDisabled(drum);                                           // other channels' notes don't fit the drum rows
-    ImGui::Checkbox("Ghost notes", &ghost);
+    if (icon_available(IC_GHOST)) { if (IconButton("ghost", IC_GHOST, "Ghost notes", ghost)) ghost = !ghost; }
+    else ImGui::Checkbox("Ghost notes", &ghost);
     ImGui::EndDisabled();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show the other channels' notes faintly, in their channel colour.\nThey can't be edited from here.");
-    tb_next(tb_chk("Control"));
-    ImGui::Checkbox("Control", &ctl_strip);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Ghost notes: show the other channels' notes faintly, in their channel colour.\nThey can't be edited from here.");
+    tb_next(icon_available(IC_CONTROL) ? icon_btn_w(IC_CONTROL, "") : tb_chk("Control"));
+    if (icon_available(IC_CONTROL)) { if (IconButton("ctlstrip", IC_CONTROL, "Control", ctl_strip)) ctl_strip = !ctl_strip; }
+    else ImGui::Checkbox("Control", &ctl_strip);
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Show the strip under the roll. Click a lane name on its left:\n"
+        ImGui::SetTooltip("Control: show the strip under the roll. Click a lane name on its left:\n"
                           "Velocity: one bar per note, drag a bar to change its velocity (selected notes move together)\n"
                           "Bend, Mod, Sustain, Volume, Pan: draw with the pencil, right-drag erases; the same data as the Control tab\n"
                           "Ctrl+Z over a controller lane undoes controller edits.\n"
@@ -994,40 +1087,40 @@ static void draw_piano_roll(Synth& s) {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", text);
     };
     ImGui::BeginDisabled(!can_edit || s.undo_stack.empty());
-    if (ImGui::Button("Undo")) pending = 1;
+    if (IconButton("undo", IC_UNDO, "Undo")) pending = 1;
     ImGui::EndDisabled();
-    tip("Ctrl+Z");
-    tb_next(tb_btn("Redo"));
+    tip("Undo (Ctrl+Z)");
+    tb_next(icon_btn_w(IC_REDO, "Redo"));
     ImGui::BeginDisabled(!can_edit || s.redo_stack.empty());
-    if (ImGui::Button("Redo")) pending = 2;
+    if (IconButton("redo", IC_REDO, "Redo")) pending = 2;
     ImGui::EndDisabled();
-    tip("Ctrl+Y or Ctrl+Shift+Z");
+    tip("Redo (Ctrl+Y or Ctrl+Shift+Z)");
 
-    tb_sep(tb_btn("Cut"));
+    tb_sep(icon_btn_w(IC_CUT, "Cut"));
     ImGui::BeginDisabled(!can_edit || !any_sel);
-    if (ImGui::Button("Cut")) s.copy_selection(true);
+    if (IconButton("cut", IC_CUT, "Cut")) s.copy_selection(true);
     ImGui::EndDisabled();
-    tip("Copy the selected notes and remove them (Ctrl+X).");
-    tb_next(tb_btn("Copy"));
+    tip("Cut: copy the selected notes and remove them (Ctrl+X).");
+    tb_next(icon_btn_w(IC_COPY, "Copy"));
     ImGui::BeginDisabled(!can_edit || !any_sel);
-    if (ImGui::Button("Copy")) s.copy_selection(false);
+    if (IconButton("copy", IC_COPY, "Copy")) s.copy_selection(false);
     ImGui::EndDisabled();
     tip("Copy the selected notes (Ctrl+C).");
-    tb_next(tb_btn("Paste"));
+    tb_next(icon_btn_w(IC_PASTE, "Paste"));
     ImGui::BeginDisabled(!can_edit || s.clipboard.empty());
-    if (ImGui::Button("Paste")) do_paste();
+    if (IconButton("paste", IC_PASTE, "Paste")) do_paste();
     ImGui::EndDisabled();
-    tip("Paste where they came from, or into the current view if that is scrolled out of sight (Ctrl+V).");
-    tb_next(tb_btn("Delete"));
+    tip("Paste: where they came from, or into the current view if that is scrolled out of sight (Ctrl+V).");
+    tb_next(icon_btn_w(IC_DELETE, "Delete"));
     ImGui::BeginDisabled(!can_edit || !any_sel);
-    if (ImGui::Button("Delete")) s.delete_selected();
+    if (IconButton("delete", IC_DELETE, "Delete")) s.delete_selected();
     ImGui::EndDisabled();
     tip("Delete the selected notes (Delete or Backspace).");
-    tb_next(tb_btn("Repeat..."));
+    tb_next(icon_btn_w(IC_REPEAT, "Repeat..."));
     ImGui::BeginDisabled(!can_edit || !any_sel);
-    if (ImGui::Button("Repeat...")) ImGui::OpenPopup("##repeat");
+    if (IconButton("repeat", IC_REPEAT, "Repeat...")) ImGui::OpenPopup("##repeat");
     ImGui::EndDisabled();
-    tip("Repeat the selected notes N times, one copy after another (real notes, one undo step).");
+    tip("Repeat...: repeat the selected notes N times, one copy after another (real notes, one undo step).");
     const float repeat_right = ImGui::GetItemRectMax().x;                  // (the popup below changes "the last item")
     if (ImGui::BeginPopup("##repeat")) {
         if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();   // Esc closes it (the program takes the key from ImGui otherwise)
@@ -1047,9 +1140,9 @@ static void draw_piano_roll(Synth& s) {
         if (ImGui::Button("Repeat", ImVec2(110.0f, 0))) { s.repeat_selection(times, unit); ImGui::CloseCurrentPopup(); }
         ImGui::EndPopup();
     }
-    tb_next(tb_btn("Loop it"), repeat_right);
+    tb_next(icon_btn_w(IC_LOOP_IT, "Loop it"), repeat_right);
     ImGui::BeginDisabled(!any_sel);
-    if (ImGui::Button("Loop it")) {
+    if (IconButton("loopit", IC_LOOP_IT, "Loop it")) {
         int64_t first = INT64_MAX, last = 0;
         for (const NoteEvent& n : t.notes) if (n.selected && n.length > 0) { first = std::min(first, n.start);  last = std::max(last, n.start + n.length); }
         if (first != INT64_MAX) {                                          // whole bars around the selection
@@ -1058,33 +1151,31 @@ static void draw_piano_roll(Synth& s) {
         }
     }
     ImGui::EndDisabled();
-    tip("Loop the bars the selected notes are in (turns the loop on). Works while playing, too.");
+    tip("Loop it: loop the bars the selected notes are in (turns the loop on). Works while playing, too.");
 
-    tb_sep(tb_btn("All"));
+    tb_sep(icon_btn_w(IC_SELECT_ALL, "All"));
     ImGui::BeginDisabled(!can_edit || t.notes.empty());
-    if (ImGui::Button("All")) s.select_all();
+    if (IconButton("selall", IC_SELECT_ALL, "All")) s.select_all();
     ImGui::EndDisabled();
-    tip("Select every note in this channel (Ctrl+A).");
-    tb_next(tb_btn("Deselect"));
+    tip("Select all: every note in this channel (Ctrl+A).");
+    tb_next(icon_btn_w(IC_DESELECT, "Deselect"));
     ImGui::BeginDisabled(!can_edit || !any_sel);
-    if (ImGui::Button("Deselect")) s.select_none();
+    if (IconButton("deselect", IC_DESELECT, "Deselect")) s.select_none();
     ImGui::EndDisabled();
-    tip("Clear the selection (Ctrl+D).");
+    tip("Deselect: clear the selection (Ctrl+D).");
 
-    tb_sep(tb_btn("Pencil"));
-    auto mode_button = [&](const char* label, bool active, const char* text) {
-        if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        const bool clicked = ImGui::Button(label);
-        if (active) ImGui::PopStyleColor();
+    tb_sep(icon_btn_w(IC_PENCIL, "Pencil"));
+    auto mode_button = [&](const char* id, Icon ic, const char* label, bool active, const char* text) {
+        const bool clicked = IconButton(id, ic, label, active);
         tip(text);
         return clicked;
     };
-    if (mode_button("Pencil", !cursor_mode, "Pencil mode: click on empty space to write a note (drag right to lengthen).\nHold Shift to use the other mode.")) pencil = true;
-    tb_next(tb_btn("Cursor"));
-    if (mode_button("Cursor", cursor_mode, "Cursor mode: click on empty space to deselect, drag to select a box.\nNotes can still be moved, resized and right-click deleted.\nHold Shift to use the other mode.")) pencil = false;
+    if (mode_button("pencil", IC_PENCIL, "Pencil", !cursor_mode, "Pencil mode: click on empty space to write a note (drag right to lengthen).\nHold Shift to use the other mode.")) pencil = true;
+    tb_next(icon_btn_w(IC_CURSOR, "Cursor"));
+    if (mode_button("cursor", IC_CURSOR, "Cursor", cursor_mode, "Cursor mode: click on empty space to deselect, drag to select a box.\nNotes can still be moved, resized and right-click deleted.\nHold Shift to use the other mode.")) pencil = false;
     if (is_kit) {                                                         // only when a drum kit is selected
-        tb_next(tb_btn("Drum grid"));
-        if (mode_button("Drum grid", drum_grid, "Drum kit: one row per drum, one-step hits. Click a cell to add or remove a hit,\ndrag along a row to paint. Turn off to see the normal piano roll.")) drum_grid = !drum_grid;
+        tb_next(icon_btn_w(IC_DRUM_GRID, "Drum grid"));
+        if (mode_button("drumgrid", IC_DRUM_GRID, "Drum grid", drum_grid, "Drum kit: one row per drum, one-step hits. Click a cell to add or remove a hit,\ndrag along a row to paint. Turn off to see the normal piano roll.")) drum_grid = !drum_grid;
         const Synth::KeyInfo& kk = s.key_info(s.cur().preset);
         if (kk.any) { char kb[48];  std::snprintf(kb, sizeof kb, "%d sounds, keys %d-%d", kk.count, kk.lo, kk.hi);  tb_next(tb_txt(kb));  ImGui::TextDisabled("%s", kb); }
     }
@@ -1908,7 +1999,8 @@ static void draw_mixer_tab(Synth& s) {
     const bool  kn = s.show_mix;
 
     ImGui::AlignTextToFramePadding();
-    if (ImGui::Button(kn ? "Hide knobs###cs" : "Show knobs###cs")) s.show_mix = !s.show_mix;
+    if (IconButton("cs", kn ? IC_HIDE_SETTINGS : IC_SHOW_SETTINGS, kn ? "Hide knobs" : "Show knobs")) s.show_mix = !s.show_mix;
+    if (icon_available(kn ? IC_HIDE_SETTINGS : IC_SHOW_SETTINGS) && ImGui::IsItemHovered()) ImGui::SetTooltip(kn ? "Hide knobs" : "Show knobs");
     if (ImGui::IsItemHovered()) ui_hint("Every strip has its own knobs: velocity, transpose, tune, bend range, expression, bend / mod pad, Sustain and Mono");
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
@@ -2611,18 +2703,18 @@ static void draw_control_tab(Synth& s) {
             ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(a.x - 5.0f, ImGui::GetItemRectMin().y + 5.0f), 2.5f, lane_info(i).color);
         }
     }
-    tb.sep(TbWrap::btn("Undo"));
+    tb.sep(icon_btn_w(IC_UNDO, "Undo"));
     ImGui::BeginDisabled(!can_edit || (is_tempo ? s.tempo_undo_stack.empty() : is_vel ? s.undo_stack.empty() : s.ctl_undo_stack.empty()));
-    if (ImGui::Button("Undo")) pending = 1;
+    if (IconButton("undo", IC_UNDO, "Undo")) pending = 1;
     ImGui::EndDisabled();
-    tip(is_tempo ? "Ctrl+Z. Tempo edits only (this lane, the Tempo points list and the BPM box)."
-                 : is_vel ? "Ctrl+Z. The notes' undo (the same as in the piano roll): it also undoes note edits made there."
-                          : "Ctrl+Z. Controller edits only: notes have their own undo in the piano roll.");
-    tb.next(TbWrap::btn("Redo"));
+    tip(is_tempo ? "Undo (Ctrl+Z). Tempo edits only (this lane, the Tempo points list and the BPM box)."
+                 : is_vel ? "Undo (Ctrl+Z). The notes' undo (the same as in the piano roll): it also undoes note edits made there."
+                          : "Undo (Ctrl+Z). Controller edits only: notes have their own undo in the piano roll.");
+    tb.next(icon_btn_w(IC_REDO, "Redo"));
     ImGui::BeginDisabled(!can_edit || (is_tempo ? s.tempo_redo_stack.empty() : is_vel ? s.redo_stack.empty() : s.ctl_redo_stack.empty()));
-    if (ImGui::Button("Redo")) pending = 2;
+    if (IconButton("redo", IC_REDO, "Redo")) pending = 2;
     ImGui::EndDisabled();
-    tip("Ctrl+Y or Ctrl+Shift+Z");
+    tip("Redo (Ctrl+Y or Ctrl+Shift+Z)");
     tb.next(TbWrap::btn("Clear lane"));
     ImGui::BeginDisabled(!can_edit || is_vel || L.empty() || (is_tempo && L.size() <= 1));
     if (ImGui::Button("Clear lane")) {
@@ -2647,7 +2739,7 @@ static void draw_control_tab(Synth& s) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
     ImGui::SliderFloat("##ctlzoom", &ppb, 20.0f, 300.0f, "%.0f px/beat");
-    tb.next(TbWrap::btn("Follow: Smooth"));
+    tb.next(follow_btn_w());
     follow_button("##ctlfollow");
     {
         char note[40];
@@ -3557,27 +3649,27 @@ static void draw_project_tab(Synth& s) {
     ImGui::Spacing();
 
     ImGui::BeginDisabled(locked);
-    if (ImGui::Button("New")) want_new = true;
+    if (IconLabelButton(IC_NEW_FILE, "New")) want_new = true;
     ImGui::SameLine();
-    if (ImGui::Button("Open..."))
+    if (IconLabelButton(IC_OPEN_FILE, "Open..."))
         open_browser(fb_open, "Open project", ".asproj", dir);
     ImGui::SameLine();
-    if (ImGui::Button("Save")) {
+    if (IconLabelButton(IC_SAVE_FILE, "Save")) {
         if (!s.project_path.empty()) want_save = true;
         else open_browser(fb_save, "Save project", ".asproj", dir, stem + ".asproj");
     }
     ImGui::SameLine();
-    if (ImGui::Button("Save As..."))
+    if (IconLabelButton(IC_SAVE_AS, "Save As..."))
         open_browser(fb_save, "Save project as", ".asproj", dir, stem + ".asproj");
     ImGui::SameLine();
-    if (ImGui::Button("Import .mid...")) {
+    if (IconLabelButton(IC_IMPORT_MIDI, "Import .mid...")) {
         open_browser(fb_import, "Import MIDI", ".mid", dir);
         fb_import.SetTypeFilters({ ".mid", ".midi", ".MID", ".MIDI" });
     }
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Replaces the song with a MIDI file: notes, tempo changes, time signature, instruments, volume, pan, bend,\nmodulation and sustain. Drums (MIDI channel 10) go to a drum kit channel. Asks first when there are unsaved changes.");
     ImGui::SameLine();
-    if (ImGui::Button("Export .mid..."))
+    if (IconLabelButton(IC_EXPORT_MIDI, "Export .mid..."))
         open_browser(fb_midi, "Export MIDI", ".mid", dir, stem + ".mid");
     ImGui::SameLine();
     ImGui::Checkbox("with soundfont", &g_prefs.copy_font);
@@ -3590,7 +3682,7 @@ static void draw_project_tab(Synth& s) {
 
     ImGui::Spacing();
     ImGui::BeginDisabled(audio_export_running());
-    if (ImGui::Button("Export .wav..."))
+    if (IconLabelButton(IC_EXPORT_WAV, "Export .wav..."))
         open_browser(fb_wav, "Export audio", ".wav", dir, stem + ".wav");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Renders the whole song to an audio file, faster than playing it.\n"
@@ -4319,7 +4411,8 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::SameLine(label_w);
 
         // Fixed button widths so the row never jumps ("Master Unmute" is the widest label)
-        const float mute_w = ImGui::CalcTextSize("Master Unmute").x + pad;
+        const bool mute_icon = icon_available(IC_MUTE) && icon_available(IC_UNMUTE);
+        const float mute_w = mute_icon ? icon_btn_w(IC_MUTE, "") : ImGui::CalcTextSize("Master Unmute").x + pad;
         const float gap = gs.ItemSpacing.x;
         float vol_db = s.master_db;
 
@@ -4343,15 +4436,18 @@ void draw_ui(Synth& s, const Stats& st) {
         const bool was_muted = s.muted;                           // capture BEFORE the click can change it
         // While muted the button glows and slowly pulses, so a silent program is hard to miss.
         const float pulse = was_muted ? 0.5f + 0.5f * std::sin((float)ImGui::GetTime() * 5.0f) : 0.0f;
-        if (was_muted) {
+        if (was_muted && !mute_icon) {
             ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.62f + 0.18f * pulse, 0.14f + 0.08f * pulse, 0.14f + 0.08f * pulse, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.28f, 0.26f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_ButtonActive,  ImVec4(0.95f, 0.35f, 0.32f, 1.0f));
         }
-        if (ImGui::Button(was_muted ? "Master Unmute###mute" : "Master Mute###mute", ImVec2(mute_w, 0)))
+        if (mute_icon ? IconButton("mute", was_muted ? IC_MUTE : IC_UNMUTE, "Master Mute", was_muted,
+                                   ImGui::GetColorU32(ImVec4(1.0f, 0.38f + 0.2f * pulse, 0.34f + 0.2f * pulse, 1.0f)))
+                      : ImGui::Button(was_muted ? "Master Unmute###mute" : "Master Mute###mute", ImVec2(mute_w, 0)))
             s.toggle_mute();
+        if (mute_icon && ImGui::IsItemHovered()) ImGui::SetTooltip(was_muted ? "Master Unmute: the whole program is silent" : "Master Mute: silence everything");
+        if (was_muted && !mute_icon) ImGui::PopStyleColor(3);
         if (was_muted) {
-            ImGui::PopStyleColor(3);
             const ImVec2 bmin = ImGui::GetItemRectMin(), bmax = ImGui::GetItemRectMax();    // soft halo around the button
             ImDrawList* gdl = ImGui::GetWindowDrawList();
             for (int i = 1; i <= 4; ++i)
@@ -4446,19 +4542,31 @@ void draw_ui(Synth& s, const Stats& st) {
         const bool rec = s.recording;
         const bool running = g_transport_running.load();
         const float btn_w = std::max({ ImGui::CalcTextSize("Rec").x, ImGui::CalcTextSize("Stop").x, ImGui::CalcTextSize("Play").x }) + pad;
+        const bool pills = icon_available(IC_PLAY) && icon_available(IC_STOP);
+        const bool rec_pill = icon_available(IC_REC) && icon_available(IC_REC_STOP);
 
         ImGui::BeginDisabled(rec);                                     // while recording, only the Rec button stops
-        if (ImGui::Button(running ? "Stop###play" : "Play###play", ImVec2(btn_w, 0))) {
+        if (pills) {
+            const ImVec4 pc = running ? ImVec4(0.36f, 0.38f, 0.42f, 1.0f) : ImVec4(0.16f, 0.55f, 0.26f, 1.0f);   // green to start, grey to stop
+            if (PillButton("play", running ? IC_STOP : IC_PLAY, running ? "Stop" : "Play", pc, 0)) { if (running) s.stop_transport(); else s.start_playback(); }
+        } else if (ImGui::Button(running ? "Stop###play" : "Play###play", ImVec2(btn_w, 0))) {
             if (running) s.stop_transport(); else s.start_playback();
         }
         ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip(running ? "Stop" : "Play from the start position");
 
-        ImGui::SameLine();
-        if (rec) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.20f, 0.20f, 1.0f));
-        if (ImGui::Button(rec ? "Stop###rec" : "Rec###rec", ImVec2(btn_w, 0))) {
-            if (rec) s.stop_transport(); else s.start_recording();
+        ImGui::SameLine(0.0f, pills && rec_pill ? 2.0f : -1.0f);          // the two halves of the pill sit side by side
+        if (rec_pill) {
+            const ImVec4 rc = rec ? ImVec4(0.78f, 0.18f, 0.18f, 1.0f) : ImVec4(0.55f, 0.16f, 0.16f, 1.0f);
+            if (PillButton("rec", rec ? IC_REC_STOP : IC_REC, rec ? "Stop" : "Rec", rc, 1)) { if (rec) s.stop_transport(); else s.start_recording(); }
+        } else {
+            if (rec) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.20f, 0.20f, 1.0f));
+            if (ImGui::Button(rec ? "Stop###rec" : "Rec###rec", ImVec2(btn_w, 0))) {
+                if (rec) s.stop_transport(); else s.start_recording();
+            }
+            if (rec) ImGui::PopStyleColor();
         }
-        if (rec) ImGui::PopStyleColor();
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip(rec ? "Stop recording" : "Record what you play into the current channel (from the start position)");
 
         ImGui::SameLine();
         const double secs = g_song_pos.load() / (double)SAMPLE_RATE;
@@ -4495,7 +4603,10 @@ void draw_ui(Synth& s, const Stats& st) {
 
         ImGui::SameLine();
         bool met = g_metronome.load();
-        if (ImGui::Checkbox("Metronome", &met)) g_metronome = met;
+        if (icon_available(IC_METRONOME)) {
+            if (IconButton("metronome", IC_METRONOME, "Metronome", met, IM_COL32(255, 190, 50, 255))) g_metronome = !met;
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Metronome: %s", met ? "on (click to turn off)" : "off (click to turn on)");
+        } else if (ImGui::Checkbox("Metronome", &met)) g_metronome = met;
 
         // time signature: a button that opens a small menu (locked while playing or recording)
         ImGui::SameLine();
@@ -4536,9 +4647,10 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::SameLine();
         {
             bool lp = s.loop_on && s.has_loop();
-            if (ImGui::Checkbox("Loop", &lp)) s.set_loop_on(lp);
+            const bool lp_icon = icon_available(IC_LOOP);
+            if (lp_icon ? IconButton("loop", IC_LOOP, "Loop", lp, IM_COL32(120, 220, 130, 255)) : ImGui::Checkbox("Loop", &lp)) s.set_loop_on(lp_icon ? !lp : lp);
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Repeat the marked region while playing or recording.\n"
+                ImGui::SetTooltip("Loop: repeat the marked region while playing or recording.\n"
                                   "Mark it with a right-drag on the ruler (Piano Roll or Control tab), or tick this to take 4 bars from the start position.\n"
                                   "Right-click the ruler to clear it. Recording across the end adds a take every pass; notes from earlier passes are heard from the next pass.");
         }
@@ -4551,17 +4663,19 @@ void draw_ui(Synth& s, const Stats& st) {
             const int state = s.loop_mark_state();
             static const char* LABELS[3] = { "Mark loop###markloop", "Mark end###markloop", "Clear loop###markloop" };
             const float mw = std::max({ ImGui::CalcTextSize("Mark loop").x, ImGui::CalcTextSize("Mark end").x, ImGui::CalcTextSize("Clear loop").x }) + pad;
-            if (state == 1) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-            if (ImGui::Button(LABELS[state], ImVec2(mw, 0))) {
+            static const Icon MARK_ICONS[3] = { IC_MARK_START, IC_MARK_END, IC_CLEAR_LOOP };
+            const bool mk_icon = icon_available(MARK_ICONS[state]);
+            if (state == 1 && !mk_icon) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+            if (mk_icon ? IconButton("markloop", MARK_ICONS[state], LABELS[state], state == 1, IM_COL32(255, 190, 50, 255)) : ImGui::Button(LABELS[state], ImVec2(mw, 0))) {
                 const bool same_beat = state == 1 && (frames_to_ticks(g_song_pos.load()) + beat / 2) / beat * beat == s.loop_mark_start;
                 s.mark_loop();
                 if (same_beat) ui_toast("Move the playhead to the end of the loop first");
             }
-            if (state == 1) ImGui::PopStyleColor();
+            if (state == 1 && !mk_icon) ImGui::PopStyleColor();
             if (ImGui::IsItemHovered()) {
-                if (state == 0)      ImGui::SetTooltip("Press at the start of the loop (while playing or stopped): the start is the nearest beat of the playhead.\nPress again at the end: the loop is marked and starts. Also a performance pad action.");
-                else if (state == 1) ImGui::SetTooltip("Loop start: %s. Press at the end of the loop to mark it and start looping.", pos_name(s.loop_mark_start).c_str());
-                else                 ImGui::SetTooltip("Clear the marked loop region.");
+                if (state == 0)      ImGui::SetTooltip("Mark loop: press at the start of the loop (while playing or stopped): the start is the nearest beat of the playhead.\nPress again at the end: the loop is marked and starts. Also a performance pad action.");
+                else if (state == 1) ImGui::SetTooltip("Mark end. Loop start: %s. Press at the end of the loop to mark it and start looping.", pos_name(s.loop_mark_start).c_str());
+                else                 ImGui::SetTooltip("Clear loop: remove the marked loop region.");
             }
         }
 
@@ -4591,7 +4705,7 @@ void draw_ui(Synth& s, const Stats& st) {
 
     const float bw = ImGui::GetFrameHeight() * 1.5f;           // fixed width, so the row doesn't jump around
     ImGui::BeginDisabled(s.octave_shift <= -5);                // grey out at the limit
-    if (ImGui::Button("-", ImVec2(bw, 0))) s.change_octave(-1);
+    if (icon_available(IC_OCT_DOWN) ? IconButton("octdown", IC_OCT_DOWN, "-") : ImGui::Button("-", ImVec2(bw, 0))) s.change_octave(-1);
     ImGui::EndDisabled();
 
     ImGui::SameLine();
@@ -4599,7 +4713,7 @@ void draw_ui(Synth& s, const Stats& st) {
     ImGui::SameLine();
 
     ImGui::BeginDisabled(s.octave_shift >= 5);
-    if (ImGui::Button("+", ImVec2(bw, 0))) s.change_octave(+1);
+    if (icon_available(IC_OCT_UP) ? IconButton("octup", IC_OCT_UP, "+") : ImGui::Button("+", ImVec2(bw, 0))) s.change_octave(+1);
     ImGui::EndDisabled();
 
     ImGui::SameLine();
@@ -4618,14 +4732,15 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::SetTooltip("Mouse only: click lower on a piano key to play harder.\nThe velocity knob sets the maximum.");
 
     // ---- Hide Piano ----
-    const float tog_w = std::max(ImGui::CalcTextSize("Hide piano").x, ImGui::CalcTextSize("Show piano").x) + pad;
+    const bool tog_icon = icon_available(IC_PIANO);
+    const float tog_w = tog_icon ? icon_btn_w(IC_PIANO, "") : std::max(ImGui::CalcTextSize("Hide piano").x, ImGui::CalcTextSize("Show piano").x) + pad;
     ImGui::SameLine(0.0f, 0.0f);
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - tog_w));
-    if (ImGui::Button(s.show_piano ? "Hide piano###pianotoggle" : "Show piano###pianotoggle", ImVec2(tog_w, 0))) {
+    if (tog_icon ? IconButton("pianotoggle", IC_PIANO, "", s.show_piano, IM_COL32(120, 200, 255, 255)) : ImGui::Button(s.show_piano ? "Hide piano###pianotoggle" : "Show piano###pianotoggle", ImVec2(tog_w, 0))) {
         s.show_piano = !s.show_piano;
         if (s.show_piano) s.piano_recenter = 3;
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show or hide the piano.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip(s.show_piano ? "Hide the piano" : "Show the piano");
 
     // ---- Piano ----
     if (show_piano) draw_piano(s, keys_h);
@@ -4633,22 +4748,23 @@ void draw_ui(Synth& s, const Stats& st) {
     // ---- Footer ----
     ImGui::AlignTextToFramePadding();
     if (const char* hint = ui_hint_slot()) {                               // the mouse is over something that has a hint: show it instead
-        const float room = ImGui::GetContentRegionAvail().x - (ImGui::CalcTextSize("Panic").x + pad) - 16.0f;
+        const float room = ImGui::GetContentRegionAvail().x - (icon_available(IC_PANIC) ? icon_btn_w(IC_PANIC, "") : ImGui::CalcTextSize("Panic").x + pad) - 16.0f;
         ImGui::TextDisabled("%s", fit_text(ImGui::GetFontSize(), room, hint).c_str());
     } else {
         ImGui::Text("%s", s.status.c_str());
     }
 
     // ---- Panic (right side) ----
-    const float panic_w = ImGui::CalcTextSize("Panic").x + pad;
+    const bool panic_icon = icon_available(IC_PANIC);
+    const float panic_w = panic_icon ? icon_btn_w(IC_PANIC, "") : ImGui::CalcTextSize("Panic").x + pad;
 
     ImGui::SameLine(0.0f, 0.0f);
     float availWidth = ImGui::GetContentRegionAvail().x;
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + availWidth - panic_w);
 
-    if (ImGui::Button("Panic", ImVec2(panic_w, 0)))
+    if (panic_icon ? IconButton("panic", IC_PANIC, "Panic") : ImGui::Button("Panic", ImVec2(panic_w, 0)))
         s.panic();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Stop all sound at once (Esc).");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Panic: stop all sound at once (Esc).");
 
     ImGui::Separator();
     char dsp[64];

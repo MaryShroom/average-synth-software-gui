@@ -65,6 +65,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 | `piano.h` / `piano.cpp` | On-screen piano |
 | `project.h` / `project.cpp` | `.asproj` save/load (named, versioned format), MIDI export, dirty tracking, autosave |
 | `midi_in.h` / `midi_in.cpp` | MIDI keyboard input (RtMidi): the device list, a queue between RtMidi's thread and the GUI, and what each message does |
+| `icons.h` / `icons.cpp` | The button icons: the `icons/*.svg` files (compiled in by CMake) drawn with nanosvg into one texture at the UI scale |
 | `uifont.h` / `uifont.cpp` | The interface font: finds a system font for Smooth text (built-in font as fallback) and builds the font atlas |
 | `prefs.h` / `prefs.cpp` | Saved settings (`~/.config/average-synth-software/settings.conf`) |
 | `instance.h` / `instance.cpp` | Single-instance guard |
@@ -75,7 +76,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 
 ## Dependencies & Prerequisites
 
-You need a C++17 compiler, CMake and the SDL2 development library. For MIDI keyboard input also the ALSA development files (`libasound2-dev` on Debian / Ubuntu, `alsa-lib-devel` on Fedora, `alsa-lib` on Arch; optional: without them the program builds, just without MIDI input). `miniaudio`, `TinySoundFont`, `Dear ImGui` and `RtMidi` are fetched by CMake during configuration, so the first build needs internet access.
+You need a C++17 compiler, CMake and the SDL2 development library. For MIDI keyboard input also the ALSA development files (`libasound2-dev` on Debian / Ubuntu, `alsa-lib-devel` on Fedora, `alsa-lib` on Arch; optional: without them the program builds, just without MIDI input). `miniaudio`, `TinySoundFont`, `Dear ImGui`, `nanosvg` and `RtMidi` are fetched by CMake during configuration, so the first build needs internet access.
 
 ### Ubuntu / Debian
 ```bash

@@ -3,28 +3,28 @@ Suggested format: SVG, 24x24 px, ONE colour (white or grey), simple filled paths
 gradients / filters), saved as Plain SVG. The program tints them (hover, active). Tell me which ones you want to do first.
 
 TRANSPORT (bottom bar)
-  Play / Stop            (one button, two states)
-  Rec / Stop             (one button, two states)
-  Metronome              (now a checkbox)
-  Loop                   (now a checkbox)
-  Mark loop / Mark end / Clear loop   (one button, three states)
+  Play / Stop            (one button, two states) [ok]
+  Rec / Stop             (one button, two states) [ok]
+  Metronome              (now a checkbox) [ok]
+  Loop                   (now a checkbox) [ok]
+  Mark loop / Mark end / Clear loop   (one button, three states) [ok]
   Time signature button  (shows e.g. 4/4, probably stays text)
-  Octave - / +
-  Panic
-  Master Mute / Unmute   (two states; also on the master strip in the Mixer tab)
-  Show / Hide piano      (two states)
+  Octave - / + [ok]
+  Panic [ok]
+  Master Mute / Unmute   (two states; also on the master strip in the Mixer tab) [ok]
+  Show / Hide piano      (two states) [ok]
 
 PROJECT TAB
-  New, Open..., Save, Save As..., Import .mid..., Export .mid..., Export .wav...
+  New, Open..., Save, Save As..., Import .mid..., Export .mid..., Export .wav... [ok]
 
 PIANO ROLL TOOLBAR
-  Pencil, Cursor, Drum grid           (mode buttons, active state)
-  Undo, Redo
-  Cut, Copy, Paste, Delete
-  Repeat..., Quantize, Loop it
-  All (select all), Deselect
-  Follow: Page / Smooth / Off / paused   (four states; also in the Control tab)
-  Ghost notes (checkbox), Control strip (checkbox)
+  Pencil, Cursor, Drum grid           (mode buttons, active state) [ok]
+  Undo, Redo [ok]
+  Cut, Copy, Paste, Delete [ok]
+  Repeat..., Quantize, Loop it [ok]
+  All (select all), Deselect [ok]
+  Follow: Page / Smooth / Off / paused   (four states; also in the Control tab) [ok]
+  Ghost notes (checkbox), Control strip (checkbox) [ok]
 
 CONTROL TAB (and the strip under the Piano Roll)
   Lane buttons: Velocity, Bend, Mod, Sustain, Volume, Pan, Tempo   (probably stay text)
@@ -32,8 +32,8 @@ CONTROL TAB (and the strip under the Piano Roll)
   Undo, Redo, Clear lane
 
 MIXER TAB
-  Mute, Solo (on each of the 16 strips), Master Mute / Unmute
-  Hide / Show channel settings   (two states)
+  Mute, Solo (on each of the 16 strips), Master Mute / Unmute [ok]
+  Hide / Show channel settings   (two states) [ok]
 
 RACK TAB
   Bar < / >   (previous / next bar)

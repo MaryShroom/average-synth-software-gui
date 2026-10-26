@@ -2,9 +2,9 @@
 <!-- Created with Inkscape (http://www.inkscape.org/) -->
 
 <svg
-   width="24"
-   height="24"
-   viewBox="0 0 6.3500001 6.3500001"
+   width="22.677166"
+   height="22.677166"
+   viewBox="0 0 6.0000003 6.0000003"
    version="1.1"
    id="svg1"
    xmlns="http://www.w3.org/2000/svg"
@@ -12,10 +12,12 @@
   <defs
      id="defs1" />
   <g
-     id="layer1">
+     id="layer1"
+     style="display:inline"
+     transform="translate(-0.17999998,-0.17999998)">
     <path
-       style="fill:#ffffff;stroke-width:0.264999;paint-order:fill markers stroke"
-       d="M 0.87999998,0.67999998 5.4799999,2.9799999 c 0,0 0.4,0.2000002 0,0.4 -0.4,0.2000001 -4.59999992,2.2999999 -4.59999992,2.2999999 0,0 -0.2,0 -0.2,-0.1999999 0,-0.2000001 0,-4.59999992 0,-4.59999992 0,0 0,-0.2 0.2,-0.2 z"
+       style="display:inline;fill:#ffffff;stroke-width:0.318708;paint-order:fill markers stroke"
+       d="M 0.42107142,0.17999998 5.9657143,2.94 c 0,0 0.4821428,0.2400002 0,0.48 -0.4821429,0.2400001 -5.54464288,2.76 -5.54464288,2.76 0,0 -0.24107144,0 -0.24107144,-0.2399999 0,-0.2400001 0,-5.52000011 0,-5.52000011 0,0 0,-0.24000001 0.24107144,-0.24000001 z"
        id="path8" />
   </g>
 </svg>

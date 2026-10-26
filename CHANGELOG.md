@@ -16,6 +16,8 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 - In a short window the strip hides, so the roll keeps at least 90 px.
 
 ### Changed
+- The note names in the Piano Roll sit in the top-left corner of the note (they were centred vertically), which looks the same at any row height.
+- The bend / mod pad in every Mixer strip is bigger (as wide as the strip, up to 76 px) and has a row of its own, labelled BEND / MOD; Sus and Mono moved next to the EXP knob. In a window shorter than about 900 px the Mixer tab scrolls vertically.
 - Row heights: a Height slider in the Piano Roll toolbar (10-80 px per key, the drum grid follows) and one in the Channels tab (56-400 px per channel row; the notes in the previews get thicker with it, up to 40 px). Both are saved.
 - The Channels previews' view bar, Shift+wheel and dragging a preview now work while the song plays (before, they were locked): scrolling by hand pauses Follow, the Follow button resumes it, like the Piano Roll and the Control tab.
 - Velocity response (Settings > Output): GM (new default; the amplitude follows the velocity squared, like fluidsynth and the SoundFont standard) or Linear (as before). A soft note is now clearly softer, which is also what a .mid sounds like in other players; a note of velocity 100 is about 2 dB quieter than before (and a loud song reaches the safety limiter less often). It applies to playing, recording and the .wav export. Saved as vel_curve.

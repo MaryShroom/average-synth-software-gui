@@ -1424,12 +1424,12 @@ static void draw_piano_roll(Synth& s) {
         // The note's name at the left edge, when it fits (and only on the piano roll: drum rows are named on the left).
         // A note that starts left of the view keeps its name at the left edge of what is visible.
         if (!drum) {
-            const float tx = std::max(x0, x_l) + 3.0f;
+            const float tx = std::max(x0, x_l) + 3.0f;                 // the name sits at the note's top-left
             const char* nm = note_name(n.note);
             float& w = name_w[n.note];
             if (w < 0.0f) w = name_font->CalcTextSizeA(name_fs, FLT_MAX, 0.0f, nm).x;
             if (x1 - tx >= w + 4.0f) {
-                dl->AddText(name_font, name_fs, ImVec2(tx, y0 + (row_h - name_fs) * 0.5f),
+                dl->AddText(name_font, name_fs, ImVec2(tx, y0 + 2.0f),                   // top-left corner of the note (inside its border), whatever the row height
                             light ? IM_COL32(15, 15, 20, 235) : IM_COL32(255, 255, 255, 235), nm);
             }
         }
@@ -1927,7 +1927,8 @@ static void draw_mixer_tab(Synth& s) {
     const float hdr_h = fh, name_h = lh + 2.0f, db_h = lh + 2.0f, ms_h = fh;
     const float knob_d = std::clamp(strip_w - 22.0f, 24.0f, 38.0f), pan_h = knob_d + 2.0f;
     const float kd = 34.0f, kcell_h = kd + lh + 3.0f;                                           // a small knob and its label
-    const float knobs_h = kn ? 3.0f * kcell_h + 3.0f * 3.0f + 4.0f + fh : 0.0f;                 // 3 rows of knobs, a row of Sustain / Mono
+    const float pad_sz = std::min(strip_w - 2.0f * pad, 76.0f), pad_row_h = pad_sz + lh + 3.0f + 3.0f;   // the bend / mod pad: a square row of its own
+    const float knobs_h = kn ? 3.0f * kcell_h + 3.0f * 3.0f + 4.0f + pad_row_h : 0.0f;          // 3 rows of knobs (the third has Sustain / Mono), then the pad
     const float fixed_h = 2.0f * pad + hdr_h + name_h + pan_h + db_h + ms_h + 5.0f * gap + (kn ? knobs_h + gap : 0.0f);   // everything but the fader, margins included
     const float fader_h = std::max(70.0f, H - fixed_h);
     const float SH = fixed_h + fader_h;                                                        // the strip's real height (H, or more in a very short window)
@@ -2102,30 +2103,36 @@ static void draw_mixer_tab(Synth& s) {
                 if (ImGui::IsItemHovered())
                     ImGui::SetTooltip("Expression (like MIDI CC 11): a second volume that multiplies the channel volume,\nfor balancing a channel without touching its fader (127 = full).\nSaved in the project and written to .mid and .wav. Double-click to reset to 127.");
 
-                place(cx1, r2, "B/M");
+                // right of EXP: Sustain and Mono, one above the other
+                {
+                    const float bx = ix + std::floor(iw * 0.5f) + 1.0f, bw = ix + iw - bx;
+                    bool sus = s.sustain_active(c), mono = g_ch_mono[c].load();
+                    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f, gs.FramePadding.y));
+                    ImGui::SetCursorScreenPos(ImVec2(bx, r2 + 1.0f));
+                    if (sus) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.38f, 0.85f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.48f, 0.92f, 1)); }
+                    if (ImGui::Button("Sus##sus", ImVec2(bw, fh))) s.set_sustain(c, !s.ch[c].sustain);
+                    if (sus) ImGui::PopStyleColor(2);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sustain pedal of channel %d: released keys keep ringing until it goes off.\nClick to latch it on / off (the Space key is the pedal for the selected channel).", c + 1);
+                    ImGui::SetCursorScreenPos(ImVec2(bx, r2 + 1.0f + fh + 3.0f));
+                    if (mono) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.55f, 0.75f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.65f, 0.85f, 1)); }
+                    if (ImGui::Button("Mono##mono", ImVec2(bw, fh))) s.set_mono(c, !mono);
+                    if (mono) ImGui::PopStyleColor(2);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mono: both speakers get the same signal from channel %d (pan is ignored).\nOff = stereo: pan places it between left and right.", c + 1);
+                    ImGui::PopStyleVar();
+                }
+
+                // the bend / mod pad: a row of its own, as wide as the strip allows
+                y += 3.0f * kcell_h + 3.0f * 3.0f + 4.0f;
+                ImGui::SetCursorScreenPos(ImVec2(ix + std::floor((iw - pad_sz) * 0.5f), y));
                 ImGui::BeginDisabled(drum);
                 float bend = g_ch_bend[c].load(), mod = g_ch_mod[c].load();           // live values: the pad follows the song while it plays
-                if (XYPad("##bm", "B/M", &bend, &mod, kd, true, false)) { s.set_bend(c, bend);  s.set_mod(c, mod); }
+                if (XYPad("##bm", "BEND / MOD", &bend, &mod, pad_sz, true, false)) { s.set_bend(c, bend);  s.set_mod(c, mod); }
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                     ImGui::SetTooltip(drum ? "Drum kits have no pitch bend or modulation."
                                            : "Left / right: pitch bend (springs back to the middle when released).\nUp: modulation = vibrato (stays where you leave it).\nBend %+.2f of the range, modulation %.0f%%.\nDouble-click: reset both.",
                                       bend, mod * 100.0f);
                 ImGui::EndDisabled();
-
-                y += 3.0f * kcell_h + 3.0f * 3.0f + 4.0f;
-                const float bw = std::floor((iw - 2.0f) * 0.5f);
-                bool sus = s.sustain_active(c), mono = g_ch_mono[c].load();
-                ImGui::SetCursorScreenPos(ImVec2(ix, y));
-                if (sus) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.38f, 0.85f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.48f, 0.92f, 1)); }
-                if (ImGui::Button("Sus##sus", ImVec2(bw, fh))) s.set_sustain(c, !s.ch[c].sustain);
-                if (sus) ImGui::PopStyleColor(2);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sustain pedal of channel %d: released keys keep ringing until it goes off.\nClick to latch it on / off (the Space key is the pedal for the selected channel).", c + 1);
-                ImGui::SetCursorScreenPos(ImVec2(ix + bw + 2.0f, y));
-                if (mono) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.55f, 0.75f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.65f, 0.85f, 1)); }
-                if (ImGui::Button("Mono##mono", ImVec2(bw, fh))) s.set_mono(c, !mono);
-                if (mono) ImGui::PopStyleColor(2);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mono: both speakers get the same signal from channel %d (pan is ignored).\nOff = stereo: pan places it between left and right.", c + 1);
-                y += fh + gap;
+                y += pad_row_h;
             }
 
             // fader + meter

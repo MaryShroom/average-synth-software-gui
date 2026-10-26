@@ -1,5 +1,6 @@
-Buttons that could become icons (text is the current label). Suggested: square PNG, 64x64 (or SVG), white/grey on transparent,
-so the program can tint them (hover, active). Tell me which ones you want to do first.
+Buttons that could become icons (text is the current label). Updated for 0.6.0 (Mixer, Rack, Velocity lane, MIDI).
+Suggested format: SVG, 24x24 px, ONE colour (white or grey), simple filled paths (strokes converted to paths, text to paths, no
+gradients / filters), saved as Plain SVG. The program tints them (hover, active). Tell me which ones you want to do first.
 
 TRANSPORT (bottom bar)
   Play / Stop            (one button, two states)
@@ -10,8 +11,8 @@ TRANSPORT (bottom bar)
   Time signature button  (shows e.g. 4/4, probably stays text)
   Octave - / +
   Panic
-  Master Mute / Unmute   (two states)
-  Show / Hide mix, Show / Hide piano   (two states each)
+  Master Mute / Unmute   (two states; also on the master strip in the Mixer tab)
+  Show / Hide piano      (two states)
 
 PROJECT TAB
   New, Open..., Save, Save As..., Import .mid..., Export .mid..., Export .wav...
@@ -22,16 +23,29 @@ PIANO ROLL TOOLBAR
   Cut, Copy, Paste, Delete
   Repeat..., Quantize, Loop it
   All (select all), Deselect
-  Follow: Page / Smooth / Off / paused   (four states)
-  Velocity (checkbox), Ghost notes (checkbox)
+  Follow: Page / Smooth / Off / paused   (four states; also in the Control tab)
+  Ghost notes (checkbox), Control strip (checkbox)
 
-CONTROL TAB
-  Lane buttons: Bend, Mod, Sustain, Volume, Pan, Tempo   (probably stay text)
+CONTROL TAB (and the strip under the Piano Roll)
+  Lane buttons: Velocity, Bend, Mod, Sustain, Volume, Pan, Tempo   (probably stay text)
   Tools: Pencil, Line, Sine, Triangle, Saw, Ramp, Square, Random   (active state)
   Undo, Redo, Clear lane
 
-CHANNEL STRIP
-  Mute, Solo, Mono / Stereo           (toggles with on/off look)
+MIXER TAB
+  Mute, Solo (on each of the 16 strips), Master Mute / Unmute
+  Hide / Show channel settings   (two states)
+
+RACK TAB
+  Bar < / >   (previous / next bar)
+  Clear bar
+  Fold-out arrow of a drum channel   (open / closed)
+  Mute, Solo (per row)
+
+CHANNEL SETTINGS (knobs panel in the Mixer tab)
+  Mono / Stereo, Sustain   (toggles with on/off look)
+
+SETTINGS TAB
+  MIDI keyboard: Refresh, Learn, Default, None, Clear (log)
 
 TITLE BAR (custom frame, when on)
   Help (?), Minimize, Maximize / Restore, Close

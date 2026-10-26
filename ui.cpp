@@ -816,6 +816,13 @@ static void draw_velocity_lane(Synth& s, Track& t, bool can_edit, float key_w, f
 
 static void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, float tick_px, float canvas_w, float vbar, int cstep);
 
+// The grid controller points are drawn on: the snap (never finer than 1/32), and with Snap Off one point per pixel at the current zoom
+// (about 12 ticks at 80 px/beat, 3 at 300 px/beat; never below one tick), so zooming in draws finer without a point per tick.
+static int ctl_draw_step(int snap_ticks, float tick_px) {
+    if (snap_ticks > 1) return std::max(snap_ticks, PPQ / 8);
+    return std::max(1, (int)std::lround(1.0f / std::max(tick_px, 1.0e-4f)));
+}
+
 static void draw_piano_roll(Synth& s) {
     static const char* SNAP_NAMES[] = { "1/4", "1/8", "1/16", "1/32", "Off" };
     static const int   SNAP_TICKS[] = { PPQ, PPQ / 2, PPQ / 4, PPQ / 8, 1 };
@@ -1475,7 +1482,7 @@ static void draw_piano_roll(Synth& s) {
     ImGui::EndChild();
     if (show_strip) {
         if (g_strip_lane == STRIP_VEL) draw_velocity_lane(s, t, can_edit, key_w, tick_px, canvas_w, roll_vbar, hue);
-        else                           draw_control_strip(s, t, can_edit && !s.recording, key_w, tick_px, canvas_w, roll_vbar, std::max(step, PPQ / 8));
+        else                           draw_control_strip(s, t, can_edit && !s.recording, key_w, tick_px, canvas_w, roll_vbar, ctl_draw_step(step, tick_px));
     }
 }
 
@@ -1496,7 +1503,10 @@ static const CtlLaneInfo CTL_LANES[CTL_COUNT] = {
 constexpr int LANE_TEMPO = CTL_COUNT;
 constexpr int TEMPO_VMAX = (int)((BPM_MAX - BPM_MIN) * 2.0);
 static const CtlLaneInfo TEMPO_LANE = { "Tempo", TEMPO_VMAX, -1, IM_COL32(255, 160, 60, 255) };
-static const CtlLaneInfo& lane_info(int l) { return l == LANE_TEMPO ? TEMPO_LANE : CTL_LANES[l]; }
+// The Velocity lane: not controller data but the velocity of every note of the channel (one bar per note, like the strip under the roll).
+constexpr int LANE_VEL = CTL_COUNT + 1;
+static const CtlLaneInfo VEL_LANE = { "Velocity", 127, -1, IM_COL32(255, 205, 90, 255) };
+static const CtlLaneInfo& lane_info(int l) { return l == LANE_TEMPO ? TEMPO_LANE : l == LANE_VEL ? VEL_LANE : CTL_LANES[l]; }
 static int tempo_to_val(double bpm) { return std::clamp((int)std::lround((bpm - BPM_MIN) * 2.0), 0, TEMPO_VMAX); }
 static std::vector<CtlEvent> tempo_to_lane(const std::vector<TempoPoint>& pts) {
     std::vector<CtlEvent> l;
@@ -1540,6 +1550,7 @@ static void ctl_format(int type, int v, int bend_range, char* b, size_t n, bool 
             break;
         }
         case CTL_SUSTAIN: std::snprintf(b, n, "%s", v >= 64 ? "On" : "Off"); break;
+        case LANE_VEL: std::snprintf(b, n, "%d", v); break;
         case LANE_TEMPO:
             if (axis) std::snprintf(b, n, "%.0f", BPM_MIN + v * 0.5);
             else      std::snprintf(b, n, "%.1f BPM", BPM_MIN + v * 0.5);
@@ -1559,6 +1570,7 @@ static int ctl_initial(const Synth& s, int c, int type) {
     switch (type) {
         case CTL_BEND:    return BEND_CENTER;
         case LANE_TEMPO:  return tempo_to_val(g_tempo[0].bpm);
+        case LANE_VEL:    return 0;
         case CTL_MOD:     return (int)std::lround(k.mod * 127.0f);
         case CTL_SUSTAIN: return k.sustain ? 127 : 0;
         case CTL_VOLUME:  return vol_to_value(k.volume);
@@ -2524,6 +2536,12 @@ static void draw_control_tab(Synth& s) {
     static int64_t shape_a = 0;                            // shape drag: where it began ...
     static int   shape_v0 = 0;                             // ... and the value under the mouse there
     static unsigned shape_seed = 1;                        // random tool: changes with every drag
+    // Velocity lane (drag == 5): the note whose bar the mouse went down on / painting over empty space / stamping a shape
+    static int   vgrab = -1, vgrab_v0 = 0;
+    static bool  vpaint = false, vshape = false;
+    static float vlast_x = 0.0f;
+    static std::vector<int> vidx, vorig;                   // grab: the notes that move together and their velocities at the start
+    static std::vector<int> vall;                          // shape: every note's velocity when the drag began
 
     static const char* TOOL_NAMES[SHAPE_COUNT] = { "Pencil", "Line", "Sine", "Triangle", "Saw", "Ramp", "Square", "Random" };
     static const char* TOOL_HELP[SHAPE_COUNT] = {
@@ -2550,51 +2568,58 @@ static void draw_control_tab(Synth& s) {
             if (ImGui::IsKeyPressed(ImGuiKey_Z)) cmd = io.KeyShift ? 2 : 1;
             if (ImGui::IsKeyPressed(ImGuiKey_Y)) cmd = 2;
         }
-        if (lane == LANE_TEMPO) { if (cmd == 1) s.tempo_undo(); else if (cmd == 2) s.tempo_redo(); }
-        else                    { if (cmd == 1) s.ctl_undo();   else if (cmd == 2) s.ctl_redo(); }
+        if (lane == LANE_TEMPO)    { if (cmd == 1) s.tempo_undo(); else if (cmd == 2) s.tempo_redo(); }
+        else if (lane == LANE_VEL) { if (cmd == 1) s.undo();       else if (cmd == 2) s.redo(); }       // velocities are notes: the notes' own undo
+        else                       { if (cmd == 1) s.ctl_undo();   else if (cmd == 2) s.ctl_redo(); }
     }
     pending = 0;
     if (drag != 0 && (!can_edit || drag_lane != lane || drag_ch != s.channel)) drag = 0;
 
     Track& t = s.tracks[s.channel];
     static std::vector<CtlEvent> tempo_L;                  // the tempo map as a lane (rebuilt every frame: the map is the truth)
+    static std::vector<CtlEvent> no_L;                     // the Velocity lane has no controller points
     const bool is_tempo = (lane == LANE_TEMPO);
+    const bool is_vel   = (lane == LANE_VEL);
     if (is_tempo) tempo_L = tempo_to_lane(g_tempo);
-    std::vector<CtlEvent>& L = is_tempo ? tempo_L : t.ctl[lane];
+    no_L.clear();
+    std::vector<CtlEvent>& L = is_tempo ? tempo_L : is_vel ? no_L : t.ctl[lane];
     const CtlLaneInfo& info = lane_info(lane);
     int& snap_idx = g_prefs.snap_idx;
     float& ppb = g_prefs.zoom;
-    const int cstep = std::max(SNAP_TICKS[snap_idx], PPQ / 8);             // drawn points sit on this grid (1/32 at the finest)
+    const int cstep = ctl_draw_step(SNAP_TICKS[snap_idx], ppb / PPQ);       // drawn points sit on this grid (1/32 at the finest; Snap Off: a point per pixel)
 
     // ---- toolbar ----
     auto tip = [](const char* text) { if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", text); };
     const TbWrap tb;                                       // the toolbar wraps (see TbWrap)
-    for (int i = 0; i <= LANE_TEMPO; ++i) {
-        if (i) tb.next(TbWrap::btn(lane_info(i).name));
+    for (int k = 0; k <= LANE_TEMPO + 1; ++k) {            // Velocity first, then the controller lanes and Tempo
+        const int i = k == 0 ? LANE_VEL : k - 1;
+        if (k) tb.next(TbWrap::btn(lane_info(i).name));
         const bool on = (i == lane);
         if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
         if (ImGui::Button(lane_info(i).name)) lane = i;
         if (on) ImGui::PopStyleColor();
+        if (i == LANE_VEL) tip("The velocity of every note of this channel: one bar per note, as high as it is loud.\nThe same data as the notes in the piano roll (and its strip), so Undo here is the notes' undo.");
         if (i == LANE_TEMPO) tip("The tempo of the whole song (the same for every channel), as a graph. Editable while stopped.\nExact numbers: the Tempo points list under the graph.");
         // a dot in the lane's colour when this channel has data in it (Tempo: when the song has tempo changes)
-        if (i == LANE_TEMPO ? g_tempo.size() > 1 : !t.ctl[i].empty()) {
+        if (i == LANE_VEL ? false : i == LANE_TEMPO ? g_tempo.size() > 1 : !t.ctl[i].empty()) {
             const ImVec2 a = ImGui::GetItemRectMax();
             ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(a.x - 5.0f, ImGui::GetItemRectMin().y + 5.0f), 2.5f, lane_info(i).color);
         }
     }
     tb.sep(TbWrap::btn("Undo"));
-    ImGui::BeginDisabled(!can_edit || (is_tempo ? s.tempo_undo_stack.empty() : s.ctl_undo_stack.empty()));
+    ImGui::BeginDisabled(!can_edit || (is_tempo ? s.tempo_undo_stack.empty() : is_vel ? s.undo_stack.empty() : s.ctl_undo_stack.empty()));
     if (ImGui::Button("Undo")) pending = 1;
     ImGui::EndDisabled();
     tip(is_tempo ? "Ctrl+Z. Tempo edits only (this lane, the Tempo points list and the BPM box)."
-                 : "Ctrl+Z. Controller edits only: notes have their own undo in the piano roll.");
+                 : is_vel ? "Ctrl+Z. The notes' undo (the same as in the piano roll): it also undoes note edits made there."
+                          : "Ctrl+Z. Controller edits only: notes have their own undo in the piano roll.");
     tb.next(TbWrap::btn("Redo"));
-    ImGui::BeginDisabled(!can_edit || (is_tempo ? s.tempo_redo_stack.empty() : s.ctl_redo_stack.empty()));
+    ImGui::BeginDisabled(!can_edit || (is_tempo ? s.tempo_redo_stack.empty() : is_vel ? s.redo_stack.empty() : s.ctl_redo_stack.empty()));
     if (ImGui::Button("Redo")) pending = 2;
     ImGui::EndDisabled();
     tip("Ctrl+Y or Ctrl+Shift+Z");
     tb.next(TbWrap::btn("Clear lane"));
-    ImGui::BeginDisabled(!can_edit || L.empty() || (is_tempo && L.size() <= 1));
+    ImGui::BeginDisabled(!can_edit || is_vel || L.empty() || (is_tempo && L.size() <= 1));
     if (ImGui::Button("Clear lane")) {
         if (is_tempo) { s.push_tempo_undo();  s.tempo_apply(std::vector<TempoPoint>{ g_tempo[0] }); }   // every tempo change goes, the start tempo stays
         else          { s.push_ctl_undo(s.channel);  L.clear(); }
@@ -2602,14 +2627,15 @@ static void draw_control_tab(Synth& s) {
     }
     ImGui::EndDisabled();
     tip(is_tempo ? "Remove every tempo change (the starting tempo stays). Undo brings them back."
-                 : "Remove every point of this lane on this channel (Undo brings them back).");
+                 : is_vel ? "Not for velocity: every note needs one. Draw or stamp a level over the notes instead."
+                          : "Remove every point of this lane on this channel (Undo brings them back).");
     tb.sep(TbWrap::txt("Snap:") + ImGui::GetStyle().ItemSpacing.x + 70.0f);
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Snap:");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(70.0f);
     ImGui::Combo("##ctlsnap", &snap_idx, SNAP_NAMES, IM_ARRAYSIZE(SNAP_NAMES));
-    tip("Grid for the points you draw (shared with the piano roll; 1/32 is the finest).");
+    tip("Grid for the points you draw (shared with the piano roll; 1/32 is the finest, Off = one point per pixel, so zooming in draws finer). On the Velocity lane it sets how finely a shape steps.");
     tb.next(TbWrap::txt("Zoom:") + ImGui::GetStyle().ItemSpacing.x + 120.0f);
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Zoom:");
@@ -2621,6 +2647,7 @@ static void draw_control_tab(Synth& s) {
     {
         char note[40];
         if (!can_edit) std::snprintf(note, sizeof note, "%s", s.recording ? "locked while recording" : "locked while playing");
+        else if (is_vel) std::snprintf(note, sizeof note, "%zu notes", t.notes.size());
         else           std::snprintf(note, sizeof note, "%zu points", L.size());
         tb.next(TbWrap::txt(note));
         ImGui::TextDisabled("%s", note);
@@ -2667,6 +2694,8 @@ static void draw_control_tab(Synth& s) {
                           "Bend and Pan snap to the centre (hold Alt for free values)\n"
                           "Click or drag on the ruler: set the start position\n"
                           "Right-drag on the ruler: mark the loop region; right-click on the ruler clears it\n"
+                          "Velocity lane: one bar per note. Drag a bar to set it (selected notes move together), Pencil: drag over empty space\n"
+                          "to set the notes you pass; a shape stamps its curve over the notes it covers. Ctrl+Z is the notes' undo\n"
                           "Wheel: scroll sideways. Ctrl+wheel: zoom\n"
                           "Ctrl+Z / Ctrl+Y: undo / redo controller edits\n"
                           "Recording writes into these lanes when you stop (pad, pedal, volume and pan knobs).\n"
@@ -2716,6 +2745,7 @@ static void draw_control_tab(Synth& s) {
     const bool in_area  = hovered && mp.x > x_l && mp.y > origin.y + ROLL_RULER_H;
     const bool in_ruler = hovered && mp.x > x_l && mp.y >= origin.y && mp.y < origin.y + ROLL_RULER_H;
     if (in_ruler) ui_hint("Ruler: click or drag = start position (jumps while playing) | right-drag = loop region, right-click clears it | Ctrl+wheel zooms");
+    else if (in_area && is_vel) ui_hint("Velocity: drag a bar to set that note (selected notes move together) | Pencil: drag over empty space to set the notes you pass | a shape stamps its curve over the notes it covers");
     else if (in_area) ui_hint(lane == CTL_SUSTAIN ? "Sustain: drag to draw an On bar | right-drag removes it | Ctrl+wheel zooms"
                                                   : "Drag to draw (or stamp the shape) | drag a point to move it | right-drag erases | Alt = no snap to centre | Ctrl+wheel zooms");
     int m_val = v_of(mp.y);                                                // what drawing here would write
@@ -2770,7 +2800,95 @@ static void draw_control_tab(Synth& s) {
         }
     };
     const int64_t tol = (int64_t)std::ceil(6.0f / tick_px);                // erasing reaches a few pixels either side of the mouse
-    if (can_edit) {
+    int vhit = -1;                                                         // Velocity lane: the bar under the mouse (nearest start within a few pixels)
+    static int64_t v_sa = 0, v_sb = 0;                                     // Velocity lane: the range a shape drag covers (drawn as a band)
+    if (is_vel) {
+        if (drag != 5 || !can_edit || !ImGui::IsMouseDown(ImGuiMouseButton_Left) || vgrab >= (int)t.notes.size() || (vshape && vall.size() != t.notes.size())) {
+            vgrab = -1;  vpaint = false;  vshape = false;
+            if (drag == 5) drag = 0;
+        }
+        if (can_edit && in_area && drag == 0 && tool == SHAPE_PENCIL) {
+            float best = 1.0e9f;
+            for (int i = 0; i < (int)t.notes.size(); ++i) {
+                const NoteEvent& n = t.notes[i];
+                const float dx = std::fabs(std::floor(x_tick0 + n.start * tick_px) + 0.5f - mp.x);
+                if (dx > 4.5f) continue;
+                const float score = dx * 100.0f + std::fabs(y_of(n.velocity) - mp.y) * 0.1f;
+                if (score <= best) { best = score;  vhit = i; }
+            }
+        }
+        if (can_edit && in_area && (vhit >= 0 || vgrab >= 0)) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+        if (can_edit && in_area && drag == 0 && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            drag = 5;  drag_lane = lane;  drag_ch = s.channel;  pushed = false;
+            if (tool != SHAPE_PENCIL) {
+                vshape = true;  shape_a = std::max<int64_t>(0, snap_round(m_tick, cstep));  shape_v0 = std::max(1, m_val);
+                shape_seed = (unsigned)(ImGui::GetTime() * 1000.0) | 1u;
+                vall.clear();
+                for (const NoteEvent& n : t.notes) vall.push_back(n.velocity);
+                v_sa = v_sb = shape_a;
+            } else if (vhit >= 0) {
+                vgrab = vhit;  vgrab_v0 = t.notes[vhit].velocity;
+                vidx.clear();  vorig.clear();
+                if (t.notes[vhit].selected) {
+                    for (int i = 0; i < (int)t.notes.size(); ++i) if (t.notes[i].selected) { vidx.push_back(i);  vorig.push_back(t.notes[i].velocity); }
+                } else { vidx.push_back(vhit);  vorig.push_back(t.notes[vhit].velocity); }
+            } else { vpaint = true;  vlast_x = mp.x; }
+        }
+        if (vgrab >= 0) {
+            const int v = std::max(1, v_of(mp.y)), delta = v - vgrab_v0;
+            bool changed = false;
+            for (size_t k = 0; k < vidx.size(); ++k)
+                if (std::clamp(vorig[k] + delta, 1, 127) != t.notes[vidx[k]].velocity) { changed = true;  break; }
+            if (changed) {
+                if (!pushed) { s.push_undo(s.channel);  pushed = true; }
+                for (size_t k = 0; k < vidx.size(); ++k) t.notes[vidx[k]].velocity = std::clamp(vorig[k] + delta, 1, 127);
+            }
+            ImGui::SetTooltip("%d", t.notes[vgrab].velocity);
+        } else if (vpaint) {
+            const int v = std::max(1, v_of(mp.y));
+            const float a = std::min(vlast_x, mp.x) - 2.0f, b = std::max(vlast_x, mp.x) + 2.0f;
+            for (NoteEvent& n : t.notes) {
+                const float x = std::floor(x_tick0 + n.start * tick_px) + 0.5f;
+                if (x < a || x > b || n.velocity == v) continue;
+                if (!pushed) { s.push_undo(s.channel);  pushed = true; }
+                n.velocity = v;
+            }
+            vlast_x = mp.x;
+            ImGui::SetTooltip("%d", v);
+        } else if (vshape) {
+            const int64_t tk = std::max<int64_t>(0, snap_round(m_tick, cstep));
+            ShapeParams sp;
+            sp.shape = tool;  sp.vmax = 127;  sp.depth = depth;  sp.step = cstep;  sp.seed = shape_seed;
+            sp.cycle = RATE_TICKS[rate_idx];
+            const int64_t lo = std::min(shape_a, tk), hi = std::max(shape_a, tk);
+            sp.a = lo;  sp.b = hi;
+            if (tool == SHAPE_LINE) {
+                sp.v0 = tk >= shape_a ? shape_v0 : std::max(1, m_val);
+                sp.v1 = tk >= shape_a ? std::max(1, m_val) : shape_v0;
+            } else {
+                sp.v0 = shape_v0;
+                if (hi - lo < cstep) sp.b = sp.a + (sp.cycle > 0 ? sp.cycle : PPQ);      // a click stamps one cycle
+            }
+            v_sa = sp.a;  v_sb = sp.b;
+            const std::map<int64_t, int> pts = ctl_shape_points(sp);
+            std::vector<int> nv = vall;                                    // every note back to what it was, then the shape over the notes it covers
+            if (!pts.empty() && vall.size() == t.notes.size()) {
+                for (size_t i = 0; i < t.notes.size(); ++i) {
+                    const int64_t st = t.notes[i].start;
+                    if (st < sp.a || st > sp.b || (tool != SHAPE_LINE && st == sp.b)) continue;
+                    auto it = pts.upper_bound(st);
+                    if (it != pts.begin()) --it;                           // the last point at or before the note (the first one, if none)
+                    nv[i] = std::clamp(it->second, 1, 127);
+                }
+            }
+            bool changed = false;
+            for (size_t i = 0; i < nv.size() && i < t.notes.size(); ++i) if (t.notes[i].velocity != nv[i]) { changed = true;  break; }
+            if (changed) {
+                if (!pushed) { s.push_undo(s.channel);  pushed = true; }
+                for (size_t i = 0; i < nv.size() && i < t.notes.size(); ++i) t.notes[i].velocity = nv[i];
+            }
+        }
+    } else if (can_edit) {
         if (in_area && drag == 0) {
             if (hit >= 0) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
             const bool lc = ImGui::IsMouseClicked(ImGuiMouseButton_Left), rc = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
@@ -2862,7 +2980,7 @@ static void draw_control_tab(Synth& s) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(ImVec2(x_l, origin.y + ROLL_RULER_H), ImVec2(x_r, origin.y + canvas_h), IM_COL32(26, 26, 30, 255));
     for (int q = 0; q <= 4; ++q) {
-        const int v = info.vmax * q / 4;
+        const int v = is_vel ? (q == 4 ? 127 : q * 32) : info.vmax * q / 4;
         const float y = std::floor(y_of(v));
         dl->AddLine(ImVec2(x_l, y), ImVec2(x_r, y), IM_COL32(48, 48, 56, 255));
     }
@@ -2888,7 +3006,27 @@ static void draw_control_tab(Synth& s) {
     // first event that matters: the last one before the view (it sets the level the view starts at)
     size_t i0 = std::lower_bound(L.begin(), L.end(), t_first, [](const CtlEvent& e, int64_t tk) { return e.tick < tk; }) - L.begin();
     if (i0 > 0) --i0;
-    if (lane == CTL_SUSTAIN) {
+    if (is_vel) {
+        const float hue = (float)s.channel / 16.0f;                        // the channel's colour, like the piano roll
+        if (drag == 5 && vshape && v_sb > v_sa)                            // the range a shape is stamping over
+            dl->AddRectFilled(ImVec2(x_tick0 + v_sa * tick_px, gy0), ImVec2(x_tick0 + v_sb * tick_px, gy1), IM_COL32(255, 255, 255, 22));
+        for (int pass = 0; pass < 2; ++pass)                               // selected bars on top
+            for (int i = 0; i < (int)t.notes.size(); ++i) {
+                const NoteEvent& n = t.notes[i];
+                if (n.selected != (pass == 1)) continue;
+                const float x = std::floor(x_tick0 + n.start * tick_px);
+                if (x < x_l - 4.0f || x > x_r + 4.0f) continue;
+                const float y = std::floor(y_of(n.velocity));
+                const bool active = i == vhit || (vgrab >= 0 && std::find(vidx.begin(), vidx.end(), i) != vidx.end());
+                ImU32 c = ImColor::HSV(hue, 0.80f, 0.55f + 0.45f * n.velocity / 127.0f);
+                if (n.selected) c = n.pasted ? ImColor::HSV(0.38f, 0.55f, 1.0f) : ImColor::HSV(hue, 0.4f, 1.0f);
+                if (active) c = IM_COL32(255, 255, 255, 255);
+                dl->AddRectFilled(ImVec2(x - 1.0f, y), ImVec2(x + 2.0f, gy1), c & 0xDDFFFFFF);          // stem
+                dl->AddRectFilled(ImVec2(x - 3.0f, y - 1.0f), ImVec2(x + 4.0f, y + 3.0f), c);           // head
+            }
+        if (t.notes.empty())
+            dl->AddText(ImVec2(x_l + 8.0f, gy0 + 4.0f), IM_COL32(150, 150, 165, 200), "No notes on this channel yet: add some in the piano roll or the rack");
+    } else if (lane == CTL_SUSTAIN) {
         bool on = i0 < L.size() && L[i0].tick < t_first ? L[i0].value >= 64 : false;
         float x_on = x_l;
         for (size_t i = (i0 < L.size() && L[i0].tick < t_first) ? i0 + 1 : i0; i <= L.size(); ++i) {
@@ -2938,7 +3076,7 @@ static void draw_control_tab(Synth& s) {
         }
     }
     // a ghost of what a click would write
-    if (can_edit && in_area && drag == 0 && hit < 0 && lane != CTL_SUSTAIN && tool == SHAPE_PENCIL) {
+    if (can_edit && in_area && drag == 0 && hit < 0 && lane != CTL_SUSTAIN && !is_vel && tool == SHAPE_PENCIL) {
         const float gx = x_tick0 + std::max<int64_t>(0, snap_round(m_tick, cstep)) * tick_px;
         dl->AddCircle(ImVec2(gx, y_of(m_val)), 4.5f, IM_COL32(255, 255, 255, 150), 0, 1.5f);
     }
@@ -2946,9 +3084,10 @@ static void draw_control_tab(Synth& s) {
 
     if (can_edit && in_area && drag == 0) {                                // tooltip: where, and what is there
         char vb[24], bb[64];
-        const int shown = hit >= 0 ? L[hit].value : lane == CTL_SUSTAIN ? ctl_value_at(L, m_tick, ctl_initial(s, s.channel, lane)) : m_val;
+        const int shown = is_vel ? (vhit >= 0 ? t.notes[vhit].velocity : std::max(1, m_val))
+                        : hit >= 0 ? L[hit].value : lane == CTL_SUSTAIN ? ctl_value_at(L, m_tick, ctl_initial(s, s.channel, lane)) : m_val;
         ctl_format(lane, shown, s.cur().bend_range, vb, sizeof vb);
-        const int64_t tk = std::max<int64_t>(0, hit >= 0 ? L[hit].tick : m_tick);
+        const int64_t tk = std::max<int64_t>(0, is_vel ? (vhit >= 0 ? t.notes[vhit].start : m_tick) : hit >= 0 ? L[hit].tick : m_tick);
         std::snprintf(bb, sizeof bb, "%s  bar %d.%d", vb, (int)(tk / bar_ticks) + 1, (int)(tk % bar_ticks / ts_beat_ticks()) + 1);
         ImGui::SetTooltip("%s", bb);
     }
@@ -3002,7 +3141,8 @@ static void draw_control_tab(Synth& s) {
         if (lane == CTL_SUSTAIN) { label(127, gy0 + 8.0f); label(0, gy1 - 8.0f); }
         else {
             label(info.vmax, y_of(info.vmax));
-            label(info.center >= 0 ? info.center : info.vmax / 2, y_of(info.center >= 0 ? info.center : info.vmax / 2));
+            const int mid = info.center >= 0 ? info.center : is_vel ? 64 : info.vmax / 2;
+            label(mid, y_of(mid));
             label(0, y_of(0));
         }
         dl->AddText(ImVec2(view_min.x + 4.0f, view_min.y + 3.0f), col, info.name);

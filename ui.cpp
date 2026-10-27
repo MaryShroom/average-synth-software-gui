@@ -137,7 +137,13 @@ static float view_lane_w(float key_w) {
 // The roll's / Control tab's part of following: scrolls the view, and notices when somebody else did (the wheel, the scroll bar).
 static void follow_scroll(float tick_px, float key_w, int64_t cur_tick) {
     const float sx = ImGui::GetScrollX();
-    if (!g_follow_paused && g_follow_expect >= 0.0f && std::fabs(sx - g_follow_expect) > 2.0f) g_follow_paused = true;
+    if (!g_follow_paused && g_follow_expect >= 0.0f && std::fabs(sx - g_follow_expect) > 2.0f) {
+        // somebody else moved the view: only the user's hand counts (wheel, a mouse button held). A scroll that the window itself clamped
+        // (the canvas grows while recording) is not a reason to stop following.
+        const ImGuiIO& io = ImGui::GetIO();
+        if (io.MouseWheel != 0.0f || io.MouseWheelH != 0.0f || ImGui::IsMouseDown(ImGuiMouseButton_Left)) g_follow_paused = true;
+        else g_follow_expect = -1.0f;
+    }
     if (g_follow_paused) { g_follow_expect = -1.0f; return; }
     const float vw = view_lane_w(key_w);
     const int64_t first  = (int64_t)std::floor(sx / tick_px);
@@ -296,13 +302,14 @@ static bool PillButton(const char* id, Icon ic, const char* fallback, ImVec4 col
 // ---------------------------------------------------------------- view bar
 // An overview strip of the whole song with a box for the part that is on screen (the same bar under the channel previews, the Piano Roll and the
 // Control tab). The box is as wide as the view is: a wider window or a lower zoom gives a wider box. Drag the box to scroll, click elsewhere on the
-// strip to centre the box there, drag an edge of the box to zoom. The red line is the playhead, the yellow band the loop.
+// strip to centre the box there, drag an edge of the box to zoom. The red line is the playhead (grey when stopped), the yellow band the loop.
 struct ViewBarInfo {
     int64_t total = 0;                 // length of the strip in ticks (the song, or the scrolling canvas)
     int64_t start = 0, visible = 0;    // the first tick on screen and how many ticks are on screen
     int64_t vmin = 1, vmax = 1;        // the fewest and the most ticks the view may show (zoom limits)
     int64_t cur = -1;                  // playhead tick (< 0: none)
     int64_t loop_s = 0, loop_e = 0;    // the loop (loop_e <= loop_s: none)
+    int64_t lead = -1;                 // ticks from the left edge of the box where Follow keeps the playhead (< 0: no marker)
     bool    enabled = true;
 };
 
@@ -368,9 +375,14 @@ static bool view_bar(const char* id, const ViewBarInfo& v, int64_t& out_start, i
     const bool on = changed;
     dl->AddRectFilled(ImVec2(p0.x + a, y0), ImVec2(p0.x + b, y1), col(120, 160, 255, on ? 120 : 80), 3.0f);
     dl->AddRect(ImVec2(p0.x + a, y0), ImVec2(p0.x + b, y1), col(150, 190, 255, 220), 3.0f);
+    if (v.lead >= 0 && g_prefs.follow_mode != 2) {                         // grey: where Follow keeps the playhead ("playhead at N%")
+        const float fx = std::floor(p0.x + std::clamp((a + v.lead * k), a, b - 1.0f));
+        dl->AddLine(ImVec2(fx, y0), ImVec2(fx, y1), col(170, 175, 190, 200), 1.0f);
+    }
     if (v.cur >= 0) {
         const float x = std::floor(p0.x + std::min((float)v.cur * k, w - 1.0f));
-        dl->AddLine(ImVec2(x, y0 - 2.0f), ImVec2(x, y1 + 2.0f), col(230, 70, 60, 255), 2.0f);
+        const bool playing = g_transport_running.load();                   // red while playing, grey for the parked playhead
+        dl->AddLine(ImVec2(x, y0 - 2.0f), ImVec2(x, y1 + 2.0f), playing ? col(230, 70, 60, 255) : col(150, 150, 160, 255), 2.0f);
     }
     return changed;
 }
@@ -479,6 +491,51 @@ static void instrument_popup(Synth& s, int c) {
     ImGui::EndPopup();
 }
 
+// "Channel: [4]  [000 Piano 1]": the channel and its instrument, at the top of the tabs that edit the selected channel (Piano Roll, Control, Notes).
+static void channel_combo(Synth& s, const char* id) {
+    ImGui::SetNextItemWidth(ImGui::CalcTextSize("00").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFrameHeight());   // number + arrow only
+    char lab[16];
+    std::snprintf(lab, sizeof lab, "%d", s.channel + 1);
+    if (ImGui::BeginCombo(id, lab)) {
+        for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+            const int p = s.ch[c].preset;
+            char item[200];                                               // "3  041  Violin": the list shows every channel's instrument
+            std::snprintf(item, sizeof item, "%2d  %s", c + 1, p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?");
+            if (ImGui::Selectable(item, c == s.channel)) s.select_channel(c);
+            if (c == s.channel) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+}
+
+static void instrument_combo(Synth& s, const char* id) {
+    const int cur_preset = s.cur().preset;
+    const char* preview = (cur_preset >= 0 && cur_preset < (int)s.preset_names.size()) ? s.preset_names[cur_preset].c_str() : "?";
+    static ImGuiTextFilter inst_filter;                                   // static: keeps its text between frames
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::BeginCombo(id, preview, ImGuiComboFlags_HeightLarge)) {
+        if (ImGui::IsWindowAppearing()) { inst_filter.Clear();  ImGui::SetKeyboardFocusHere(); }
+        inst_filter.Draw("##filter", -FLT_MIN);
+        for (int i = 0; i < (int)s.preset_names.size(); ++i) {
+            if (!inst_filter.PassFilter(s.preset_names[i].c_str())) continue;
+            const bool selected = (i == cur_preset);
+            if (ImGui::Selectable(s.preset_names[i].c_str(), selected)) s.select_preset(i);
+            if (selected) ImGui::SetItemDefaultFocus();
+        }
+        ImGui::EndCombo();
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Instrument of channel %d (type to search).", s.channel + 1);
+}
+
+static void channel_bar(Synth& s) {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Channel:");
+    ImGui::SameLine();
+    channel_combo(s, "##chbar");
+    ImGui::SameLine();
+    instrument_combo(s, "##instbar");
+}
+
 static void draw_channel_list(Synth& s) {
     static float   pv_ppb   = 24.0f;       // preview zoom: pixels per beat
     static int64_t pv_start = 0;           // first tick shown in every preview
@@ -521,7 +578,8 @@ static void draw_channel_list(Synth& s) {
         vb.start   = pv_start;
         vb.vmin    = (int64_t)(std::max(pv_w, 100.0f) * PPQ / PV_PPB_MAX);   // the zoom limits of the slider
         vb.vmax    = (int64_t)(std::max(pv_w, 100.0f) * PPQ / PV_PPB_MIN);
-        vb.cur     = cur_tick;
+        vb.cur     = frames_to_ticks(g_song_pos.load());                  // also when stopped (grey line)
+        vb.lead    = follow_lead_ticks(pv_w, 0.0f, tick_px);
         if (s.loop_on && s.has_loop()) { vb.loop_s = s.loop_start;  vb.loop_e = s.loop_end; }
         int64_t ns, nv;
         if (view_bar("##pvbar", vb, ns, nv)) {
@@ -777,7 +835,7 @@ static int64_t canvas_ticks(const Track& t, bool running, int64_t cur_tick) {
 }
 
 // The view bar of the piano roll and the Control tab (they share the scroll and the zoom): `total_ticks` is the canvas length.
-static void roll_view_bar(const Synth& s, float& ppb, int64_t total_ticks, int64_t cur_tick) {
+static void roll_view_bar(const Synth& s, float& ppb, int64_t total_ticks, int64_t cur_tick, float key_w) {
     if (g_roll_view_w < 40.0f) return;                                     // the first frame: the width is not known yet
     const float tick_px = ppb / PPQ;
     ViewBarInfo v;
@@ -787,6 +845,7 @@ static void roll_view_bar(const Synth& s, float& ppb, int64_t total_ticks, int64
     v.vmin    = (int64_t)(g_roll_view_w * PPQ / 300.0f);                   // the zoom limits (20..300 px/beat)
     v.vmax    = (int64_t)(g_roll_view_w * PPQ / 20.0f);
     v.cur     = cur_tick;
+    v.lead    = follow_lead_ticks(g_roll_view_w, key_w, tick_px);
     if (s.loop_on && s.has_loop()) { v.loop_s = s.loop_start;  v.loop_e = s.loop_end; }
     int64_t ns, nv;
     if (view_bar("##rollviewbar", v, ns, nv)) {
@@ -1260,7 +1319,7 @@ static void draw_piano_roll(Synth& s) {
     const int64_t cur_tick = frames_to_ticks(g_song_pos.load());
     const int bar_ticks = ts_bar_ticks();
     const int64_t total_ticks = canvas_ticks(t, running, cur_tick);
-    roll_view_bar(s, ppb, total_ticks, cur_tick);                          // before tick_px: a zoom from the bar counts this frame
+    roll_view_bar(s, ppb, total_ticks, cur_tick, key_w);                   // before tick_px: a zoom from the bar counts this frame
     const float tick_px  = ppb / PPQ;
     const float canvas_w = key_w + total_ticks * tick_px;
     const float canvas_h = ROLL_RULER_H + nrows * row_h;
@@ -2456,7 +2515,7 @@ static void draw_rack_tab(Synth& s) {
         ImGui::SameLine();
         ViewBarInfo vb;
         vb.total = (int64_t)pages * bar_t;  vb.visible = bar_t;  vb.start = page_t0;  vb.vmin = vb.vmax = bar_t;
-        vb.cur = cur_tick;
+        vb.cur = frames_to_ticks(g_song_pos.load());                      // also when stopped (grey line)
         if (s.loop_on && s.has_loop()) { vb.loop_s = s.loop_start;  vb.loop_e = s.loop_end; }
         int64_t ns, nv;
         if (view_bar("##rackviewbar", vb, ns, nv)) {
@@ -2561,7 +2620,7 @@ static void draw_rack_tab(Synth& s) {
             // number + name: click selects the channel
             ImGui::SetCursorScreenPos(ImVec2(org.x + 6.0f, y + 2.0f));
             ImGui::SetNextItemAllowOverlap();                                           // the fold arrow sits on top of it
-            if (ImGui::InvisibleButton("##sel", ImVec2(24.0f + 6.0f + name_w, rh - 6.0f))) s.select_channel(c);
+            if (ImGui::InvisibleButton("##sel", ImVec2(44.0f, rh - 6.0f))) s.select_channel(c);
             const bool nh = ImGui::IsItemHovered();
             dl->AddRectFilled(ImVec2(org.x + 6.0f, y + 2.0f), ImVec2(org.x + 30.0f, y + rh - 4.0f), ImColor::HSV(c / 16.0f, 0.75f, nh ? 0.72f : 0.62f), 3.0f);
             { char t[16]; std::snprintf(t, sizeof t, "%d", c + 1); const float tw = ImGui::CalcTextSize(t).x;
@@ -2581,9 +2640,16 @@ static void draw_rack_tab(Synth& s) {
                 const char* nm = pr < (int)s.preset_names.size() ? s.preset_names[pr].c_str() : "?";
                 if (std::isdigit((unsigned char)nm[0])) { while (*nm && *nm != ' ') ++nm; while (*nm == ' ') ++nm; }
                 const float nx = org.x + 50.0f;
-                dl->PushClipRect(ImVec2(nx, y), ImVec2(nx + name_w - 14.0f, y + rh), true);
-                dl->AddText(ImVec2(nx, ty), IM_COL32(215, 215, 225, 255), nm);
+                ImGui::SetCursorScreenPos(ImVec2(nx - 2.0f, y + 2.0f));
+                if (ImGui::InvisibleButton("##inst", ImVec2(name_w - 12.0f, rh - 6.0f))) { s.select_channel(c); ImGui::OpenPopup("##instp"); }
+                const bool ih = ImGui::IsItemHovered();
+                if (ih) ImGui::SetTooltip("Instrument of channel %d: click to change it.", c + 1);
+                dl->PushClipRect(ImVec2(nx, y), ImVec2(nx + name_w - 26.0f, y + rh), true);
+                dl->AddText(ImVec2(nx, ty), ih ? IM_COL32(255, 255, 255, 255) : IM_COL32(215, 215, 225, 255), nm);
                 dl->PopClipRect();
+                const float ax2 = nx + name_w - 18.0f, ay2 = y + (rh - 2.0f) * 0.5f;
+                dl->AddTriangleFilled(ImVec2(ax2 - 3.0f, ay2 - 1.5f), ImVec2(ax2 + 3.0f, ay2 - 1.5f), ImVec2(ax2, ay2 + 2.0f), ih ? IM_COL32(255, 255, 255, 255) : IM_COL32(150, 155, 170, 255));
+                instrument_popup(s, c);
             }
 
             // pitch box: drag up / down or wheel to change; click to hear it; double-click resets
@@ -2907,7 +2973,7 @@ static void draw_control_tab(Synth& s) {
     const int bar_ticks = ts_bar_ticks();
     const int64_t total_ticks = canvas_ticks(t, running, cur_tick);
     const float key_w = roll_key_w();
-    roll_view_bar(s, ppb, total_ticks, cur_tick);
+    roll_view_bar(s, ppb, total_ticks, cur_tick, key_w);
     const float tick_px = ppb / PPQ;
     const float canvas_w = key_w + total_ticks * tick_px;
 
@@ -3479,22 +3545,16 @@ static void draw_toast() {
     const double left = g_toast_until - ImGui::GetTime();
     const float alpha = (float)std::clamp(left / 0.6, 0.0, 1.0);          // fades during the last 0.6 s
     const ImGuiIO& io = ImGui::GetIO();
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 14.0f, io.DisplaySize.y - 44.0f), ImGuiCond_Always, ImVec2(1.0f, 1.0f));
-    ImGui::SetNextWindowBgAlpha(0.92f * alpha);
-    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, alpha);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f, 8.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
-    ImGui::PushStyleColor(ImGuiCol_Border, g_toast_error ? ImVec4(0.85f, 0.30f, 0.28f, 1.0f) : ImVec4(0.30f, 0.65f, 0.40f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_Text, g_toast_error ? ImVec4(1.0f, 0.75f, 0.72f, 1.0f) : ImVec4(0.85f, 1.0f, 0.88f, 1.0f));
-    ImGui::Begin("##toast", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoMove |
-                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing |
-                 ImGuiWindowFlags_NoNav);
-    ImGui::PushTextWrapPos(io.DisplaySize.x * 0.6f);
-    ImGui::TextUnformatted(g_toast_text.c_str());
-    ImGui::PopTextWrapPos();
-    ImGui::End();
-    ImGui::PopStyleColor(2);
-    ImGui::PopStyleVar(3);
+    ImDrawList* dl = ImGui::GetForegroundDrawList();                       // above every window, the footer included
+    const float wrap = io.DisplaySize.x * 0.6f;
+    const ImVec2 ts = ImGui::CalcTextSize(g_toast_text.c_str(), nullptr, false, wrap);
+    const ImVec2 sz(ts.x + 24.0f, ts.y + 16.0f);
+    const ImVec2 p1(io.DisplaySize.x - 14.0f, io.DisplaySize.y - 44.0f), p0(p1.x - sz.x, p1.y - sz.y);
+    auto a8 = [&](float f) { return (int)(255.0f * f * alpha); };
+    dl->AddRectFilled(p0, p1, IM_COL32(20, 21, 26, a8(0.95f)), 4.0f);
+    dl->AddRect(p0, p1, g_toast_error ? IM_COL32(217, 77, 71, a8(1)) : IM_COL32(77, 166, 102, a8(1)), 4.0f);
+    dl->AddText(nullptr, 0.0f, ImVec2(p0.x + 12.0f, p0.y + 8.0f), g_toast_error ? IM_COL32(255, 191, 184, a8(1)) : IM_COL32(217, 255, 224, a8(1)),
+                g_toast_text.c_str(), nullptr, wrap);
 }
 
 // ---- audio export: picks up the result, and shows the progress box while it renders ----
@@ -4587,56 +4647,6 @@ void draw_ui(Synth& s, const Stats& st) {
 
         ImGui::Spacing();
 
-        // ---- Channel ----
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Channel:");
-        ImGui::SameLine(label_w);
-        ImGui::SetNextItemWidth(ImGui::CalcTextSize("00").x + gs.FramePadding.x * 2 + F);   // number + arrow only
-
-        char ch_label[16];
-        std::snprintf(ch_label, sizeof(ch_label), "%d", s.channel + 1);
-        if (ImGui::BeginCombo("##channel", ch_label)) {
-            for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
-                const int p = s.ch[c].preset;
-                char item[200];                                   // "3  041  Violin": the popup shows every channel's instrument
-                std::snprintf(item, sizeof(item), "%2d  %s", c + 1,
-                            p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?");
-                if (ImGui::Selectable(item, c == s.channel)) s.select_channel(c);
-                if (c == s.channel) ImGui::SetItemDefaultFocus();
-            }
-            ImGui::EndCombo();
-        }
-        ImGui::SameLine();
-        ImGui::TextDisabled("(each channel keeps its own settings)");
-
-        // ---- Channel Instrument ----
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Ch %d instrument:", s.channel + 1);
-        ImGui::SameLine(label_w);
-        ImGui::SetNextItemWidth(-FLT_MIN);
-        const int  cur_preset = s.cur().preset;
-        const char* preview = (cur_preset >= 0 && cur_preset < (int)s.preset_names.size())
-                            ? s.preset_names[cur_preset].c_str() : "?";
-
-        static ImGuiTextFilter inst_filter;                       // static: keeps its text between frames
-        if (ImGui::BeginCombo("##instrument", preview, ImGuiComboFlags_HeightLarge)) {
-            if (ImGui::IsWindowAppearing()) {                     // first frame the popup is open
-                inst_filter.Clear();
-                ImGui::SetKeyboardFocusHere();                    // focus the search box
-            }
-            inst_filter.Draw("##filter", -FLT_MIN);
-            for (int i = 0; i < (int)s.preset_names.size(); ++i) {
-                if (!inst_filter.PassFilter(s.preset_names[i].c_str())) continue;
-                const bool selected = (i == cur_preset);
-                if (ImGui::Selectable(s.preset_names[i].c_str(), selected))
-                    s.select_preset(i);
-                if (selected) ImGui::SetItemDefaultFocus();
-            }
-            ImGui::EndCombo();
-        }
-
-        ImGui::Separator();
-
         // ---- Transport ----
         const bool rec = s.recording;
         const bool running = g_transport_running.load();
@@ -4854,9 +4864,16 @@ void draw_ui(Synth& s, const Stats& st) {
     if (show_piano) draw_piano(s, keys_h);
 
     // ---- Footer ----
+    // the selected channel and its instrument, right of the status (click "Ch 4" for the channel list, the name for the instrument list)
+    char foot_ch[16];  std::snprintf(foot_ch, sizeof foot_ch, "Ch %d", s.channel + 1);
+    const char* foot_nm = s.cur().preset >= 0 && s.cur().preset < (int)s.preset_names.size() ? s.preset_names[s.cur().preset].c_str() : "?";
+    if (std::isdigit((unsigned char)foot_nm[0])) { while (*foot_nm && *foot_nm != ' ') ++foot_nm; while (*foot_nm == ' ') ++foot_nm; }
+    const float foot_ch_w = ImGui::CalcTextSize(foot_ch).x + 10.0f;
+    const float foot_nm_w = std::min(ImGui::CalcTextSize(foot_nm).x, 150.0f) + 22.0f;
+    const float foot_w = foot_ch_w + foot_nm_w;
     ImGui::AlignTextToFramePadding();
     if (const char* hint = ui_hint_slot()) {                               // the mouse is over something that has a hint: show it instead
-        const float room = ImGui::GetContentRegionAvail().x - (icon_available(IC_PANIC) ? icon_btn_w(IC_PANIC, "") : ImGui::CalcTextSize("Panic").x + pad) - 16.0f;
+        const float room = ImGui::GetContentRegionAvail().x - (icon_available(IC_PANIC) ? icon_btn_w(IC_PANIC, "") : ImGui::CalcTextSize("Panic").x + pad) - 16.0f - foot_w - 8.0f;
         ImGui::TextDisabled("%s", fit_text(ImGui::GetFontSize(), room, hint).c_str());
     } else {
         ImGui::Text("%s", s.status.c_str());
@@ -4868,7 +4885,42 @@ void draw_ui(Synth& s, const Stats& st) {
 
     ImGui::SameLine(0.0f, 0.0f);
     float availWidth = ImGui::GetContentRegionAvail().x;
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + availWidth - panic_w);
+    const float foot_x0 = ImGui::GetCursorPosX();
+    {
+        ImGui::SetCursorPosX(foot_x0 + availWidth - panic_w - foot_w - 8.0f);
+        ImGui::PushID("footchan");
+        ImDrawList* fdl = ImGui::GetWindowDrawList();
+        const float fh_ = ImGui::GetFrameHeight(), lh_ = ImGui::GetTextLineHeight();
+        const ImVec2 q0 = ImGui::GetCursorScreenPos();
+        if (ImGui::InvisibleButton("##ch", ImVec2(foot_ch_w, fh_))) ImGui::OpenPopup("##chp");
+        const bool h1 = ImGui::IsItemHovered();
+        if (h1) ImGui::SetTooltip("Selected channel: click to pick another one.");
+        fdl->AddText(ImVec2(q0.x + 2.0f, q0.y + (fh_ - lh_) * 0.5f), h1 ? IM_COL32(255, 255, 255, 255) : IM_COL32(170, 175, 190, 255), foot_ch);
+        if (ImGui::BeginPopup("##chp")) {
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+            for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+                const int p = s.ch[c].preset;
+                char item[200];
+                std::snprintf(item, sizeof item, "%2d  %s", c + 1, p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?");
+                if (ImGui::Selectable(item, c == s.channel)) s.select_channel(c);
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::SameLine(0.0f, 0.0f);
+        const ImVec2 q1 = ImGui::GetCursorScreenPos();
+        if (ImGui::InvisibleButton("##inst", ImVec2(foot_nm_w, fh_))) ImGui::OpenPopup("##instp");
+        const bool h2 = ImGui::IsItemHovered();
+        if (h2) ImGui::SetTooltip("Instrument of channel %d: click to change it.", s.channel + 1);
+        fdl->PushClipRect(q1, ImVec2(q1.x + foot_nm_w - 14.0f, q1.y + fh_), true);
+        fdl->AddText(ImVec2(q1.x + 2.0f, q1.y + (fh_ - lh_) * 0.5f), h2 ? IM_COL32(255, 255, 255, 255) : IM_COL32(170, 175, 190, 255), foot_nm);
+        fdl->PopClipRect();
+        const float ax = q1.x + foot_nm_w - 8.0f, ay = q1.y + fh_ * 0.5f;
+        fdl->AddTriangleFilled(ImVec2(ax - 3.0f, ay - 1.5f), ImVec2(ax + 3.0f, ay - 1.5f), ImVec2(ax, ay + 2.0f), h2 ? IM_COL32(255, 255, 255, 255) : IM_COL32(150, 155, 170, 255));
+        instrument_popup(s, s.channel);
+        ImGui::PopID();
+        ImGui::SameLine(0.0f, 0.0f);
+    }
+    ImGui::SetCursorPosX(foot_x0 + availWidth - panic_w);
 
     if (panic_icon ? IconButton("panic", IC_PANIC, "Panic") : ImGui::Button("Panic", ImVec2(panic_w, 0)))
         s.panic();

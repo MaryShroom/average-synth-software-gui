@@ -5,6 +5,10 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- View bar: a thin grey line inside the box marks where Follow keeps the playhead ("playhead at N%"); hidden when Follow is off.
+- View bar: the playhead is also shown while stopped, as a grey line (red while playing), in the Channels, Rack, Piano Roll and Control bars.
+- Bottom bar: the selected channel and its instrument ("Ch 4  Piano 1 ▾") next to Panic. Click "Ch 4" for the channel list, the name for the instrument list.
+- Rack: the instrument name on each channel row is a dropdown, like in the Mixer.
 - Rack: a drum row has an x (on hover) that removes the row; "+ Add a drum" brings it back. A drum that has notes keeps its row (clear its steps first).
 - Time signature button: the `time_signature.svg` icon with the current value (4/4) beside it.
 - Mixer and Channels tab: the instrument name (of every Mixer strip, and in the corner of every channel preview) is a dropdown (click it, type to search, pick): it changes that channel's instrument (and selects the channel).
@@ -22,6 +26,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 - In a short window the strip hides, so the roll keeps at least 90 px.
 
 ### Changed
+- The Channel / Channel Instrument selectors moved from above the tabs into the Piano Roll (above Snap), Control and Notes tabs.
 - More icons: `sustain` and `mono` (Mixer strips), `prev` / `next` (Rack bar buttons), `clear` (Notes tab Clear, Control tab Clear lane, Rack Clear bar). A missing icon falls back to the text button.
 - Project tab icons: one `project_file` icon for New / Open / Save / Save As, `mid_file` for Import / Export .mid, `wav_file` for Export .wav (the earlier per-action file icons are no longer used).
 - Play / Rec pill is taller (the icon keeps its size); the time and bar.beat readout is drawn in a larger font as tall as the pill, and the rest of the transport row is centred on it.
@@ -45,6 +50,8 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 - The Export .mid tooltip and the README explain that a .mid has no master volume: a player sets the loudness itself (fluidsynth starts about 14 dB quieter than this program).
 
 ### Fixed
+- Follow no longer pauses by itself while recording (only a hand scroll or a mouse drag pauses it); the playhead stays in view.
+- The notification popup was drawn below the footer; it is now drawn on top of everything.
 - Rack: pressing a drum name now sounds the drum while the mouse is held (it started and stopped in the same frame, so short or soft drums were not heard).
 - The notes in the Channels previews now follow the Height slider smoothly: they were a whole number of pixels thick, so they jumped by one pixel at a time. Notes thicker than 4 px have edges at fractional heights now (the edge pixel rows are blended), thinner ones stay whole pixels so they all look the same.
 - Crackle in the exported .wav (and, less, in playback): the sound engine (TinySoundFont) recomputes its envelopes once per 64 samples and holds them in between, so every fast fade or release became a staircase of small clicks. The playback block is now 16 samples, and the .wav export renders in steps of 8, which brings the result much closer to a per-sample render (in a test song the difference to a per-sample render dropped from -24 dB to about -37 dB for the .wav). The export is slower (about 8x real time instead of 30x) and playback uses a few per cent more CPU.

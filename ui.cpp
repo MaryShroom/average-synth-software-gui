@@ -229,6 +229,20 @@ static bool IconButton(const char* id, Icon ic, const char* fallback, bool activ
     return clicked;
 }
 
+// The icon alone in a box of the given size (Mixer, Rack and Channels switches). The caller checks icon_available first.
+static bool IconSized(const char* id, Icon ic, ImVec2 sz, bool active, ImU32 active_col) {
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    const bool clicked = ImGui::InvisibleButton(id, sz);
+    const bool hov = ImGui::IsItemHovered(), down = ImGui::IsItemActive();
+    ImU32 col = active ? active_col : (hov || down) ? IM_COL32(255, 255, 255, 255) : IM_COL32(150, 154, 164, 255);
+    col = ImGui::GetColorU32(ImGui::ColorConvertU32ToFloat4(col));
+    const float is = std::min({ (float)ICON_LOGICAL_PX, sz.y - 2.0f, sz.x - 2.0f });
+    const ImVec2 c(std::floor(p0.x + sz.x * 0.5f), std::floor(p0.y + sz.y * 0.5f));
+    ImVec2 uv0, uv1;  icon_uv(ic, uv0, uv1);
+    ImGui::GetWindowDrawList()->AddImage(g_icon_tex, ImVec2(c.x - is * 0.5f, c.y - is * 0.5f), ImVec2(c.x + is * 0.5f, c.y + is * 0.5f), uv0, uv1, col);
+    return clicked;
+}
+
 // An icon with its label beside it (no background), for places with room such as the Project tab. Without the icon: the usual text button.
 static bool IconLabelButton(Icon ic, const char* label) {
     if (!icon_available(ic)) return ImGui::Button(label);
@@ -249,8 +263,9 @@ static bool IconLabelButton(Icon ic, const char* label) {
 }
 
 // A pill: a rounded plate in `colour` with a white icon (Play / Stop, Rec / Stop). `fallback` is the text button's label when there is no icon.
+static float pill_h() { return std::floor(ImGui::GetFrameHeight() * 1.5f); }      // taller than a normal button; the icon keeps its size
 static float pill_btn_w(Icon ic, const char* fallback) {
-    return icon_available(ic) ? ImGui::GetFrameHeight() * 1.7f : TbWrap::btn(fallback);
+    return icon_available(ic) ? ImGui::GetFrameHeight() * 1.9f : TbWrap::btn(fallback);
 }
 
 static bool PillButton(const char* id, Icon ic, const char* fallback, ImVec4 colour, int side) {   // side: 0 = left half of the pill, 1 = right half
@@ -262,7 +277,7 @@ static bool PillButton(const char* id, Icon ic, const char* fallback, ImVec4 col
         ImGui::PopStyleColor();
         return c;
     }
-    const float h = ImGui::GetFrameHeight();
+    const float h = pill_h();
     const ImVec2 p0 = ImGui::GetCursorScreenPos(), sz(pill_btn_w(ic, fallback), h);
     const bool clicked = ImGui::InvisibleButton(id, sz);
     const bool hov = ImGui::IsItemHovered(), down = ImGui::IsItemActive();
@@ -271,7 +286,7 @@ static bool PillButton(const char* id, Icon ic, const char* fallback, ImVec4 col
     else if (hov) { f.x = std::min(1.0f, f.x * 1.25f + 0.04f);  f.y = std::min(1.0f, f.y * 1.25f + 0.04f);  f.z = std::min(1.0f, f.z * 1.25f + 0.04f); }
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), ImGui::GetColorU32(f), h * 0.5f, side == 0 ? ImDrawFlags_RoundCornersLeft : ImDrawFlags_RoundCornersRight);
-    const float is = std::min((float)ICON_LOGICAL_PX, h - 4.0f);
+    const float is = std::min((float)ICON_LOGICAL_PX, ImGui::GetFrameHeight() - 4.0f);   // the icon keeps the size it had in the shorter pill
     const ImVec2 c(std::floor(p0.x + sz.x * 0.5f), std::floor(p0.y + sz.y * 0.5f));
     ImVec2 uv0, uv1;  icon_uv(ic, uv0, uv1);
     dl->AddImage(g_icon_tex, ImVec2(c.x - is * 0.5f, c.y - is * 0.5f), ImVec2(c.x + is * 0.5f, c.y + is * 0.5f), uv0, uv1, ImGui::GetColorU32(ImVec4(1, 1, 1, 1)));
@@ -439,6 +454,31 @@ static void draw_channel_preview(const Synth& s, int c, ImVec2 p0, float w, floa
 
 constexpr float PV_PPB_MIN = 8.0f, PV_PPB_MAX = 160.0f;   // zoom of the channel previews (pixels per beat)
 
+// The popup of an instrument dropdown (Mixer strip, channel preview): a search box and the list of presets. Open it with
+// ImGui::OpenPopup("##instp") inside the same PushID; a pick selects channel c (the instrument change works on the selected channel) and changes it.
+static void instrument_popup(Synth& s, int c) {
+    if (!ImGui::BeginPopup("##instp")) return;
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+    static ImGuiTextFilter filt;
+    const int pr = s.ch[c].preset;
+    if (ImGui::IsWindowAppearing()) { filt.Clear();  ImGui::SetKeyboardFocusHere(); }
+    ImGui::TextDisabled("Channel %d instrument", c + 1);
+    filt.Draw("##filter", 260.0f);
+    if (ImGui::BeginChild("##instlist", ImVec2(260.0f, 300.0f), ImGuiChildFlags_None)) {
+        for (int i = 0; i < (int)s.preset_names.size(); ++i) {
+            if (!filt.PassFilter(s.preset_names[i].c_str())) continue;
+            if (ImGui::Selectable(s.preset_names[i].c_str(), i == pr)) {
+                if (s.channel != c) s.select_channel(c);
+                s.select_preset(i);
+                ImGui::CloseCurrentPopup();
+            }
+            if (i == pr && ImGui::IsWindowAppearing()) ImGui::SetScrollHereY(0.5f);
+        }
+    }
+    ImGui::EndChild();
+    ImGui::EndPopup();
+}
+
 static void draw_channel_list(Synth& s) {
     static float   pv_ppb   = 24.0f;       // preview zoom: pixels per beat
     static int64_t pv_start = 0;           // first tick shown in every preview
@@ -545,15 +585,17 @@ static void draw_channel_list(Synth& s) {
             const float fh = ImGui::GetFrameHeight();
             const float sx = rmax.x - BARS_W - 8.0f - 10.0f - ms_w;
             const float sy = rmin.y + (rmax.y - rmin.y - 2.0f * fh) * 0.5f;
-            ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(sx - 5.0f, sy + 2.0f), ImVec2(sx + ms_w + 5.0f, sy + 2.0f * fh - 2.0f),
+            ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(sx - 5.0f, sy - 3.0f), ImVec2(sx + ms_w + 5.0f, sy + 2.0f * fh + 3.0f),
                                                         IM_COL32(0, 0, 0, 110), 4.0f);   // dark backing: readable on every row colour
             ImGui::SetCursorScreenPos(ImVec2(sx, sy));
             bool m = s.ch[c].muted;
-            if (Toggle("##mute", &m, "M", nullptr, IM_COL32(255, 80, 80, 255))) s.set_muted(c, m);
+            if (icon_available(IC_CH_MUTE) ? IconSized("##mute", IC_CH_MUTE, ImVec2(ms_w, fh), m, IM_COL32(255, 80, 80, 255)) && (m = !m, true)
+                                           : Toggle("##mute", &m, "M", nullptr, IM_COL32(255, 80, 80, 255))) s.set_muted(c, m);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mute channel %d: silent, but it still plays along.", c + 1);
             ImGui::SetCursorScreenPos(ImVec2(sx, sy + fh));
             bool so = s.ch[c].solo;
-            if (Toggle("##solo", &so, "S", nullptr, IM_COL32(255, 210, 50, 255))) s.set_solo(c, so);
+            if (icon_available(IC_CH_SOLO) ? IconSized("##solo", IC_CH_SOLO, ImVec2(ms_w, fh), so, IM_COL32(255, 210, 50, 255)) && (so = !so, true)
+                                           : Toggle("##solo", &so, "S", nullptr, IM_COL32(255, 210, 50, 255))) s.set_solo(c, so);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Solo channel %d: while any channel is soloed, only the soloed ones are heard.", c + 1);
         }
 
@@ -567,6 +609,7 @@ static void draw_channel_list(Synth& s) {
         }
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
         ImGui::PushStyleColor(ImGuiCol_HeaderActive,  ImVec4(0, 0, 0, 0));
+        ImGui::SetNextItemAllowOverlap();                                  // the instrument name on it is a dropdown
         const bool clicked = ImGui::Selectable("##preview", false, ImGuiSelectableFlags_None, ImVec2(0, row_h));
         ImGui::PopStyleColor(2);
         if (ImGui::IsItemActivated()) pv_origin = pv_start;                // remember where the view was when the mouse went down
@@ -580,9 +623,21 @@ static void draw_channel_list(Synth& s) {
         }
         draw_channel_preview(s, c, p0, w, row_h, pv_start, tick_px, cur_tick);
 
-        const int p = s.ch[c].preset;                                      // instrument name, small and dim, in the corner
-        ImGui::GetWindowDrawList()->AddText(ImVec2(p0.x + 6.0f, p0.y + 3.0f), IM_COL32(200, 200, 210, 130),
-                                            p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?");
+        {                                                                  // instrument name in the corner: click it to pick another instrument
+            const int p = s.ch[c].preset;
+            const char* inm = p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?";
+            const float tw = ImGui::CalcTextSize(inm).x, th = ImGui::GetTextLineHeight();
+            ImGui::SetCursorScreenPos(ImVec2(p0.x + 2.0f, p0.y + 1.0f));
+            ImGui::SetNextItemAllowOverlap();
+            if (ImGui::InvisibleButton("##inst", ImVec2(std::min(tw + 22.0f, std::max(20.0f, w - 6.0f)), th + 4.0f))) ImGui::OpenPopup("##instp");
+            const bool ih = ImGui::IsItemHovered();
+            if (ih) ImGui::SetTooltip("Instrument of channel %d: click to change it.", c + 1);
+            ImDrawList* idl = ImGui::GetWindowDrawList();
+            idl->AddText(ImVec2(p0.x + 6.0f, p0.y + 3.0f), ih ? IM_COL32(255, 255, 255, 255) : IM_COL32(200, 200, 210, 130), inm);
+            const float ax = p0.x + 6.0f + tw + 9.0f, ay = p0.y + 3.0f + th * 0.5f;      // a small arrow after the name: this is a dropdown
+            idl->AddTriangleFilled(ImVec2(ax - 3.0f, ay - 1.5f), ImVec2(ax + 3.0f, ay - 1.5f), ImVec2(ax, ay + 2.0f), ih ? IM_COL32(255, 255, 255, 255) : IM_COL32(200, 200, 210, 110));
+            instrument_popup(s, c);
+        }
 
         ImGui::PopID();
     }
@@ -659,7 +714,7 @@ constexpr float ROLL_RULER_H = 20.0f;     // bar ruler (stays fixed on top)
 static float roll_key_w() { return std::max(ROLL_KEY_W, ImGui::CalcTextSize("Velocity").x + 18.0f); }
 
 constexpr float DRUM_ROW_H   = 18.0f;     // drum grid: pixels per drum
-constexpr float DRUM_KEY_W   = 120.0f;    // drum grid: name column
+constexpr float DRUM_KEY_W   = 150.0f;    // drum grid: name column
 constexpr int   DRUM_LO = 35, DRUM_HI = 81;   // General MIDI drum map: Kick 2 .. Triangle Open
 
 // General MIDI percussion names for notes 35..81 (short forms, to fit the name column)
@@ -789,13 +844,13 @@ static void center_next_window() {
 
 // ---------------------------------------------------------------- velocity lane (under the piano roll)
 
-constexpr float VEL_LANE_H = 96.0f;        // height of the strip under the roll (six lane names), border included
+constexpr float VEL_LANE_H = 112.0f;       // height of the strip under the roll (seven lane names), border included
 constexpr float ROLL_MIN_H = 90.0f;        // the roll never gets less than this: the strip gives way in a short window
 
 // The strip under the roll shows one lane at a time: the velocity of the notes, or a controller lane of the channel (the Control tab's data).
 // Its names sit in a column on the left (strip_labels, drawn by whichever lane is on show); a click picks the lane.
 constexpr int STRIP_VEL  = -1;             // g_strip_lane: the velocity of the notes (otherwise a CtlType: CTL_BEND ...)
-constexpr int STRIP_ROWS = CTL_COUNT + 1;  // Velocity, then the controller lanes
+constexpr int STRIP_ROWS = CTL_COUNT + 2;  // Velocity, the controller lanes, then Tempo (lane index CTL_COUNT, as in the Control tab)
 static int  g_strip_lane  = STRIP_VEL;
 static bool g_strip_hover = false;         // the mouse is over a controller lane of the strip (last frame): Ctrl+Z then undoes controller edits
 static bool g_strip_drag  = false;         // a controller lane of the strip is being drawn on (last frame)
@@ -998,7 +1053,8 @@ static void draw_piano_roll(Synth& s) {
             if (ImGui::IsKeyPressed(ImGuiKey_D, false)) s.select_none();
         }
         if (ImGui::IsKeyPressed(ImGuiKey_Delete) || ImGui::IsKeyPressed(ImGuiKey_Backspace)) s.delete_selected();
-        if (strip_focus) { if (cmd == 1) s.ctl_undo(); else if (cmd == 2) s.ctl_redo(); }                 // the mouse is over the Control strip
+        if (strip_focus && g_strip_lane == CTL_COUNT) { if (cmd == 1) s.tempo_undo(); else if (cmd == 2) s.tempo_redo(); }   // the Tempo lane
+        else if (strip_focus) { if (cmd == 1) s.ctl_undo(); else if (cmd == 2) s.ctl_redo(); }                 // the mouse is over the Control strip
         else             { if (cmd == 1) s.undo();     else if (cmd == 2) s.redo(); }
     }
     pending = 0;
@@ -1591,9 +1647,12 @@ static void draw_piano_roll(Synth& s) {
             const float ty = y + (row_h - ImGui::GetTextLineHeight()) * 0.5f;
             const bool none = ki.any && !ki.avail[n];
             const char* lab = !ki.any ? drum_name(n) : none ? "-" : ki.label[n].c_str();
-            dl->AddText(ImVec2(view_min.x + 5.0f, ty), lit[n] ? IM_COL32(20, 20, 22, 255) : none ? IM_COL32(90, 90, 100, 255) : IM_COL32(225, 225, 232, 255), lab);
             char b[16];  std::snprintf(b, sizeof b, "%d", n);
-            dl->AddText(ImVec2(x_l - 6.0f - ImGui::CalcTextSize(b).x, ty), IM_COL32(130, 130, 145, 255), b);
+            const float num_w = ImGui::CalcTextSize("127").x;                 // the note number has a column of its own: a long name is cut before it
+            dl->PushClipRect(ImVec2(view_min.x, y), ImVec2(x_l - num_w - 12.0f, y + row_h), true);
+            dl->AddText(ImVec2(view_min.x + 5.0f, ty), lit[n] ? IM_COL32(20, 20, 22, 255) : none ? IM_COL32(90, 90, 100, 255) : IM_COL32(225, 225, 232, 255), lab);
+            dl->PopClipRect();
+            dl->AddText(ImVec2(x_l - 6.0f - ImGui::CalcTextSize(b).x, ty), lit[n] ? IM_COL32(20, 20, 22, 255) : IM_COL32(130, 130, 145, 255), b);
             continue;
         }
         dl->AddRectFilled(ImVec2(view_min.x, y), ImVec2(x_l, y + row_h), lit[n] ? (ImU32)ImColor::HSV(key_hue, 0.60f, 0.95f) : IM_COL32(225, 225, 230, 255));
@@ -1726,14 +1785,14 @@ static void strip_labels(ImDrawList* dl, ImVec2 view_min, ImVec2 view_max, float
     dl->AddRectFilled(view_min, ImVec2(x_l, view_max.y), IM_COL32(30, 30, 36, 255));
     for (int r = 0; r < STRIP_ROWS; ++r) {
         const int ln = r == 0 ? STRIP_VEL : r - 1;
-        const char* name = ln == STRIP_VEL ? "Velocity" : CTL_LANES[ln].name;
-        const ImU32 col  = ln == STRIP_VEL ? IM_COL32(120, 190, 255, 255) : CTL_LANES[ln].color;
+        const char* name = ln == STRIP_VEL ? "Velocity" : lane_info(ln).name;
+        const ImU32 col  = ln == STRIP_VEL ? IM_COL32(120, 190, 255, 255) : lane_info(ln).color;
         const float y0 = view_min.y + 2.0f + r * row_h;
         const bool on = ln == g_strip_lane, hot = r == row;
         if (on) dl->AddRectFilled(ImVec2(view_min.x + 1.0f, y0), ImVec2(x_l - 1.0f, y0 + row_h), (col & 0x00FFFFFF) | (50u << 24));
         else if (hot) dl->AddRectFilled(ImVec2(view_min.x + 1.0f, y0), ImVec2(x_l - 1.0f, y0 + row_h), IM_COL32(255, 255, 255, 18));
         dl->AddText(ImVec2(view_min.x + 5.0f, y0 + (row_h - ImGui::GetTextLineHeight()) * 0.5f), on ? col : IM_COL32(150, 150, 165, 255), name);
-        if (ln != STRIP_VEL && !t.ctl[ln].empty())
+        if (ln != STRIP_VEL && (ln == CTL_COUNT ? g_tempo.size() > 1 : !t.ctl[ln].empty()))
             dl->AddCircleFilled(ImVec2(x_l - 6.0f, y0 + row_h * 0.5f), 2.0f, col);
     }
     dl->PopClipRect();
@@ -1779,7 +1838,11 @@ static void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, f
     const int64_t m_tick = (int64_t)std::floor((mp.x - x_tick0) / tick_px);
     const bool in_plot  = hovered && mp.x > x_l;
     const bool in_label = hovered && mp.x <= x_l;
-    const CtlLaneInfo& info = CTL_LANES[lane];
+    const bool is_tempo = lane == CTL_COUNT;                              // the tempo map, shown as a lane (same as the Control tab's Tempo lane)
+    const CtlLaneInfo& info = lane_info(lane);
+    static std::vector<CtlEvent> tempo_L;
+    if (is_tempo) tempo_L = tempo_to_lane(g_tempo);
+    std::vector<CtlEvent>& lane_data = is_tempo ? tempo_L : t.ctl[lane];
     auto val_y = [&](int v) { return yb - (yb - yt) * (float)v / (float)info.vmax; };
     int m_val = std::clamp((int)std::lround((yb - mp.y) / (yb - yt) * (float)info.vmax), 0, info.vmax);   // what drawing here would write
     if (info.center >= 0 && !io.KeyAlt && std::abs(m_val - info.center) <= info.vmax / 50) m_val = info.center;
@@ -1789,17 +1852,18 @@ static void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, f
 
     // ---- editing ----
     auto commit = [&](std::vector<CtlEvent>&& nl) {                       // store a new lane; the first real change saves the undo step
-        std::vector<CtlEvent>& L = t.ctl[lane];
+        std::vector<CtlEvent>& L = lane_data;
         if (nl.size() == L.size() && std::equal(nl.begin(), nl.end(), L.begin(), [](const CtlEvent& a, const CtlEvent& b) { return a.tick == b.tick && a.value == b.value; })) return;
-        if (!pushed) { s.push_ctl_undo(s.channel);  pushed = true; }
+        if (!pushed) { if (is_tempo) s.push_tempo_undo(); else s.push_ctl_undo(s.channel);  pushed = true; }
         L = std::move(nl);
+        if (is_tempo) { s.tempo_apply(lane_to_tempo(L, g_tempo));  L = tempo_to_lane(g_tempo); }   // the lane is the tempo map: write it back
     };
     const int64_t tol = (int64_t)std::ceil(6.0f / tick_px);               // erasing reaches a few pixels either side of the mouse
     if (can_edit) {
         if (in_plot && drag == 0) {
             const bool lc = ImGui::IsMouseClicked(ImGuiMouseButton_Left), rc = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
             if (lc || rc) {
-                drag_lane = lane;  drag_ch = s.channel;  pushed = false;  orig = t.ctl[lane];
+                drag_lane = lane;  drag_ch = s.channel;  pushed = false;  orig = lane_data;
                 const int64_t tk = std::max<int64_t>(0, snap_round(m_tick, cstep));
                 if (rc) { drag = 2;  anchor = last_t = std::max<int64_t>(0, m_tick);  sweep_lo = sweep_hi = anchor; }
                 else if (lane == CTL_SUSTAIN) { drag = 1;  anchor = last_t = tk; }
@@ -1840,7 +1904,7 @@ static void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, f
     g_strip_drag  = drag != 0;
 
     // ---- draw: background, grid ----
-    const std::vector<CtlEvent>& L = t.ctl[lane];
+    const std::vector<CtlEvent>& L = lane_data;
     dl->PushClipRect(view_min, view_max, true);
     dl->AddRectFilled(view_min, view_max, IM_COL32(24, 24, 28, 255));
     const int beat_ticks = ts_beat_ticks(), bar_ticks = ts_bar_ticks();
@@ -2092,9 +2156,10 @@ static void draw_mixer_tab(Synth& s) {
         {
             const bool m = s.muted;
             ImGui::SetCursorScreenPos(ImVec2(ix, y));
-            if (m) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.22f, 0.22f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.32f, 0.30f, 1)); }
-            if (ImGui::Button(m ? "Unmute###mm" : "Mute###mm", ImVec2(iw, ms_h))) s.toggle_mute();
-            if (m) ImGui::PopStyleColor(2);
+            const bool mi = icon_available(IC_MUTE) && icon_available(IC_UNMUTE);
+            if (m && !mi) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.22f, 0.22f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.32f, 0.30f, 1)); }
+            if (mi ? IconSized("##mm", m ? IC_MUTE : IC_UNMUTE, ImVec2(iw, ms_h), m, IM_COL32(255, 80, 80, 255)) : ImGui::Button(m ? "Unmute###mm" : "Mute###mm", ImVec2(iw, ms_h))) s.toggle_mute();
+            if (m && !mi) ImGui::PopStyleColor(2);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Master mute: silences all instruments (the metronome keeps going).");
         }
     }
@@ -2127,7 +2192,18 @@ static void draw_mixer_tab(Synth& s) {
             {
                 const char* nm = pr < (int)s.preset_names.size() ? s.preset_names[pr].c_str() : "?";
                 if (std::isdigit((unsigned char)nm[0])) { while (*nm && *nm != ' ') ++nm; while (*nm == ' ') ++nm; }   // "000 Piano 1": drop the program number, the strip is narrow
-                centred(ix, iw, y, nm, IM_COL32(190, 190, 200, 170));
+                ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                if (ImGui::InvisibleButton("##inst", ImVec2(iw, name_h))) ImGui::OpenPopup("##instp");
+                const bool ih = ImGui::IsItemHovered();
+                if (ih) ImGui::SetTooltip("Instrument of channel %d: click to change it (%s).", c + 1, s.preset_names.size() > (size_t)pr ? s.preset_names[pr].c_str() : "?");
+                const float arrow_w = 10.0f;                                      // a small arrow on the right: this is a dropdown
+                dl->PushClipRect(ImVec2(ix, y), ImVec2(ix + iw - arrow_w, y + name_h), true);
+                const float tw = ImGui::CalcTextSize(nm).x, avail = iw - arrow_w;
+                dl->AddText(ImVec2(tw < avail ? ix + (avail - tw) * 0.5f : ix, y + (name_h - lh) * 0.5f), ih ? IM_COL32(255, 255, 255, 255) : IM_COL32(190, 190, 200, 170), nm);
+                dl->PopClipRect();
+                const float ay = y + name_h * 0.5f, ax = ix + iw - 5.0f;
+                dl->AddTriangleFilled(ImVec2(ax - 3.0f, ay - 1.5f), ImVec2(ax + 3.0f, ay - 1.5f), ImVec2(ax, ay + 2.0f), ih ? IM_COL32(255, 255, 255, 255) : IM_COL32(150, 150, 165, 200));
+                instrument_popup(s, c);
             }
             y += name_h + gap;
 
@@ -2248,14 +2324,15 @@ static void draw_mixer_tab(Synth& s) {
                 const float bw = std::floor((iw - 2.0f) * 0.5f);
                 bool m = s.ch[c].muted, so = s.ch[c].solo;
                 ImGui::SetCursorScreenPos(ImVec2(ix, y));
-                if (m) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.22f, 0.22f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.32f, 0.30f, 1)); }
-                if (ImGui::Button("M##m", ImVec2(bw, ms_h))) s.set_muted(c, !m);
-                if (m) ImGui::PopStyleColor(2);
+                const bool ico = icon_available(IC_CH_MUTE) && icon_available(IC_CH_SOLO);
+                if (m && !ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.22f, 0.22f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.32f, 0.30f, 1)); }
+                if (ico ? IconSized("##m", IC_CH_MUTE, ImVec2(bw, ms_h), m, IM_COL32(255, 80, 80, 255)) : ImGui::Button("M##m", ImVec2(bw, ms_h))) s.set_muted(c, !m);
+                if (m && !ico) ImGui::PopStyleColor(2);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mute channel %d: silent, but it still plays along.", c + 1);
                 ImGui::SetCursorScreenPos(ImVec2(ix + bw + 2.0f, y));
-                if (so) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.80f, 0.64f, 0.10f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.90f, 0.74f, 0.20f, 1)); ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1)); }
-                if (ImGui::Button("S##s", ImVec2(bw, ms_h))) s.set_solo(c, !so);
-                if (so) ImGui::PopStyleColor(3);
+                if (so && !ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.80f, 0.64f, 0.10f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.90f, 0.74f, 0.20f, 1)); ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1)); }
+                if (ico ? IconSized("##s", IC_CH_SOLO, ImVec2(bw, ms_h), so, IM_COL32(255, 210, 50, 255)) : ImGui::Button("S##s", ImVec2(bw, ms_h))) s.set_solo(c, !so);
+                if (so && !ico) ImGui::PopStyleColor(3);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Solo channel %d: while any channel is soloed, only the soloed ones are heard.", c + 1);
             }
             ImGui::PopID();
@@ -2535,14 +2612,15 @@ static void draw_rack_tab(Synth& s) {
                 const float mx0 = org.x + 36.0f + name_w + 4.0f + pitch_w + 4.0f;
                 const bool m = s.ch[c].muted, so = s.ch[c].solo;
                 ImGui::SetCursorScreenPos(ImVec2(mx0, y + 2.0f));
-                if (m) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.22f, 0.22f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.32f, 0.30f, 1)); }
-                if (ImGui::Button("M##m", ImVec2(ms_w, rh - 6.0f))) s.set_muted(c, !m);
-                if (m) ImGui::PopStyleColor(2);
+                const bool ico = icon_available(IC_CH_MUTE) && icon_available(IC_CH_SOLO);
+                if (m && !ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.22f, 0.22f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.32f, 0.30f, 1)); }
+                if (ico ? IconSized("##m", IC_CH_MUTE, ImVec2(ms_w, rh - 6.0f), m, IM_COL32(255, 80, 80, 255)) : ImGui::Button("M##m", ImVec2(ms_w, rh - 6.0f))) s.set_muted(c, !m);
+                if (m && !ico) ImGui::PopStyleColor(2);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mute channel %d: silent, but it still plays along.", c + 1);
                 ImGui::SetCursorScreenPos(ImVec2(mx0 + ms_w + 2.0f, y + 2.0f));
-                if (so) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.80f, 0.64f, 0.10f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.90f, 0.74f, 0.20f, 1)); ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1)); }
-                if (ImGui::Button("S##s", ImVec2(ms_w, rh - 6.0f))) s.set_solo(c, !so);
-                if (so) ImGui::PopStyleColor(3);
+                if (so && !ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.80f, 0.64f, 0.10f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.90f, 0.74f, 0.20f, 1)); ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1)); }
+                if (ico ? IconSized("##s", IC_CH_SOLO, ImVec2(ms_w, rh - 6.0f), so, IM_COL32(255, 210, 50, 255)) : ImGui::Button("S##s", ImVec2(ms_w, rh - 6.0f))) s.set_solo(c, !so);
+                if (so && !ico) ImGui::PopStyleColor(3);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Solo channel %d: while any channel is soloed, only the soloed ones are heard.", c + 1);
             }
         } else if (kind == 1) {
@@ -2552,7 +2630,9 @@ static void draw_rack_tab(Synth& s) {
             const bool missing = ki.any && !ki.avail[k];
             ImGui::SetCursorScreenPos(ImVec2(org.x + 6.0f, y + 2.0f));
             const float lw = left_w - 14.0f;
-            if (ImGui::InvisibleButton("##drum", ImVec2(lw, rh - 6.0f))) { s.select_channel(c); s.audition_on(k, s.ch[c].velocity); }
+            ImGui::SetNextItemAllowOverlap();                                  // the remove button sits on top of the name
+            ImGui::InvisibleButton("##drum", ImVec2(lw, rh - 6.0f));
+            if (ImGui::IsItemActivated()) { s.select_channel(c); s.audition_on(k, s.ch[c].velocity); }   // sounds while the mouse is down, like the pitch box
             if (ImGui::IsItemDeactivated()) s.audition_off();
             const bool hv = ImGui::IsItemHovered();
             if (hv) dl->AddRectFilled(ImVec2(org.x + 6.0f, y + 2.0f), ImVec2(org.x + 6.0f + lw, y + rh - 4.0f), IM_COL32(255, 255, 255, 16), 3.0f);
@@ -2563,7 +2643,27 @@ static void draw_rack_tab(Synth& s) {
             dl->PopClipRect();
             { char nn[8];  rack_note_name(k, nn, sizeof nn);
               dl->AddText(ImVec2(org.x + 6.0f + lw - ImGui::CalcTextSize(nn).x - 4.0f, ty), IM_COL32(130, 130, 145, 255), nn); }
-            if (hv) ImGui::SetTooltip("%s (key %d): click to hear it.%s", nm, k, missing ? "\nThis kit has no sound on that key." : "");
+            // remove this row (only an empty one: a drum that has notes keeps its row)
+            {
+                bool has_notes = false;
+                for (const NoteEvent& n : s.tracks[c].notes) if (n.note == k) { has_notes = true; break; }
+                const float xs = rh - 6.0f;
+                ImGui::SetCursorScreenPos(ImVec2(org.x + 6.0f + lw - 2.0f * xs - 26.0f, y + 2.0f));
+                ImGui::BeginDisabled(has_notes);
+                const bool rm = ImGui::InvisibleButton("##rmdrum", ImVec2(xs, xs));
+                const bool rh_ = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+                ImGui::EndDisabled();
+                if (hv || rh_) {
+                    const ImVec2 cc(org.x + 6.0f + lw - 2.0f * xs - 26.0f + xs * 0.5f, y + 2.0f + xs * 0.5f);
+                    const float q = xs * 0.22f;
+                    const ImU32 xc = has_notes ? IM_COL32(110, 110, 120, 255) : rh_ ? IM_COL32(255, 120, 110, 255) : IM_COL32(170, 170, 182, 255);
+                    dl->AddLine(ImVec2(cc.x - q, cc.y - q), ImVec2(cc.x + q, cc.y + q), xc, 1.6f);
+                    dl->AddLine(ImVec2(cc.x - q, cc.y + q), ImVec2(cc.x + q, cc.y - q), xc, 1.6f);
+                }
+                if (rm) { shown[c].erase(std::remove(shown[c].begin(), shown[c].end(), k), shown[c].end()); }
+                if (rh_) ImGui::SetTooltip(has_notes ? "This drum has notes: clear its steps first, then the row can be removed." : "Remove this row (\"+ Add a drum\" brings it back).");
+                else if (hv) ImGui::SetTooltip("%s (key %d): press to hear it.%s", nm, k, missing ? "\nThis kit has no sound on that key." : "");
+            }
         } else {
             // the last row of a folded-out kit: pick another drum to give a row
             const Synth::KeyInfo& ki = s.key_info(s.ch[c].preset);
@@ -3649,46 +3749,42 @@ static void draw_project_tab(Synth& s) {
     ImGui::Spacing();
 
     ImGui::BeginDisabled(locked);
-    if (IconLabelButton(IC_NEW_FILE, "New")) want_new = true;
-    ImGui::SameLine();
-    if (IconLabelButton(IC_OPEN_FILE, "Open..."))
+    if (IconLabelButton(IC_PROJECT_FILE, "New")) want_new = true;
+    if (IconLabelButton(IC_PROJECT_FILE, "Open..."))
         open_browser(fb_open, "Open project", ".asproj", dir);
-    ImGui::SameLine();
-    if (IconLabelButton(IC_SAVE_FILE, "Save")) {
+    if (IconLabelButton(IC_PROJECT_FILE, "Save")) {
         if (!s.project_path.empty()) want_save = true;
         else open_browser(fb_save, "Save project", ".asproj", dir, stem + ".asproj");
     }
-    ImGui::SameLine();
-    if (IconLabelButton(IC_SAVE_AS, "Save As..."))
+    if (IconLabelButton(IC_PROJECT_FILE, "Save As..."))
         open_browser(fb_save, "Save project as", ".asproj", dir, stem + ".asproj");
-    ImGui::SameLine();
-    if (IconLabelButton(IC_IMPORT_MIDI, "Import .mid...")) {
+    if (IconLabelButton(IC_MID_FILE, "Import .mid...")) {
         open_browser(fb_import, "Import MIDI", ".mid", dir);
         fb_import.SetTypeFilters({ ".mid", ".midi", ".MID", ".MIDI" });
     }
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Replaces the song with a MIDI file: notes, tempo changes, time signature, instruments, volume, pan, bend,\nmodulation and sustain. Drums (MIDI channel 10) go to a drum kit channel. Asks first when there are unsaved changes.");
-    ImGui::SameLine();
-    if (IconLabelButton(IC_EXPORT_MIDI, "Export .mid..."))
+    if (IconLabelButton(IC_MID_FILE, "Export .mid..."))
         open_browser(fb_midi, "Export MIDI", ".mid", dir, stem + ".mid");
-    ImGui::SameLine();
+    ImGui::Indent(ImGui::GetFrameHeight() * 1.4f);
     ImGui::Checkbox("with soundfont", &g_prefs.copy_font);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Also copy the soundfont (.sf2) next to the .mid.\n"
         "A .mid can't contain the sounds, so another player needs this file to sound the same.\n"
         "A .mid has no master volume: players apply their own gain, and some are much quieter than this program\n"
         "(fluidsynth starts at 0.2, about 14 dB lower; run it with -g 1 to match).");
+    ImGui::Unindent(ImGui::GetFrameHeight() * 1.4f);
     ImGui::EndDisabled();
 
     ImGui::Spacing();
     ImGui::BeginDisabled(audio_export_running());
-    if (IconLabelButton(IC_EXPORT_WAV, "Export .wav..."))
+    if (IconLabelButton(IC_WAV_FILE, "Export .wav..."))
         open_browser(fb_wav, "Export audio", ".wav", dir, stem + ".wav");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Renders the whole song to an audio file, faster than playing it.\n"
         "It sounds like playback: channel settings, mute and solo, master volume and the limiter.\n"
         "The metronome is not included.");
-    ImGui::SameLine();
+    ImGui::Indent(ImGui::GetFrameHeight() * 1.4f);
     ImGui::SetNextItemWidth(ImGui::CalcTextSize("32-bit float").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFontSize() * 1.5f);
     static const char* const WAV_FORMATS[] = { "16-bit", "24-bit", "32-bit float" };
     g_prefs.wav_format = std::clamp(g_prefs.wav_format, 0, 2);
@@ -3698,9 +3794,9 @@ static void draw_project_tab(Synth& s) {
         ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sample format of the .wav file (44.1 kHz stereo).\n16-bit gets a little dither; 32-bit float keeps everything.");
-    ImGui::SameLine();
     ImGui::Checkbox("normalize", &g_prefs.wav_normalize);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Scale the file so its loudest sample is at -1 dB (it renders twice, so it takes longer).");
+    ImGui::Unindent(ImGui::GetFrameHeight() * 1.4f);
     ImGui::EndDisabled();
 
     ImGui::Spacing();
@@ -4447,7 +4543,7 @@ void draw_ui(Synth& s, const Stats& st) {
             s.toggle_mute();
         if (mute_icon && ImGui::IsItemHovered()) ImGui::SetTooltip(was_muted ? "Master Unmute: the whole program is silent" : "Master Mute: silence everything");
         if (was_muted && !mute_icon) ImGui::PopStyleColor(3);
-        if (was_muted) {
+        if (was_muted && !mute_icon) {
             const ImVec2 bmin = ImGui::GetItemRectMin(), bmax = ImGui::GetItemRectMax();    // soft halo around the button
             ImDrawList* gdl = ImGui::GetWindowDrawList();
             for (int i = 1; i <= 4; ++i)
@@ -4542,6 +4638,7 @@ void draw_ui(Synth& s, const Stats& st) {
         const bool rec = s.recording;
         const bool running = g_transport_running.load();
         const float btn_w = std::max({ ImGui::CalcTextSize("Rec").x, ImGui::CalcTextSize("Stop").x, ImGui::CalcTextSize("Play").x }) + pad;
+        const float row_y = ImGui::GetCursorPosY();                    // the pills are taller than the other buttons: the rest of the row is centred on them
         const bool pills = icon_available(IC_PLAY) && icon_available(IC_STOP);
         const bool rec_pill = icon_available(IC_REC) && icon_available(IC_REC_STOP);
 
@@ -4569,15 +4666,23 @@ void draw_ui(Synth& s, const Stats& st) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip(rec ? "Stop recording" : "Record what you play into the current channel (from the start position)");
 
         ImGui::SameLine();
+        const float ph = pills || rec_pill ? pill_h() : ImGui::GetFrameHeight();
         const double secs = g_song_pos.load() / (double)SAMPLE_RATE;
         const int64_t cur_beat = frames_to_ticks(g_song_pos.load()) / ts_beat_ticks();
         const float x0 = ImGui::GetCursorPosX();
         char pos[48];
         std::snprintf(pos, sizeof pos, "%d:%06.3f  %d.%d", (int)(secs / 60.0), std::fmod(secs, 60.0),
                       (int)(cur_beat / ts_beats_per_bar()) + 1, (int)(cur_beat % ts_beats_per_bar()) + 1);
+        ImFont* big = ui_font_big();                                   // the readout is as tall as the pill
+        if (big) ImGui::PushFont(big);
+        ImGui::SetCursorPosY(row_y + std::max(0.0f, (ph - ImGui::GetTextLineHeight()) * 0.5f));
         ImGui::TextUnformatted(pos);
         // Fixed width so the tempo box doesn't shift, but never narrower than the text itself (bar 1000+, minutes 10+)
-        ImGui::SameLine(x0 + std::max(ImGui::CalcTextSize("00:00.000  0000.0").x, ImGui::CalcTextSize(pos).x + gs.ItemSpacing.x));
+        const float pos_w = std::max(ImGui::CalcTextSize("00:00.000  0000.0").x, ImGui::CalcTextSize(pos).x + gs.ItemSpacing.x);
+        if (big) ImGui::PopFont();
+        ImGui::SameLine(x0 + pos_w);
+        const float row_cy = row_y + std::max(0.0f, (ph - ImGui::GetFrameHeight()) * 0.5f);   // where a normal-height item sits in the pill's row
+        ImGui::SetCursorPosY(row_cy);
 
         ImGui::BeginDisabled(running);                                 // tempo is locked while playing or recording
         float bpm = (float)g_tempo[0].bpm;
@@ -4593,15 +4698,15 @@ void draw_ui(Synth& s, const Stats& st) {
             ImGui::SetTooltip("Starting tempo: drag, or Ctrl+click to type a value.\nTempo changes inside the song: Control tab > Tempo.\nLocked while playing or recording.");
 
         if (g_tempo.size() > 1) {                                      // the song changes tempo: show the one at the playhead (the box is the start)
-            ImGui::SameLine();
+            ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
             ImGui::AlignTextToFramePadding();
             ImGui::TextDisabled("now");
-            ImGui::SameLine();
+            ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
             ImGui::Text("%.1f", tempo_at(frames_to_ticks(g_song_pos.load())));
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Tempo at the playhead (BPM). The box on the left is the starting tempo.");
         }
 
-        ImGui::SameLine();
+        ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
         bool met = g_metronome.load();
         if (icon_available(IC_METRONOME)) {
             if (IconButton("metronome", IC_METRONOME, "Metronome", met, IM_COL32(255, 190, 50, 255))) g_metronome = !met;
@@ -4609,12 +4714,12 @@ void draw_ui(Synth& s, const Stats& st) {
         } else if (ImGui::Checkbox("Metronome", &met)) g_metronome = met;
 
         // time signature: a button that opens a small menu (locked while playing or recording)
-        ImGui::SameLine();
+        ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
         {
             char ts[16];
             std::snprintf(ts, sizeof ts, "%d/%d##ts", g_ts_num.load(), g_ts_den.load());
             ImGui::BeginDisabled(running);
-            if (ImGui::Button(ts)) ImGui::OpenPopup("##tspopup");
+            if (IconLabelButton(IC_TIME_SIG, ts)) ImGui::OpenPopup("##tspopup");
             ImGui::EndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                 ImGui::SetTooltip("Time signature: beats per bar and the note that gets one beat.\nIt moves the metronome accent, the bar lines and numbers, and the MIDI file's label.\nLocked while playing or recording.");
@@ -4644,7 +4749,7 @@ void draw_ui(Synth& s, const Stats& st) {
             }
         }
 
-        ImGui::SameLine();
+        ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
         {
             bool lp = s.loop_on && s.has_loop();
             const bool lp_icon = icon_available(IC_LOOP);
@@ -4656,7 +4761,7 @@ void draw_ui(Synth& s, const Stats& st) {
         }
 
         // ---- Mark loop: press for the start, again for the end (the loop starts), a third time clears it ----
-        ImGui::SameLine();
+        ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
         {
             const int beat = ts_beat_ticks();
             auto pos_name = [&](int64_t t) { return std::to_string(t / ts_bar_ticks() + 1) + "." + std::to_string(t % ts_bar_ticks() / beat + 1); };

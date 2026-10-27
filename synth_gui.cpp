@@ -172,11 +172,14 @@ int main(int argc, char* argv[]) {
     midi_init();                              // the MIDI input (closed; the saved device is opened by midi_pump)
     // The window opens at the size it had when the program was closed last time (and maximised again if it was).
     const bool have_saved_size = g_prefs.win_w >= 320 && g_prefs.win_h >= 320;
+    SDL_SetHint("SDL_VIDEO_X11_WMCLASS", "average-synth-software");         // the window class / app id a launcher (.desktop file) matches to show its icon
+    SDL_SetHint("SDL_APP_ID", "average-synth-software");
     SDL_Window* window = SDL_CreateWindow(APP_NAME,
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
         have_saved_size ? g_prefs.win_w : 640, have_saved_size ? g_prefs.win_h : 640,
         SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | (g_prefs.native_frame ? 0 : SDL_WINDOW_BORDERLESS));
     g_window = window;
+    if (window) icons_set_window_icon(window);                            // the taskbar / title bar icon (icons/app.svg)
     g_custom_frame = window && !g_prefs.native_frame;
     if (window) SDL_SetWindowHitTest(window, titlebar_hit_test, nullptr);   // answers "normal" while the window has its own frame
     if (window && g_prefs.win_max) SDL_MaximizeWindow(window);

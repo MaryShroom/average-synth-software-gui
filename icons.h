@@ -11,7 +11,7 @@ enum Icon {
     IC_MUTE, IC_UNMUTE, IC_OCT_DOWN, IC_OCT_UP, IC_PIANO, IC_PANIC, IC_PASTE, IC_PENCIL, IC_PLAY, IC_PAUSE, IC_REC, IC_REC_STOP, IC_REDO, IC_STOP, IC_UNDO,
     IC_CH_MUTE, IC_CH_SOLO, IC_CONTROL, IC_DESELECT, IC_SELECT_ALL, IC_DRUM, IC_GHOST, IC_QUANTIZE, IC_REPEAT, IC_LOOP_IT,
     IC_FOLLOW_OFF, IC_FOLLOW_PAGE, IC_FOLLOW_PAUSE, IC_FOLLOW_SMOOTH, IC_HIDE_SETTINGS, IC_SHOW_SETTINGS,
-    IC_NEW_FILE, IC_OPEN_FILE, IC_SAVE_FILE, IC_SAVE_AS, IC_IMPORT_MIDI, IC_EXPORT_MIDI, IC_EXPORT_WAV, IC_PROJECT_FILE,
+    IC_TIME_SIG, IC_NEW_FILE, IC_OPEN_FILE, IC_SAVE_FILE, IC_SAVE_AS, IC_IMPORT_MIDI, IC_EXPORT_MIDI, IC_EXPORT_WAV, IC_PROJECT_FILE, IC_MID_FILE, IC_WAV_FILE,
     IC_COUNT
 };
 
@@ -36,5 +36,8 @@ bool icon_available(Icon ic);
 void icon_uv(Icon ic, ImVec2& uv0, ImVec2& uv1);
 
 struct SDL_Renderer;
+struct SDL_Window;
+bool icons_set_window_icon(SDL_Window* w);                           // icons/app.svg, in its own colours, as the window / taskbar icon (false: no app.svg)
+bool icons_app_rgba(int px, std::vector<unsigned char>& rgba);       // the same picture as px x px straight-alpha RGBA bytes
 bool icons_upload(SDL_Renderer* r, float scale);                    // GUI thread: (re)build the atlas for this UI scale and make the texture
 void icons_shutdown();

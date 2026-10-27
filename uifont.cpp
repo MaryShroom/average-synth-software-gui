@@ -17,6 +17,8 @@ namespace {
 
 // Size of the text in pixels at 100% UI scale: the built-in font is 13 px, and the same line height keeps every row and button of the layout as it is.
 constexpr float UI_FONT_PX = 13.0f;
+constexpr float UI_BIG_PX  = 21.0f;               // the large font: the time readout beside the Play / Rec pill
+ImFont* g_big = nullptr;
 
 struct Candidate { const char* file; const char* name; };
 // In order of preference. Plain TrueType files only: the rasteriser that comes with ImGui reads those.
@@ -105,12 +107,14 @@ void search() {
 
 } // namespace
 
+ImFont* ui_font_big() { return g_big; }
 bool ui_font_available() { search();  return !g_data.empty(); }
 const std::string& ui_font_found_name()  { search();  return g_found; }
 const std::string& ui_font_in_use_name() { return g_in_use; }
 
 bool ui_fonts_build(ImFontAtlas* atlas, float scale, bool smooth) {
     atlas->Clear();
+    g_big = nullptr;
     search();
     if (smooth && !g_data.empty()) {
         ImFontConfig cfg;
@@ -118,7 +122,11 @@ bool ui_fonts_build(ImFontAtlas* atlas, float scale, bool smooth) {
         cfg.OversampleH = 2;  cfg.OversampleV = 1;
         cfg.PixelSnapH = false;
         std::snprintf(cfg.Name, sizeof cfg.Name, "%s", g_found.c_str());
-        if (atlas->AddFontFromMemoryTTF(g_data.data(), (int)g_data.size(), UI_FONT_PX * scale, &cfg)) { g_in_use = g_found;  return true; }
+        if (atlas->AddFontFromMemoryTTF(g_data.data(), (int)g_data.size(), UI_FONT_PX * scale, &cfg)) {
+            g_in_use = g_found;
+            g_big = atlas->AddFontFromMemoryTTF(g_data.data(), (int)g_data.size(), UI_BIG_PX * scale, &cfg);   // (the first font stays the default)
+            return true;
+        }
         atlas->Clear();
     }
     ImFontConfig cfg;                                      // the built-in font, at the scaled size
@@ -126,6 +134,11 @@ bool ui_fonts_build(ImFontAtlas* atlas, float scale, bool smooth) {
     cfg.OversampleH = cfg.OversampleV = 1;
     cfg.PixelSnapH = true;
     atlas->AddFontDefault(&cfg);
+    ImFontConfig big;
+    big.SizePixels = UI_BIG_PX * scale;
+    big.OversampleH = big.OversampleV = 1;
+    big.PixelSnapH = true;
+    g_big = atlas->AddFontDefault(&big);
     g_in_use.clear();
     return false;
 }

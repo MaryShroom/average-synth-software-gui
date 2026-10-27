@@ -32,8 +32,8 @@ const Name NAMES[] = {
     { IC_LOOP_IT, "loop_it" },
     { IC_FOLLOW_OFF, "follow_off" }, { IC_FOLLOW_PAGE, "follow_page" }, { IC_FOLLOW_PAUSE, "follow_pause" }, { IC_FOLLOW_SMOOTH, "follow_smooth" },
     { IC_HIDE_SETTINGS, "hide_channel_settings" }, { IC_SHOW_SETTINGS, "show_channel_settings" },
-    { IC_NEW_FILE, "new_file" }, { IC_OPEN_FILE, "open_file" }, { IC_SAVE_FILE, "save_file" }, { IC_SAVE_AS, "save_as_file" },
-    { IC_IMPORT_MIDI, "import_midi" }, { IC_EXPORT_MIDI, "export_midi" }, { IC_EXPORT_WAV, "export_wav" }, { IC_PROJECT_FILE, "asproj_file" },
+    { IC_TIME_SIG, "time_signature" }, { IC_NEW_FILE, "new_file" }, { IC_OPEN_FILE, "open_file" }, { IC_SAVE_FILE, "save_file" }, { IC_SAVE_AS, "save_as_file" },
+    { IC_IMPORT_MIDI, "import_midi" }, { IC_EXPORT_MIDI, "export_midi" }, { IC_EXPORT_WAV, "export_wav" }, { IC_PROJECT_FILE, "project_file" }, { IC_PROJECT_FILE, "asproj_file" }, { IC_MID_FILE, "mid_file" }, { IC_WAV_FILE, "wav_file" },
 };
 
 SDL_Texture* g_tex = nullptr;
@@ -111,4 +111,37 @@ bool icons_upload(SDL_Renderer* r, float scale) {
 void icons_shutdown() {
     g_icon_tex = 0;
     if (g_tex) { SDL_DestroyTexture(g_tex);  g_tex = nullptr; }
+}
+
+bool icons_app_rgba(int px, std::vector<unsigned char>& rgba) {
+    const char* src = nullptr;
+    for (const IconSource* s = ICON_SOURCES; s->name; ++s) if (std::strcmp(s->name, "app") == 0) { src = s->svg; break; }
+    if (!src || px < 8) return false;
+    std::string text(src);
+    NSVGimage* im = nsvgParse(&text[0], "px", 96.0f);
+    if (!im) return false;
+    bool ok = false;
+    if (im->shapes && im->width > 0.0f && im->height > 0.0f) {
+        NSVGrasterizer* rast = nsvgCreateRasterizer();
+        if (rast) {
+            const float sc = (float)px / std::max(im->width, im->height);
+            rgba.assign((size_t)px * px * 4, 0);
+            nsvgRasterize(rast, im, ((float)px - im->width * sc) * 0.5f, ((float)px - im->height * sc) * 0.5f, sc, rgba.data(), px, px, px * 4);
+            ok = true;
+            nsvgDeleteRasterizer(rast);
+        }
+    }
+    nsvgDelete(im);
+    return ok;
+}
+
+bool icons_set_window_icon(SDL_Window* w) {
+    std::vector<unsigned char> px;
+    const int N = 128;                                               // the window manager scales it down as it needs
+    if (!w || !icons_app_rgba(N, px)) return false;
+    SDL_Surface* sf = SDL_CreateRGBSurfaceWithFormatFrom(px.data(), N, N, 32, N * 4, SDL_PIXELFORMAT_ABGR8888);   // bytes R, G, B, A
+    if (!sf) return false;
+    SDL_SetWindowIcon(w, sf);                                        // SDL copies the pixels
+    SDL_FreeSurface(sf);
+    return true;
 }

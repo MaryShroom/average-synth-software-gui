@@ -50,7 +50,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 - The Export .mid tooltip and the README explain that a .mid has no master volume: a player sets the loudness itself (fluidsynth starts about 14 dB quieter than this program).
 
 ### Fixed
-- Follow no longer pauses by itself while recording (only a hand scroll or a mouse drag pauses it); the playhead stays in view.
+- Follow no longer pauses by itself while recording or playing: in the Piano Roll and Control tab only the wheel, the view bar or a drag at the edge pauses it (and the playhead stays in view).
 - The notification popup was drawn below the footer; it is now drawn on top of everything.
 - Rack: pressing a drum name now sounds the drum while the mouse is held (it started and stopped in the same frame, so short or soft drums were not heard).
 - The notes in the Channels previews now follow the Height slider smoothly: they were a whole number of pixels thick, so they jumped by one pixel at a time. Notes thicker than 4 px have edges at fractional heights now (the edge pixel rows are blended), thinner ones stay whole pixels so they all look the same.

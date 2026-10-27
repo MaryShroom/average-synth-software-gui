@@ -97,6 +97,7 @@ static void item_text(const char* txt, float pad_l = 10.0f) {
 // start = first tick shown, width = ticks shown, returns the new first tick.
 // Scrolling by hand while the song plays pauses following (until Play / Stop, a click on the ruler or on the Follow button).
 static bool  g_follow_paused = false;
+static void follow_user_scrolled() { if (g_transport_running.load()) g_follow_paused = true; }   // the user scrolled by hand while the song plays
 static float g_follow_expect = -1.0f;          // the scroll position the program set last frame in the roll / Control tab (< 0: none)
 
 // How many ticks from the left edge of the time area the playhead sits, for "playhead at N%". `lane_w` is the time area in pixels; `key_w` the fixed
@@ -137,13 +138,9 @@ static float view_lane_w(float key_w) {
 // The roll's / Control tab's part of following: scrolls the view, and notices when somebody else did (the wheel, the scroll bar).
 static void follow_scroll(float tick_px, float key_w, int64_t cur_tick) {
     const float sx = ImGui::GetScrollX();
-    if (!g_follow_paused && g_follow_expect >= 0.0f && std::fabs(sx - g_follow_expect) > 2.0f) {
-        // somebody else moved the view: only the user's hand counts (wheel, a mouse button held). A scroll that the window itself clamped
-        // (the canvas grows while recording) is not a reason to stop following.
-        const ImGuiIO& io = ImGui::GetIO();
-        if (io.MouseWheel != 0.0f || io.MouseWheelH != 0.0f || ImGui::IsMouseDown(ImGuiMouseButton_Left)) g_follow_paused = true;
-        else g_follow_expect = -1.0f;
-    }
+    // Following only stops on purpose (follow_user_scrolled: the wheel, the view bar, a drag at the edge). A scroll that just differs from what was
+    // asked for (the window clamps it while the canvas grows) must not stop it, so it is not taken for a hand: the position is re-read instead.
+    if (g_follow_expect >= 0.0f && std::fabs(sx - g_follow_expect) > 2.0f) g_follow_expect = -1.0f;
     if (g_follow_paused) { g_follow_expect = -1.0f; return; }
     const float vw = view_lane_w(key_w);
     const int64_t first  = (int64_t)std::floor(sx / tick_px);
@@ -826,9 +823,11 @@ static float g_roll_view_w = 0.0f;         // width in pixels of the time area o
 static float g_view_req_x  = -1.0f;        // the view bar asks the roll / Control tab to scroll here (pixels), applied when their child starts
 
 // Width of the scrolling canvas in ticks, the same for the piano roll and the Control tab: the song plus a few empty bars.
-static int64_t canvas_ticks(const Track& t, bool running, int64_t cur_tick) {
+// While playing or recording it always reaches a whole view past the playhead: Follow scrolls to (playhead - lead), and a canvas that ends sooner
+// would clamp that scroll (the playhead ran out of the window until the canvas grew by the next bar).
+static int64_t canvas_ticks(const Track& t, bool running, int64_t cur_tick, float tick_px) {
     const int bar_ticks = ts_bar_ticks();
-    int64_t end_tick = running ? cur_tick : 0;
+    int64_t end_tick = running ? cur_tick + (int64_t)(std::max(g_roll_view_w, 100.0f) / tick_px) : 0;
     for (const NoteEvent& n : t.notes) end_tick = std::max(end_tick, n.start + std::max<int64_t>(n.length, 0));
     for (const auto& l : t.ctl) if (!l.empty()) end_tick = std::max(end_tick, l.back().tick);
     return std::max<int64_t>(8 * bar_ticks, (end_tick / bar_ticks + 3) * bar_ticks);                 // 8+ bars
@@ -849,6 +848,7 @@ static void roll_view_bar(const Synth& s, float& ppb, int64_t total_ticks, int64
     if (s.loop_on && s.has_loop()) { v.loop_s = s.loop_start;  v.loop_e = s.loop_end; }
     int64_t ns, nv;
     if (view_bar("##rollviewbar", v, ns, nv)) {
+        follow_user_scrolled();
         if (nv != v.visible) ppb = std::clamp(g_roll_view_w * PPQ / (float)nv, 20.0f, 300.0f);
         g_view_req_x = std::max(0.0f, (float)ns * ppb / PPQ);
     }
@@ -1318,7 +1318,7 @@ static void draw_piano_roll(Synth& s) {
     // ---- canvas size ----
     const int64_t cur_tick = frames_to_ticks(g_song_pos.load());
     const int bar_ticks = ts_bar_ticks();
-    const int64_t total_ticks = canvas_ticks(t, running, cur_tick);
+    const int64_t total_ticks = canvas_ticks(t, running, cur_tick, ppb / PPQ);
     roll_view_bar(s, ppb, total_ticks, cur_tick, key_w);                   // before tick_px: a zoom from the bar counts this frame
     const float tick_px  = ppb / PPQ;
     const float canvas_w = key_w + total_ticks * tick_px;
@@ -1375,6 +1375,7 @@ static void draw_piano_roll(Synth& s) {
 
     if (hovered && io.KeyCtrl && io.MouseWheel != 0.0f)
         ppb = std::clamp(ppb * (io.MouseWheel > 0 ? 1.15f : 1.0f / 1.15f), 20.0f, 300.0f);
+    else if (hovered && (io.MouseWheelH != 0.0f || (io.KeyShift && io.MouseWheel != 0.0f))) follow_user_scrolled();   // sideways wheel: by hand
 
     auto note_len = [&](const NoteEvent& n) { return n.length < 0 ? std::max<int64_t>(1, cur_tick - n.start) : n.length; };
 
@@ -1398,7 +1399,7 @@ static void draw_piano_roll(Synth& s) {
         };
         const float tx = tilt(mp.x, x_l, view_max.x);
         const float ty = tilt(mp.y, view_min.y + ROLL_RULER_H, view_max.y);
-        if (tx != 0.0f) ImGui::SetScrollX(std::max(0.0f, ImGui::GetScrollX() + tx * max_speed * io.DeltaTime));
+        if (tx != 0.0f) { follow_user_scrolled();  ImGui::SetScrollX(std::max(0.0f, ImGui::GetScrollX() + tx * max_speed * io.DeltaTime)); }
         if (ty != 0.0f && !seek_drag) ImGui::SetScrollY(std::max(0.0f, ImGui::GetScrollY() + ty * max_speed * io.DeltaTime));
     }
 
@@ -2971,7 +2972,7 @@ static void draw_control_tab(Synth& s) {
     // ---- canvas ----
     const int64_t cur_tick = frames_to_ticks(g_song_pos.load());
     const int bar_ticks = ts_bar_ticks();
-    const int64_t total_ticks = canvas_ticks(t, running, cur_tick);
+    const int64_t total_ticks = canvas_ticks(t, running, cur_tick, ppb / PPQ);
     const float key_w = roll_key_w();
     roll_view_bar(s, ppb, total_ticks, cur_tick, key_w);
     const float tick_px = ppb / PPQ;
@@ -3019,8 +3020,10 @@ static void draw_control_tab(Synth& s) {
 
     if (hovered && io.KeyCtrl && io.MouseWheel != 0.0f)
         ppb = std::clamp(ppb * (io.MouseWheel > 0 ? 1.15f : 1.0f / 1.15f), 20.0f, 300.0f);
-    else if (hovered && io.MouseWheel != 0.0f)
+    else if (hovered && io.MouseWheel != 0.0f) {
+        follow_user_scrolled();
         ImGui::SetScrollX(std::max(0.0f, ImGui::GetScrollX() - io.MouseWheel * 3.0f * ppb));
+    }
 
     // a point under the mouse (value lanes only)
     int hit = -1;
@@ -3041,7 +3044,7 @@ static void draw_control_tab(Synth& s) {
         float tx = 0.0f;
         if (mp.x < x_l + zone) tx = -std::min(1.0f, (x_l + zone - mp.x) / zone);
         else if (mp.x > view_max.x - zone) tx = std::min(1.0f, (mp.x - (view_max.x - zone)) / zone);
-        if (tx != 0.0f) ImGui::SetScrollX(std::max(0.0f, ImGui::GetScrollX() + tx * max_speed * io.DeltaTime));
+        if (tx != 0.0f) { follow_user_scrolled();  ImGui::SetScrollX(std::max(0.0f, ImGui::GetScrollX() + tx * max_speed * io.DeltaTime)); }
     }
 
     // ---- seeking on the ruler ----

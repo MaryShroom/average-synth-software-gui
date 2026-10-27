@@ -22,6 +22,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 - In a short window the strip hides, so the roll keeps at least 90 px.
 
 ### Changed
+- More icons: `sustain` and `mono` (Mixer strips), `prev` / `next` (Rack bar buttons), `clear` (Notes tab Clear, Control tab Clear lane, Rack Clear bar). A missing icon falls back to the text button.
 - Project tab icons: one `project_file` icon for New / Open / Save / Save As, `mid_file` for Import / Export .mid, `wav_file` for Export .wav (the earlier per-action file icons are no longer used).
 - Play / Rec pill is taller (the icon keeps its size); the time and bar.beat readout is drawn in a larger font as tall as the pill, and the rest of the transport row is centred on it.
 - Project tab: the buttons are one under the other (the options of Export .mid and Export .wav sit indented under them).

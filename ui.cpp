@@ -666,14 +666,14 @@ static void draw_notes_tab(Synth& s) {
     ImGui::SameLine();
     const bool can_clear = !s.recording && s.held.empty() && !t.notes.empty();   // open notes point into this vector
     ImGui::BeginDisabled(!can_clear);
-    if (ImGui::Button("Clear")) {
+    if (IconButton("clearnotes", IC_CLEAR, "Clear")) {
         s.push_undo(s.channel);
         t.notes.clear();
         s.status = "Cleared channel " + std::to_string(s.channel + 1);
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("Disabled while recording or while a key is held.");
+        ImGui::SetTooltip("Clear: remove every note of this channel (Undo brings them back).\nDisabled while recording or while a key is held.");
 
     const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV;
     if (!ImGui::BeginTable("##notes", 5, tf, ImVec2(0, 0))) return;
@@ -2277,14 +2277,15 @@ static void draw_mixer_tab(Synth& s) {
                     bool sus = s.sustain_active(c), mono = g_ch_mono[c].load();
                     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f, gs.FramePadding.y));
                     ImGui::SetCursorScreenPos(ImVec2(bx, r2 + 1.0f));
-                    if (sus) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.38f, 0.85f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.48f, 0.92f, 1)); }
-                    if (ImGui::Button("Sus##sus", ImVec2(bw, fh))) s.set_sustain(c, !s.ch[c].sustain);
-                    if (sus) ImGui::PopStyleColor(2);
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sustain pedal of channel %d: released keys keep ringing until it goes off.\nClick to latch it on / off (the Space key is the pedal for the selected channel).", c + 1);
+                    const bool sus_ico = icon_available(IC_SUSTAIN), mono_ico = icon_available(IC_MONO);
+                    if (sus && !sus_ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.38f, 0.85f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.48f, 0.92f, 1)); }
+                    if (sus_ico ? IconSized("##sus", IC_SUSTAIN, ImVec2(bw, fh), sus, IM_COL32(170, 125, 240, 255)) : ImGui::Button("Sus##sus", ImVec2(bw, fh))) s.set_sustain(c, !s.ch[c].sustain);
+                    if (sus && !sus_ico) ImGui::PopStyleColor(2);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sustain: pedal of channel %d: released keys keep ringing until it goes off.\nClick to latch it on / off (the Space key is the pedal for the selected channel).", c + 1);
                     ImGui::SetCursorScreenPos(ImVec2(bx, r2 + 1.0f + fh + 3.0f));
-                    if (mono) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.55f, 0.75f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.65f, 0.85f, 1)); }
-                    if (ImGui::Button("Mono##mono", ImVec2(bw, fh))) s.set_mono(c, !mono);
-                    if (mono) ImGui::PopStyleColor(2);
+                    if (mono && !mono_ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.55f, 0.75f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.65f, 0.85f, 1)); }
+                    if (mono_ico ? IconSized("##mono", IC_MONO, ImVec2(bw, fh), mono, IM_COL32(80, 185, 245, 255)) : ImGui::Button("Mono##mono", ImVec2(bw, fh))) s.set_mono(c, !mono);
+                    if (mono && !mono_ico) ImGui::PopStyleColor(2);
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mono: both speakers get the same signal from channel %d (pan is ignored).\nOff = stereo: pan places it between left and right.", c + 1);
                     ImGui::PopStyleVar();
                 }
@@ -2421,20 +2422,22 @@ static void draw_rack_tab(Synth& s) {
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Length of one step: 1/16 = a sixteenth note.\nA step button covers that many ticks, notes start at its left edge.");
         char pg[32];  std::snprintf(pg, sizeof pg, "Bar %d / %d", page + 1, pages);
-        const float pg_w = TbWrap::btn("<") + TbWrap::btn(">") + TbWrap::txt("Bar 000 / 000") + 2.0f * ImGui::GetStyle().ItemSpacing.x;
+        const float pg_w = icon_btn_w(IC_PREV, "<") + icon_btn_w(IC_NEXT, ">") + TbWrap::txt("Bar 000 / 000") + 2.0f * ImGui::GetStyle().ItemSpacing.x;
         const float prev = ImGui::GetItemRectMax().x;
         tb.sep(pg_w, prev);
-        if (ImGui::Button("<##rackprev")) { if (page > 0) --page;  if (running) g_follow_paused = true; }
+        if (IconButton("rackprev", IC_PREV, "<")) { if (page > 0) --page;  if (running) g_follow_paused = true; }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Previous bar");
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(pg);
         ImGui::SameLine();
-        if (ImGui::Button(">##racknext")) { ++page;  if (running) g_follow_paused = true; }
+        if (IconButton("racknext", IC_NEXT, ">")) { ++page;  if (running) g_follow_paused = true; }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Next bar");
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ui_hint("Bar buttons: the grid shows one bar at a time and follows the song while it plays (a click pauses following; Follow resumes)");
-        const float cl_w = TbWrap::btn("Clear bar");
+        const float cl_w = icon_btn_w(IC_CLEAR, "Clear bar");
         tb.sep(cl_w);
         ImGui::BeginDisabled(!can_edit);
-        if (ImGui::Button("Clear bar")) {
+        if (IconButton("clearbar", IC_CLEAR, "Clear bar")) {
             const int c = s.channel;
             Track& t = s.tracks[c];
             const int p = pitch_of(c);
@@ -2446,7 +2449,7 @@ static void draw_rack_tab(Synth& s) {
             }
         }
         ImGui::EndDisabled();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Remove the selected channel's steps (notes of its row pitch) in this bar.");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Clear bar: remove the selected channel's steps (notes of its row pitch) in this bar.");
 
         // second line: Follow, and the view bar of the whole song (the box is the bar on show)
         follow_button("##rackfollow");
@@ -2815,17 +2818,17 @@ static void draw_control_tab(Synth& s) {
     if (IconButton("redo", IC_REDO, "Redo")) pending = 2;
     ImGui::EndDisabled();
     tip("Redo (Ctrl+Y or Ctrl+Shift+Z)");
-    tb.next(TbWrap::btn("Clear lane"));
+    tb.next(icon_btn_w(IC_CLEAR, "Clear lane"));
     ImGui::BeginDisabled(!can_edit || is_vel || L.empty() || (is_tempo && L.size() <= 1));
-    if (ImGui::Button("Clear lane")) {
+    if (IconButton("clearlane", IC_CLEAR, "Clear lane")) {
         if (is_tempo) { s.push_tempo_undo();  s.tempo_apply(std::vector<TempoPoint>{ g_tempo[0] }); }   // every tempo change goes, the start tempo stays
         else          { s.push_ctl_undo(s.channel);  L.clear(); }
         drag = 0;
     }
     ImGui::EndDisabled();
-    tip(is_tempo ? "Remove every tempo change (the starting tempo stays). Undo brings them back."
-                 : is_vel ? "Not for velocity: every note needs one. Draw or stamp a level over the notes instead."
-                          : "Remove every point of this lane on this channel (Undo brings them back).");
+    tip(is_tempo ? "Clear lane: remove every tempo change (the starting tempo stays). Undo brings them back."
+                 : is_vel ? "Clear lane: not for velocity, every note needs one. Draw or stamp a level over the notes instead."
+                          : "Clear lane: remove every point of this lane on this channel (Undo brings them back).");
     tb.sep(TbWrap::txt("Snap:") + ImGui::GetStyle().ItemSpacing.x + 70.0f);
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Snap:");

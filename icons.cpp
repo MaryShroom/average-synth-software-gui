@@ -33,7 +33,7 @@ const Name NAMES[] = {
     { IC_FOLLOW_OFF, "follow_off" }, { IC_FOLLOW_PAGE, "follow_page" }, { IC_FOLLOW_PAUSE, "follow_pause" }, { IC_FOLLOW_SMOOTH, "follow_smooth" },
     { IC_HIDE_SETTINGS, "hide_channel_settings" }, { IC_SHOW_SETTINGS, "show_channel_settings" },
     { IC_TIME_SIG, "time_signature" }, { IC_NEW_FILE, "new_file" }, { IC_OPEN_FILE, "open_file" }, { IC_SAVE_FILE, "save_file" }, { IC_SAVE_AS, "save_as_file" },
-    { IC_IMPORT_MIDI, "import_midi" }, { IC_EXPORT_MIDI, "export_midi" }, { IC_EXPORT_WAV, "export_wav" }, { IC_PROJECT_FILE, "project_file" }, { IC_PROJECT_FILE, "asproj_file" }, { IC_MID_FILE, "mid_file" }, { IC_WAV_FILE, "wav_file" },
+    { IC_IMPORT_MIDI, "import_midi" }, { IC_EXPORT_MIDI, "export_midi" }, { IC_EXPORT_WAV, "export_wav" }, { IC_PROJECT_FILE, "project_file" }, { IC_PROJECT_FILE, "asproj_file" }, { IC_MID_FILE, "mid_file" }, { IC_NEXT, "next" }, { IC_PREV, "prev" }, { IC_SUSTAIN, "sustain" }, { IC_MONO, "mono" }, { IC_CLEAR, "clear" }, { IC_WAV_FILE, "wav_file" },
 };
 
 SDL_Texture* g_tex = nullptr;

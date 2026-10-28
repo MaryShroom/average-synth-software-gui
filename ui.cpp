@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cstdio>
+#include <cstdarg>
 #include <cstring>
 #include <cassert>
 #include <cstdint>
@@ -51,35 +52,6 @@ static void draw_level_bars(ImVec2 p, float l, float r, float h) {
         const ImU32 col = v[i] > 0.9f ? IM_COL32(230, 70, 60, 255)
         : v[i] > 0.7f ? IM_COL32(230, 200, 60, 255) : IM_COL32(70, 200, 110, 255);
         dl->AddRectFilled(ImVec2(a.x, b.y - bh * v[i]), b, col);
-    }
-}
-
-// Two thin horizontal bars (left above right), top-left corner at p, w wide, bh tall each. Draws only, doesn't move the cursor.
-static void draw_level_bars_h(ImVec2 p, float w, float bh, float l, float r) {
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float v[2] = { meter_pos(l), meter_pos(r) };
-    for (int i = 0; i < 2; ++i) {
-        const ImVec2 a(p.x, p.y + i * (bh + 1.0f)), b(a.x + w, a.y + bh);
-        dl->AddRectFilled(a, b, IM_COL32(15, 15, 18, 255));
-        const ImU32 col = v[i] > 0.9f ? IM_COL32(230, 70, 60, 255)
-        : v[i] > 0.7f ? IM_COL32(230, 200, 60, 255) : IM_COL32(70, 200, 110, 255);
-        dl->AddRectFilled(a, ImVec2(a.x + w * v[i], b.y), col);
-    }
-}
-
-// dB scale for draw_level_bars_h: thin tick lines over the bars and the numbers under them. The bars run from -60 dB (left)
-// to 0 dB (right) in equal steps (see meter_pos), so a tick is simply at (db + 60) / 60 of the width.
-static void draw_db_scale(ImVec2 p, float w, float bars_h) {
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const int ticks[] = { -40, -20, -10, -6, 0 };
-    const ImU32 col_txt = IM_COL32(170, 170, 180, 255);
-    for (int db : ticks) {
-        const float x = std::floor(p.x + w * (db + 60) / 60.0f);
-        if (db < 0) dl->AddLine(ImVec2(x, p.y), ImVec2(x, p.y + bars_h), IM_COL32(0, 0, 0, 170));
-        char t[8];  std::snprintf(t, sizeof t, "%d", db);
-        const float tw = ImGui::CalcTextSize(t).x;
-        const float tx = db == 0 ? p.x + w - tw : x - tw * 0.5f;           // the last number ends at the right edge
-        dl->AddText(ImVec2(std::floor(tx), p.y + bars_h + 1.0f), col_txt, t);
     }
 }
 
@@ -320,6 +292,19 @@ static void LabelIcon(Icon ic, const char* text, const char* tip) {
                                          ImGui::GetColorU32(hov ? ImVec4(1, 1, 1, 1) : ImVec4(0.69f, 0.71f, 0.75f, 1.0f)));
 }
 
+// A tooltip for long texts: its lines wrap at the window's width (SetTooltip never wraps, so a long line ran off the edge of a small window).
+static void WrappedTooltip(const char* fmt, ...) IM_FMTARGS(1);
+static void WrappedTooltip(const char* fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    ImGui::BeginTooltip();
+    ImGui::PushTextWrapPos(std::min(ImGui::GetFontSize() * 36.0f, ImGui::GetIO().DisplaySize.x - 40.0f));
+    ImGui::TextV(fmt, args);
+    ImGui::PopTextWrapPos();
+    ImGui::EndTooltip();
+    va_end(args);
+}
+
 // A pill: a rounded plate in `colour` with a white icon (Play / Stop, Rec / Stop). `fallback` is the text button's label when there is no icon.
 static float pill_h() { return std::floor(ImGui::GetFrameHeight() * 1.5f); }      // taller than a normal button; the icon keeps its size
 static float pill_btn_w(Icon ic, const char* fallback) {
@@ -541,51 +526,6 @@ static void instrument_popup(Synth& s, int c) {
     }
     ImGui::EndChild();
     ImGui::EndPopup();
-}
-
-// "Channel: [4]  [000 Piano 1]": the channel and its instrument, at the top of the tabs that edit the selected channel (Piano Roll, Control, Notes).
-static void channel_combo(Synth& s, const char* id) {
-    ImGui::SetNextItemWidth(ImGui::CalcTextSize("00").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFrameHeight());   // number + arrow only
-    char lab[16];
-    std::snprintf(lab, sizeof lab, "%d", s.channel + 1);
-    if (ImGui::BeginCombo(id, lab)) {
-        for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
-            const int p = s.ch[c].preset;
-            char item[200];                                               // "3  041  Violin": the list shows every channel's instrument
-            std::snprintf(item, sizeof item, "%2d  %s", c + 1, p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?");
-            if (ImGui::Selectable(item, c == s.channel)) s.select_channel(c);
-            if (c == s.channel) ImGui::SetItemDefaultFocus();
-        }
-        ImGui::EndCombo();
-    }
-}
-
-static void instrument_combo(Synth& s, const char* id) {
-    const int cur_preset = s.cur().preset;
-    const char* preview = (cur_preset >= 0 && cur_preset < (int)s.preset_names.size()) ? s.preset_names[cur_preset].c_str() : "?";
-    static ImGuiTextFilter inst_filter;                                   // static: keeps its text between frames
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::BeginCombo(id, preview, ImGuiComboFlags_HeightLarge)) {
-        if (ImGui::IsWindowAppearing()) { inst_filter.Clear();  ImGui::SetKeyboardFocusHere(); }
-        inst_filter.Draw("##filter", -FLT_MIN);
-        for (int i = 0; i < (int)s.preset_names.size(); ++i) {
-            if (!inst_filter.PassFilter(s.preset_names[i].c_str())) continue;
-            const bool selected = (i == cur_preset);
-            if (ImGui::Selectable(s.preset_names[i].c_str(), selected)) s.select_preset(i);
-            if (selected) ImGui::SetItemDefaultFocus();
-        }
-        ImGui::EndCombo();
-    }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Instrument of channel %d (type to search).", s.channel + 1);
-}
-
-static void channel_bar(Synth& s) {
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Channel:");
-    ImGui::SameLine();
-    channel_combo(s, "##chbar");
-    ImGui::SameLine();
-    instrument_combo(s, "##instbar");
 }
 
 static void draw_channel_list(Synth& s) {
@@ -1209,12 +1149,12 @@ static void draw_piano_roll(Synth& s) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(70.0f);
     ImGui::Combo("##snap", &snap_idx, SNAP_NAMES, IM_ARRAYSIZE(SNAP_NAMES));
-    tb_next(label_icon_w(IC_ZOOM, "Zoom:") + ImGui::GetStyle().ItemSpacing.x + 120.0f);
+    tb_sep(label_icon_w(IC_ZOOM, "Zoom:") + ImGui::GetStyle().ItemSpacing.x + 120.0f);
     LabelIcon(IC_ZOOM, "Zoom:", "Zoom: pixels per beat (Ctrl+wheel over the roll does the same).");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
     ImGui::SliderFloat("##zoom", &ppb, 20.0f, 300.0f, "%.0f px/beat");
-    tb_next(label_icon_w(IC_HEIGHT, "Height:") + ImGui::GetStyle().ItemSpacing.x + 90.0f);
+    tb_sep(label_icon_w(IC_HEIGHT, "Height:") + ImGui::GetStyle().ItemSpacing.x + 90.0f);
     LabelIcon(IC_HEIGHT, "Height:", "Height: of a key row (vertical zoom).");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(90.0f);
@@ -1349,7 +1289,7 @@ static void draw_piano_roll(Synth& s) {
     tb_next(icon_btn_w(IC_HELP, "(?)"));
     IconButton("##tbhelp", IC_HELP, "(?)");
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Drum kit selected: the drum grid. Pencil: click a cell to add a hit, click it again to remove it,\n"
+        WrappedTooltip("Drum kit selected: the drum grid. Pencil: click a cell to add a hit, click it again to remove it,\n"
                           "drag along a row to paint hits. Cursor: select and move hits. (Button 'Drum grid' switches it off.)\n"
                           "Pencil mode: click empty space to add a note (drag right to lengthen)\n"
                           "Cursor mode: click empty space to deselect, drag to select a box (Ctrl: add to the selection)\n"
@@ -2998,7 +2938,7 @@ static void draw_control_tab(Synth& s) {
     tb.next(icon_btn_w(IC_HELP, "(?)"));
     IconButton("##tbhelp", IC_HELP, "(?)");
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s lane %s. Zoom and scroll are shared with the piano roll.\n"
+        WrappedTooltip("%s lane %s. Zoom and scroll are shared with the piano roll.\n"
                           "Left-drag on empty space: draw with the chosen tool (replaces what it covers)\n"
                           "Pencil: a click adds one point; drag a point to move it\n"
                           "Shapes: press where the wave should be centred, drag right for its length\n"
@@ -3470,7 +3410,8 @@ static void draw_control_tab(Synth& s) {
     ImGui::EndChild();
 
     if (is_tempo) {
-        ImGui::Checkbox("Tempo points", &tp_open);
+        if (icon_available(IC_TEMPO_POINTS)) { if (IconButton("tempopts", IC_TEMPO_POINTS, "Tempo points", tp_open)) tp_open = !tp_open; }
+        else ImGui::Checkbox("Tempo points", &tp_open);
         tip("The exact tempo changes of the song as a list: edit the BPM, remove a change, or add one at a bar and beat.");
         if (tp_open) draw_tempo_panel(s, tp_h);
     }
@@ -3957,7 +3898,10 @@ static void draw_tempo_panel(Synth& s, float h) {
             }
             if (ImGui::IsItemDeactivated()) tempo_pushed = false;
             ImGui::TableNextColumn();
-            if (i > 0 && ImGui::Button("Remove")) { s.push_tempo_undo();  s.remove_tempo_at(pts[i].tick); }
+            if (i > 0) {
+                if (IconButton("rmtempo", IC_REMOVE, "Remove")) { s.push_tempo_undo();  s.remove_tempo_at(pts[i].tick); }
+                if (icon_available(IC_REMOVE) && ImGui::IsItemHovered()) ImGui::SetTooltip("Remove this tempo change.");
+            }
             ImGui::PopID();
         }
         ImGui::EndTable();
@@ -3979,7 +3923,7 @@ static void draw_tempo_panel(Synth& s, float h) {
     ImGui::SetNextItemWidth(110.0f);
     ImGui::DragFloat("##addbpm", &add_bpm, 0.5f, (float)BPM_MIN, (float)BPM_MAX, "%.1f BPM", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SameLine();
-    if (ImGui::Button("Add")) s.push_tempo_undo(), s.set_tempo_at((int64_t)((add_bar - 1) * ts_beats_per_bar() + (add_beat - 1)) * ts_beat_ticks(), add_bpm);
+    if (IconButton("addtempo", IC_ADD, "Add")) s.push_tempo_undo(), s.set_tempo_at((int64_t)((add_bar - 1) * ts_beats_per_bar() + (add_beat - 1)) * ts_beat_ticks(), add_bpm);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bar 1 beat 1 changes the starting tempo. An existing change at that spot is replaced.");
     ImGui::EndDisabled();
     ImGui::EndChild();
@@ -4001,7 +3945,8 @@ static void draw_pads_tab(Synth& s) {
     static int edit_idx = 0;
 
     const TbWrap tb;                                                       // the rows wrap (see TbWrap)
-    ImGui::Checkbox("Numpad pads on", &ps.enabled);
+    if (icon_available(IC_NUMPAD)) { if (IconButton("numpadon", IC_NUMPAD, "Numpad pads on", ps.enabled, IM_COL32(120, 200, 255, 255))) ps.enabled = !ps.enabled; }
+    else ImGui::Checkbox("Numpad pads on", &ps.enabled);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Numpad 1-9 play the pads of the current bank, Numpad 0 switches to the next bank.\nTurn off to leave the Numpad free.");
     tb.next(TbWrap::txt("Bank:"));
     ImGui::AlignTextToFramePadding();
@@ -4588,7 +4533,7 @@ void draw_ui(Synth& s, const Stats& st) {
 
         char fps[16];
         std::snprintf(fps, sizeof(fps), "%.0f FPS", st.fps);
-        const float help_w = ImGui::CalcTextSize("?").x + gs.FramePadding.x * 2;       // the small "?" button after the FPS
+        const float help_w = icon_available(IC_HELP) ? icon_btn_w(IC_HELP, "?") : ImGui::CalcTextSize("?").x + gs.FramePadding.x * 2;   // the help button after the FPS
         ImGui::SameLine(0.0f, 0.0f);
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
                             std::max(0.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(fps).x - gs.ItemSpacing.x - help_w));
@@ -4907,13 +4852,18 @@ void draw_ui(Synth& s, const Stats& st) {
 
     // ---- keyboard keys on/off indicator (Tab, or click it) ----
     ImGui::SameLine(0.0f, 16.0f);
-    if (Toggle("##keystoggle", &s.keys_enabled, "Keys on", "Keys off", IM_COL32(100, 255, 30, 255)) && !s.keys_enabled)
-        s.release_keyboard_notes();
+    bool keys_clicked;
+    if (icon_available(IC_KEYBOARD)) {
+        keys_clicked = IconButton("keystoggle", IC_KEYBOARD, "Keys", s.keys_enabled, IM_COL32(100, 255, 30, 255));
+        if (keys_clicked) s.keys_enabled = !s.keys_enabled;
+    } else keys_clicked = Toggle("##keystoggle", &s.keys_enabled, "Keys on", "Keys off", IM_COL32(100, 255, 30, 255));
+    if (keys_clicked && !s.keys_enabled) s.release_keyboard_notes();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Computer-keyboard piano keys (A W S E D F ...).\nTab or click: turn them on / off. The on-screen piano always works.");
 
     // ---- mouse piano: click height sets the velocity ----
     ImGui::SameLine(0.0f, 16.0f);
-    Toggle("##byheight", &s.strike_velocity, "By height", nullptr, IM_COL32(255, 190, 50, 255));
+    if (icon_available(IC_VELOCITY)) { if (IconButton("byheight", IC_VELOCITY, "By height", s.strike_velocity, IM_COL32(255, 190, 50, 255))) s.strike_velocity = !s.strike_velocity; }
+    else Toggle("##byheight", &s.strike_velocity, "By height", nullptr, IM_COL32(255, 190, 50, 255));
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Mouse only: click lower on a piano key to play harder.\nThe velocity knob sets the maximum.");
 

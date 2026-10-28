@@ -4,6 +4,8 @@ All notable changes to this project are listed here. Newest version first.
 The format follows https://keepachangelog.com and the version numbers follow https://semver.org.
 
 ## [Unreleased]
+
+## [0.6.0] - 2026-10-28
 ### Added
 - View bar: a thin grey line inside the box marks where Follow keeps the playhead ("playhead at N%"); hidden when Follow is off.
 - View bar: the playhead is also shown while stopped, as a grey line (red while playing), in the Channels, Rack, Piano Roll and Control bars.
@@ -26,6 +28,9 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 - In a short window the strip hides, so the roll keeps at least 90 px.
 
 ### Changed
+- Removed the unused channel / instrument selector code and the old master meter helpers (no change on screen).
+- Piano Roll toolbar: separators between Snap, Zoom and Height.
+- More icons: Add / Remove in the tempo list, the Tempo points toggle, the Numpad pads toggle (Pads tab), and Keys on / By height in the keyboard bar (the last two light green / amber while on).
 - Snap, Zoom, Height and Resolution are icons (with a tooltip) instead of text labels in the Piano Roll, Control, Channels and Rack toolbars.
 - Master box (top): SoundFont, master volume and mute share one row, so the box is about half as high. The volume slider is also the level meter (green, amber, red behind it); an amber outline means the limiter is working, red a level near clipping, and hovering it shows the peak. The dB numbers and the Peak text are gone.
 - Rack: the Follow button has no Smooth (the Rack shows one bar at a time, so it was the same as Page): it toggles Page and Off.
@@ -55,6 +60,8 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 - The Export .mid tooltip and the README explain that a .mid has no master volume: a player sets the loudness itself (fluidsynth starts about 14 dB quieter than this program).
 
 ### Fixed
+- The help button in the header no longer runs off the right edge (its width was measured as the old "?" text button).
+- The long help tooltips of the Piano Roll and Control tabs wrap inside the window instead of running off a small one.
 - Build: an icon SVG that was edited (not added) was not picked up until the build folder was cleaned; CMake now re-runs the icon generation when any icons/*.svg changes.
 - Follow no longer pauses by itself while recording or playing: in the Piano Roll and Control tab only the wheel, the view bar or a drag at the edge pauses it (and the playhead stays in view).
 - The notification popup was drawn below the footer; it is now drawn on top of everything.

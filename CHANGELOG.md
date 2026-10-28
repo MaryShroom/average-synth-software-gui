@@ -4,6 +4,18 @@ All notable changes to this project are listed here. Newest version first.
 The format follows https://keepachangelog.com and the version numbers follow https://semver.org.
 
 ## [Unreleased]
+### Added
+- A Numpad button in the keyboard bar, next to By height, switches the Numpad pads on / off (the same switch as in the Pads tab).
+- Settings > Output > Audio buffer (128 to 2048 frames, default 256): a bigger buffer survives CPU spikes without crackle, a smaller one plays with less delay. Takes effect at the next start.
+- The status bar counts "stalls" next to "late blocks": callbacks that came much later than the buffer lasts (the system did not run the audio in time, for example while another program starts).
+
+### Changed
+- The bottom line shows only the hint for whatever the mouse is over; status messages ("Channel 3: muted", "Pasted 4 notes", "Master volume -6 dB", ...) now appear as a notification instead, red for a refusal or a failure. The transport messages ("Playing...", "Recording...") are left out: the Play and Rec buttons show them.
+- The keyboard bar label is now just "Octave", with a smaller gap before the octave-down button.
+- The channel and instrument selector moved into the keyboard bar, left of the piano button; the Panic button moved to the right end of the bottom row, next to CPU and Memory.
+
+### Fixed
+- The bottom line (channel, instrument and Panic) no longer overlaps the keyboard bar when the mouse is not over anything with a hint.
 
 ## [0.6.0] - 2026-10-28
 ### Added

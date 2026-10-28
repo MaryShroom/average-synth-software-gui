@@ -688,7 +688,7 @@ void Synth::start_recording() {
     sync_loop();
     const int64_t start_frame = ticks_to_frames(play_from);
     std::lock_guard<std::mutex> lock(g_mutex);
-    g_late_blocks = 0;
+    g_late_blocks = 0;  g_stalls = 0;
     if (fresh) {
         g_song_pos = start_frame;
         g_events.swap(ev);
@@ -783,7 +783,7 @@ void Synth::start_playback() {
     chase_locked(g_events, g_next_event);                  // ... but bend, modulation and sustain are set as the song has them there
     g_playback_finished = false;
     g_song_pos = start_frame;
-    g_late_blocks = 0;
+    g_late_blocks = 0;  g_stalls = 0;
     g_transport_running = true;
     status = "Playing...";
 }

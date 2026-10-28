@@ -86,6 +86,7 @@ void prefs_load() {
                                          : (float)std::clamp(40.0 * std::log10(v), (double)Synth::MASTER_DB_MIN, (double)Synth::MASTER_DB_MAX);
         else if (key == "limiter")    g_prefs.limiter    = v != 0;
         else if (key == "vel_curve")  g_prefs.vel_curve  = v != 0.0 ? 1 : 0;
+        else if (key == "audio_buffer") { g_prefs.audio_buffer = (int)std::clamp(v, 128.0, 2048.0);  g_audio_buffer = g_prefs.audio_buffer; }
         else if (key == "wav_format")    g_prefs.wav_format    = (int)std::clamp(v, 0.0, 2.0);
         else if (key == "wav_normalize") g_prefs.wav_normalize = v != 0;
         else if (key == "max_voices") g_prefs.max_voices = (int)std::clamp(v, (double)MAX_VOICES_MIN, (double)MAX_VOICES_MAX);
@@ -129,6 +130,7 @@ void prefs_save(const Synth& s) {
         f << "master_db "  << s.master_db << "\n";
         f << "limiter "    << (g_limiter_on.load() ? 1 : 0) << "\n";
         f << "vel_curve "  << g_vel_curve.load() << "\n";
+        f << "audio_buffer " << g_prefs.audio_buffer << "\n";
         f << "max_voices " << g_max_voices.load() << "\n";
         f << "wav_format " << g_prefs.wav_format << "\n";
         f << "wav_normalize " << (g_prefs.wav_normalize ? 1 : 0) << "\n";

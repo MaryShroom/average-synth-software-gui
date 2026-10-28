@@ -3530,6 +3530,21 @@ void ui_toast(const std::string& text, bool error) {
 
 bool ui_toast_active() { return !g_toast_text.empty() && ImGui::GetTime() < g_toast_until; }
 
+// The status messages the program writes (s.status) are shown as notifications, not in the footer. A message that is only the transport state, which
+// the Play / Rec buttons already show, is left out; a refusal or a failure is red and stays a little longer.
+static void status_to_toast(const Synth& s) {
+    static std::string last = s.status;                    // the first frame: what is there already is not news
+    if (s.status == last) return;
+    last = s.status;
+    if (last.empty() || last == "Playing..." || last == "Recording..." || last == "Finished playing") return;
+    static const char* PROBLEM[] = { "Failed", "Could not", "Too many", "That is too", "Nothing", "Move the playhead", "This kit has no sound", "Recording:" };
+    bool problem = false;
+    for (const char* p : PROBLEM) if (last.compare(0, std::strlen(p), p) == 0) problem = true;
+    if (g_toast_text == last && ui_toast_active()) return;   // the code that set the status already raised this one (with its own colour)
+    ui_toast(last, problem);
+    if (!problem) g_toast_until = ImGui::GetTime() + 2.5;   // short ones (a volume step, an octave) go quickly
+}
+
 static void draw_toast() {
     if (!ui_toast_active()) return;
     const double left = g_toast_until - ImGui::GetTime();
@@ -4313,6 +4328,22 @@ static void draw_settings_tab() {
                       "Linear: the amplitude follows the velocity directly (louder soft notes, as in earlier versions). It applies to playing, recording and the .wav export.");
     }
 
+    // ---- Audio buffer (dropouts)
+    {
+        static const int SIZES[] = { 128, 256, 512, 1024, 2048 };
+        static const char* NAMES[] = { "128 (about 3 ms)", "256 (about 6 ms, default)", "512 (about 12 ms)", "1024 (about 23 ms)", "2048 (about 46 ms)" };
+        int idx = 1;
+        for (int i = 0; i < 5; ++i) if (g_prefs.audio_buffer == SIZES[i]) idx = i;
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Audio buffer:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(230.0f);
+        if (ImGui::Combo("##audiobuf", &idx, NAMES, 5)) g_prefs.audio_buffer = SIZES[idx];
+        settings_note("Frames per audio period. A small buffer plays with less delay; a bigger one survives CPU spikes (another program starting or closing) "
+                      "without crackle. If you hear dropouts, try the next size. The status bar counts \"late blocks\" (the program was too slow) and \"stalls\" "
+                      "(the system did not run the audio in time). Takes effect the next time the program starts. The .wav export does not use it.");
+    }
+
     // ---- Performance
     ImGui::Spacing();
     ImGui::SeparatorText("Performance");
@@ -4506,7 +4537,6 @@ void draw_ui(Synth& s, const Stats& st) {
     const float S = gs.ItemSpacing.y;
     const float T = ImGui::GetTextLineHeight();
     const float F = ImGui::GetFrameHeight();
-    const float label_w = ImGui::CalcTextSize("12345678901234567").x + gs.ItemSpacing.x;   // widest label
     const float pad = gs.FramePadding.x * 2;
 
     // Same order as the footer below. Every item adds its height plus one S after it,
@@ -4831,8 +4861,8 @@ void draw_ui(Synth& s, const Stats& st) {
     ImGui::Separator();
     // ---- Octave ----
     ImGui::AlignTextToFramePadding();
-    ImGui::Text("Keyboard Octave:");
-    ImGui::SameLine(label_w);
+    ImGui::Text("Octave");
+    ImGui::SameLine(0.0f, 2.0f);
 
     const float bw = ImGui::GetFrameHeight() * 1.5f;           // fixed width, so the row doesn't jump around
     ImGui::BeginDisabled(s.octave_shift <= -5);                // grey out at the limit
@@ -4867,45 +4897,26 @@ void draw_ui(Synth& s, const Stats& st) {
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Mouse only: click lower on a piano key to play harder.\nThe velocity knob sets the maximum.");
 
+    // ---- Numpad pads on / off (the same switch as in the Pads tab) ----
+    ImGui::SameLine(0.0f, 16.0f);
+    if (icon_available(IC_NUMPAD)) { if (IconButton("numpadbar", IC_NUMPAD, "Numpad", s.pads.enabled, IM_COL32(120, 200, 255, 255))) s.pads.enabled = !s.pads.enabled; }
+    else Toggle("##numpadbar", &s.pads.enabled, "Numpad on", "Numpad off", IM_COL32(120, 200, 255, 255));
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Numpad pads on / off (the same switch as in the Pads tab).\nNumpad 1-9 play the pads of the current bank, Numpad 0 switches the bank.\nTurn off to leave the Numpad free.");
+
     // ---- Hide Piano ----
     const bool tog_icon = icon_available(IC_PIANO);
     const float tog_w = tog_icon ? icon_btn_w(IC_PIANO, "") : std::max(ImGui::CalcTextSize("Hide piano").x, ImGui::CalcTextSize("Show piano").x) + pad;
-    ImGui::SameLine(0.0f, 0.0f);
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - tog_w));
-    if (tog_icon ? IconButton("pianotoggle", IC_PIANO, "", s.show_piano, IM_COL32(120, 200, 255, 255)) : ImGui::Button(s.show_piano ? "Hide piano###pianotoggle" : "Show piano###pianotoggle", ImVec2(tog_w, 0))) {
-        s.show_piano = !s.show_piano;
-        if (s.show_piano) s.piano_recenter = 3;
-    }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip(s.show_piano ? "Hide the piano" : "Show the piano");
-
-    // ---- Piano ----
-    if (show_piano) draw_piano(s, keys_h);
-
-    // ---- Footer ----
-    // the selected channel and its instrument, right of the status (click "Ch 4" for the channel list, the name for the instrument list)
+    // ---- channel and instrument (click "Ch 4" for the channel list, the name for the instrument list), right-anchored left of the piano toggle ----
     char foot_ch[16];  std::snprintf(foot_ch, sizeof foot_ch, "Ch %d", s.channel + 1);
     const char* foot_nm = s.cur().preset >= 0 && s.cur().preset < (int)s.preset_names.size() ? s.preset_names[s.cur().preset].c_str() : "?";
     if (std::isdigit((unsigned char)foot_nm[0])) { while (*foot_nm && *foot_nm != ' ') ++foot_nm; while (*foot_nm == ' ') ++foot_nm; }
     const float foot_ch_w = ImGui::CalcTextSize(foot_ch).x + 10.0f;
     const float foot_nm_w = std::min(ImGui::CalcTextSize(foot_nm).x, 150.0f) + 22.0f;
     const float foot_w = foot_ch_w + foot_nm_w;
-    ImGui::AlignTextToFramePadding();
-    if (const char* hint = ui_hint_slot()) {                               // the mouse is over something that has a hint: show it instead
-        const float room = ImGui::GetContentRegionAvail().x - (icon_available(IC_PANIC) ? icon_btn_w(IC_PANIC, "") : ImGui::CalcTextSize("Panic").x + pad) - 16.0f - foot_w - 8.0f;
-        ImGui::TextDisabled("%s", fit_text(ImGui::GetFontSize(), room, hint).c_str());
-    } else {
-        ImGui::Text("%s", s.status.c_str());
-    }
-
-    // ---- Panic (right side) ----
-    const bool panic_icon = icon_available(IC_PANIC);
-    const float panic_w = panic_icon ? icon_btn_w(IC_PANIC, "") : ImGui::CalcTextSize("Panic").x + pad;
-
     ImGui::SameLine(0.0f, 0.0f);
-    float availWidth = ImGui::GetContentRegionAvail().x;
-    const float foot_x0 = ImGui::GetCursorPosX();
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - tog_w - foot_w - 8.0f));
     {
-        ImGui::SetCursorPosX(foot_x0 + availWidth - panic_w - foot_w - 8.0f);
         ImGui::PushID("footchan");
         ImDrawList* fdl = ImGui::GetWindowDrawList();
         const float fh_ = ImGui::GetFrameHeight(), lh_ = ImGui::GetTextLineHeight();
@@ -4936,19 +4947,31 @@ void draw_ui(Synth& s, const Stats& st) {
         fdl->AddTriangleFilled(ImVec2(ax - 3.0f, ay - 1.5f), ImVec2(ax + 3.0f, ay - 1.5f), ImVec2(ax, ay + 2.0f), h2 ? IM_COL32(255, 255, 255, 255) : IM_COL32(150, 155, 170, 255));
         instrument_popup(s, s.channel);
         ImGui::PopID();
-        ImGui::SameLine(0.0f, 0.0f);
     }
-    ImGui::SetCursorPosX(foot_x0 + availWidth - panic_w);
+    ImGui::SameLine(0.0f, 8.0f);
+    if (tog_icon ? IconButton("pianotoggle", IC_PIANO, "", s.show_piano, IM_COL32(120, 200, 255, 255)) : ImGui::Button(s.show_piano ? "Hide piano###pianotoggle" : "Show piano###pianotoggle", ImVec2(tog_w, 0))) {
+        s.show_piano = !s.show_piano;
+        if (s.show_piano) s.piano_recenter = 3;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip(s.show_piano ? "Hide the piano" : "Show the piano");
 
-    if (panic_icon ? IconButton("panic", IC_PANIC, "Panic") : ImGui::Button("Panic", ImVec2(panic_w, 0)))
-        s.panic();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Panic: stop all sound at once (Esc).");
+    // ---- Piano ----
+    if (show_piano) draw_piano(s, keys_h);
+
+    // ---- Footer ----
+    ImGui::AlignTextToFramePadding();
+    if (const char* hint = ui_hint_slot()) {                               // the mouse is over something that has a hint: show it instead
+        ImGui::TextDisabled("%s", fit_text(ImGui::GetFontSize(), ImGui::GetContentRegionAvail().x, hint).c_str());
+    } else {
+        ImGui::Dummy(ImVec2(0.0f, ImGui::GetFrameHeight()));               // no hint: an empty line (a status message is a notification, see status_to_toast)
+    }
 
     ImGui::Separator();
     char dsp[64];
-    std::snprintf(dsp, sizeof(dsp), "DSP %.0f%%   peak %.0f%%   late blocks %d",
-                  g_dsp_load.load() * 100.0f, g_dsp_peak.load() * 100.0f, g_late_blocks.load());
+    std::snprintf(dsp, sizeof(dsp), "DSP %.0f%%   peak %.0f%%   late blocks %d   stalls %d",
+                  g_dsp_load.load() * 100.0f, g_dsp_peak.load() * 100.0f, g_late_blocks.load(), g_stalls.load());
     ImGui::ProgressBar(g_dsp_load, ImVec2(-FLT_MIN, 0), dsp);
+    ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("Held notes: %d |", (int)s.held.size());
     ImGui::SameLine();
     ImGui::TextDisabled("Velocity: %d |", s.last_velocity);
@@ -4957,11 +4980,22 @@ void draw_ui(Synth& s, const Stats& st) {
     ImGui::SameLine();
     ImGui::TextDisabled("Memory: %.1f MB", st.rss_mb);
 
+    // ---- Panic (right side of the last row) ----
+    const bool panic_icon = icon_available(IC_PANIC);
+    const float panic_w = panic_icon ? icon_btn_w(IC_PANIC, "") : ImGui::CalcTextSize("Panic").x + pad;
+    ImGui::SameLine(0.0f, 0.0f);
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - panic_w));
+    if (panic_icon ? IconButton("panic", IC_PANIC, "Panic") : ImGui::Button("Panic", ImVec2(panic_w, 0)))
+        s.panic();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Panic: stop all sound at once (Esc).");
+
+
     // ---- File Dialog ----
     draw_file_dialogs(s);
 
     ImGui::End();
     draw_help(s);                                          // over the main window; draws only while it is on
+    status_to_toast(s);                                    // a new status message appears as a notification (the footer only shows hints)
     draw_toast();
     draw_loading_box(s);
 }

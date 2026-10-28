@@ -1,4 +1,7 @@
 // Bugs / to check
+* Crackle in playback when CPU usage is higher (not at low load). Find out what the audio thread waits on: the lock shared with the
+  GUI, voices per channel, buffer size, thread priority. Check "DSP %" and "late blocks" in the status bar when it happens  [0.7.0]
+  First step done: the stalls counter and the audio buffer setting; test whether a bigger buffer removes it  [0.7.0]
 
 // Major
 * Master effects: reverb + chorus of our own (TSF ignores the SoundFont's sends) [0.7.0]

@@ -128,6 +128,8 @@ std::atomic<bool>  g_playback_finished{false};
 std::atomic<float> g_dsp_load{0.0f};
 std::atomic<float> g_dsp_peak{0.0f};
 std::atomic<int>   g_late_blocks{0};
+std::atomic<int>   g_stalls{0};
+std::atomic<int>   g_audio_buffer{256};
 std::atomic<bool>  g_ch_mono[AUDIO_CHANNELS];
 std::atomic<bool>  g_ch_muted[AUDIO_CHANNELS];
 std::atomic<bool>  g_ch_solo[AUDIO_CHANNELS];
@@ -316,6 +318,15 @@ bool meters_active() {
 
 static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 frameCount) {
     auto t0 = std::chrono::steady_clock::now();
+    {   // A callback that comes much later than the one before it: the thread was not scheduled in time (another program starting, a CPU spike),
+        // so the device may have run dry. Counted only while the transport runs.
+        static std::chrono::steady_clock::time_point last;
+        static bool have_last = false;
+        const double gap_ms = have_last ? std::chrono::duration<double, std::milli>(t0 - last).count() : 0.0;
+        const double expect_ms = 1000.0 * frameCount / (double)SAMPLE_RATE;
+        if (have_last && g_transport_running.load() && gap_ms > 2.0 * expect_ms + 4.0) ++g_stalls;
+        last = t0;  have_last = true;
+    }
     float* out = static_cast<float*>(pOutput);          // stereo interleaved: L R L R ...
 
     constexpr ma_uint32 MAX_CHUNK = 4096;
@@ -535,7 +546,7 @@ bool audio_open() {
     config.playback.channels  = 2;
     config.sampleRate         = SAMPLE_RATE;
     config.dataCallback       = data_callback;
-    config.periodSizeInFrames = 256;          // lower latency
+    config.periodSizeInFrames = (ma_uint32)std::clamp(g_audio_buffer.load(), 128, 2048);   // small = low latency, big = safer against CPU spikes (Settings)
     if (ma_device_init(nullptr, &config, &g_device) != MA_SUCCESS) return false;
     const double buf_frames = (double)g_device.playback.internalPeriodSizeInFrames * g_device.playback.internalPeriods;
     g_latency_ms = std::clamp((int)std::lround(1000.0 * buf_frames / std::max<ma_uint32>(1, g_device.playback.internalSampleRate)), 0, 250);

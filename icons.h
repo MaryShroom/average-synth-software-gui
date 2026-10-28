@@ -20,7 +20,7 @@ enum Icon {
 struct IconSource { const char* name; const char* svg; };          // one entry per icons/*.svg (generated), ends with { nullptr, nullptr }
 extern const IconSource ICON_SOURCES[];
 
-constexpr int ICON_LOGICAL_PX = 18;                                 // the size icons are drawn at, in the interface's own pixels
+constexpr int ICON_LOGICAL_PX = 24;                                 // the size icons are drawn at, in the interface's own pixels
 
 // The atlas: ICON_COLS icons per row, every cell `cell` pixels (physical) with a 1 px clear border around it.
 struct IconAtlas {

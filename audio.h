@@ -95,6 +95,8 @@ extern void (*g_loop_chase_hook)(size_t next_event);   // called by the audio th
 extern std::atomic<float> g_dsp_load;        // 0..1, fraction of the buffer time spent rendering
 extern std::atomic<float> g_dsp_peak;        // same, but the worst recent block (falls slowly)
 extern std::atomic<int>   g_late_blocks;     // blocks that took longer than the audio they made (reset by Play / Rec)
+extern std::atomic<int>   g_stalls;          // callbacks that came much later than the buffer lasts (the system did not run the audio thread in time: a dropout; reset by Play / Rec)
+extern std::atomic<int>   g_audio_buffer;    // frames per period asked of the device by audio_open() (128 .. 2048; the default is 256)
 extern std::atomic<bool> g_ch_mono[AUDIO_CHANNELS];   // true: this channel plays the same signal on both speakers
 extern std::atomic<bool> g_ch_solo[AUDIO_CHANNELS];   // true: this channel is soloed (while any is, only soloed channels are heard)
 extern std::atomic<bool> g_ch_muted[AUDIO_CHANNELS];  // true: this channel is silent (it still plays along, so un-muting joins in)
@@ -128,7 +130,7 @@ struct PresetKeys { bool avail[128]; char name[128][24]; };
 void preset_keys(int preset, PresetKeys& out);
 void unload_soundfont();                     // call after audio_close()
 
-bool audio_open();                           // open the default output device (stereo, 256-frame periods)
+bool audio_open();                           // open the default output device (stereo, g_audio_buffer-frame periods)
 bool audio_start();
 void audio_close();                          // stops the callback, so g_sf can be freed afterwards
 void audio_set_master_volume(float v);       // linear gain, 0..2 (+6 dB); applied to the instruments only, not to the metronome

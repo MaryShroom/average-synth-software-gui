@@ -27,6 +27,7 @@ struct Prefs {
     float master_db  = Synth::MASTER_DB_DEFAULT;   // master volume, dB
     bool  limiter    = true;     // safety limiter on the master output
     int   vel_curve  = 1;        // velocity -> loudness: 0 = linear, 1 = GM (squared, like fluidsynth)
+    int   audio_buffer = 256;    // frames per audio period (128 .. 2048): bigger survives CPU spikes, smaller plays with less delay; read at start
     int   max_voices = MAX_VOICES_DEFAULT;   // voice limit per channel
     int   wav_format = 1;        // Export .wav: 0 = 16 bit, 1 = 24 bit, 2 = 32 bit float
     bool  wav_normalize = false; // Export .wav: scale to -1 dBFS

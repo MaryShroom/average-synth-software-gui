@@ -100,6 +100,8 @@ endif()
 # Add or change an svg and run cmake again (or just build: the folder is watched).
 file(GLOB ICON_SVGS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/icons/*.svg)
 set(ICON_DATA_CPP ${CMAKE_CURRENT_BINARY_DIR}/icons_data.cpp)
+# CONFIGURE_DEPENDS only notices files that are added or removed. Edited files must re-run the generation too, or icons_data.cpp keeps the old drawings.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ICON_SVGS})
 set(ICON_DATA_TEXT "#include \"icons.h\"\nconst IconSource ICON_SOURCES[] = {\n")
 foreach(svg ${ICON_SVGS})
     get_filename_component(icon_name ${svg} NAME_WE)

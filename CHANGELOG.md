@@ -26,6 +26,11 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 - In a short window the strip hides, so the roll keeps at least 90 px.
 
 ### Changed
+- Snap, Zoom, Height and Resolution are icons (with a tooltip) instead of text labels in the Piano Roll, Control, Channels and Rack toolbars.
+- Master box (top): SoundFont, master volume and mute share one row, so the box is about half as high. The volume slider is also the level meter (green, amber, red behind it); an amber outline means the limiter is working, red a level near clipping, and hovering it shows the peak. The dB numbers and the Peak text are gone.
+- Rack: the Follow button has no Smooth (the Rack shows one bar at a time, so it was the same as Page): it toggles Page and Off.
+- Control tab: the lane buttons (Velocity, Bend, Mod, ...) are plain text without a button plate; the lane on show is blue with a line under it.
+- Toolbars: the "(?)" notes use the help icon, and the "|" separators are thin lines centred on the buttons.
 - The Channel / Channel Instrument selectors moved from above the tabs into the Piano Roll (above Snap), Control and Notes tabs.
 - More icons: `sustain` and `mono` (Mixer strips), `prev` / `next` (Rack bar buttons), `clear` (Notes tab Clear, Control tab Clear lane, Rack Clear bar). A missing icon falls back to the text button.
 - Project tab icons: one `project_file` icon for New / Open / Save / Save As, `mid_file` for Import / Export .mid, `wav_file` for Export .wav (the earlier per-action file icons are no longer used).
@@ -50,6 +55,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 - The Export .mid tooltip and the README explain that a .mid has no master volume: a player sets the loudness itself (fluidsynth starts about 14 dB quieter than this program).
 
 ### Fixed
+- Build: an icon SVG that was edited (not added) was not picked up until the build folder was cleaned; CMake now re-runs the icon generation when any icons/*.svg changes.
 - Follow no longer pauses by itself while recording or playing: in the Piano Roll and Control tab only the wheel, the view bar or a drag at the edge pauses it (and the playhead stays in view).
 - The notification popup was drawn below the footer; it is now drawn on top of everything.
 - Rack: pressing a drum name now sounds the drum while the mouse is held (it started and stopped in the same frame, so short or soft drums were not heard).

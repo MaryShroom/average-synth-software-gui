@@ -156,31 +156,38 @@ static void follow_scroll(float tick_px, float key_w, int64_t cur_tick) {
 static bool  IconButton(const char* id, Icon ic, const char* fallback, bool active = false, ImU32 active_col = IM_COL32(120, 200, 255, 255));
 static float icon_btn_w(Icon ic, const char* fallback);
 
-static Icon follow_icon() {
+// page_only: the Rack shows one bar at a time, so it has no Smooth: Smooth counts as Page there, and the button toggles Page <-> Off.
+static Icon follow_icon(bool page_only = false) {
     static const Icon IC[3] = { IC_FOLLOW_PAGE, IC_FOLLOW_SMOOTH, IC_FOLLOW_OFF };
     const bool paused = g_follow_paused && g_prefs.follow_mode != 2 && g_transport_running.load();
-    return paused ? IC_FOLLOW_PAUSE : IC[std::clamp(g_prefs.follow_mode, 0, 2)];
+    const int mode = std::clamp(g_prefs.follow_mode, 0, 2);
+    return paused ? IC_FOLLOW_PAUSE : IC[page_only && mode == 1 ? 0 : mode];
 }
 static float follow_btn_w() {
     return icon_available(follow_icon()) ? icon_btn_w(follow_icon(), "") : ImGui::CalcTextSize("Follow: Smooth", nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f;
 }
 
 // The small "Follow: Page" button: click cycles Page -> Smooth -> Off. Same setting everywhere.
-static void follow_button(const char* id) {
+static void follow_button(const char* id, bool page_only = false) {
     static const char* NAMES[] = { "Page", "Smooth", "Off" };
     char b[32];
     const bool paused = g_follow_paused && g_prefs.follow_mode != 2 && g_transport_running.load();
-    std::snprintf(b, sizeof b, "Follow: %s", paused ? "paused" : NAMES[std::clamp(g_prefs.follow_mode, 0, 2)]);
+    const int shown = page_only && g_prefs.follow_mode == 1 ? 0 : std::clamp(g_prefs.follow_mode, 0, 2);
+    std::snprintf(b, sizeof b, "Follow: %s", paused ? "paused" : NAMES[shown]);
     std::string bid = std::string(id[0] == '#' && id[1] == '#' ? id + 2 : id);
-    if (IconButton(bid.c_str(), follow_icon(), b, paused)) { if (paused) g_follow_paused = false; else g_prefs.follow_mode = (g_prefs.follow_mode + 1) % 3; }
+    if (IconButton(bid.c_str(), follow_icon(page_only), b, paused)) {
+        if (paused) g_follow_paused = false;
+        else if (page_only) g_prefs.follow_mode = shown == 2 ? 0 : 2;
+        else g_prefs.follow_mode = (g_prefs.follow_mode + 1) % 3;
+    }
     if (ImGui::IsItemHovered() && paused)
         ImGui::SetTooltip("You scrolled, so the view stays where it is.\nClick to follow the playhead again (Play, Stop and a click on the ruler do too).");
     else if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s: what the view does while playing (click to change):\n"
                           "Page: jumps when the playhead reaches the right edge\n"
-                          "Smooth: scrolls steadily\n"
+                          "%s"
                           "Off: stays where it is\n"
-                          "The playhead position is in the Settings tab.", b);
+                          "The playhead position is in the Settings tab.", b, page_only ? "" : "Smooth: scrolls steadily\n");
 }
 
 // A toolbar that wraps: an item that would not fit on the line starts a new one. Make one where the toolbar starts (the cursor at a line start),
@@ -195,7 +202,15 @@ struct TbWrap {
     }
     void next(float w, float prev = -1.0f) const { if (fits(w, prev)) ImGui::SameLine(); }
     void sep(float w, float prev = -1.0f) const {
-        if (fits(ImGui::CalcTextSize("|").x + ImGui::GetStyle().ItemSpacing.x + w, prev)) { ImGui::SameLine();  ImGui::TextDisabled("|");  ImGui::SameLine(); }
+        if (fits(ImGui::CalcTextSize("|").x + ImGui::GetStyle().ItemSpacing.x + w, prev)) { ImGui::SameLine();  bar();  ImGui::SameLine(); }
+    }
+    // the "|" between groups: a thin line centred on the row's buttons (a text "|" sits on the text baseline, high above the icons' middle)
+    static void bar() {
+        const float h = ImGui::GetFrameHeight(), w = ImGui::CalcTextSize("|").x;
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        ImGui::Dummy(ImVec2(w, h));
+        const float x = std::floor(p.x + w * 0.5f) + 0.5f, m = h * 0.22f;
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(x, p.y + m), ImVec2(x, p.y + h - m), ImGui::GetColorU32(ImGuiCol_TextDisabled), 1.0f);
     }
     static float btn(const char* l) { return ImGui::CalcTextSize(l, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f; }
     static float chk(const char* l) { return ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(l, nullptr, true).x; }
@@ -263,6 +278,46 @@ static bool IconLabelButton(Icon ic, const char* label) {
     dl->AddImage(g_icon_tex, ImVec2(ix, iy), ImVec2(ix + is, iy + is), uv0, uv1, col);
     dl->AddText(ImVec2(ix + is + 4.0f, p0.y + (h - ts.y) * 0.5f), col, label, shown_end);
     return clicked;
+}
+
+// A button that is only its text: grey, white under the mouse, blue with a thin line under it while it is the one switched on (the lane buttons of
+// the Control tab). Same width as a normal button (TbWrap::btn), so the toolbar wrapping works unchanged.
+static bool TextButton(const char* label, bool active) {
+    const ImGuiStyle& gs = ImGui::GetStyle();
+    const float h = ImGui::GetFrameHeight();
+    const ImVec2 ts = ImGui::CalcTextSize(label, nullptr, true);
+    const ImVec2 p0 = ImGui::GetCursorScreenPos(), sz(ts.x + gs.FramePadding.x * 2.0f, h);
+    const bool clicked = ImGui::InvisibleButton(label, sz);
+    const bool hov = ImGui::IsItemHovered(), down = ImGui::IsItemActive();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec4 c = active ? ImVec4(0.47f, 0.75f, 1.0f, 1.0f) : (hov || down) ? ImVec4(1, 1, 1, 1) : ImVec4(0.69f, 0.71f, 0.75f, 1.0f);
+    const ImU32 col = ImGui::GetColorU32(c);
+    dl->AddText(ImVec2(p0.x + gs.FramePadding.x, std::floor(p0.y + (h - ts.y) * 0.5f)), col, label, nullptr);
+    if (active) dl->AddLine(ImVec2(p0.x + gs.FramePadding.x, p0.y + h - 3.0f), ImVec2(p0.x + sz.x - gs.FramePadding.x, p0.y + h - 3.0f), col, 1.0f);
+    return clicked;
+}
+
+// The icon that stands for a label ("Snap:", "Zoom:", ...) in front of a control: not clickable, grey, with `tip` as its tooltip. Without the
+// icon it is the text label. label_icon_w is its width.
+static float label_icon_w(Icon ic, const char* text) {
+    return icon_available(ic) ? ImGui::GetFrameHeight() : ImGui::CalcTextSize(text).x;
+}
+static void LabelIcon(Icon ic, const char* text, const char* tip) {
+    if (!icon_available(ic)) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(text);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
+        return;
+    }
+    const float h = ImGui::GetFrameHeight(), is = std::min((float)ICON_LOGICAL_PX, h - 2.0f);
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    ImGui::Dummy(ImVec2(h, h));
+    const bool hov = ImGui::IsItemHovered();
+    if (hov) ImGui::SetTooltip("%s", tip);
+    ImVec2 uv0, uv1;  icon_uv(ic, uv0, uv1);
+    const ImVec2 c(std::floor(p0.x + h * 0.5f), std::floor(p0.y + h * 0.5f));
+    ImGui::GetWindowDrawList()->AddImage(g_icon_tex, ImVec2(c.x - is * 0.5f, c.y - is * 0.5f), ImVec2(c.x + is * 0.5f, c.y + is * 0.5f), uv0, uv1,
+                                         ImGui::GetColorU32(hov ? ImVec4(1, 1, 1, 1) : ImVec4(0.69f, 0.71f, 0.75f, 1.0f)));
 }
 
 // A pill: a rounded plate in `colour` with a white icon (Play / Stop, Rec / Stop). `fallback` is the text button's label when there is no icon.
@@ -552,13 +607,12 @@ static void draw_channel_list(Synth& s) {
     // ---- controls: zoom, and where the previews start (while stopped) ----
     int64_t end_tick = 0;
     for (const Track& t : s.tracks) for (const NoteEvent& n : t.notes) end_tick = std::max(end_tick, n.start + std::max<int64_t>(n.length, 0));
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Zoom:");
+    LabelIcon(IC_ZOOM, "Zoom:", "Zoom: how many pixels one beat takes in the previews.");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
     ImGui::SliderFloat("##pvzoom", &pv_ppb, PV_PPB_MIN, PV_PPB_MAX, "%.0f px/beat");
     ImGui::SameLine();
-    ImGui::Text("Height:");
+    LabelIcon(IC_HEIGHT, "Height:", "Height: of a channel row.");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(90.0f);
     ImGui::SliderFloat("##pvrowh", &g_prefs.ch_row_h, 56.0f, 400.0f, "%.0f px", ImGuiSliderFlags_AlwaysClamp);
@@ -1151,20 +1205,17 @@ static void draw_piano_roll(Synth& s) {
     auto tb_chk  = &TbWrap::chk;
     auto tb_txt  = &TbWrap::txt;
 
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Snap:");
+    LabelIcon(IC_SNAP, "Snap:", "Snap: the grid that notes snap to (Off = no grid).");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(70.0f);
     ImGui::Combo("##snap", &snap_idx, SNAP_NAMES, IM_ARRAYSIZE(SNAP_NAMES));
-    tb_next(tb_txt("Zoom:") + ImGui::GetStyle().ItemSpacing.x + 120.0f);
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Zoom:");
+    tb_next(label_icon_w(IC_ZOOM, "Zoom:") + ImGui::GetStyle().ItemSpacing.x + 120.0f);
+    LabelIcon(IC_ZOOM, "Zoom:", "Zoom: pixels per beat (Ctrl+wheel over the roll does the same).");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
     ImGui::SliderFloat("##zoom", &ppb, 20.0f, 300.0f, "%.0f px/beat");
-    tb_next(tb_txt("Height:") + ImGui::GetStyle().ItemSpacing.x + 90.0f);
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Height:");
+    tb_next(label_icon_w(IC_HEIGHT, "Height:") + ImGui::GetStyle().ItemSpacing.x + 90.0f);
+    LabelIcon(IC_HEIGHT, "Height:", "Height: of a key row (vertical zoom).");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(90.0f);
     ImGui::SliderFloat("##rowh", &g_prefs.roll_row_h, 10.0f, 80.0f, "%.0f px", ImGuiSliderFlags_AlwaysClamp);
@@ -1295,8 +1346,8 @@ static void draw_piano_roll(Synth& s) {
         if (kk.any) { char kb[48];  std::snprintf(kb, sizeof kb, "%d sounds, keys %d-%d", kk.count, kk.lo, kk.hi);  tb_next(tb_txt(kb));  ImGui::TextDisabled("%s", kb); }
     }
 
-    tb_next(tb_txt("(?)"));
-    ImGui::TextDisabled("(?)");
+    tb_next(icon_btn_w(IC_HELP, "(?)"));
+    IconButton("##tbhelp", IC_HELP, "(?)");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Drum kit selected: the drum grid. Pencil: click a cell to add a hit, click it again to remove it,\n"
                           "drag along a row to paint hits. Cursor: select and move hits. (Button 'Drum grid' switches it off.)\n"
@@ -2472,8 +2523,7 @@ static void draw_rack_tab(Synth& s) {
     // ---- toolbar ----
     {
         const TbWrap tb;
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted("Resolution:");
+        LabelIcon(IC_RESOLUTION, "Resolution:", "Resolution: how many steps one beat has in the grid (1/16, 1/32 ...).");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(ImGui::CalcTextSize("1/32").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFrameHeight());
         if (ImGui::BeginCombo("##rackres", res_name[res_idx])) {
@@ -2512,7 +2562,7 @@ static void draw_rack_tab(Synth& s) {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Clear bar: remove the selected channel's steps (notes of its row pitch) in this bar.");
 
         // second line: Follow, and the view bar of the whole song (the box is the bar on show)
-        follow_button("##rackfollow");
+        follow_button("##rackfollow", true);
         ImGui::SameLine();
         ViewBarInfo vb;
         vb.total = (int64_t)pages * bar_t;  vb.visible = bar_t;  vb.start = page_t0;  vb.vmin = vb.vmax = bar_t;
@@ -2862,15 +2912,13 @@ static void draw_control_tab(Synth& s) {
         const int i = k == 0 ? LANE_VEL : k - 1;
         if (k) tb.next(TbWrap::btn(lane_info(i).name));
         const bool on = (i == lane);
-        if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        if (ImGui::Button(lane_info(i).name)) lane = i;
-        if (on) ImGui::PopStyleColor();
+        if (TextButton(lane_info(i).name, on)) lane = i;
         if (i == LANE_VEL) tip("The velocity of every note of this channel: one bar per note, as high as it is loud.\nThe same data as the notes in the piano roll (and its strip), so Undo here is the notes' undo.");
         if (i == LANE_TEMPO) tip("The tempo of the whole song (the same for every channel), as a graph. Editable while stopped.\nExact numbers: the Tempo points list under the graph.");
         // a dot in the lane's colour when this channel has data in it (Tempo: when the song has tempo changes)
         if (i == LANE_VEL ? false : i == LANE_TEMPO ? g_tempo.size() > 1 : !t.ctl[i].empty()) {
             const ImVec2 a = ImGui::GetItemRectMax();
-            ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(a.x - 5.0f, ImGui::GetItemRectMin().y + 5.0f), 2.5f, lane_info(i).color);
+            ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(a.x - 3.0f, ImGui::GetItemRectMin().y + 6.0f), 2.5f, lane_info(i).color);
         }
     }
     tb.sep(icon_btn_w(IC_UNDO, "Undo"));
@@ -2896,16 +2944,14 @@ static void draw_control_tab(Synth& s) {
     tip(is_tempo ? "Clear lane: remove every tempo change (the starting tempo stays). Undo brings them back."
                  : is_vel ? "Clear lane: not for velocity, every note needs one. Draw or stamp a level over the notes instead."
                           : "Clear lane: remove every point of this lane on this channel (Undo brings them back).");
-    tb.sep(TbWrap::txt("Snap:") + ImGui::GetStyle().ItemSpacing.x + 70.0f);
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Snap:");
+    tb.sep(label_icon_w(IC_SNAP, "Snap:") + ImGui::GetStyle().ItemSpacing.x + 70.0f);
+    LabelIcon(IC_SNAP, "Snap:", "Snap: the grid that drawn points snap to (shared with the piano roll).");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(70.0f);
     ImGui::Combo("##ctlsnap", &snap_idx, SNAP_NAMES, IM_ARRAYSIZE(SNAP_NAMES));
     tip("Grid for the points you draw (shared with the piano roll; 1/32 is the finest, Off = one point per pixel, so zooming in draws finer). On the Velocity lane it sets how finely a shape steps.");
-    tb.next(TbWrap::txt("Zoom:") + ImGui::GetStyle().ItemSpacing.x + 120.0f);
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Zoom:");
+    tb.next(label_icon_w(IC_ZOOM, "Zoom:") + ImGui::GetStyle().ItemSpacing.x + 120.0f);
+    LabelIcon(IC_ZOOM, "Zoom:", "Zoom: pixels per beat (shared with the piano roll).");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
     ImGui::SliderFloat("##ctlzoom", &ppb, 20.0f, 300.0f, "%.0f px/beat");
@@ -2921,12 +2967,12 @@ static void draw_control_tab(Synth& s) {
     }
 
     // second row: the drawing tools
+    static const Icon TOOL_ICONS[SHAPE_COUNT] = { IC_PENCIL, IC_LINE, IC_SINE, IC_TRIANGLE, IC_SAW, IC_RAMP, IC_SQUARE, IC_RANDOM };
     for (int i = 0; i < SHAPE_COUNT; ++i) {
-        if (i) tb.next(TbWrap::btn(TOOL_NAMES[i]));
+        if (i) tb.next(icon_btn_w(TOOL_ICONS[i], TOOL_NAMES[i]));
         const bool on = (i == tool);
-        if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        if (ImGui::Button(TOOL_NAMES[i])) tool = i;
-        if (on) ImGui::PopStyleColor();
+        char tid[16];  std::snprintf(tid, sizeof tid, "tool%d", i);
+        if (IconButton(tid, TOOL_ICONS[i], TOOL_NAMES[i], on)) tool = i;
         tip(TOOL_HELP[i]);
     }
     const bool wave = tool >= SHAPE_SINE;
@@ -2949,8 +2995,8 @@ static void draw_control_tab(Synth& s) {
     if (ImGui::SliderFloat("##ctldepth", &depth_pct, 1.0f, 100.0f, "%.0f%%")) depth = depth_pct / 100.0f;
     ImGui::EndDisabled();
     tip("How far the wave swings around the height you press at (100% = half the lane each way).");
-    tb.next(TbWrap::txt("(?)"));
-    ImGui::TextDisabled("(?)");
+    tb.next(icon_btn_w(IC_HELP, "(?)"));
+    IconButton("##tbhelp", IC_HELP, "(?)");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s lane %s. Zoom and scroll are shared with the piano roll.\n"
                           "Left-drag on empty space: draw with the chosen tool (replaces what it covers)\n"
@@ -3961,12 +4007,13 @@ static void draw_pads_tab(Synth& s) {
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Bank:");
     for (int b = 0; b < PAD_BANKS; ++b) {
-        tb.next(TbWrap::btn("A"));
-        const bool on = ps.bank == b;
-        if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        char l[24];  std::snprintf(l, sizeof l, "%c##bank%d", 'A' + b, b);
-        if (ImGui::Button(l)) ps.bank = b;
-        if (on) ImGui::PopStyleColor();
+        static const Icon BANK_ICONS[3] = { IC_BANK_A, IC_BANK_B, IC_BANK_C };
+        const Icon bic = b < 3 ? BANK_ICONS[b] : IC_BANK_A;
+        char bl[4] = { (char)('A' + b), 0, 0, 0 };
+        tb.next(icon_btn_w(bic, "A"));
+        char bid[16];  std::snprintf(bid, sizeof bid, "bank%d", b);
+        if (IconButton(bid, bic, bl, ps.bank == b)) ps.bank = b;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bank %c", 'A' + b);
     }
     tb.next(TbWrap::txt("(Numpad 0: next bank)"));
     ImGui::TextDisabled("(Numpad 0: next bank)");
@@ -4005,8 +4052,8 @@ static void draw_pads_tab(Synth& s) {
             row2_right = ImGui::GetItemRectMax().x;
         }
     }
-    tb.next(TbWrap::btn("Reset pads"), row2_right);
-    if (ImGui::Button("Reset pads")) { const bool en = ps.enabled; const int ch = ps.channel;  ps = PadSet();  ps.enabled = en;  ps.channel = ch; }
+    tb.next(icon_btn_w(IC_RESET_PADS, "Reset pads"), row2_right);
+    if (IconButton("resetpads", IC_RESET_PADS, "Reset pads")) { const bool en = ps.enabled; const int ch = ps.channel;  ps = PadSet();  ps.enabled = en;  ps.channel = ch; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back to the General MIDI drum template and the three banks as they came.");
     ImGui::Spacing();
 
@@ -4407,7 +4454,7 @@ static void draw_title_bar(Synth& s, const Stats& st) {
     const float W = io.DisplaySize.x;
     const float H = ImGui::GetFrameHeight() + 6.0f;
     const float T = ImGui::GetTextLineHeight();
-    const float bw = H * 1.4f;                                            // width of a window button
+    const float bw = H * 1.5f;                                            // width of a window button
     const bool  maxed = (SDL_GetWindowFlags(g_window) & SDL_WINDOW_MAXIMIZED) != 0;
 
     dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), IM_COL32(30, 32, 42, 255));
@@ -4422,6 +4469,16 @@ static void draw_title_bar(Synth& s, const Stats& st) {
         if (hov || down) dl->AddRectFilled(a, b, kind == 2 ? (down ? IM_COL32(190, 55, 55, 255) : IM_COL32(222, 66, 66, 255))
                                                           : IM_COL32(255, 255, 255, down ? 52 : 28));
         const ImVec2 c(std::floor((a.x + b.x) * 0.5f), std::floor((a.y + b.y) * 0.5f));
+        {   // the icons/ files when there are some (the same four icons the drawn ones below stand in for)
+            const Icon ic = kind == 0 ? IC_MINIMIZE : kind == 1 ? (maxed ? IC_RESTORE : IC_MAXIMIZE) : kind == 2 ? IC_CLOSE : IC_HELP;
+            if (icon_available(ic)) {
+                const float is = std::min(10.0f, H - 8.0f);
+                ImVec2 uv0, uv1;  icon_uv(ic, uv0, uv1);
+                dl->AddImage(g_icon_tex, ImVec2(c.x - is * 0.5f, c.y - is * 0.5f), ImVec2(c.x + is * 0.5f, c.y + is * 0.5f), uv0, uv1,
+                             (hov || down) ? IM_COL32(255, 255, 255, 255) : IM_COL32(200, 204, 214, 255));
+                return clicked;
+            }
+        }
         const float r = std::floor(H * 0.17f);
         const ImU32 col = IM_COL32(228, 228, 236, 255);
         switch (kind) {
@@ -4537,7 +4594,7 @@ void draw_ui(Synth& s, const Stats& st) {
                             std::max(0.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(fps).x - gs.ItemSpacing.x - help_w));
         ImGui::TextDisabled("%s", fps);
         ImGui::SameLine();
-        if (ImGui::SmallButton("?###help")) s.show_help = !s.show_help;
+        if (IconButton("help", IC_HELP, "?")) s.show_help = !s.show_help;
         ImGui::SetItemTooltip("Keyboard help: every key and what it does (F1)");
 
         ImGui::Separator();
@@ -4552,11 +4609,32 @@ void draw_ui(Synth& s, const Stats& st) {
                                                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         ImGui::PopStyleColor();
         if (master_ok) {
-        // ---- SoundFonts ----
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("SoundFont:");
-        ImGui::SameLine(label_w);
-        ImGui::SetNextItemWidth(-FLT_MIN);
+        // ---- one row: SoundFont, master volume (its background is the level meter), mute ----
+        const bool mute_icon = icon_available(IC_MUTE) && icon_available(IC_UNMUTE);
+        const float gap = gs.ItemSpacing.x;
+        const float mute_w = mute_icon ? icon_btn_w(IC_MUTE, "") : ImGui::CalcTextSize("Master Unmute").x + pad;
+        const float row_w = ImGui::GetContentRegionAvail().x;
+        const float rest_w = row_w - mute_w - 2.0f * gap;
+        const float font_w = std::floor(rest_w * 0.36f), vol_w = rest_w - font_w;
+
+        // the loudest recent level, held for 1.5 s (the Peak readout); the limiter working is shown in amber, a level near clipping in red
+        const float ml = g_master_level[0].load(), mr = g_master_level[1].load();
+        static float  hold = 0.0f;
+        static double hold_t = 0.0;
+        {
+            const float   now_v = std::max(ml, mr);
+            const double  now_t = ImGui::GetTime();
+            if (now_v <= 0.0f || now_v >= hold || now_t - hold_t > 1.5) { hold = now_v; hold_t = now_t; }
+        }
+        const float lim = g_limiter_gr.load();
+        const bool  hot = hold >= 0.89f;                                       // -1 dB or louder
+        char pk[32];
+        if (lim > 0.0f) std::snprintf(pk, sizeof pk, "Limit -%.1f dB", lim);
+        else if (hold <= 0.0f) std::snprintf(pk, sizeof pk, "Peak -inf");
+        else std::snprintf(pk, sizeof pk, "Peak %.1f dB", 20.0f * std::log10(hold));
+
+        // SoundFont
+        ImGui::SetNextItemWidth(font_w);
         if (ImGui::BeginCombo("##soundfont", current.c_str())) {
             for (int i = 0; i < (int)s.fonts.size(); ++i) {
                 const bool selected = (i == s.font_index);
@@ -4566,31 +4644,45 @@ void draw_ui(Synth& s, const Stats& st) {
             }
             ImGui::EndCombo();
         }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("SoundFont: the instruments every channel plays.");
 
-        // ---- Master Volume ----
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Master Volume:");
-        ImGui::SameLine(label_w);
-
-        // Fixed button widths so the row never jumps ("Master Unmute" is the widest label)
-        const bool mute_icon = icon_available(IC_MUTE) && icon_available(IC_UNMUTE);
-        const float mute_w = mute_icon ? icon_btn_w(IC_MUTE, "") : ImGui::CalcTextSize("Master Unmute").x + pad;
-        const float gap = gs.ItemSpacing.x;
+        // Master volume
+        ImGui::SameLine();
         float vol_db = s.master_db;
-
         if (s.muted) ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.5f);
-        ImGui::SetNextItemWidth(-(mute_w + gap));
-
+        {                                                                      // the slider's own background is the level meter
+            const ImVec2 a = ImGui::GetCursorScreenPos();
+            const float h = ImGui::GetFrameHeight();
+            ImDrawList* mdl = ImGui::GetWindowDrawList();
+            mdl->AddRectFilled(a, ImVec2(a.x + vol_w, a.y + h), ImGui::GetColorU32(ImGuiCol_FrameBg), gs.FrameRounding);
+            const float lv = meter_pos(std::max(ml, mr));
+            mdl->PushClipRect(ImVec2(a.x + 1.0f, a.y + 1.0f), ImVec2(a.x + vol_w - 1.0f, a.y + h - 1.0f), true);
+            const float x70 = a.x + vol_w * 0.7f, x90 = a.x + vol_w * 0.9f, xe = a.x + vol_w * lv;
+            mdl->AddRectFilled(ImVec2(a.x, a.y), ImVec2(std::min(xe, x70), a.y + h), IM_COL32(60, 150, 90, 150));
+            if (xe > x70) mdl->AddRectFilled(ImVec2(x70, a.y), ImVec2(std::min(xe, x90), a.y + h), IM_COL32(200, 170, 50, 160));
+            if (xe > x90) mdl->AddRectFilled(ImVec2(x90, a.y), ImVec2(xe, a.y + h), IM_COL32(210, 70, 60, 170));
+            mdl->PopClipRect();
+            for (int db : { -40, -20, -10, -6 }) {
+                const float x = std::floor(a.x + vol_w * (db + 60) / 60.0f);
+                mdl->AddLine(ImVec2(x, a.y + 1.0f), ImVec2(x, a.y + h - 1.0f), IM_COL32(0, 0, 0, 90));
+            }
+            ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
+            ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(1, 1, 1, 0.06f));
+            ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(1, 1, 1, 0.10f));
+        }
+        ImGui::SetNextItemWidth(vol_w);
         // In dB, whole steps; the bottom of the slider is silence
         if (ImGui::SliderFloat("##volume", &vol_db, Synth::MASTER_DB_MIN, Synth::MASTER_DB_MAX,
                                vol_db <= Synth::MASTER_DB_MIN + 0.5f ? "-inf dB" : "%.0f dB", ImGuiSliderFlags_AlwaysClamp)) {
             s.master_db = std::round(vol_db);
             s.apply_volume();
         }
+        ImGui::PopStyleColor(3);
         if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { s.master_db = Synth::MASTER_DB_DEFAULT; s.apply_volume(); }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Master volume in dB (0 dB = full level, the keys - and = move 1 dB).\nCtrl+click to type a value, right-click to reset to %.0f dB.", Synth::MASTER_DB_DEFAULT);
-        const ImVec2 vol_min = ImGui::GetItemRectMin(), vol_max = ImGui::GetItemRectMax();   // the master meter sits under the slider
-
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Master volume in dB (0 dB = full level, the keys - and = move 1 dB).\nCtrl+click to type a value, right-click to reset to %.0f dB.\nThe coloured bar behind it is the output level: %s.", Synth::MASTER_DB_DEFAULT, pk);
+        if (lim > 0.0f || hot)                                                 // the limiter working (amber) or a level near clipping (red)
+            ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), lim > 0.0f ? IM_COL32(240, 170, 40, 255) : IM_COL32(230, 70, 60, 255), gs.FrameRounding, 0, 1.5f);
         if (s.muted) ImGui::PopStyleVar();
 
         // ---- Mute ----
@@ -4618,33 +4710,6 @@ void draw_ui(Synth& s, const Stats& st) {
                              gs.FrameRounding + i, 0, 1.5f);
         }
 
-        // ---- Master level meter: two thin bars (left, right) under the volume slider ----
-        {
-            const float bh = 4.0f;
-            const ImVec2 cp = ImGui::GetCursorScreenPos();
-            const ImVec2 mp(vol_min.x, cp.y);
-            const float mw = vol_max.x - vol_min.x, bars_h = 2.0f * bh + 1.0f;
-            const float ml = g_master_level[0].load(), mr = g_master_level[1].load();
-            draw_level_bars_h(mp, mw, bh, ml, mr);
-            draw_db_scale(mp, mw, bars_h);
-
-            // Peak readout in the label column: the loudest recent level, held for 1.5 s; red when it comes close to clipping
-            static float  hold = 0.0f;
-            static double hold_t = 0.0;
-            const float   now_v = std::max(ml, mr);
-            const double  now_t = ImGui::GetTime();
-            if (now_v <= 0.0f || now_v >= hold || now_t - hold_t > 1.5) { hold = now_v; hold_t = now_t; }
-            char pk[24];
-            const float lim = g_limiter_gr.load();                             // the limiter is working: say so, in amber
-            if (lim > 0.0f) std::snprintf(pk, sizeof pk, "Limit -%.1f dB", lim);
-            else if (hold <= 0.0f) std::snprintf(pk, sizeof pk, "Peak -inf");
-            else std::snprintf(pk, sizeof pk, "Peak %.1f dB", 20.0f * std::log10(hold));
-            const bool hot = hold >= 0.89f;                                    // -1 dB or louder
-            ImGui::GetWindowDrawList()->AddText(ImVec2(cp.x, cp.y - 1.0f),
-                lim > 0.0f ? IM_COL32(240, 170, 40, 255) : hot ? IM_COL32(230, 70, 60, 255) : IM_COL32(150, 150, 160, 255), pk);
-
-            ImGui::Dummy(ImVec2(0.0f, bars_h + 1.0f + ImGui::GetTextLineHeight()));
-        }
         }   // master_ok
         ImGui::EndChild();
 

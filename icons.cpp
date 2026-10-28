@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <string>
 
@@ -20,7 +21,7 @@ namespace {
 struct Name { Icon ic; const char* file; };
 const Name NAMES[] = {
     { IC_CLEAR_LOOP, "clear_loop" }, { IC_COPY, "copy" }, { IC_CURSOR, "cursor" }, { IC_CUT, "cut" }, { IC_DELETE, "delete" },
-    { IC_DRUM_GRID, "drum_grid" }, { IC_GRID, "grid" }, { IC_LOOP, "loop" }, { IC_MARK_END, "mark_loop_end" }, { IC_MARK_START, "mark_loop_start" },
+    { IC_DRUM_GRID, "drum_grid" }, { IC_LOOP, "loop" }, { IC_MARK_END, "mark_loop_end" }, { IC_MARK_START, "mark_loop_start" },
     { IC_METRONOME, "metronome" },
     { IC_MUTE, "master_mute" }, { IC_MUTE, "mute" }, { IC_UNMUTE, "master_unmute" }, { IC_UNMUTE, "unmute" },
     { IC_OCT_DOWN, "octave_down" }, { IC_OCT_UP, "octave_up" },
@@ -32,8 +33,12 @@ const Name NAMES[] = {
     { IC_LOOP_IT, "loop_it" },
     { IC_FOLLOW_OFF, "follow_off" }, { IC_FOLLOW_PAGE, "follow_page" }, { IC_FOLLOW_PAUSE, "follow_pause" }, { IC_FOLLOW_SMOOTH, "follow_smooth" },
     { IC_HIDE_SETTINGS, "hide_channel_settings" }, { IC_SHOW_SETTINGS, "show_channel_settings" },
-    { IC_TIME_SIG, "time_signature" }, { IC_NEW_FILE, "new_file" }, { IC_OPEN_FILE, "open_file" }, { IC_SAVE_FILE, "save_file" }, { IC_SAVE_AS, "save_as_file" },
-    { IC_IMPORT_MIDI, "import_midi" }, { IC_EXPORT_MIDI, "export_midi" }, { IC_EXPORT_WAV, "export_wav" }, { IC_PROJECT_FILE, "project_file" }, { IC_PROJECT_FILE, "asproj_file" }, { IC_MID_FILE, "mid_file" }, { IC_NEXT, "next" }, { IC_PREV, "prev" }, { IC_SUSTAIN, "sustain" }, { IC_MONO, "mono" }, { IC_CLEAR, "clear" }, { IC_WAV_FILE, "wav_file" },
+    { IC_TIME_SIG, "time_signature" }, 
+    { IC_PROJECT_FILE, "project_file" }, { IC_PROJECT_FILE, "asproj_file" }, { IC_MID_FILE, "mid_file" }, { IC_NEXT, "next" }, { IC_PREV, "prev" }, { IC_SUSTAIN, "sustain" }, { IC_MONO, "mono" }, { IC_CLEAR, "clear" }, { IC_WAV_FILE, "wav_file" },
+    { IC_BANK_A, "bank_a" }, { IC_BANK_B, "bank_b" }, { IC_BANK_C, "bank_c" }, { IC_CLOSE, "close" }, { IC_DOWN, "down" }, { IC_UP, "up" }, { IC_HELP, "help" },
+    { IC_LINE, "line" }, { IC_MAXIMIZE, "maximize" }, { IC_MINIMIZE, "minimize" }, { IC_RESTORE, "restore" }, { IC_RAMP, "ramp" }, { IC_RANDOM, "random" },
+    { IC_RESET_PADS, "reset_pads" }, { IC_SAW, "saw" }, { IC_SINE, "sine" }, { IC_SQUARE, "square" }, { IC_TRIANGLE, "triangle" },
+    { IC_HEIGHT, "height" }, { IC_ZOOM, "zoom" }, { IC_SNAP, "snap" }, { IC_SNAP, "grid_snap" }, { IC_RESOLUTION, "resolution" },
 };
 
 SDL_Texture* g_tex = nullptr;
@@ -84,6 +89,16 @@ bool icons_rasterize(float scale, IconAtlas& out) {
         nsvgDelete(im);
     }
     nsvgDeleteRasterizer(rast);
+    {                                                                // say which icons the program could not use (their buttons show text), once
+        static bool said = false;
+        if (!said) {
+            said = true;
+            int n_src = 0;  for (const IconSource* s = ICON_SOURCES; s->name; ++s) ++n_src;
+            std::string miss;
+            for (const Name& nm : NAMES) if (!out.ok[nm.ic] && miss.find(std::string(nm.file) + " ") == std::string::npos) miss += std::string(nm.file) + " ";
+            if (!miss.empty()) std::fprintf(stderr, "icons: %d svg files compiled in; no usable icon for: %s\n", n_src, miss.c_str());
+        }
+    }
     return any;
 }
 

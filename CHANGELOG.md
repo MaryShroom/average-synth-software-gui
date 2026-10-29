@@ -5,6 +5,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Mixer: small dB numbers (0, -6, -12, -20, -40) beside every fader, and the master's.
 - Effects tab with a parametric equalizer on the master output (before the master volume): 5 bands to start with (low shelf, three peaks, high shelf; Add band / Remove band make it 3 to 8), drag the dots on the graph for frequency and gain, wheel over a dot for Q, or type values in the table below. Behind the curve, a live spectrum of the final output. Saved in the project and used by the WAV export.
 - Effects tab: Reverb (size, damping, width, pre-delay, mix) and Chorus (rate, depth, mix), each with an on/off box. They are send effects: every Mixer strip has a Rev and a Cho bar (0 to 100 %, drag, wheel, double-click = 0) that sets how much of that channel goes into them. Nothing is heard until a channel sends. Saved in the project and used by the WAV export.
 - A Numpad button in the keyboard bar, next to By height, switches the Numpad pads on / off (the same switch as in the Pads tab).
@@ -12,12 +13,15 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 - The status bar counts "stalls" next to "late blocks": callbacks that came much later than the buffer lasts (the system did not run the audio in time, for example while another program starts).
 
 ### Changed
+- Mixer: a strip has the same width whether its settings are shown or hidden (only the height changes), and Hide / Show settings no longer changes the master strip's height.
+- Mixer strips: the bend range (RNG) is now a thin bar under the bend / mod pad, Sustain and Mono sit side by side, and Expression moved up beside Tune. "Hide knobs" still folds all of them away.
 - The level meter behind the master volume slider is now two bars, left on top and right below, so you see both channels like in Audacity.
 - The bottom line shows only the hint for whatever the mouse is over; status messages ("Channel 3: muted", "Pasted 4 notes", "Master volume -6 dB", ...) now appear as a notification instead, red for a refusal or a failure. The transport messages ("Playing...", "Recording...") are left out: the Play and Rec buttons show them.
 - The keyboard bar label is now just "Octave", with a smaller gap before the octave-down button.
 - The channel and instrument selector moved into the keyboard bar, left of the piano button; the Panic button moved to the right end of the bottom row, next to CPU and Memory.
 
 ### Fixed
+- Mixer: the master and the channel strips are two separate viewports. The sideways scrollbar stays at the bottom of the channels viewport (no more scrolling down to reach it), and a window too short for a strip scrolls only the channels up and down. The smallest fader height is 80 px.
 - The bottom line (channel, instrument and Panic) no longer overlaps the keyboard bar when the mouse is not over anything with a hint.
 
 ## [0.6.0] - 2026-10-28

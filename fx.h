@@ -1,0 +1,338 @@
+// Sound effects for the master bus (header-only, no dependencies, so they can be tested on their own).
+//
+//   Reverb    a stereo Freeverb: 8 comb + 4 all-pass filters per side, with pre-delay.
+//   Chorus    a stereo chorus: three slowly modulated delay lines per side.
+//   Eq        up to 8 biquad bands (peak, shelves, low cut, high cut) and the response curve for the graph.
+//   spectrum  a Hann-windowed FFT for the spectrum display.
+//
+// Reverb and Chorus are "send" effects: they take the sum of what the channels send them (an interleaved stereo bus) and ADD
+// their wet sound to the output. All of them give the same result however the audio is cut into blocks, so the live engine
+// and the WAV export sound alike. None of them allocates while processing.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <vector>
+
+namespace fx {
+
+constexpr float PI = 3.14159265358979f;
+
+// ------------------------------------------------------------------ Reverb
+
+struct ReverbParams {
+    float size = 0.55f;          // 0..1: room size (how long the tail rings)
+    float damp = 0.45f;          // 0..1: how fast the highs die away in the tail
+    float width = 1.0f;          // 0..1: 0 = mono tail, 1 = full stereo
+    float predelay_ms = 10.0f;   // 0..100
+    float mix = 0.35f;           // 0..1: level of the reverb returned to the output
+    bool operator==(const ReverbParams& o) const { return size == o.size && damp == o.damp && width == o.width && predelay_ms == o.predelay_ms && mix == o.mix; }
+};
+
+class Reverb {
+public:
+    Reverb() {
+        static const int comb_len[NC] = { 1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617 };     // Freeverb's tunings at 44.1 kHz
+        static const int ap_len[NA]   = { 556, 441, 341, 225 };
+        for (int i = 0; i < NC; ++i) { comb_[0][i].init(comb_len[i]);  comb_[1][i].init(comb_len[i] + SPREAD); }
+        for (int i = 0; i < NA; ++i) { ap_[0][i].init(ap_len[i]);      ap_[1][i].init(ap_len[i] + SPREAD); }
+        pre_.assign(MAX_PRE + 1, 0.0f);
+        set(ReverbParams{});
+    }
+    void set(const ReverbParams& p) {
+        p_ = p;
+        feedback_ = 0.7f + 0.28f * std::clamp(p.size, 0.0f, 1.0f);
+        damp1_ = 0.4f * std::clamp(p.damp, 0.0f, 1.0f);
+        const float w = std::clamp(p.width, 0.0f, 1.0f);
+        wet1_ = 0.5f * w + 0.5f;  wet2_ = 0.5f * (1.0f - w);
+        pre_n_ = std::clamp((int)std::lround(p.predelay_ms * 0.001f * 44100.0f), 0, MAX_PRE);
+        mix_ = std::clamp(p.mix, 0.0f, 1.0f);
+    }
+    void clear() {
+        for (int s = 0; s < 2; ++s) { for (auto& c : comb_[s]) c.clear();  for (auto& a : ap_[s]) a.clear(); }
+        std::fill(pre_.begin(), pre_.end(), 0.0f);
+        pre_i_ = 0;
+    }
+    // bus: interleaved stereo, `frames` frames: the sum of the channels' sends. The wet sound is ADDED to out (same layout).
+    void process(const float* bus, float* out, int frames) {
+        for (int i = 0; i < frames; ++i) {
+            float in = (bus[2 * i] + bus[2 * i + 1]) * IN_GAIN;
+            if (pre_n_ > 0) {                                           // pre-delay: a ring of pre_n_ + 1 samples
+                pre_[pre_i_] = in;
+                int r = pre_i_ - pre_n_;  if (r < 0) r += pre_n_ + 1;
+                in = pre_[r];
+                if (++pre_i_ > pre_n_) pre_i_ = 0;
+            }
+            float l = 0.0f, r = 0.0f;
+            for (int c = 0; c < NC; ++c) { l += comb_[0][c].tick(in, feedback_, damp1_);  r += comb_[1][c].tick(in, feedback_, damp1_); }
+            for (int a = 0; a < NA; ++a) { l = ap_[0][a].tick(l);  r = ap_[1][a].tick(r); }
+            out[2 * i]     += mix_ * WET_GAIN * (l * wet1_ + r * wet2_);
+            out[2 * i + 1] += mix_ * WET_GAIN * (r * wet1_ + l * wet2_);
+        }
+    }
+    const ReverbParams& params() const { return p_; }
+
+private:
+    static constexpr int NC = 8, NA = 4, SPREAD = 23, MAX_PRE = 4410;       // pre-delay up to 100 ms
+    static constexpr float IN_GAIN = 0.015f, WET_GAIN = 3.0f;
+    struct Comb {
+        std::vector<float> b;  int i = 0;  float store = 0.0f;
+        void init(int n) { b.assign((size_t)n, 0.0f); }
+        void clear() { std::fill(b.begin(), b.end(), 0.0f); i = 0; store = 0.0f; }
+        float tick(float in, float fb, float d1) {
+            const float o = b[(size_t)i];
+            store = o * (1.0f - d1) + store * d1;
+            if (std::fabs(store) < 1.0e-20f) store = 0.0f;               // no denormals in a dying tail
+            b[(size_t)i] = in + store * fb;
+            if (++i >= (int)b.size()) i = 0;
+            return o;
+        }
+    };
+    struct Allpass {
+        std::vector<float> b;  int i = 0;
+        void init(int n) { b.assign((size_t)n, 0.0f); }
+        void clear() { std::fill(b.begin(), b.end(), 0.0f); i = 0; }
+        float tick(float in) {
+            const float d = b[(size_t)i];
+            const float o = d - in;
+            b[(size_t)i] = in + d * 0.5f;
+            if (++i >= (int)b.size()) i = 0;
+            return o;
+        }
+    };
+    Comb comb_[2][NC];
+    Allpass ap_[2][NA];
+    std::vector<float> pre_;  int pre_i_ = 0, pre_n_ = 0;
+    ReverbParams p_;
+    float feedback_ = 0.84f, damp1_ = 0.2f, wet1_ = 1.0f, wet2_ = 0.0f, mix_ = 0.3f;
+};
+
+// ------------------------------------------------------------------ Chorus
+
+struct ChorusParams {
+    float rate = 0.8f;      // Hz, 0.1 .. 5
+    float depth = 0.5f;     // 0..1
+    float mix = 0.5f;       // 0..1: level of the chorus returned to the output
+    bool operator==(const ChorusParams& o) const { return rate == o.rate && depth == o.depth && mix == o.mix; }
+};
+
+class Chorus {
+public:
+    Chorus() { clear();  set(ChorusParams{}); }
+    void set(const ChorusParams& p) {
+        p_ = p;
+        inc_ = std::clamp(p.rate, 0.05f, 10.0f) / 44100.0f;
+        depth_ = std::clamp(p.depth, 0.0f, 1.0f);
+        mix_ = std::clamp(p.mix, 0.0f, 1.0f);
+    }
+    void clear() { std::memset(buf_, 0, sizeof buf_);  w_ = 0;  phase_ = 0.0f; }
+    void process(const float* bus, float* out, int frames) {
+        for (int i = 0; i < frames; ++i) {
+            buf_[0][w_] = bus[2 * i];  buf_[1][w_] = bus[2 * i + 1];
+            float wet[2] = { 0.0f, 0.0f };
+            for (int side = 0; side < 2; ++side)
+                for (int v = 0; v < VOICES; ++v) {
+                    float ph = phase_ + (float)v / (float)VOICES + 0.25f * (float)side;       // the sides are a quarter turn apart: wide
+                    ph -= std::floor(ph);
+                    const float d = (BASE_MS + depth_ * DEPTH_MS * std::sin(2.0f * PI * ph)) * 0.001f * 44100.0f;
+                    float rp = (float)w_ - d;
+                    if (rp < 0.0f) rp += (float)N;
+                    const int i0 = (int)rp;  const float fr = rp - (float)i0;
+                    const int i1 = i0 + 1 >= N ? 0 : i0 + 1;
+                    wet[side] += buf_[side][i0] * (1.0f - fr) + buf_[side][i1] * fr;
+                }
+            out[2 * i]     += mix_ * wet[0] * (1.0f / VOICES);
+            out[2 * i + 1] += mix_ * wet[1] * (1.0f / VOICES);
+            if (++w_ >= N) w_ = 0;
+            phase_ += inc_;  if (phase_ >= 1.0f) phase_ -= 1.0f;
+        }
+    }
+    const ChorusParams& params() const { return p_; }
+
+private:
+    static constexpr int N = 2048, VOICES = 3;          // 2048 frames = 46 ms of delay line
+    static constexpr float BASE_MS = 14.0f, DEPTH_MS = 8.0f;
+    float buf_[2][N];
+    int w_ = 0;
+    float phase_ = 0.0f, inc_ = 0.0f, depth_ = 0.5f, mix_ = 0.5f;
+    ChorusParams p_;
+};
+
+// ------------------------------------------------------------------ Equalizer
+
+constexpr int EQ_MAX_BANDS = 8, EQ_MIN_BANDS = 3;
+constexpr float EQ_FMIN = 20.0f, EQ_FMAX = 20000.0f, EQ_GAIN_MAX = 18.0f, EQ_Q_MIN = 0.1f, EQ_Q_MAX = 10.0f;
+enum EqType { EQ_PEAK = 0, EQ_LOW_SHELF, EQ_HIGH_SHELF, EQ_LOW_CUT, EQ_HIGH_CUT, EQ_TYPE_COUNT };
+inline const char* eq_type_name(int t) {
+    static const char* n[EQ_TYPE_COUNT] = { "Peak", "Low shelf", "High shelf", "Low cut", "High cut" };
+    return n[std::clamp(t, 0, (int)EQ_TYPE_COUNT - 1)];
+}
+inline bool eq_type_has_gain(int t) { return t == EQ_PEAK || t == EQ_LOW_SHELF || t == EQ_HIGH_SHELF; }
+
+struct EqBand {
+    int type = EQ_PEAK;
+    float freq = 1000.0f, gain = 0.0f, q = 1.0f;
+    bool operator==(const EqBand& o) const { return type == o.type && freq == o.freq && gain == o.gain && q == o.q; }
+};
+
+struct EqParams {
+    bool on = false;
+    int bands = 5;                          // how many of b[] are in use (EQ_MIN_BANDS .. EQ_MAX_BANDS)
+    EqBand b[EQ_MAX_BANDS];
+    EqParams() { reset(); }
+    // The 5 default bands run from low to high (low shelf, three peaks, high shelf); bands 6 to 8 are the ones added after that.
+    static EqBand default_band(int i) {
+        static const EqBand d[EQ_MAX_BANDS] = {
+            { EQ_LOW_SHELF, 100.0f, 0.0f, 0.71f },  { EQ_PEAK, 250.0f, 0.0f, 1.0f },         { EQ_PEAK, 1000.0f, 0.0f, 1.0f },
+            { EQ_PEAK, 4000.0f, 0.0f, 1.0f },       { EQ_HIGH_SHELF, 8000.0f, 0.0f, 0.71f }, { EQ_PEAK, 500.0f, 0.0f, 1.0f },
+            { EQ_PEAK, 2000.0f, 0.0f, 1.0f },       { EQ_PEAK, 12000.0f, 0.0f, 1.0f } };
+        return d[std::clamp(i, 0, EQ_MAX_BANDS - 1)];
+    }
+    void reset() { on = false; bands = 5; for (int i = 0; i < EQ_MAX_BANDS; ++i) b[i] = default_band(i); }
+    void clamp() {
+        bands = std::clamp(bands, (int)EQ_MIN_BANDS, (int)EQ_MAX_BANDS);
+        for (auto& k : b) {
+            k.type = std::clamp(k.type, 0, (int)EQ_TYPE_COUNT - 1);
+            k.freq = std::clamp(k.freq, EQ_FMIN, EQ_FMAX);
+            k.gain = std::clamp(k.gain, -EQ_GAIN_MAX, EQ_GAIN_MAX);
+            k.q    = std::clamp(k.q, EQ_Q_MIN, EQ_Q_MAX);
+        }
+    }
+    bool operator==(const EqParams& o) const {
+        if (on != o.on || bands != o.bands) return false;
+        for (int i = 0; i < EQ_MAX_BANDS; ++i) if (!(b[i] == o.b[i])) return false;
+        return true;
+    }
+};
+
+struct BiquadCoef { float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0; bool active = false; };
+
+// RBJ "Audio EQ Cookbook" filters. A peak or shelf with no gain does nothing, so it is skipped (inactive).
+inline BiquadCoef eq_coef(const EqBand& k, float sr) {
+    BiquadCoef c;
+    const float f = std::clamp(k.freq, EQ_FMIN, std::min(EQ_FMAX, 0.45f * sr));
+    const float q = std::clamp(k.q, EQ_Q_MIN, EQ_Q_MAX);
+    const float w0 = 2.0f * PI * f / sr, cw = std::cos(w0), sw = std::sin(w0);
+    float b0, b1, b2, a0, a1, a2;
+    if (k.type == EQ_PEAK) {
+        if (std::fabs(k.gain) < 0.005f) return c;
+        const float A = std::pow(10.0f, k.gain / 40.0f), al = sw / (2.0f * q);
+        b0 = 1 + al * A;  b1 = -2 * cw;  b2 = 1 - al * A;  a0 = 1 + al / A;  a1 = -2 * cw;  a2 = 1 - al / A;
+    } else if (k.type == EQ_LOW_SHELF || k.type == EQ_HIGH_SHELF) {
+        if (std::fabs(k.gain) < 0.005f) return c;
+        const float A = std::pow(10.0f, k.gain / 40.0f), al = sw / (2.0f * q), t = 2.0f * std::sqrt(A) * al;
+        if (k.type == EQ_LOW_SHELF) {
+            b0 = A * ((A + 1) - (A - 1) * cw + t);  b1 = 2 * A * ((A - 1) - (A + 1) * cw);  b2 = A * ((A + 1) - (A - 1) * cw - t);
+            a0 = (A + 1) + (A - 1) * cw + t;        a1 = -2 * ((A - 1) + (A + 1) * cw);     a2 = (A + 1) + (A - 1) * cw - t;
+        } else {
+            b0 = A * ((A + 1) + (A - 1) * cw + t);  b1 = -2 * A * ((A - 1) + (A + 1) * cw); b2 = A * ((A + 1) + (A - 1) * cw - t);
+            a0 = (A + 1) - (A - 1) * cw + t;        a1 = 2 * ((A - 1) - (A + 1) * cw);      a2 = (A + 1) - (A - 1) * cw - t;
+        }
+    } else {                                                            // low cut = high-pass, high cut = low-pass (12 dB per octave)
+        const float al = sw / (2.0f * q);
+        if (k.type == EQ_LOW_CUT) { b0 = (1 + cw) / 2;  b1 = -(1 + cw);  b2 = (1 + cw) / 2; }
+        else                      { b0 = (1 - cw) / 2;  b1 = 1 - cw;     b2 = (1 - cw) / 2; }
+        a0 = 1 + al;  a1 = -2 * cw;  a2 = 1 - al;
+    }
+    c.b0 = b0 / a0;  c.b1 = b1 / a0;  c.b2 = b2 / a0;  c.a1 = a1 / a0;  c.a2 = a2 / a0;  c.active = true;
+    return c;
+}
+
+// Gain of one filter at frequency f, in dB.
+inline float eq_mag_db(const BiquadCoef& c, float f, float sr) {
+    if (!c.active) return 0.0f;
+    const float w = 2.0f * PI * f / sr;
+    const float cw = std::cos(w), sw = std::sin(w), c2 = std::cos(2 * w), s2 = std::sin(2 * w);
+    const float nr = c.b0 + c.b1 * cw + c.b2 * c2, ni = -(c.b1 * sw + c.b2 * s2);
+    const float dr = 1 + c.a1 * cw + c.a2 * c2,     di = -(c.a1 * sw + c.a2 * s2);
+    const float n = nr * nr + ni * ni, d = dr * dr + di * di;
+    return 10.0f * std::log10(std::max(n, 1.0e-20f) / std::max(d, 1.0e-20f));
+}
+
+// The response of the whole equalizer at frequency f, in dB (0 when it is off).
+inline float eq_total_db(const EqParams& p, float f, float sr) {
+    if (!p.on) return 0.0f;
+    float db = 0.0f;
+    for (int i = 0; i < p.bands; ++i) db += eq_mag_db(eq_coef(p.b[i], sr), f, sr);
+    return db;
+}
+
+class Eq {
+public:
+    void set(const EqParams& p, float sr) {
+        on_ = p.on;
+        n_ = std::clamp(p.bands, (int)EQ_MIN_BANDS, (int)EQ_MAX_BANDS);
+        for (int i = 0; i < n_; ++i) c_[i] = eq_coef(p.b[i], sr);       // the filters' memory is kept: a moving band doesn't click
+    }
+    bool active() const { return on_; }
+    void clear() { std::memset(z_, 0, sizeof z_); }
+    void process(float* io, int frames) {                              // interleaved stereo, in place
+        if (!on_) return;
+        for (int i = 0; i < n_; ++i) {
+            const BiquadCoef& c = c_[i];
+            if (!c.active) continue;
+            for (int ch = 0; ch < 2; ++ch) {                            // transposed direct form II
+                float z1 = z_[i][ch][0], z2 = z_[i][ch][1];
+                for (int k = 0; k < frames; ++k) {
+                    const float x = io[2 * k + ch];
+                    const float y = c.b0 * x + z1;
+                    z1 = c.b1 * x - c.a1 * y + z2;
+                    z2 = c.b2 * x - c.a2 * y;
+                    io[2 * k + ch] = y;
+                }
+                z_[i][ch][0] = std::fabs(z1) < 1.0e-20f ? 0.0f : z1;
+                z_[i][ch][1] = std::fabs(z2) < 1.0e-20f ? 0.0f : z2;
+            }
+        }
+    }
+private:
+    bool on_ = false;
+    int n_ = 5;
+    BiquadCoef c_[EQ_MAX_BANDS];
+    float z_[EQ_MAX_BANDS][2][2] = {};
+};
+
+// ------------------------------------------------------------------ Spectrum
+
+constexpr int SPECTRUM_N = 4096;                  // samples per analysis; the display has SPECTRUM_N / 2 bins
+
+// x: SPECTRUM_N samples (oldest first). out_db: SPECTRUM_N / 2 magnitudes in dB, where a full-scale sine reads about 0 dB.
+inline void spectrum_db(const float* x, float* out_db) {
+    static float re[SPECTRUM_N], im[SPECTRUM_N], win[SPECTRUM_N];
+    static bool init = false;
+    static float wsum = 1.0f;
+    if (!init) {
+        wsum = 0.0f;
+        for (int i = 0; i < SPECTRUM_N; ++i) { win[i] = 0.5f - 0.5f * std::cos(2.0f * PI * (float)i / (float)SPECTRUM_N);  wsum += win[i]; }
+        init = true;
+    }
+    for (int i = 0; i < SPECTRUM_N; ++i) { re[i] = x[i] * win[i];  im[i] = 0.0f; }
+    for (int i = 1, j = 0; i < SPECTRUM_N; ++i) {                       // bit reversal
+        int bit = SPECTRUM_N >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) { std::swap(re[i], re[j]);  std::swap(im[i], im[j]); }
+    }
+    for (int len = 2; len <= SPECTRUM_N; len <<= 1) {                   // radix-2 FFT
+        const float ang = -2.0f * PI / (float)len;
+        const float wr = std::cos(ang), wi = std::sin(ang);
+        for (int i = 0; i < SPECTRUM_N; i += len) {
+            float cr = 1.0f, ci = 0.0f;
+            for (int k = 0; k < len / 2; ++k) {
+                const int a = i + k, b = i + k + len / 2;
+                const float tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
+                re[b] = re[a] - tr;  im[b] = im[a] - ti;
+                re[a] += tr;         im[a] += ti;
+                const float nr = cr * wr - ci * wi;  ci = cr * wi + ci * wr;  cr = nr;
+            }
+        }
+    }
+    const float norm = 2.0f / wsum;                                       // a sine of amplitude 1 -> 1
+    for (int k = 0; k < SPECTRUM_N / 2; ++k) {
+        const float m = std::sqrt(re[k] * re[k] + im[k] * im[k]) * norm;
+        out_db[k] = 20.0f * std::log10(std::max(m, 1.0e-6f));
+    }
+}
+
+}  // namespace fx

@@ -11,6 +11,8 @@
 #include <vector>
 #include <cmath>
 
+#include "fx.h"
+
 struct tsf;                                  // TinySoundFont's opaque type
 
 constexpr int SAMPLE_RATE = 44100;
@@ -52,6 +54,25 @@ extern std::atomic<float> g_level[AUDIO_CHANNELS][2];
 extern std::atomic<float> g_master_level[2];       // left / right peak of the final output (after master volume, limiter and metronome)
 extern std::atomic<float> g_limiter_gr;            // how far the safety limiter is pulling the level down right now, in dB (0 = idle)
 extern std::atomic<bool>  g_limiter_on;            // safety limiter on the master output (see limiter.h)
+// ---- sound effects (see fx.h) ----
+// Reverb and chorus are sends: each channel has an amount for each (g_ch_send[c][FX_REVERB / FX_CHORUS], 0..1, default 0), and the
+// effects' return is added to the mix before the master volume. The equalizer works on the whole mix, also before the master volume.
+// The settings are copied to the audio thread without ever making it wait. Change them with fx_set(); read them with fx_get().
+constexpr int FX_REVERB = 0, FX_CHORUS = 1;
+extern std::atomic<float> g_ch_send[AUDIO_CHANNELS][2];
+struct FxSettings {
+    bool reverb_on = true;
+    fx::ReverbParams reverb;
+    bool chorus_on = true;
+    fx::ChorusParams chorus;
+    fx::EqParams eq;
+    bool operator==(const FxSettings& o) const { return reverb_on == o.reverb_on && reverb == o.reverb && chorus_on == o.chorus_on && chorus == o.chorus && eq == o.eq; }
+};
+void fx_get(FxSettings& out);
+void fx_set(const FxSettings& in);                   // clamps nothing: the caller keeps values in range (fx::EqParams::clamp)
+void fx_reset();                                     // defaults, and every channel's sends back to 0
+// The spectrum of the final output: the GUI calls this every frame it shows the spectrum; the audio thread records only then.
+void spectrum_get(float* out_samples);               // the last fx::SPECTRUM_N mono samples, oldest first
 extern std::atomic<int>   g_vel_curve;             // how a note's velocity sets its loudness: 0 = linear, 1 = GM (concave: amplitude follows velocity squared, like fluidsynth)
 inline float vel_to_gain(int velocity) {           // the value handed to tsf as the note's velocity (0..1)
     const float x = (float)std::clamp(velocity, 1, 127) / 127.0f;

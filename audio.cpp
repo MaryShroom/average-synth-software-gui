@@ -21,6 +21,36 @@ std::atomic<float> g_level[AUDIO_CHANNELS][2];
 std::atomic<float> g_master_level[2];
 std::atomic<float> g_limiter_gr{0.0f};
 std::atomic<bool>  g_limiter_on{true};
+
+// ---------------------------------------------------------------- sound effects
+std::atomic<float> g_ch_send[AUDIO_CHANNELS][2];
+static std::mutex g_fx_mutex;                           // the GUI writes g_fx_cfg under it; the audio thread only try_locks it
+static FxSettings g_fx_cfg;
+static std::atomic<uint32_t> g_fx_ver{1};
+static fx::Reverb g_reverb;
+static fx::Chorus g_chorus;
+static fx::Eq     g_eq;
+
+void fx_get(FxSettings& out) { std::lock_guard<std::mutex> l(g_fx_mutex); out = g_fx_cfg; }
+void fx_set(const FxSettings& in) {
+    { std::lock_guard<std::mutex> l(g_fx_mutex); g_fx_cfg = in; }
+    g_fx_ver.fetch_add(1);
+}
+void fx_reset() {
+    fx_set(FxSettings{});
+    for (auto& s : g_ch_send) { s[0] = 0.0f; s[1] = 0.0f; }
+}
+
+constexpr int SPEC_RING = 16384;                        // a power of two, larger than fx::SPECTRUM_N
+static std::atomic<float>    g_spec_ring[SPEC_RING];
+static std::atomic<uint32_t> g_spec_w{0};
+static std::atomic<int>      g_spec_idle{1 << 20};        // callbacks since the GUI last asked (it records only while somebody looks)
+void spectrum_get(float* out) {
+    g_spec_idle.store(0, std::memory_order_relaxed);
+    const uint32_t w = g_spec_w.load(std::memory_order_acquire);
+    for (int i = 0; i < fx::SPECTRUM_N; ++i)
+        out[i] = g_spec_ring[(w - (uint32_t)fx::SPECTRUM_N + (uint32_t)i) & (SPEC_RING - 1)].load(std::memory_order_relaxed);
+}
 std::atomic<int>   g_vel_curve{1};
 std::atomic<int>   g_voices{0};
 std::atomic<int>   g_max_voices{MAX_VOICES_DEFAULT};
@@ -331,6 +361,9 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
 
     constexpr ma_uint32 MAX_CHUNK = 4096;
     static float scratch[2 * MAX_CHUNK];
+    static std::vector<float> rev_bus, cho_bus;         // what the channels send to the reverb / chorus (one buffer's worth, interleaved)
+    if (rev_bus.size() < 2 * (size_t)frameCount) { rev_bus.assign(2 * (size_t)frameCount, 0.0f);  cho_bus.assign(2 * (size_t)frameCount, 0.0f); }
+    bool rev_fed = false, cho_fed = false;
     float peak[AUDIO_CHANNELS][2] = {};                 // loudest sample per channel in this callback
     static float mute_gain[AUDIO_CHANNELS] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };   // 1 = heard, 0 = muted; fades between
     bool any_solo = false;                              // a soloed channel silences all the others
@@ -344,6 +377,20 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         std::fill(out, out + 2 * (size_t)frameCount, 0.0f);
+
+        // effect settings: pick up a change without ever waiting for the GUI thread (if it is writing right now, the next callback does it)
+        static uint32_t fx_seen = 0;
+        static FxSettings fxc;
+        static int rev_tail = 0, cho_tail = 0;           // callbacks' worth of frames the effect still has to ring out
+        {
+            const uint32_t v = g_fx_ver.load();
+            if (v != fx_seen && g_fx_mutex.try_lock()) {
+                fxc = g_fx_cfg;  g_fx_mutex.unlock();  fx_seen = v;
+                g_reverb.set(fxc.reverb);  g_chorus.set(fxc.chorus);  g_eq.set(fxc.eq, (float)SAMPLE_RATE);
+            }
+        }
+        std::fill(rev_bus.begin(), rev_bus.begin() + 2 * (size_t)frameCount, 0.0f);
+        std::fill(cho_bus.begin(), cho_bus.begin() + 2 * (size_t)frameCount, 0.0f);
 
         running = g_transport_running.load();
         base = g_song_pos.load();                       // position at the start of this callback
@@ -439,6 +486,10 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                         scratch[2 * i] *= mute_gain[c];  scratch[2 * i + 1] *= mute_gain[c];
                     }
                 }
+                const float sr_ = fxc.reverb_on ? g_ch_send[c][FX_REVERB].load(std::memory_order_relaxed) : 0.0f;
+                const float sc_ = fxc.chorus_on ? g_ch_send[c][FX_CHORUS].load(std::memory_order_relaxed) : 0.0f;
+                if (sr_ > 0.0f) { rev_fed = true;  float* b = rev_bus.data() + 2 * (size_t)done;  for (ma_uint32 i = 0; i < 2 * n; ++i) b[i] += scratch[i] * sr_; }
+                if (sc_ > 0.0f) { cho_fed = true;  float* b = cho_bus.data() + 2 * (size_t)done;  for (ma_uint32 i = 0; i < 2 * n; ++i) b[i] += scratch[i] * sc_; }
                 for (ma_uint32 i = 0; i < n; ++i) {
                     const float l = scratch[2 * i], r = scratch[2 * i + 1];
                     peak[c][0] = std::max(peak[c][0], std::fabs(l));
@@ -449,6 +500,14 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             done += n;
             cur_pos += n;
         }
+
+        // Effects: the sends' wet sound is added, then the equalizer shapes the whole mix (the metronome is added later, so it stays dry).
+        // A reverb keeps ringing after its input stops, so it keeps running for a while (its tail), then is emptied.
+        if (rev_fed) rev_tail = 10 * SAMPLE_RATE;
+        if (cho_fed) cho_tail = SAMPLE_RATE / 4;
+        if (rev_tail > 0) { g_reverb.process(rev_bus.data(), out, (int)frameCount);  rev_tail -= (int)frameCount;  if (rev_tail <= 0) g_reverb.clear(); }
+        if (cho_tail > 0) { g_chorus.process(cho_bus.data(), out, (int)frameCount);  cho_tail -= (int)frameCount;  if (cho_tail <= 0) g_chorus.clear(); }
+        g_eq.process(out, (int)frameCount);
 
         // Master volume / mute: applied here (not by the device) so the metronome below is not affected by it.
         // Ramped across the block so a volume change doesn't click.
@@ -465,6 +524,13 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
         // Safety limiter: after the master gain, so turning the master up never clips. Before the metronome, which stays untouched.
         static Limiter limiter;
         const float lowest = limiter.process(out, (int)frameCount, g_limiter_on.load(), SAMPLE_RATE);
+
+        if (g_spec_idle.load(std::memory_order_relaxed) < 400) {          // the spectrum display is open: record the output (mono)
+            g_spec_idle.fetch_add(1, std::memory_order_relaxed);
+            uint32_t w = g_spec_w.load(std::memory_order_relaxed);
+            for (ma_uint32 i = 0; i < frameCount; ++i) g_spec_ring[(w++) & (SPEC_RING - 1)].store(0.5f * (out[2 * i] + out[2 * i + 1]), std::memory_order_relaxed);
+            g_spec_w.store(w, std::memory_order_release);
+        }
 
         // Metronome: a short click on every beat, accented on beat 1 of the bar. Mixed after the master gain, so the
         // master volume and mute don't touch it (it has its own volume), and it isn't in the level meters.

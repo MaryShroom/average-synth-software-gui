@@ -34,6 +34,8 @@ struct Snapshot {
         int tune = 0;  int bend_range = 2;  float mod = 0.0f;  float expr = 1.0f;  bool latch = false;  bool muted = false;  bool solo = false;
     } ch[AUDIO_CHANNELS];
     float master_gain = 1.0f;
+    FxSettings fx;                                          // reverb, chorus, equalizer (see audio.h)
+    float send[AUDIO_CHANNELS][2] = {};                     // each channel's reverb / chorus amount
     bool  limiter = true;
     int   max_voices = MAX_VOICES_DEFAULT;
     AudioExportOptions opt;
@@ -151,12 +153,19 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
     size_t next = 0;
     float vib_phase = 0.0f;
     Limiter limiter;
+    fx::Reverb reverb;  fx::Chorus chorus;  fx::Eq eq;      // the same effects as the live engine, with the settings the song has now
+    reverb.set(S.fx.reverb);  chorus.set(S.fx.chorus);  eq.set(S.fx.eq, (float)SAMPLE_RATE);
+    bool reverb_used = false, chorus_used = false;          // some channel sends to it (so its tail has to be waited for)
+    for (int c = 0; c < AUDIO_CHANNELS; ++c) {
+        reverb_used = reverb_used || (S.fx.reverb_on && S.send[c][FX_REVERB] > 0.0f);
+        chorus_used = chorus_used || (S.fx.chorus_on && S.send[c][FX_CHORUS] > 0.0f);
+    }
     int skip = Limiter::LOOKAHEAD;                          // the limiter delays the sound a little: drop that much silence at the start
     int64_t silent_run = 0;
     bool wind_down = false;                                 // the cap was reached: all sounds end, then we stop
     int wind_blocks = 0;
 
-    static thread_local float block[2 * BLOCK], scratch[2 * BLOCK];
+    static thread_local float block[2 * BLOCK], scratch[2 * BLOCK], rev_bus[2 * BLOCK], cho_bus[2 * BLOCK];
     for (int64_t pos0 = 0; ; pos0 += BLOCK) {
         if (cancel.load()) return false;
 
@@ -173,6 +182,7 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
         }
 
         std::fill(block, block + 2 * BLOCK, 0.0f);
+        std::fill(rev_bus, rev_bus + 2 * BLOCK, 0.0f);  std::fill(cho_bus, cho_bus + 2 * BLOCK, 0.0f);
         for (int done = 0; done < BLOCK; ) {
             int n = BLOCK - done;
             const int64_t pos = pos0 + done;
@@ -219,9 +229,15 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
                     }
                 }
                 for (int i = 0; i < n; ++i) { dst[2 * i] += scratch[2 * i];  dst[2 * i + 1] += scratch[2 * i + 1]; }
+                const float sr_ = S.fx.reverb_on ? S.send[c][FX_REVERB] : 0.0f, sc_ = S.fx.chorus_on ? S.send[c][FX_CHORUS] : 0.0f;
+                if (sr_ > 0.0f) for (int i = 0; i < 2 * n; ++i) rev_bus[2 * (size_t)done + i] += scratch[i] * sr_;
+                if (sc_ > 0.0f) for (int i = 0; i < 2 * n; ++i) cho_bus[2 * (size_t)done + i] += scratch[i] * sc_;
             }
             done += n;
         }
+        if (reverb_used) reverb.process(rev_bus, block, BLOCK);                 // the effects' sound is added, then the equalizer, then the master gain
+        if (chorus_used) chorus.process(cho_bus, block, BLOCK);
+        eq.process(block, BLOCK);
 
         float peak = 0.0f;
         for (int i = 0; i < 2 * BLOCK; ++i) { block[i] *= S.master_gain; peak = std::max(peak, std::fabs(block[i])); }
@@ -239,7 +255,8 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
         if (next >= ev.size()) {
             int voices = 0;
             for (int c = 0; c < AUDIO_CHANNELS; ++c) voices += tsf_active_voice_count(sf[c]);
-            if (voices == 0 || silent_run >= SAMPLE_RATE / 4) break;
+            const bool tails = reverb_used;                  // a reverb rings on after the last note: wait until it is quiet (the chorus' tail is shorter than the silence below)
+            if ((voices == 0 && !tails) || silent_run >= SAMPLE_RATE / 4) break;
             if (end >= cap_end) {                           // still ringing (a latched pedal): end every sound with a short fade
                 for (int c = 0; c < AUDIO_CHANNELS; ++c) tsf_channel_sounds_off_all(sf[c], c);
                 wind_down = true;
@@ -341,6 +358,8 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
     if (s.master_db <= Synth::MASTER_DB_MIN) { msg = "The master volume is -inf dB: the file would be silent"; return false; }
     snap->master_gain = std::pow(10.0f, s.master_db / 20.0f);
     snap->limiter = g_limiter_on.load();
+    fx_get(snap->fx);
+    for (int c = 0; c < AUDIO_CHANNELS; ++c) { snap->send[c][FX_REVERB] = g_ch_send[c][FX_REVERB].load();  snap->send[c][FX_CHORUS] = g_ch_send[c][FX_CHORUS].load(); }
     snap->max_voices = g_max_voices.load();
     snap->opt = opt;
     snap->path = path;

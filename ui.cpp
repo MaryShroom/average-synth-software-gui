@@ -4102,6 +4102,216 @@ static void draw_pads_tab(Synth& s) {
     ImGui::PopTextWrapPos();
 }
 
+// ---- Effects tab: the equalizer (graph + live spectrum) ----
+static ImU32 eq_band_color(int i, int alpha = 255) {
+    static const ImU32 c[fx::EQ_MAX_BANDS] = {
+        IM_COL32(255, 110, 110, 255), IM_COL32(255, 175, 80, 255), IM_COL32(240, 220, 90, 255), IM_COL32(130, 220, 110, 255),
+        IM_COL32(90, 210, 200, 255),  IM_COL32(100, 160, 255, 255), IM_COL32(170, 130, 255, 255), IM_COL32(240, 130, 220, 255) };
+    ImU32 v = c[std::clamp(i, 0, (int)fx::EQ_MAX_BANDS - 1)];
+    return (v & 0x00FFFFFFu) | ((ImU32)alpha << 24);
+}
+
+static void draw_eq_graph(fx::EqParams& eq, float width, float height, bool show_spectrum, int& sel) {
+    ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float sr = (float)SAMPLE_RATE;
+    const float lh = ImGui::GetTextLineHeight();
+    const float left = ImGui::CalcTextSize("+18").x + 8.0f, bottom = lh + 6.0f;
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    const ImVec2 p0(o.x + left, o.y + 4.0f), p1(o.x + width - 6.0f, o.y + height - bottom);
+    const float W = std::max(1.0f, p1.x - p0.x), H = std::max(1.0f, p1.y - p0.y), mid = p0.y + H * 0.5f;
+    const float alpha = eq.on ? 1.0f : 0.45f;
+    auto fx_to_x = [&](float f) { return p0.x + W * std::log10(std::max(f, 1.0f) / fx::EQ_FMIN) / 3.0f; };            // 20 Hz .. 20 kHz = 3 decades
+    auto x_to_f  = [&](float x) { return fx::EQ_FMIN * std::pow(10.0f, 3.0f * std::clamp((x - p0.x) / W, 0.0f, 1.0f)); };
+    auto g_to_y  = [&](float g) { return mid - g / fx::EQ_GAIN_MAX * (H * 0.5f); };
+    auto y_to_g  = [&](float y) { return std::clamp((mid - y) / (H * 0.5f) * fx::EQ_GAIN_MAX, -fx::EQ_GAIN_MAX, fx::EQ_GAIN_MAX); };
+
+    dl->AddRectFilled(p0, p1, IM_COL32(18, 20, 26, 255), 3.0f);
+    dl->PushClipRect(p0, p1, true);
+
+    // spectrum of the final output, behind everything (floor -80 dB, a full-scale sine reaches the top)
+    if (show_spectrum) {
+        static float raw[fx::SPECTRUM_N], db[fx::SPECTRUM_N / 2], sm[fx::SPECTRUM_N / 2];
+        static bool first = true;
+        spectrum_get(raw);
+        fx::spectrum_db(raw, db);
+        const float fall = 45.0f * io.DeltaTime;                                  // dB per frame the bars fall
+        for (int k = 0; k < fx::SPECTRUM_N / 2; ++k) { sm[k] = first ? db[k] : std::max(db[k], sm[k] - fall);  }
+        first = false;
+        const int cols = (int)W;
+        const float bin_hz = sr / (float)fx::SPECTRUM_N;
+        for (int i = 0; i < cols; ++i) {
+            const float f0 = fx::EQ_FMIN * std::pow(10.0f, 3.0f * (float)i / (float)cols);
+            const float f1 = fx::EQ_FMIN * std::pow(10.0f, 3.0f * (float)(i + 1) / (float)cols);
+            const float k0 = f0 / bin_hz, k1 = f1 / bin_hz;
+            float v;
+            if (k1 - k0 < 1.0f) {                                                    // narrower than a bin: interpolate
+                const float kc = 0.5f * (k0 + k1);
+                const int a = std::clamp((int)kc, 0, fx::SPECTRUM_N / 2 - 2);
+                const float t = kc - (float)a;
+                v = sm[a] * (1.0f - t) + sm[a + 1] * t;
+            } else {
+                v = -200.0f;
+                for (int k = std::max(0, (int)k0); k <= std::min(fx::SPECTRUM_N / 2 - 1, (int)k1); ++k) v = std::max(v, sm[k]);
+            }
+            const float h = std::clamp((v + 80.0f) / 80.0f, 0.0f, 1.0f) * H;
+            if (h > 0.5f) dl->AddRectFilled(ImVec2(p0.x + (float)i, p1.y - h), ImVec2(p0.x + (float)i + 1.0f, p1.y), IM_COL32(90, 150, 230, 70));
+        }
+    }
+
+    // grid
+    static const float fgrid[] = { 50, 100, 200, 500, 1000, 2000, 5000, 10000 };
+    for (float f : fgrid) dl->AddLine(ImVec2(fx_to_x(f), p0.y), ImVec2(fx_to_x(f), p1.y), IM_COL32(255, 255, 255, 18));
+    for (int g = -18; g <= 18; g += 6) dl->AddLine(ImVec2(p0.x, g_to_y((float)g)), ImVec2(p1.x, g_to_y((float)g)), g == 0 ? IM_COL32(255, 255, 255, 70) : IM_COL32(255, 255, 255, 18));
+
+    // the curve (sum of all bands), filled towards 0 dB
+    constexpr int NPTS = 256;
+    ImVec2 pts[NPTS];
+    for (int i = 0; i < NPTS; ++i) {
+        const float f = fx::EQ_FMIN * std::pow(10.0f, 3.0f * (float)i / (float)(NPTS - 1));
+        float g = 0.0f;
+        for (int b = 0; b < eq.bands; ++b) g += fx::eq_mag_db(fx::eq_coef(eq.b[b], sr), f, sr);
+        pts[i] = ImVec2(p0.x + W * (float)i / (float)(NPTS - 1), g_to_y(std::clamp(g, -fx::EQ_GAIN_MAX * 1.5f, fx::EQ_GAIN_MAX * 1.5f)));
+    }
+    for (int i = 0; i + 1 < NPTS; ++i) {
+        const ImVec2 a = pts[i], b = pts[i + 1];
+        dl->AddQuadFilled(ImVec2(a.x, mid), a, b, ImVec2(b.x, mid), IM_COL32(120, 200, 255, (int)(40 * alpha)));
+    }
+    dl->AddPolyline(pts, NPTS, IM_COL32(150, 215, 255, (int)(255 * alpha)), ImDrawFlags_None, 2.0f);
+    dl->PopClipRect();
+    dl->AddRect(p0, p1, IM_COL32(255, 255, 255, 40), 3.0f);
+
+    // labels
+    static const struct { float f; const char* t; } fl[] = { {50,"50"}, {100,"100"}, {200,"200"}, {500,"500"}, {1000,"1k"}, {2000,"2k"}, {5000,"5k"}, {10000,"10k"} };
+    for (auto& e : fl) {
+        const float tw = ImGui::CalcTextSize(e.t).x, x = fx_to_x(e.f) - tw * 0.5f;
+        if (x > p0.x && x + tw < p1.x) dl->AddText(ImVec2(x, p1.y + 3.0f), IM_COL32(150, 155, 170, 255), e.t);
+    }
+    for (int g = -18; g <= 18; g += 6) {
+        char t[8];  std::snprintf(t, sizeof t, g == 0 ? "0" : "%+d", g);
+        dl->AddText(ImVec2(p0.x - 4.0f - ImGui::CalcTextSize(t).x, g_to_y((float)g) - lh * 0.5f), IM_COL32(150, 155, 170, 255), t);
+    }
+
+    // interaction: drag a dot (frequency + gain), wheel over a dot = Q, double-click a dot = gain back to 0
+    ImGui::InvisibleButton("##eqplot", ImVec2(width, height));
+    const bool hovered = ImGui::IsItemHovered();
+    static int drag = -1;
+    int hot = -1;
+    if (hovered || drag >= 0) {
+        float best = 14.0f * 14.0f;
+        for (int b = 0; b < eq.bands; ++b) {
+            const float bx = fx_to_x(eq.b[b].freq), by = fx::eq_type_has_gain(eq.b[b].type) ? g_to_y(eq.b[b].gain) : mid;
+            const float d = (io.MousePos.x - bx) * (io.MousePos.x - bx) + (io.MousePos.y - by) * (io.MousePos.y - by);
+            if (d < best) { best = d;  hot = b; }
+        }
+    }
+    if (ImGui::IsItemActivated() && hot >= 0) { drag = hot;  sel = hot; }
+    if (!ImGui::IsItemActive()) drag = -1;
+    if (drag >= 0) {
+        fx::EqBand& k = eq.b[drag];
+        k.freq = x_to_f(io.MousePos.x);
+        if (fx::eq_type_has_gain(k.type)) k.gain = y_to_g(io.MousePos.y);
+        eq.on = true;
+        hot = drag;
+    } else if (hot >= 0 && hovered) {
+        fx::EqBand& k = eq.b[hot];
+        if (ImGui::IsMouseDoubleClicked(0) && fx::eq_type_has_gain(k.type)) { k.gain = 0.0f; eq.on = true; }
+        if (io.MouseWheel != 0.0f) {                                              // keeps the wheel from also scrolling the page
+            k.q = std::clamp(k.q * std::pow(io.KeyShift ? 1.03f : 1.12f, io.MouseWheel), fx::EQ_Q_MIN, fx::EQ_Q_MAX);
+            io.MouseWheel = 0.0f;  sel = hot;  eq.on = true;
+        }
+    }
+    if (hovered || drag >= 0) ui_hint("Equalizer: drag a dot = frequency and gain | wheel over a dot = Q (Shift = finer) | double-click a dot = gain back to 0 dB");
+    if (hot >= 0) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+
+    // dots, drawn above the curve
+    for (int b = 0; b < eq.bands; ++b) {
+        const fx::EqBand& k = eq.b[b];
+        const float bx = fx_to_x(k.freq), by = fx::eq_type_has_gain(k.type) ? g_to_y(k.gain) : mid;
+        const bool on = b == hot || b == sel;
+        dl->AddCircleFilled(ImVec2(bx, by), on ? 7.5f : 6.0f, eq_band_color(b, (int)(255 * alpha)));
+        dl->AddCircle(ImVec2(bx, by), on ? 7.5f : 6.0f, b == sel ? IM_COL32(255, 255, 255, 255) : IM_COL32(0, 0, 0, 160), 0, b == sel ? 2.0f : 1.0f);
+        char n[16];  std::snprintf(n, sizeof n, "%d", b + 1);
+        const ImVec2 ts = ImGui::CalcTextSize(n);
+        dl->AddText(ImVec2(bx - ts.x * 0.5f, by - ts.y * 0.5f), IM_COL32(20, 20, 24, 255), n);
+    }
+    if (hot >= 0) {
+        const fx::EqBand& k = eq.b[hot];
+        ImGui::SetTooltip("Band %d: %s\n%.0f Hz   %+.1f dB   Q %.2f", hot + 1, fx::eq_type_name(k.type), k.freq, fx::eq_type_has_gain(k.type) ? k.gain : 0.0f, k.q);
+    }
+}
+
+static void draw_effects_tab(Synth& s) {
+    (void)s;
+    static bool show_spectrum = true;
+    static int sel = 0;
+    FxSettings f;  fx_get(f);
+    const FxSettings before = f;
+    fx::EqParams& eq = f.eq;
+    sel = std::clamp(sel, 0, eq.bands - 1);
+
+    ImGui::SeparatorText("Equalizer");
+    ImGui::Checkbox("On##eq", &eq.on);
+    if (ImGui::IsItemHovered()) ui_hint("Equalizer on the whole output, before the master volume. Off = the sound goes through untouched");
+    ImGui::SameLine(0.0f, 16.0f);
+    ImGui::Checkbox("Spectrum", &show_spectrum);
+    if (ImGui::IsItemHovered()) ui_hint("Live spectrum of the final output behind the curve (20 Hz - 20 kHz, floor -80 dB)");
+    ImGui::SameLine(0.0f, 16.0f);
+    if (ImGui::Button("Reset##eq")) { const bool was = eq.on; eq.reset(); eq.on = was; }
+    if (ImGui::IsItemHovered()) ui_hint("Put all bands back to flat (0 dB) at their default frequencies");
+
+    const float row_h = ImGui::GetFrameHeightWithSpacing();
+    const float table_h = row_h * (float)(eq.bands + 1) + 8.0f;
+    const float gh = std::clamp(ImGui::GetContentRegionAvail().y - table_h - 12.0f, 160.0f, 460.0f);
+    draw_eq_graph(eq, ImGui::GetContentRegionAvail().x, gh, show_spectrum, sel);
+
+    if (ImGui::BeginTable("##eqbands", 5, ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+        ImGui::TableSetupColumn("Band", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Band 8").x + 20.0f);
+        ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthStretch, 1.3f);
+        ImGui::TableSetupColumn("Frequency", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+        ImGui::TableSetupColumn("Gain", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+        ImGui::TableSetupColumn("Q", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        ImGui::TableHeadersRow();
+        for (int b = 0; b < eq.bands; ++b) {
+            fx::EqBand& k = eq.b[b];
+            ImGui::PushID(b);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            {
+                const ImVec2 c = ImGui::GetCursorScreenPos();
+                ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(c.x + 6.0f, c.y + ImGui::GetFrameHeight() * 0.5f), 5.0f, eq_band_color(b));
+                ImGui::Dummy(ImVec2(16.0f, 0.0f));  ImGui::SameLine(0.0f, 0.0f);
+                char lab[16];  std::snprintf(lab, sizeof lab, "Band %d", b + 1);
+                if (ImGui::Selectable(lab, sel == b, ImGuiSelectableFlags_None, ImVec2(0, 0))) sel = b;
+            }
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::BeginCombo("##type", fx::eq_type_name(k.type))) {
+                for (int t = 0; t < fx::EQ_TYPE_COUNT; ++t)
+                    if (ImGui::Selectable(fx::eq_type_name(t), k.type == t)) { k.type = t; if (!fx::eq_type_has_gain(t)) k.gain = 0.0f; eq.on = true; sel = b; }
+                ImGui::EndCombo();
+            }
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::DragFloat("##freq", &k.freq, k.freq * 0.004f + 0.1f, fx::EQ_FMIN, fx::EQ_FMAX, "%.0f Hz", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp)) { eq.on = true; sel = b; }
+            ImGui::TableNextColumn();
+            ImGui::BeginDisabled(!fx::eq_type_has_gain(k.type));
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::DragFloat("##gain", &k.gain, 0.1f, -fx::EQ_GAIN_MAX, fx::EQ_GAIN_MAX, "%+.1f dB", ImGuiSliderFlags_AlwaysClamp)) { eq.on = true; sel = b; }
+            ImGui::EndDisabled();
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::DragFloat("##q", &k.q, 0.01f, fx::EQ_Q_MIN, fx::EQ_Q_MAX, "%.2f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp)) { eq.on = true; sel = b; }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    if (ImGui::IsItemHovered()) ui_hint("Drag a value to change it | double-click or Ctrl+click to type one");
+
+    if (!(f == before)) { f.eq.clamp(); fx_set(f); }
+}
+
 static void draw_settings_tab() {
     // ---- Recording
     ImGui::SeparatorText("Recording");
@@ -4630,12 +4840,16 @@ void draw_ui(Synth& s, const Stats& st) {
             const float h = ImGui::GetFrameHeight();
             ImDrawList* mdl = ImGui::GetWindowDrawList();
             mdl->AddRectFilled(a, ImVec2(a.x + vol_w, a.y + h), ImGui::GetColorU32(ImGuiCol_FrameBg), gs.FrameRounding);
-            const float lv = meter_pos(std::max(ml, mr));
             mdl->PushClipRect(ImVec2(a.x + 1.0f, a.y + 1.0f), ImVec2(a.x + vol_w - 1.0f, a.y + h - 1.0f), true);
-            const float x70 = a.x + vol_w * 0.7f, x90 = a.x + vol_w * 0.9f, xe = a.x + vol_w * lv;
-            mdl->AddRectFilled(ImVec2(a.x, a.y), ImVec2(std::min(xe, x70), a.y + h), IM_COL32(60, 150, 90, 150));
-            if (xe > x70) mdl->AddRectFilled(ImVec2(x70, a.y), ImVec2(std::min(xe, x90), a.y + h), IM_COL32(200, 170, 50, 160));
-            if (xe > x90) mdl->AddRectFilled(ImVec2(x90, a.y), ImVec2(xe, a.y + h), IM_COL32(210, 70, 60, 170));
+            const float x70 = a.x + vol_w * 0.7f, x90 = a.x + vol_w * 0.9f;
+            const float ymid = std::floor(a.y + h * 0.5f);                    // two bars: left on top, right below, like a stereo level meter
+            for (int side = 0; side < 2; ++side) {
+                const float y0 = side == 0 ? a.y + 1.0f : ymid + 1.0f, y1 = side == 0 ? ymid : a.y + h - 1.0f;
+                const float xe = a.x + vol_w * meter_pos(side == 0 ? ml : mr);
+                mdl->AddRectFilled(ImVec2(a.x, y0), ImVec2(std::min(xe, x70), y1), IM_COL32(60, 150, 90, 170));
+                if (xe > x70) mdl->AddRectFilled(ImVec2(x70, y0), ImVec2(std::min(xe, x90), y1), IM_COL32(200, 170, 50, 180));
+                if (xe > x90) mdl->AddRectFilled(ImVec2(x90, y0), ImVec2(xe, y1), IM_COL32(210, 70, 60, 190));
+            }
             mdl->PopClipRect();
             for (int db : { -40, -20, -10, -6 }) {
                 const float x = std::floor(a.x + vol_w * (db + 60) / 60.0f);
@@ -4655,7 +4869,7 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::PopStyleColor(3);
         if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { s.master_db = Synth::MASTER_DB_DEFAULT; s.apply_volume(); }
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Master volume in dB (0 dB = full level, the keys - and = move 1 dB).\nCtrl+click to type a value, right-click to reset to %.0f dB.\nThe coloured bar behind it is the output level: %s.", Synth::MASTER_DB_DEFAULT, pk);
+            ImGui::SetTooltip("Master volume in dB (0 dB = full level, the keys - and = move 1 dB).\nCtrl+click to type a value, right-click to reset to %.0f dB.\nThe two coloured bars behind it are the output level, left on top and right below: %s.", Synth::MASTER_DB_DEFAULT, pk);
         if (lim > 0.0f || hot)                                                 // the limiter working (amber) or a level near clipping (red)
             ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), lim > 0.0f ? IM_COL32(240, 170, 40, 255) : IM_COL32(230, 70, 60, 255), gs.FrameRounding, 0, 1.5f);
         if (s.muted) ImGui::PopStyleVar();
@@ -4845,6 +5059,7 @@ void draw_ui(Synth& s, const Stats& st) {
         if (ImGui::BeginTabBar("##tabs")) {
             if (ImGui::BeginTabItem("Channels")) { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_channel_list(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Mixer"))    { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_mixer_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Effects"))  { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_effects_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Rack"))     { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_rack_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Piano Roll")) { draw_piano_roll(s); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Control"))  { draw_control_tab(s); ImGui::EndTabItem(); }

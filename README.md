@@ -21,6 +21,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 
 **Sound**
 - SoundFont playback with a searchable instrument list; each channel remembers its instrument across soundfonts.
+- **Effects** tab: a parametric equalizer on the master output with a draggable curve and a live spectrum.
 - Master volume in dB with a safety limiter, level meters, and a GM or linear velocity response.
 
 **Files**
@@ -112,10 +113,11 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | `audio.h` / `audio.cpp` | TinySoundFont instances, miniaudio device, audio callback, soundfont key and sample names |
 | `soundfonts.h` / `soundfonts.cpp` | Finding and loading `.sf2` files |
 | `input.h` / `input.cpp` | Computer keyboard to notes and shortcuts |
-| `ui.h` / `ui.cpp` | All tabs: Channels, Mixer, Rack, Piano Roll, Control, Notes, Pads, Project, Settings |
+| `ui.h` / `ui.cpp` | All tabs: Channels, Mixer, Effects, Rack, Piano Roll, Control, Notes, Pads, Project, Settings |
 | `ctl_edit.h` | Editing a controller lane: erase, put, replace, on/off bars and the shape generators |
 | `export_audio.h` / `export_audio.cpp` | Export .wav: offline renderer on a background thread, WAV writer |
 | `limiter.h` | The master safety limiter (look-ahead, header-only) |
+| `fx.h` | Reverb, chorus, equalizer and spectrum analysis (header-only) |
 | `help.h` / `help.cpp` | The keyboard and mouse help window |
 | `frame.h` | The window frame: globals shared by the window code and the custom title bar (hit test, bar size) |
 | `midi_import.h` / `midi_import.cpp` | Reading a Standard MIDI File: the parser (header, testable on its own) and applying it to the song |

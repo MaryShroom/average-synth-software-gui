@@ -5,11 +5,14 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Effects tab with a parametric equalizer on the master output (before the master volume): 5 bands (low shelf, three peaks, high shelf), drag the dots on the graph for frequency and gain, wheel over a dot for Q, or type values in the table below. Behind the curve, a live spectrum of the final output. Saved in the project and used by the WAV export.
+- Engine for a reverb and a chorus (send effects: an amount per channel) and for up to 8 equalizer bands; their controls come in the next steps.
 - A Numpad button in the keyboard bar, next to By height, switches the Numpad pads on / off (the same switch as in the Pads tab).
 - Settings > Output > Audio buffer (128 to 2048 frames, default 256): a bigger buffer survives CPU spikes without crackle, a smaller one plays with less delay. Takes effect at the next start.
 - The status bar counts "stalls" next to "late blocks": callbacks that came much later than the buffer lasts (the system did not run the audio in time, for example while another program starts).
 
 ### Changed
+- The level meter behind the master volume slider is now two bars, left on top and right below, so you see both channels like in Audacity.
 - The bottom line shows only the hint for whatever the mouse is over; status messages ("Channel 3: muted", "Pasted 4 notes", "Master volume -6 dB", ...) now appear as a notification instead, red for a refusal or a failure. The transport messages ("Playing...", "Recording...") are left out: the Play and Rec buttons show them.
 - The keyboard bar label is now just "Octave", with a smaller gap before the octave-down button.
 - The channel and instrument selector moved into the keyboard bar, left of the piano button; the Panic button moved to the right end of the bottom row, next to CPU and Memory.

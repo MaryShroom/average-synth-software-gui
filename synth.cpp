@@ -559,6 +559,7 @@ void Synth::panic() {
         held.clear();
         clear_play_marks();
     }
+    audio_sample_stop_all();
     status = "Panic: all sound stopped";
 }
 
@@ -578,6 +579,7 @@ void Synth::pad_press(int idx, bool down) {
     if (!down) {
         pad_down[idx] = false;
         note_off(id);                                                                 // does nothing when no note is held under this id
+        if (pad_sample_slot[idx] >= 0) { audio_sample_release(pad_sample_slot[idx]);  pad_sample_slot[idx] = -1; }   // a Hold sample stops
         return;
     }
     const Pad p = pads.pad[pads.bank][idx];
@@ -587,6 +589,11 @@ void Synth::pad_press(int idx, bool down) {
         start_note(id, p.value, ch[c].velocity, c);
     } else if (p.type == PAD_ACTION) {
         run_action(p.value);
+    } else if (p.type == PAD_SAMPLE) {
+        const int slot = pads.bank * PAD_COUNT + idx;
+        audio_sample_ensure(slot, p.path);                                            // (does nothing when it is loaded already)
+        audio_sample_press(slot, p.mode, p.sync, p.gain);
+        pad_sample_slot[idx] = slot;
     }
 }
 

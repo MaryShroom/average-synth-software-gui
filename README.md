@@ -9,7 +9,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 ## Features
 
 **Playing and recording**
-- Play with the computer keyboard (press and release), the mouse, the on-screen piano, a MIDI keyboard (with MIDI learn) or the Numpad performance pads.
+- Play with the computer keyboard (press and release), the mouse, the on-screen piano, a MIDI keyboard (with MIDI learn) or the Numpad performance pads (drum notes, actions, or your own WAV / FLAC / MP3 samples with one-shot, hold and loop modes).
 - 16 channels, each with its own instrument, volume, pan, velocity, transpose, tune, expression, mute, solo, sustain and mono/stereo.
 - Record notes and controllers (pitch bend, modulation, sustain, volume, pan) with a metronome, tempo changes, time signatures, a loop region with overdub, and latency compensation.
 
@@ -121,7 +121,8 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | `help.h` / `help.cpp` | The keyboard and mouse help window |
 | `frame.h` | The window frame: globals shared by the window code and the custom title bar (hit test, bar size) |
 | `midi_import.h` / `midi_import.cpp` | Reading a Standard MIDI File: the parser (header, testable on its own) and applying it to the song |
-| `pads.h` | Performance pads: the pad data (drum notes and actions), the default General MIDI template, the names |
+| `pads.h` | Performance pads: the pad data (drum notes, actions and samples), the default General MIDI template, the names |
+| `sampler.h` | Sample playback for the pads (one-shot, hold, loop, beat / bar start; header-only) |
 | `hint.h` | The one-line hint for whatever the pointer is over (shown in the footer) |
 | `piano.h` / `piano.cpp` | On-screen piano |
 | `project.h` / `project.cpp` | `.asproj` save/load (named, versioned format), MIDI export, dirty tracking, autosave |

@@ -22,6 +22,111 @@ std::atomic<float> g_master_level[2];
 std::atomic<float> g_limiter_gr{0.0f};
 std::atomic<bool>  g_limiter_on{true};
 
+// ---------------------------------------------------------------- sample pads
+static smp::Sampler g_sampler;                          // guarded by g_mutex (the audio thread renders it)
+constexpr int SAMPLE_PEAKS = 192;                       // the waveform overview of a sample: this many loudness values
+struct SampleSlotInfo { std::string path; int status = 0; std::string msg; double seconds = 0.0; std::vector<float> peaks; };
+static SampleSlotInfo g_sinfo[smp::SLOTS];              // GUI thread only
+constexpr int SAMPLE_MAX_SECONDS = 120;                 // longer files are cut here (a minute of stereo float audio is about 21 MB)
+
+static bool decode_sample(const std::string& path, std::shared_ptr<smp::Data>& out, std::string& err, double& seconds) {
+    ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 2, SAMPLE_RATE);          // any format and rate comes out as stereo float at ours
+    ma_decoder dec;
+    if (ma_decoder_init_file(path.c_str(), &cfg, &dec) != MA_SUCCESS) { err = "Could not open this file (WAV, FLAC and MP3 work)"; return false; }
+    auto d = std::make_shared<smp::Data>();
+    const ma_uint64 cap = (ma_uint64)SAMPLE_RATE * SAMPLE_MAX_SECONDS;
+    std::vector<float> chunk(2 * 8192);
+    ma_uint64 total = 0;
+    bool cut = false;
+    for (;;) {
+        ma_uint64 got = 0;
+        const ma_result r = ma_decoder_read_pcm_frames(&dec, chunk.data(), 8192, &got);
+        if (got > 0) {
+            if (total + got > cap) { got = cap - total;  cut = true; }
+            d->pcm.insert(d->pcm.end(), chunk.begin(), chunk.begin() + 2 * (size_t)got);
+            total += got;
+        }
+        if (cut || got == 0 || r != MA_SUCCESS) break;
+    }
+    ma_decoder_uninit(&dec);
+    if (total == 0) { err = "This file has no audio in it";  return false; }
+    seconds = (double)total / SAMPLE_RATE;
+    err = cut ? "Only the first 120 seconds were loaded" : "";
+    out = d;
+    return true;
+}
+
+int audio_sample_ensure(int slot, const std::string& path, std::string* msg, double* seconds) {
+    if (slot < 0 || slot >= smp::SLOTS) return 0;
+    SampleSlotInfo& si = g_sinfo[slot];
+    if (si.path != path) {
+        std::shared_ptr<smp::Data> d;
+        si.path = path;  si.status = 0;  si.msg.clear();  si.seconds = 0.0;  si.peaks.clear();
+        if (!path.empty()) {
+            std::string err;
+            if (decode_sample(path, d, err, si.seconds)) {                                   // (the message may be a warning)
+                si.status = 1;  si.msg = err;
+                const size_t n = d->frames();
+                si.peaks.assign(SAMPLE_PEAKS, 0.0f);                                          // the biggest sample of each slice, for the pad's waveform
+                for (size_t i = 0; i < n; ++i) {
+                    const size_t k = std::min((size_t)SAMPLE_PEAKS - 1, i * SAMPLE_PEAKS / n);
+                    si.peaks[k] = std::max(si.peaks[k], std::max(std::fabs(d->pcm[2 * i]), std::fabs(d->pcm[2 * i + 1])));
+                }
+            }
+            else { si.status = 2;  si.msg = err; }
+        }
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_sampler.set_data(slot, d);                         // null when empty or failed: stops whatever played
+    }
+    if (msg) *msg = si.msg;
+    if (seconds) *seconds = si.seconds;
+    return si.status;
+}
+
+int audio_sample_info(int slot, std::string* msg, double* seconds) {
+    if (slot < 0 || slot >= smp::SLOTS) return 0;
+    if (msg) *msg = g_sinfo[slot].msg;
+    if (seconds) *seconds = g_sinfo[slot].seconds;
+    return g_sinfo[slot].status;
+}
+
+const std::vector<float>& audio_sample_peaks(int slot) {
+    static const std::vector<float> none;
+    return slot >= 0 && slot < smp::SLOTS ? g_sinfo[slot].peaks : none;
+}
+
+void audio_sample_reload(int slot) {                         // forget what is cached, so the next ensure reads the file again
+    if (slot >= 0 && slot < smp::SLOTS) g_sinfo[slot].path = "\x01";
+}
+
+void audio_sample_press(int slot, int mode, int sync, float gain) {
+    if (slot < 0 || slot >= smp::SLOTS) return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    int64_t start = -1;
+    const bool stopping_loop = mode == smp::LOOP && g_sampler.state(slot) != smp::IDLE;
+    if (sync > 0 && g_transport_running.load() && !stopping_loop) {              // wait for the next beat / bar of the song
+        const double unit = sync == 2 ? (double)ts_bar_ticks() : (double)ts_beat_ticks();
+        const double now_t = tempo_ticks_d((double)song_pos_now_locked());
+        start = ticks_to_frames((int64_t)std::llround(std::ceil(now_t / unit - 1.0e-4) * unit));
+    }
+    g_sampler.press(slot, mode, gain, start);
+}
+
+void audio_sample_release(int slot) {
+    if (slot < 0 || slot >= smp::SLOTS) return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_sampler.release(slot);
+}
+
+void audio_sample_stop_all() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_sampler.stop_all();
+}
+
+bool  audio_sample_any_active() { for (int i = 0; i < smp::SLOTS; ++i) if (g_sampler.state(i) != smp::IDLE) return true;  return false; }
+int   audio_sample_state(int slot)    { return slot >= 0 && slot < smp::SLOTS ? g_sampler.state(slot) : 0; }
+float audio_sample_progress(int slot) { return slot >= 0 && slot < smp::SLOTS ? g_sampler.progress(slot) : 0.0f; }
+
 // ---------------------------------------------------------------- sound effects
 std::atomic<float> g_ch_send[AUDIO_CHANNELS][2];
 static std::mutex g_fx_mutex;                           // the GUI writes g_fx_cfg under it; the audio thread only try_locks it
@@ -500,6 +605,8 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             done += n;
             cur_pos += n;
         }
+
+        g_sampler.render(out, (int)frameCount, base, running);       // the pads' samples join the mix here: they get the master volume, the EQ and the limiter
 
         // Effects: the sends' wet sound is added, then the equalizer shapes the whole mix (the metronome is added later, so it stays dry).
         // A reverb keeps ringing after its input stops, so it keeps running for a while (its tail), then is emptied.

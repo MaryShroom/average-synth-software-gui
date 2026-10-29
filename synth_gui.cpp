@@ -452,6 +452,7 @@ int main(int argc, char* argv[]) {
                            meters_active() ||                  // bars still moving
                            synth.muted ||                      // the Master Mute button pulses
                            audio_export_running() || ui_toast_active() ||   // progress bar, fading message
+                           audio_sample_any_active() ||        // a sample pad's progress line
                            g_transport_running.load());
 
         SDL_Event e;
@@ -478,6 +479,16 @@ int main(int argc, char* argv[]) {
                 case SDL_KEYUP:                                   // releases always go through, so a sounding note can end
                     if (!handle_key(synth, e.key)) request_quit();
                     break;
+                case SDL_DROPFILE: {                               // a file dragged onto the window: the Pads tab loads it as a sample
+                    int mx = 0, my = 0, gx = 0, gy = 0, wx = 0, wy = 0;
+                    SDL_GetMouseState(&mx, &my);
+                    SDL_GetGlobalMouseState(&gx, &gy);             // the pointer during an outside drag (the window gets no motion events then)
+                    SDL_GetWindowPosition(window, &wx, &wy);
+                    int ww = 0, wh = 0;  SDL_GetWindowSize(window, &ww, &wh);
+                    if (gx - wx >= 0 && gy - wy >= 0 && gx - wx < ww && gy - wy < wh && (gx != 0 || gy != 0)) { mx = gx - wx;  my = gy - wy; }
+                    if (e.drop.file) { ui_file_dropped(e.drop.file, (int)std::lround(mx / ui_scale), (int)std::lround(my / ui_scale));  SDL_free(e.drop.file); }
+                    break;
+                }
                 case SDL_WINDOWEVENT:
                     // Key-up events never arrive after focus is lost: release the notes being played live (and close the
                     // ones being recorded) so nothing sticks. Playback is not touched.

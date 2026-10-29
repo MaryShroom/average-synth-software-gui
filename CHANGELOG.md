@@ -5,6 +5,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Sample pads: a pad can play a WAV, FLAC or MP3 file (120 seconds at most). Right-click a pad > Sample > Choose file, or drop a file on the pad. Modes: One-shot, Hold (plays while the key is down) and Loop (press to start, again to stop); a sample can start at once, on the next beat or on the next bar of the playing song; each has its own volume. The pad shows the waveform, a progress line while it plays, a blink while it waits for its beat, and red "missing" when the file is gone (Try again in the pad's menu). Samples are saved with the pads in the program settings, go through the master volume, EQ and limiter, and are not recorded or in the WAV export.
 - Mixer: small dB numbers (0, -6, -12, -20, -40) beside every fader, and the master's.
 - Effects tab with a parametric equalizer on the master output (before the master volume): 5 bands to start with (low shelf, three peaks, high shelf; Add band / Remove band make it 3 to 8), drag the dots on the graph for frequency and gain, wheel over a dot for Q, or type values in the table below. Behind the curve, a live spectrum of the final output. Saved in the project and used by the WAV export.
 - Effects tab: Reverb (size, damping, width, pre-delay, mix) and Chorus (rate, depth, mix), each with an on/off box. They are send effects: every Mixer strip has a Rev and a Cho bar (0 to 100 %, drag, wheel, double-click = 0) that sets how much of that channel goes into them. Nothing is heard until a channel sends. Saved in the project and used by the WAV export.
@@ -21,6 +22,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 - The channel and instrument selector moved into the keyboard bar, left of the piano button; the Panic button moved to the right end of the bottom row, next to CPU and Memory.
 
 ### Fixed
+- Mixer: the wheel over a Rev / Cho / RNG bar now changes the bar at once instead of first scrolling the tab to its end. Same for the wheel over an equalizer dot (Q). A long sample name no longer triggers a compiler warning in the help window.
 - Mixer: the master and the channel strips are two separate viewports. The sideways scrollbar stays at the bottom of the channels viewport (no more scrolling down to reach it), and a window too short for a strip scrolls only the channels up and down. The smallest fader height is 80 px.
 - The bottom line (channel, instrument and Panic) no longer overlaps the keyboard bar when the mouse is not over anything with a hint.
 

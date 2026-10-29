@@ -61,6 +61,21 @@ void prefs_load() {
                 if (t == PAD_NOTE && val >= 0 && val <= 127)             g_prefs.pads.pad[b][i] = { PAD_NOTE, val };
                 else if (t == PAD_ACTION && val >= 0 && val < PA_COUNT)  g_prefs.pads.pad[b][i] = { PAD_ACTION, val };
                 else if (t == PAD_NONE)                                  g_prefs.pads.pad[b][i] = { PAD_NONE, 0 };
+                else if (t == PAD_SAMPLE)                                { g_prefs.pads.pad[b][i] = Pad{};  g_prefs.pads.pad[b][i].type = PAD_SAMPLE; }   // its settings follow on a "padsample" line
+            }
+            continue;
+        }
+        if (key == "padsample") {                                    // padsample <bank> <number> <mode> <sync> <gain> <path to the end of the line>
+            int b = -1, i = -1, mode = 0, sync = 0;  double gain = 1.0;
+            if (in >> b >> i >> mode >> sync >> gain && b >= 0 && b < PAD_BANKS && i >= 0 && i < PAD_COUNT && g_prefs.pads.pad[b][i].type == PAD_SAMPLE) {
+                std::string path;
+                std::getline(in, path);
+                while (!path.empty() && (path.front() == ' ' || path.front() == '\t')) path.erase(path.begin());
+                while (!path.empty() && (path.back() == '\r' || path.back() == ' ')) path.pop_back();
+                Pad& p = g_prefs.pads.pad[b][i];
+                p.path = path.size() <= 1000 ? path : std::string();
+                p.mode = std::clamp(mode, 0, 2);  p.sync = std::clamp(sync, 0, 2);
+                p.gain = (float)std::clamp(std::isfinite(gain) ? gain : 1.0, 0.0, 1.0);
             }
             continue;
         }
@@ -113,6 +128,9 @@ void prefs_apply(Synth& s) {
     g_metronome     = g_prefs.metronome;
     s.keys_enabled  = g_prefs.keys;
     s.pads          = g_prefs.pads;
+    for (int b = 0; b < PAD_BANKS; ++b)                                    // load the samples now, so the first press does not wait for a file
+        for (int i = 0; i < PAD_COUNT; ++i)
+            if (s.pads.pad[b][i].type == PAD_SAMPLE) audio_sample_ensure(b * PAD_COUNT + i, s.pads.pad[b][i].path);
 }
 
 void prefs_save(const Synth& s) {
@@ -155,7 +173,11 @@ void prefs_save(const Synth& s) {
         f << "pad_bank "   << s.pads.bank << "\n";
         f << "pad_channel " << s.pads.channel << "\n";
         for (int b = 0; b < PAD_BANKS; ++b)
-            for (int i = 0; i < PAD_COUNT; ++i) f << "pad " << b << ' ' << i << ' ' << s.pads.pad[b][i].type << ' ' << s.pads.pad[b][i].value << "\n";
+            for (int i = 0; i < PAD_COUNT; ++i) {
+                const Pad& p = s.pads.pad[b][i];
+                f << "pad " << b << ' ' << i << ' ' << p.type << ' ' << p.value << "\n";
+                if (p.type == PAD_SAMPLE) f << "padsample " << b << ' ' << i << ' ' << p.mode << ' ' << p.sync << ' ' << p.gain << ' ' << p.path << "\n";
+            }
         f << "native_frame " << (g_prefs.native_frame ? 1 : 0) << "\n";
         f << "smooth_text " << (g_prefs.smooth_text ? 1 : 0) << "\n";
         f << "follow_pos " << g_prefs.follow_pos << "\n";

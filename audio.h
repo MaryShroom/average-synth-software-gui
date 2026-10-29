@@ -12,6 +12,7 @@
 #include <cmath>
 
 #include "fx.h"
+#include "sampler.h"
 
 struct tsf;                                  // TinySoundFont's opaque type
 
@@ -73,6 +74,20 @@ void fx_set(const FxSettings& in);                   // clamps nothing: the call
 void fx_reset();                                     // defaults, and every channel's sends back to 0
 // The spectrum of the final output: the GUI calls this every frame it shows the spectrum; the audio thread records only then.
 void spectrum_get(float* out_samples);               // the last fx::SPECTRUM_N mono samples, oldest first
+// ---- sample pads (see sampler.h) ----
+// A slot is bank * 9 + pad. All of these are called from the GUI thread.
+// audio_sample_ensure makes the slot hold the file `path` (decoding it, 120 s at most, when it is not loaded already; "" clears the slot).
+// It returns 0 = empty, 1 = loaded, 2 = failed (the reason is in *msg); a failed file is not tried again until the path changes.
+int  audio_sample_ensure(int slot, const std::string& path, std::string* msg = nullptr, double* seconds = nullptr);
+int  audio_sample_info(int slot, std::string* msg = nullptr, double* seconds = nullptr);   // the same answer without loading anything
+const std::vector<float>& audio_sample_peaks(int slot);              // a waveform overview (loudness 0..1 per slice, oldest first); empty when nothing is loaded
+void audio_sample_reload(int slot);                                  // the next ensure reads the file again (after a failure, once the file is back)
+void audio_sample_press(int slot, int mode, int sync, float gain);   // sync: 0 at once, 1 next beat, 2 next bar (only while the song plays)
+void audio_sample_release(int slot);                                 // key up (stops a Hold sample)
+void audio_sample_stop_all();
+bool  audio_sample_any_active();                                     // a sample is playing or waiting for its beat: keep drawing frames
+int   audio_sample_state(int slot);                                  // smp::IDLE / ARMED / PLAYING
+float audio_sample_progress(int slot);                               // 0..1 while it plays
 extern std::atomic<int>   g_vel_curve;             // how a note's velocity sets its loudness: 0 = linear, 1 = GM (concave: amplitude follows velocity squared, like fluidsynth)
 inline float vel_to_gain(int velocity) {           // the value handed to tsf as the note's velocity (0..1)
     const float x = (float)std::clamp(velocity, 1, 127) / 127.0f;

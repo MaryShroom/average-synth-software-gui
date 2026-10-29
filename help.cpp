@@ -53,7 +53,7 @@ static bool binding(const Synth& s, int sc, bool ctrl, bool shift, Bind& b) {
         }
     }
     if (sc >= SDL_SCANCODE_KP_1 && sc <= SDL_SCANCODE_KP_9) {                  // performance pads
-        static char desc[96];
+        static char desc[192];
         const Pad& p = s.pads.pad[s.pads.bank][sc - SDL_SCANCODE_KP_1];
         b.cat = C_PADS;
         std::snprintf(b.label, sizeof(b.label), "%.15s", pad_label(p));

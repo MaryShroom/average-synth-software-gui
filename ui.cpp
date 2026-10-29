@@ -2121,6 +2121,7 @@ static bool send_bar(const char* id, ImVec2 p, float w, float h, float* v, const
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImGui::SetCursorScreenPos(p);
     ImGui::InvisibleButton(id, ImVec2(w, h));
+    ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);                                  // the wheel changes the amount, it must not scroll the window under it
     const bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
     const float before = *v;
     if (act) *v = std::round(std::clamp((io.MousePos.x - p.x) / w, 0.0f, 1.0f) * 100.0f) / 100.0f;
@@ -2146,6 +2147,7 @@ static bool step_bar(const char* id, ImVec2 p, float w, float h, int* v, int lo,
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImGui::SetCursorScreenPos(p);
     ImGui::InvisibleButton(id, ImVec2(w, h));
+    ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);                                  // the wheel changes the value, it must not scroll the window under it
     const bool hov = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled), act = ImGui::IsItemActive();
     const int before = *v;
     if (act) *v = lo + (int)std::lround(std::clamp((io.MousePos.x - p.x) / w, 0.0f, 1.0f) * (float)(hi - lo));
@@ -3509,6 +3511,34 @@ enum SaveKind { SAVE_PROJECT, SAVE_MIDI, SAVE_WAV };
 
 static fs::path pending_path;             // a save target that already exists, waiting for "Replace?"
 static bool     pending_new  = false;     // ... or "New" is what waits for it
+static ImGui::FileBrowser fb_sample(ImGuiFileBrowserFlags_CloseOnEsc);       // the sample for a pad
+static int      g_sample_bank = 0, g_sample_idx = 0;                          // the pad it is for
+static fs::path g_sample_dir;                                                 // where the browser opens (where the last sample came from)
+static std::string g_drop_path;                                               // a file dropped on the window, waiting for the Pads tab
+static int      g_drop_x = 0, g_drop_y = 0;
+static int      g_pads_frame = -1;                                            // the frame the Pads tab was drawn in
+void ui_file_dropped(const std::string& path, int x, int y) { g_drop_path = path;  g_drop_x = x;  g_drop_y = y; }
+
+static bool sample_extension_ok(const fs::path& p) {
+    std::string e = p.extension().string();
+    for (char& c : e) c = (char)std::tolower((unsigned char)c);
+    return e == ".wav" || e == ".flac" || e == ".mp3";
+}
+
+// Puts the file on a pad as a sample (the pad keeps its mode / start / volume when it already was a sample pad) and loads it now.
+static void set_pad_sample(Synth& s, int bank, int idx, const fs::path& p) {
+    Pad& pd = s.pads.pad[bank][idx];
+    if (pd.type != PAD_SAMPLE) { pd = Pad{};  pd.type = PAD_SAMPLE; }
+    pd.path = p.string();
+    g_sample_dir = p.parent_path();
+    std::string msg;  double secs = 0.0;
+    const int st = audio_sample_ensure(bank * PAD_COUNT + idx, pd.path, &msg, &secs);
+    char t[200];
+    if (st == 2) ui_toast(msg, true);
+    else if (!msg.empty()) ui_toast(msg, false);                                  // a warning (cut at 120 s)
+    else { std::snprintf(t, sizeof t, "Pad %d, bank %c: %s (%.1f s)", idx + 1, 'A' + bank, p.filename().string().c_str(), secs);  ui_toast(t, false); }
+}
+
 static bool     want_new     = false;     // the New button was pressed (handled in draw_file_dialogs, at the top level)
 static bool     want_save    = false;     // Save on the open project was pressed (same reason)
 static bool     save_quit    = false;     // ... and the program should quit once it is saved (the quit dialog's Save)
@@ -3674,6 +3704,13 @@ static void draw_file_dialogs(Synth& s) {
     fb_save.Display();
     fb_midi.Display();
     fb_wav.Display();
+    fb_sample.Display();
+    if (fb_sample.HasSelected()) {
+        const fs::path p = fb_sample.GetSelected();
+        fb_sample.ClearSelected();
+        if (sample_extension_ok(p)) set_pad_sample(s, g_sample_bank, g_sample_idx, p);
+        else ui_toast("Use a WAV, FLAC or MP3 file", true);
+    }
 
     if (fb_open.HasSelected()) {
         const fs::path p = fb_open.GetSelected();
@@ -4031,11 +4068,15 @@ static void settings_note(const char* text) {                                  /
 // ---------------------------------------------------------------- pads tab
 
 // Numpad 1-9 as pads (7 8 9 on top, like the keys), three banks (Numpad 0 switches). Left-click a pad to play it, right-click to program it.
+static std::string fit_text(float size, float max_w, std::string text);   // (defined further down)
+
 static void draw_pads_tab(Synth& s) {
     ImGuiIO& io = ImGui::GetIO();
     const ImGuiStyle& gs = ImGui::GetStyle();
     PadSet& ps = s.pads;
     static int edit_idx = 0;
+    g_pads_frame = ImGui::GetFrameCount();
+    ImVec2 pad_min[PAD_COUNT], pad_max[PAD_COUNT];                         // where each pad is drawn now (for a dropped file)
 
     const TbWrap tb;                                                       // the rows wrap (see TbWrap)
     if (icon_available(IC_NUMPAD)) { if (IconButton("numpadon", IC_NUMPAD, "Numpad pads on", ps.enabled, IM_COL32(120, 200, 255, 255))) ps.enabled = !ps.enabled; }
@@ -4091,8 +4132,11 @@ static void draw_pads_tab(Synth& s) {
         }
     }
     tb.next(icon_btn_w(IC_RESET_PADS, "Reset pads"), row2_right);
-    if (IconButton("resetpads", IC_RESET_PADS, "Reset pads")) { const bool en = ps.enabled; const int ch = ps.channel;  ps = PadSet();  ps.enabled = en;  ps.channel = ch; }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back to the General MIDI drum template and the three banks as they came.");
+    if (IconButton("resetpads", IC_RESET_PADS, "Reset pads")) {
+        const bool en = ps.enabled; const int ch = ps.channel;  ps = PadSet();  ps.enabled = en;  ps.channel = ch;
+        for (int slot = 0; slot < PAD_BANKS * PAD_COUNT; ++slot) audio_sample_ensure(slot, "");        // the samples are let go
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back to the General MIDI drum template and the three banks as they came (sample pads are emptied)."); 
     ImGui::Spacing();
 
     // the grid: 7 8 9 / 4 5 6 / 1 2 3
@@ -4101,6 +4145,7 @@ static void draw_pads_tab(Synth& s) {
     const float ph = std::clamp(ImGui::GetContentRegionAvail().y / 3.5f, 44.0f, 80.0f);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     bool hovered_any = false, open_edit = false;
+    static bool choose_sample = false;
     for (int row = 0; row < 3; ++row) {
         for (int col = 0; col < 3; ++col) {
             const int idx = (2 - row) * 3 + col;                           // top row = pads 7 8 9 (index 6..8)
@@ -4115,20 +4160,57 @@ static void draw_pads_tab(Synth& s) {
             hovered_any |= hov;
             const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
             const bool down = s.pad_down[idx];
-            ImU32 fill = p.type == PAD_NOTE ? IM_COL32(150, 80, 45, 255) : p.type == PAD_ACTION ? IM_COL32(50, 100, 165, 255) : IM_COL32(48, 48, 56, 255);
+            pad_min[idx] = a;  pad_max[idx] = b;
+            const int slot = ps.bank * PAD_COUNT + idx;
+            int smp_status = 0, smp_state = 0;                             // a sample pad: 0 empty, 1 loaded, 2 failed; idle / armed / playing
+            if (p.type == PAD_SAMPLE) {
+                smp_status = p.path.empty() ? 0 : audio_sample_ensure(slot, p.path);   // (cached: it only reads the file when the path is new)
+                smp_state = audio_sample_state(slot);
+            }
+            ImU32 fill = p.type == PAD_NOTE ? IM_COL32(150, 80, 45, 255) : p.type == PAD_ACTION ? IM_COL32(50, 100, 165, 255)
+                       : p.type == PAD_SAMPLE ? (smp_status == 2 ? IM_COL32(120, 40, 40, 255) : smp_status == 1 ? IM_COL32(32, 108, 88, 255) : IM_COL32(40, 70, 64, 255))
+                       : IM_COL32(48, 48, 56, 255);
             if (hov) fill = ImColor(ImGui::ColorConvertU32ToFloat4(fill).x + 0.07f, ImGui::ColorConvertU32ToFloat4(fill).y + 0.07f, ImGui::ColorConvertU32ToFloat4(fill).z + 0.07f, 1.0f);
-            if (down) fill = p.type == PAD_ACTION ? IM_COL32(110, 170, 240, 255) : IM_COL32(255, 175, 100, 255);
+            if (down) fill = p.type == PAD_ACTION ? IM_COL32(110, 170, 240, 255) : p.type == PAD_SAMPLE ? IM_COL32(90, 220, 180, 255) : IM_COL32(255, 175, 100, 255);
+            else if (smp_state == smp::PLAYING) fill = IM_COL32(48, 150, 120, 255);
+            else if (smp_state == smp::ARMED && std::fmod(ImGui::GetTime(), 0.5) < 0.25) fill = IM_COL32(200, 160, 60, 255);   // waiting for the beat: blinks
             dl->AddRectFilled(a, b, fill, 6.0f);
             dl->AddRect(a, b, down ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 255, 255, 50), 6.0f, 0, down ? 2.0f : 1.0f);
             char num[4];  std::snprintf(num, sizeof num, "%d", idx + 1);
             dl->AddText(ImVec2(a.x + 7.0f, a.y + 4.0f), IM_COL32(255, 255, 255, 150), num);
+            const bool light = down && p.type != PAD_ACTION;               // a bright pad gets dark text
+            if (p.type == PAD_SAMPLE && smp_status == 1) {                 // the waveform, and a line where the sample is now
+                const std::vector<float>& pk = audio_sample_peaks(slot);
+                if (!pk.empty()) {
+                    const float x0 = a.x + 6.0f, x1 = b.x - 6.0f, my = (a.y + b.y) * 0.5f - 2.0f, hh = std::max(4.0f, (b.y - a.y) * 0.30f);
+                    const int cols = std::max(2, (int)(x1 - x0));
+                    const ImU32 wc = light ? IM_COL32(10, 40, 30, 150) : IM_COL32(255, 255, 255, 80);
+                    for (int i = 0; i < cols; ++i) {
+                        const int k = std::min((int)pk.size() - 1, (int)((long long)i * (int)pk.size() / cols));
+                        const float h = std::max(0.5f, std::min(1.0f, pk[(size_t)k] * 1.2f) * hh);      // (a little boosted: quiet samples stay visible)
+                        dl->AddLine(ImVec2(x0 + (float)i, my - h), ImVec2(x0 + (float)i, my + h), wc);
+                    }
+                    if (smp_state == smp::PLAYING) {
+                        const float px = x0 + (x1 - x0) * audio_sample_progress(slot);
+                        dl->AddLine(ImVec2(px, a.y + 3.0f), ImVec2(px, b.y - 3.0f), IM_COL32(255, 255, 255, 230), 2.0f);
+                    }
+                }
+            }
+            if (p.type == PAD_SAMPLE && smp_status != 0) {                 // small tag: the mode, and when it starts
+                static const char* MT[3] = { "ONE", "HOLD", "LOOP" };  static const char* ST[3] = { "", " beat", " bar" };
+                char tag[24];  std::snprintf(tag, sizeof tag, "%s%s", MT[std::clamp(p.mode, 0, 2)], ST[std::clamp(p.sync, 0, 2)]);
+                dl->AddText(ImVec2(b.x - 6.0f - ImGui::CalcTextSize(tag).x, a.y + 4.0f), light ? IM_COL32(10, 40, 30, 200) : IM_COL32(255, 255, 255, 140), tag);
+            }
             const char* lab = pad_label(p);                                // shrinks to fit
+            if (p.type == PAD_SAMPLE && smp_status == 2) lab = "missing";
+            else if (p.type == PAD_SAMPLE && p.path.empty()) lab = "Sample: right-click";
             ImFont* font = ImGui::GetFont();
             const float base = ImGui::GetFontSize();
             const ImVec2 full = font->CalcTextSizeA(base, FLT_MAX, 0.0f, lab);
             const float size = full.x > pw - 12.0f ? std::max(8.0f, base * (pw - 12.0f) / full.x) : base;
             const ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0.0f, lab);
-            dl->AddText(font, size, ImVec2((a.x + b.x - sz.x) * 0.5f, (a.y + b.y - sz.y) * 0.5f + 4.0f), down && p.type != PAD_ACTION ? IM_COL32(20, 20, 22, 255) : IM_COL32(255, 255, 255, 240), lab);
+            const float ty = p.type == PAD_SAMPLE && smp_status == 1 ? b.y - sz.y - 4.0f : (a.y + b.y - sz.y) * 0.5f + 4.0f;   // a loaded sample: the name under its waveform
+            dl->AddText(font, size, ImVec2((a.x + b.x - sz.x) * 0.5f, ty), down && p.type != PAD_ACTION ? IM_COL32(20, 20, 22, 255) : IM_COL32(255, 255, 255, 240), lab);
             if (p.type == PAD_NOTE) {
                 char n2[8];  std::snprintf(n2, sizeof n2, "%d", p.value);
                 dl->AddText(ImVec2(b.x - 6.0f - ImGui::CalcTextSize(n2).x, a.y + 4.0f), IM_COL32(255, 255, 255, 110), n2);
@@ -4137,7 +4219,19 @@ static void draw_pads_tab(Synth& s) {
         }
     }
     if (open_edit) ImGui::OpenPopup("##padedit");
-    if (hovered_any) ui_hint("Pad: click plays it | right-click programs it | Numpad 1-9 play, Numpad 0 = next bank");
+    if (hovered_any) ui_hint("Pad: click plays it | right-click programs it | drop a WAV, FLAC or MP3 file on a pad to load it | Numpad 1-9 play, Numpad 0 = next bank");
+
+    // a file dropped on the window: the sample of the pad under the pointer
+    if (!g_drop_path.empty()) {
+        const fs::path dp = g_drop_path;
+        const ImVec2 mp((float)g_drop_x, (float)g_drop_y);
+        g_drop_path.clear();
+        int hit = -1;
+        for (int i = 0; i < PAD_COUNT; ++i) if (mp.x >= pad_min[i].x && mp.x < pad_max[i].x && mp.y >= pad_min[i].y && mp.y < pad_max[i].y) hit = i;
+        if (!sample_extension_ok(dp)) ui_toast("Use a WAV, FLAC or MP3 file", true);
+        else if (hit < 0) ui_toast("Drop the file onto one of the pads", true);
+        else { edit_idx = hit;  set_pad_sample(s, ps.bank, hit, dp); }
+    }
 
     // programming one pad
     if (ImGui::BeginPopup("##padedit")) {
@@ -4146,8 +4240,13 @@ static void draw_pads_tab(Synth& s) {
         ImGui::TextDisabled("Pad %d, bank %c", edit_idx + 1, 'A' + ps.bank);
         int type = p.type;
         ImGui::SetNextItemWidth(160.0f);
-        if (ImGui::Combo("##padtype", &type, "Empty\0Drum / note\0Action\0")) {
-            if (type != p.type) { p.type = type;  p.value = type == PAD_NOTE ? 36 : 0; }
+        const int edit_slot = ps.bank * PAD_COUNT + edit_idx;
+        if (ImGui::Combo("##padtype", &type, "Empty\0Drum / note\0Action\0Sample\0")) {
+            if (type != p.type) {
+                if (p.type == PAD_SAMPLE) audio_sample_ensure(edit_slot, "");               // the old sample is let go
+                if (type == PAD_SAMPLE) { p = Pad{};  p.type = PAD_SAMPLE; }
+                else { p.type = type;  p.value = type == PAD_NOTE ? 36 : 0; }
+            }
         }
         if (p.type == PAD_NOTE) {
             ImGui::SetNextItemWidth(160.0f);
@@ -4168,8 +4267,46 @@ static void draw_pads_tab(Synth& s) {
                 for (int a = 0; a < PA_COUNT; ++a) if (ImGui::Selectable(pad_action_name(a), a == p.value)) p.value = a;
                 ImGui::EndCombo();
             }
+        } else if (p.type == PAD_SAMPLE) {
+            std::string smsg;  double secs = 0.0;
+            const int st = p.path.empty() ? 0 : audio_sample_ensure(edit_slot, p.path, &smsg, &secs);
+            if (ImGui::Button("Choose file...", ImVec2(160.0f, 0))) choose_sample = true;
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pick a WAV, FLAC or MP3 file (120 seconds at most).\nYou can also drop a file on the pad.");
+            if (st == 1) {
+                ImGui::TextDisabled("%s", fit_text(ImGui::GetFontSize(), 220.0f, pad_label(p)).c_str());
+                ImGui::TextDisabled("%.1f seconds", secs);
+                if (!smsg.empty()) ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f), "%s", smsg.c_str());
+            } else if (st == 2) {
+                ImGui::PushTextWrapPos(ImGui::GetFontSize() * 18.0f);
+                ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.40f, 1.0f), "%s", smsg.c_str());
+                ImGui::TextDisabled("%s", p.path.c_str());
+                ImGui::PopTextWrapPos();
+                if (ImGui::Button("Try again")) { audio_sample_reload(edit_slot);  audio_sample_ensure(edit_slot, p.path); }
+                if (ImGui::IsItemHovered()) ui_hint("Reads the file again (after you put it back)");
+            }
+            ImGui::SetNextItemWidth(160.0f);
+            ImGui::Combo("##padmode", &p.mode, "One-shot\0Hold\0Loop\0");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("One-shot: plays to the end (press again to restart).\nHold: plays while the key is down.\nLoop: press to start, press again to stop.");
+            ImGui::SetNextItemWidth(160.0f);
+            ImGui::Combo("##padsync", &p.sync, "Start at once\0Start on the next beat\0Start on the next bar\0");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("While the song plays, the sample can wait for the next beat or bar so it stays in time.\nWhen the song is stopped it always starts at once.");
+            float pct = p.gain * 100.0f;
+            ImGui::SetNextItemWidth(160.0f);
+            if (ImGui::SliderFloat("##padgain", &pct, 0.0f, 100.0f, "Volume %.0f%%", ImGuiSliderFlags_AlwaysClamp)) p.gain = pct / 100.0f;
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Volume of this sample (the master volume comes on top).");
         }
         ImGui::EndPopup();
+    }
+    if (choose_sample) {                                                   // the file browser opens outside the popup
+        g_sample_bank = ps.bank;  g_sample_idx = edit_idx;
+        fb_sample.SetTitle("Choose a sample (WAV, FLAC, MP3)");
+        fb_sample.SetWindowSize(520, 330);
+        fb_sample.SetTypeFilters({ ".wav", ".flac", ".mp3" });
+        std::error_code ec;
+        if (g_sample_dir.empty() || !fs::is_directory(g_sample_dir, ec)) { const char* home = std::getenv("HOME"); g_sample_dir = home ? fs::path(home) : fs::current_path(ec); }
+        fb_sample.SetDirectory(g_sample_dir);
+        fb_sample.Open();
+        choose_sample = false;
     }
     (void)io;
 
@@ -4177,6 +4314,7 @@ static void draw_pads_tab(Synth& s) {
     ImGui::PushTextWrapPos(0.0f);                                          // long notes wrap instead of running out of the window
     ImGui::TextDisabled("Left-click a pad to play it, right-click to program it. The pads are saved with the program settings, not with a project.");
     ImGui::TextDisabled("A drum pad plays the note on the channel above at that channel's velocity; with recording on it is recorded there.");
+    ImGui::TextDisabled("A sample pad plays a WAV, FLAC or MP3 file (right-click > Sample, or drop a file on the pad). Samples go through the master volume, EQ and limiter; they are not recorded and not in the WAV export."); 
     ImGui::PopTextWrapPos();
 }
 
@@ -4283,6 +4421,7 @@ static void draw_eq_graph(fx::EqParams& eq, float width, float height, bool show
             if (d < best) { best = d;  hot = b; }
         }
     }
+    if (hot >= 0) ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);                   // the wheel over a dot changes its Q, it must not scroll the tab
     if (ImGui::IsItemActivated() && hot >= 0) { drag = hot;  sel = hot; }
     if (!ImGui::IsItemActive()) drag = -1;
     if (drag >= 0) {
@@ -5367,6 +5506,10 @@ void draw_ui(Synth& s, const Stats& st) {
 
     ImGui::End();
     draw_help(s);                                          // over the main window; draws only while it is on
+    if (!g_drop_path.empty() && g_pads_frame != ImGui::GetFrameCount()) {              // a file was dropped, but the Pads tab is not showing
+        g_drop_path.clear();
+        ui_toast("Open the Pads tab, then drop the file onto a pad", true);
+    }
     status_to_toast(s);                                    // a new status message appears as a notification (the footer only shows hints)
     draw_toast();
     draw_loading_box(s);

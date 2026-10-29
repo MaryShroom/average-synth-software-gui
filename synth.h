@@ -49,6 +49,7 @@ struct Synth {
     int  pedal_ch   = 0;                       // ... for the channel that was selected when it went down
     PadSet pads;                               // performance pads (Numpad); kept in the preferences
     bool   pad_down[PAD_COUNT] = {};           // pads being held (keyboard or mouse), for the Pads tab
+    int    pad_sample_slot[PAD_COUNT] = { -1, -1, -1, -1, -1, -1, -1, -1, -1 };   // the sample slot a held pad started (-1: none), so its release finds it after a bank switch
     bool keys_enabled = true;                  // computer-keyboard piano keys on/off (Tab toggles)
     bool muted = false;
     float master_db = -4.0f;                   // master volume in dB: MASTER_DB_MIN (= silence) .. MASTER_DB_MAX, whole steps

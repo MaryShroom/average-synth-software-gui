@@ -5,7 +5,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
-- Effects tab with a parametric equalizer on the master output (before the master volume): 5 bands (low shelf, three peaks, high shelf), drag the dots on the graph for frequency and gain, wheel over a dot for Q, or type values in the table below. Behind the curve, a live spectrum of the final output. Saved in the project and used by the WAV export.
+- Effects tab with a parametric equalizer on the master output (before the master volume): 5 bands to start with (low shelf, three peaks, high shelf; Add band / Remove band make it 3 to 8), drag the dots on the graph for frequency and gain, wheel over a dot for Q, or type values in the table below. Behind the curve, a live spectrum of the final output. Saved in the project and used by the WAV export.
 - Effects tab: Reverb (size, damping, width, pre-delay, mix) and Chorus (rate, depth, mix), each with an on/off box. They are send effects: every Mixer strip has a Rev and a Cho bar (0 to 100 %, drag, wheel, double-click = 0) that sets how much of that channel goes into them. Nothing is heard until a channel sends. Saved in the project and used by the WAV export.
 - A Numpad button in the keyboard bar, next to By height, switches the Numpad pads on / off (the same switch as in the Pads tab).
 - Settings > Output > Audio buffer (128 to 2048 frames, default 256): a bigger buffer survives CPU spikes without crackle, a smaller one plays with less delay. Takes effect at the next start.

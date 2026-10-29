@@ -4361,6 +4361,26 @@ static void draw_effects_tab(Synth& s) {
     ImGui::SameLine(0.0f, 16.0f);
     if (ImGui::Button("Reset##eq")) { const bool was = eq.on; eq.reset(); eq.on = was; }
     if (ImGui::IsItemHovered()) ui_hint("Put all bands back to flat (0 dB) at their default frequencies");
+    ImGui::SameLine(0.0f, 16.0f);
+    ImGui::BeginDisabled(eq.bands >= fx::EQ_MAX_BANDS);
+    if (IconButton("eqadd", IC_ADD, "Add band")) { eq.b[eq.bands] = fx::EqParams::default_band(eq.bands);  sel = eq.bands;  ++eq.bands;  eq.on = true; }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui_hint("Add a band (up to 8): a flat peak you then drag where you want it");
+        if (icon_available(IC_ADD)) ImGui::SetTooltip("Add a band (up to %d).", (int)fx::EQ_MAX_BANDS);
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(eq.bands <= fx::EQ_MIN_BANDS);
+    if (IconButton("eqrem", IC_REMOVE, "Remove band")) {                            // the selected band goes, the ones above it move down
+        for (int i = sel; i + 1 < eq.bands; ++i) eq.b[i] = eq.b[i + 1];
+        --eq.bands;  eq.b[eq.bands] = fx::EqParams::default_band(eq.bands);
+        sel = std::clamp(sel, 0, eq.bands - 1);
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui_hint("Remove the selected band (click a dot or a row to select one); at least 3 stay");
+        if (icon_available(IC_REMOVE)) ImGui::SetTooltip("Remove the selected band (at least %d stay).", (int)fx::EQ_MIN_BANDS);
+    }
+    ImGui::EndDisabled();
 
     const float row_h = ImGui::GetFrameHeightWithSpacing();
     const float table_h = row_h * (float)(eq.bands + 1) + 8.0f;

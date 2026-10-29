@@ -2105,6 +2105,31 @@ static bool mixer_fader(const char* id, ImVec2 p, float w, float h, float* v01, 
     return v != before;
 }
 
+// A thin send bar: a label ("Rev 35") on a bar that fills with the amount (0..1). Drag or click = set, wheel = 5 % (Shift 1 %), double-click = 0.
+// p = top-left, w x h = the bar. Returns true when *v changed. It does not move the layout cursor beyond the bar.
+static bool send_bar(const char* id, ImVec2 p, float w, float h, float* v, const char* name, ImU32 col, bool enabled) {
+    ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImGui::SetCursorScreenPos(p);
+    ImGui::InvisibleButton(id, ImVec2(w, h));
+    const bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
+    const float before = *v;
+    if (act) *v = std::round(std::clamp((io.MousePos.x - p.x) / w, 0.0f, 1.0f) * 100.0f) / 100.0f;
+    if (hov && ImGui::IsMouseDoubleClicked(0)) *v = 0.0f;
+    if (hov && io.MouseWheel != 0.0f) { *v = std::clamp(std::round((*v + (io.KeyShift ? 0.01f : 0.05f) * (io.MouseWheel > 0 ? 1.0f : -1.0f)) * 100.0f) / 100.0f, 0.0f, 1.0f); io.MouseWheel = 0.0f; }
+    const float a = enabled ? 1.0f : 0.45f;
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), IM_COL32(0, 0, 0, 90), 3.0f);
+    if (*v > 0.0f) dl->AddRectFilled(p, ImVec2(p.x + std::max(3.0f, w * *v), p.y + h), (col & 0x00FFFFFFu) | ((ImU32)(190 * a) << 24), 3.0f);
+    dl->AddRect(p, ImVec2(p.x + w, p.y + h), hov || act ? IM_COL32(255, 255, 255, 120) : IM_COL32(255, 255, 255, 40), 3.0f);
+    char txt[24];
+    if (*v > 0.0f) std::snprintf(txt, sizeof txt, "%s %d", name, (int)std::lround(*v * 100.0f)); else std::snprintf(txt, sizeof txt, "%s", name);
+    const ImVec2 ts = ImGui::CalcTextSize(txt);
+    dl->PushClipRect(p, ImVec2(p.x + w, p.y + h), true);
+    dl->AddText(ImVec2(std::floor(p.x + (w - ts.x) * 0.5f), std::floor(p.y + (h - ts.y) * 0.5f)), *v > 0.0f ? IM_COL32(255, 255, 255, (int)(255 * a)) : IM_COL32(170, 175, 190, (int)(255 * a)), txt);
+    dl->PopClipRect();
+    return *v != before;
+}
+
 // The master strip (left) and 16 channel strips side by side (they scroll sideways when the window is narrow).
 // Every channel strip: header (click = select the channel), instrument, pan knob, [the channel's knobs: velocity, transpose, tune, bend range,
 // expression and the bend / mod pad, with Sustain and Mono], fader + meter, dB, Mute / Solo. "Hide knobs" folds the knob rows away (narrower strips).
@@ -2136,7 +2161,8 @@ static void draw_mixer_tab(Synth& s) {
     const float kd = 34.0f, kcell_h = kd + lh + 3.0f;                                           // a small knob and its label
     const float pad_sz = std::min(strip_w - 2.0f * pad, 76.0f), pad_row_h = pad_sz + lh + 3.0f + 3.0f;   // the bend / mod pad: a square row of its own
     const float knobs_h = kn ? 3.0f * kcell_h + 3.0f * 3.0f + 4.0f + pad_row_h : 0.0f;          // 3 rows of knobs (the third has Sustain / Mono), then the pad
-    const float fixed_h = 2.0f * pad + hdr_h + name_h + pan_h + db_h + ms_h + 5.0f * gap + (kn ? knobs_h + gap : 0.0f);   // everything but the fader, margins included
+    const float send_h = lh + 4.0f, sends_h = 2.0f * send_h + 2.0f;                              // the reverb and chorus send bars
+    const float fixed_h = 2.0f * pad + hdr_h + name_h + pan_h + sends_h + db_h + ms_h + 6.0f * gap + (kn ? knobs_h + gap : 0.0f);   // everything but the fader, margins included
     const float fader_h = std::max(70.0f, H - fixed_h);
     const float SH = fixed_h + fader_h;                                                        // the strip's real height (H, or more in a very short window)
     const float child_h = SH + sb_h + 3.0f;                                                    // a window too short for all of it scrolls the whole tab
@@ -2272,6 +2298,23 @@ static void draw_mixer_tab(Synth& s) {
                 ImGui::EndDisabled();
             }
             y += pan_h + gap;
+
+            // reverb / chorus sends (the effects themselves are in the Effects tab)
+            {
+                FxSettings fxs;  fx_get(fxs);
+                struct { const char* id; const char* name; int k; ImU32 col; bool on; const char* what; } sb[2] = {
+                    { "##rev", "Rev", FX_REVERB, IM_COL32(90, 150, 240, 255), fxs.reverb_on, "reverb" },
+                    { "##cho", "Cho", FX_CHORUS, IM_COL32(170, 120, 240, 255), fxs.chorus_on, "chorus" } };
+                for (int k = 0; k < 2; ++k) {
+                    float v = g_ch_send[c][sb[k].k].load();
+                    if (send_bar(sb[k].id, ImVec2(ix, y), iw, send_h, &v, sb[k].name, sb[k].col, sb[k].on)) g_ch_send[c][sb[k].k] = v;
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("%s send of channel %d: how much of it goes into the %s.\nDrag or click to set, wheel = 5 %% (Shift 1 %%), double-click = 0.\nThe %s itself is set in the Effects tab%s.",
+                                          k == 0 ? "Reverb" : "Chorus", c + 1, sb[k].what, sb[k].what, sb[k].on ? "" : " (it is off there now)");
+                    y += send_h + (k == 0 ? 2.0f : 0.0f);
+                }
+            }
+            y += gap;
 
             // the channel's knobs: two columns, three rows, then Sustain / Mono
             if (kn) {
@@ -4249,6 +4292,65 @@ static void draw_effects_tab(Synth& s) {
     const FxSettings before = f;
     fx::EqParams& eq = f.eq;
     sel = std::clamp(sel, 0, eq.bands - 1);
+
+    // ---- Reverb and Chorus: send effects. Each channel decides how much it sends (the Rev / Cho bars on its Mixer strip). ----
+    {
+        const float W = ImGui::GetContentRegionAvail().x, gapx = ImGui::GetStyle().ItemSpacing.x;
+        const float rev_w = std::floor((W - gapx) * 0.60f), cho_w = W - gapx - rev_w;
+        const float kd = 40.0f;
+        char tx[16];
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(1.0f, 1.0f, 1.0f, 0.045f));
+        if (ImGui::BeginChild("##fxrev", ImVec2(rev_w, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+            ImGui::Checkbox("Reverb", &f.reverb_on);
+            if (ImGui::IsItemHovered()) ui_hint("Reverb: the sound of a room. Each channel sends some of itself to it (the Rev bar on its Mixer strip); nothing is heard until a channel sends");
+            fx::ReverbParams& r = f.reverb;
+            const fx::ReverbParams d;
+            ImGui::BeginDisabled(!f.reverb_on);
+            std::snprintf(tx, sizeof tx, "%.0f", r.size * 100.0f);
+            Knob("##rsize", "SIZE", &r.size, 0.0f, 1.0f, d.size, tx, kd);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Room size: how long the tail rings (0 = a small booth, 100 = a hall).\nDouble-click to reset.");
+            ImGui::SameLine();
+            std::snprintf(tx, sizeof tx, "%.0f", r.damp * 100.0f);
+            Knob("##rdamp", "DAMP", &r.damp, 0.0f, 1.0f, d.damp, tx, kd);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Damping: how fast the highs die away in the tail (more = darker, softer).\nDouble-click to reset.");
+            ImGui::SameLine();
+            std::snprintf(tx, sizeof tx, "%.0f", r.width * 100.0f);
+            Knob("##rwidth", "WIDTH", &r.width, 0.0f, 1.0f, d.width, tx, kd);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Stereo width of the tail (0 = mono, 100 = full stereo).\nDouble-click to reset.");
+            ImGui::SameLine();
+            std::snprintf(tx, sizeof tx, "%.0f", r.predelay_ms);
+            Knob("##rpre", "PRE", &r.predelay_ms, 0.0f, 100.0f, d.predelay_ms, tx, kd, false, 1.0f);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Pre-delay in milliseconds: a gap before the reverb starts, which keeps the dry sound clear.\nDouble-click to reset.");
+            ImGui::SameLine();
+            std::snprintf(tx, sizeof tx, "%.0f", r.mix * 100.0f);
+            Knob("##rmix", "MIX", &r.mix, 0.0f, 1.0f, d.mix, tx, kd);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How loud the reverb is in the output (on top of each channel's send).\nDouble-click to reset.");
+            ImGui::EndDisabled();
+        }
+        ImGui::EndChild();
+        ImGui::SameLine();
+        if (ImGui::BeginChild("##fxcho", ImVec2(cho_w, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+            ImGui::Checkbox("Chorus", &f.chorus_on);
+            if (ImGui::IsItemHovered()) ui_hint("Chorus: a slow, wide shimmer that thickens a sound. Each channel sends some of itself to it (the Cho bar on its Mixer strip)");
+            fx::ChorusParams& ch = f.chorus;
+            const fx::ChorusParams d;
+            ImGui::BeginDisabled(!f.chorus_on);
+            std::snprintf(tx, sizeof tx, "%.1f", ch.rate);
+            Knob("##crate", "RATE", &ch.rate, 0.1f, 5.0f, d.rate, tx, kd);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Speed of the wobble in Hz (0.1 - 5).\nDouble-click to reset.");
+            ImGui::SameLine();
+            std::snprintf(tx, sizeof tx, "%.0f", ch.depth * 100.0f);
+            Knob("##cdepth", "DEPTH", &ch.depth, 0.0f, 1.0f, d.depth, tx, kd);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How much the pitch wobbles (more = stronger, more seasick).\nDouble-click to reset.");
+            ImGui::SameLine();
+            std::snprintf(tx, sizeof tx, "%.0f", ch.mix * 100.0f);
+            Knob("##cmix", "MIX", &ch.mix, 0.0f, 1.0f, d.mix, tx, kd);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How loud the chorus is in the output (on top of each channel's send).\nDouble-click to reset.");
+            ImGui::EndDisabled();
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+    }
 
     ImGui::SeparatorText("Equalizer");
     ImGui::Checkbox("On##eq", &eq.on);

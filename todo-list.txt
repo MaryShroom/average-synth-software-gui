@@ -8,6 +8,7 @@
 * Sample / loop pads (needs a sample engine: WAV load, loop, sync to bar)       [0.7.0+]
 
 // Minor
+* Reverb: tail length readout (e.g. ‘Tail: about 2.1 s’) next to the knobs [0.7.0]
 * MIDI import / export gaps:
   - Later time-signature changes: a time-signature map (bar numbers, ruler, metronome follow it), then import / export
     them. Big change to the beat grid                                                                      [0.7.0+]

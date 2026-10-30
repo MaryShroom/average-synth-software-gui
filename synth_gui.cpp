@@ -15,6 +15,7 @@
 //   ui.*, piano.*   the Dear ImGui tabs (Channels, Piano Roll, Control, Notes, Tempo, Project, Settings) and the piano
 //   ctl_edit.h      editing controller lanes (the Control tab): erase, put, replace, on/off bars, shapes
 //   limiter.h       the safety limiter on the master output (look-ahead, header-only)
+//   underrun.h      real-underrun detection for the stalls counter (header-only)
 //   export_audio.*  Export .wav: renders the song offline on a background thread
 //   help.*          the keyboard help window (F1)
 //   project.*       .asproj save/load, .mid export, unsaved-changes tracking, autosave and recovery

@@ -30,6 +30,15 @@ struct ReverbParams {
     bool operator==(const ReverbParams& o) const { return size == o.size && damp == o.damp && width == o.width && predelay_ms == o.predelay_ms && mix == o.mix; }
 };
 
+// How long the reverb tail rings: the time for the low frequencies to fall by 60 dB, plus the pre-delay (the highs die sooner
+// when DAMP is up). From the feedback of the 8 comb filters (Freeverb: 0.70 .. 0.98) and their average length.
+inline float reverb_tail_seconds(const ReverbParams& p) {
+    const float fb = 0.7f + 0.28f * std::clamp(p.size, 0.0f, 1.0f);
+    const float comb_s = 1378.0f / 44100.0f;                                  // the average of the comb lengths, in seconds
+    const float loops = 3.0f / -std::log10(fb);                               // round trips until -60 dB
+    return loops * comb_s + std::clamp(p.predelay_ms, 0.0f, 100.0f) * 0.001f;
+}
+
 class Reverb {
 public:
     Reverb() {

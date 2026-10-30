@@ -36,6 +36,7 @@ struct ProjectData {
     struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; int bend_range; float mod; int sustain; int want_bank, want_prog; float expression; } ch[Synth::NUM_CHANNELS];
     float send[Synth::NUM_CHANNELS][2] = {};           // reverb / chorus amount of each channel
     FxSettings fx;                                     // reverb, chorus, equalizer
+    float delay_start = 0.0f, delay_end = 0.0f;        // seconds of silence the .wav export adds before and after the song
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS]; // only notes that are long enough to be saved
     std::vector<CtlEvent>  ctl[Synth::NUM_CHANNELS][CTL_COUNT];   // bend, modulation, sustain
     std::string origin;                                // autosave only: the project file this work belongs to
@@ -54,6 +55,7 @@ static ProjectData take_snapshot(const Synth& s) {
         for (int t = 0; t < CTL_COUNT; ++t) d.ctl[c][t] = s.tracks[c].ctl[t];
     }
     fx_get(d.fx);
+    d.delay_start = g_export_delay_start.load();  d.delay_end = g_export_delay_end.load();
     return d;
 }
 
@@ -102,6 +104,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
         f << "tempo " << d.tempo[i].tick << ' ' << d.tempo[i].bpm << "\n";
     f << "timesig " << d.ts_num << ' ' << d.ts_den << "\n";       // older versions skip this line; older files have none (4/4)
     if (d.loop_end > d.loop_start) f << "loop " << (d.loop_on ? 1 : 0) << ' ' << d.loop_start << ' ' << d.loop_end << "\n";   // older versions skip it
+    f << "delay " << d.delay_start << ' ' << d.delay_end << "\n";   // export lead-in / tail in seconds; older versions skip this line, older files have none (0 0)
     f << "font " << d.font << "\n";
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
         f << "ch " << c << " preset=" << d.ch[c].preset << " volume=" << d.ch[c].volume << " pan=" << d.ch[c].pan
@@ -162,6 +165,7 @@ uint64_t project_fingerprint(const Synth& s) {
         mix((uint64_t)(int64_t)s.ch[c].bend_range);  mix(bits(s.ch[c].mod));  mix(s.ch[c].sustain ? 1 : 0);  mix(bits(s.ch[c].expression));
         mix(bits(g_ch_send[c][FX_REVERB].load()));  mix(bits(g_ch_send[c][FX_CHORUS].load()));
     }
+    mix(0x600000000ull);  mix(bits(g_export_delay_start.load()));  mix(bits(g_export_delay_end.load()));
     {
         FxSettings f;  fx_get(f);
         mix(0x500000000ull + (f.reverb_on ? 1 : 0) + (f.chorus_on ? 2 : 0) + (f.eq.on ? 4 : 0) + ((uint64_t)f.eq.bands << 8));
@@ -221,6 +225,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     std::string font;
     Cfg cfg[Synth::NUM_CHANNELS];
     FxSettings fxs;                                                  // "fx", "eq", "eqband" lines (older files have none: all defaults)
+    float delay_start = 0.0f, delay_end = 0.0f;                      // "delay" line (older files have none)
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS];
     std::vector<CtlEvent>  ctl[Synth::NUM_CHANNELS][CTL_COUNT];     // "cc" lines (files from before controller recording have none)
     bool complete = false;
@@ -235,6 +240,9 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         } else if (key == "loop") {
             int on = 0;  int64_t a = 0, b = 0;
             if (in >> on >> a >> b && a >= 0 && b > a && b <= MAX_TICK) { loop_on = on != 0;  loop_start = a;  loop_end = b; }
+        } else if (key == "delay") {
+            float a = 0.0f, b = 0.0f;
+            if (in >> a >> b) { delay_start = std::clamp(a, 0.0f, EXPORT_DELAY_MAX);  delay_end = std::clamp(b, 0.0f, EXPORT_DELAY_MAX); }
         } else if (key == "timesig") {
             int n = 4, d = 4;
             if (in >> n >> d) { ts_num = std::clamp(n, 1, 16);  ts_den = d; }
@@ -388,6 +396,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         g_ch_send[c][FX_CHORUS] = std::clamp(cfg[c].send_cho, 0.0f, 1.0f);
     }
     fx_set(fxs);
+    g_export_delay_start = delay_start;  g_export_delay_end = delay_end;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         s.apply_channels_locked();
@@ -546,6 +555,7 @@ bool new_project(Synth& s, std::string& msg) {
     }
     s.loop_start = s.loop_end = 0;  s.loop_on = false;  s.sync_loop();
     fx_reset();                                                  // effects: defaults, no sends
+    g_export_delay_start = 0.0f;  g_export_delay_end = 0.0f;
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         s.ch[c] = Synth::ChannelCfg{};
         s.ch[c].preset = def;

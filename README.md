@@ -25,7 +25,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 - Master volume in dB with a safety limiter, level meters, and a GM or linear velocity response.
 
 **Files**
-- Projects (`.asproj`), MIDI import / export, and `.wav` export (16 / 24-bit or 32-bit float, optional normalize).
+- Projects (`.asproj`), MIDI import / export, and `.wav` export (16 / 24-bit or 32-bit float, optional normalize, silence before and after the song).
 - Unsaved-changes warnings and crash recovery from a hidden autosave.
 
 **Interface**
@@ -117,6 +117,7 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | `ctl_edit.h` | Editing a controller lane: erase, put, replace, on/off bars and the shape generators |
 | `export_audio.h` / `export_audio.cpp` | Export .wav: offline renderer on a background thread, WAV writer |
 | `limiter.h` | The master safety limiter (look-ahead, header-only) |
+| `underrun.h` | Detects real audio underruns for the status bar's stalls counter (header-only) |
 | `fx.h` | Reverb, chorus, equalizer and spectrum analysis (header-only) |
 | `help.h` / `help.cpp` | The keyboard and mouse help window |
 | `frame.h` | The window frame: globals shared by the window code and the custom title bar (hit test, bar size) |

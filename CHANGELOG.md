@@ -7,6 +7,8 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 ### Added
 - Sample pads: a pad can play a WAV, FLAC or MP3 file (120 seconds at most). Right-click a pad > Sample > Choose file, or drop a file on the pad. Modes: One-shot, Hold (plays while the key is down) and Loop (press to start, again to stop); a sample can start at once, on the next beat or on the next bar of the playing song; each has its own volume. The pad shows the waveform, a progress line while it plays, a blink while it waits for its beat, and red "missing" when the file is gone (Try again in the pad's menu). Samples are saved with the pads in the program settings, go through the master volume, EQ and limiter, and are not recorded or in the WAV export.
 - Sample pads can use reverb and chorus: the pad's menu has Rev and Cho send bars (like the Mixer strips). They are saved with the pad in the program settings, follow live while a loop plays, and only sound when Reverb / Chorus is switched on in the Effects tab.
+- Project tab, under Export .wav: Delay start and Delay end (0 to 30 seconds, default 0). The exported file gets that much silence before the first note and after the last note and its reverb tail. Saved in the project (`delay` line); playing is not affected.
+- Effects tab: the Reverb box shows how long the tail rings ("Tail: about 1.4 s"), worked out from SIZE and PRE.
 - Mixer: small dB numbers (0, -6, -12, -20, -40) beside every fader, and the master's.
 - Effects tab with a parametric equalizer on the master output (before the master volume): 5 bands to start with (low shelf, three peaks, high shelf; Add band / Remove band make it 3 to 8), drag the dots on the graph for frequency and gain, wheel over a dot for Q, or type values in the table below. Behind the curve, a live spectrum of the final output. Saved in the project and used by the WAV export.
 - Effects tab: Reverb (size, damping, width, pre-delay, mix) and Chorus (rate, depth, mix), each with an on/off box. They are send effects: every Mixer strip has a Rev and a Cho bar (0 to 100 %, drag, wheel, double-click = 0) that sets how much of that channel goes into them. Nothing is heard until a channel sends. Saved in the project and used by the WAV export.
@@ -15,6 +17,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 - The status bar counts "stalls" next to "late blocks": callbacks that came much later than the buffer lasts (the system did not run the audio in time, for example while another program starts).
 
 ### Changed
+- The status bar's "stalls" now counts real underruns: a callback only counts when it came later than the audio already queued in the device (new `underrun.h`), so a late callback followed by quick ones that catch up is no longer counted. Expect fewer, more meaningful stalls than before.
 - Mixer: a strip has the same width whether its settings are shown or hidden (only the height changes), and Hide / Show settings no longer changes the master strip's height.
 - Mixer strips: the bend range (RNG) is now a thin bar under the bend / mod pad, Sustain and Mono sit side by side, and Expression moved up beside Tune. "Hide knobs" still folds all of them away.
 - The level meter behind the master volume slider is now two bars, left on top and right below, so you see both channels like in Audacity.

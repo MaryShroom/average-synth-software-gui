@@ -3980,6 +3980,16 @@ static void draw_project_tab(Synth& s) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sample format of the .wav file (44.1 kHz stereo).\n16-bit gets a little dither; 32-bit float keeps everything.");
     ImGui::Checkbox("normalize", &g_prefs.wav_normalize);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Scale the file so its loudest sample is at -1 dB (it renders twice, so it takes longer).");
+    {   // silence the export adds around the song (saved in the project; playing is not affected)
+        const float w = ImGui::CalcTextSize("Delay start").x + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::GetFontSize() * 7.0f;
+        float ds = g_export_delay_start.load(), de = g_export_delay_end.load();
+        ImGui::SetNextItemWidth(w - ImGui::CalcTextSize("Delay start").x);
+        if (ImGui::DragFloat("Delay start", &ds, 0.05f, 0.0f, EXPORT_DELAY_MAX, "%.1f s", ImGuiSliderFlags_AlwaysClamp)) g_export_delay_start = std::clamp(ds, 0.0f, EXPORT_DELAY_MAX);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Silence at the start of the exported .wav, before the first note (0 = none).\nDrag, or double-click to type. Saved in the project.");
+        ImGui::SetNextItemWidth(w - ImGui::CalcTextSize("Delay start").x);
+        if (ImGui::DragFloat("Delay end", &de, 0.05f, 0.0f, EXPORT_DELAY_MAX, "%.1f s", ImGuiSliderFlags_AlwaysClamp)) g_export_delay_end = std::clamp(de, 0.0f, EXPORT_DELAY_MAX);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Silence at the end of the exported .wav, after the last note and its reverb tail (0 = none).\nDrag, or double-click to type. Saved in the project.");
+    }
     ImGui::Unindent(ImGui::GetFrameHeight() * 1.4f);
     ImGui::EndDisabled();
 
@@ -4177,7 +4187,7 @@ static void draw_pads_tab(Synth& s) {
             else if (smp_state == smp::ARMED && std::fmod(ImGui::GetTime(), 0.5) < 0.25) fill = IM_COL32(200, 160, 60, 255);   // waiting for the beat: blinks
             dl->AddRectFilled(a, b, fill, 6.0f);
             dl->AddRect(a, b, down ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 255, 255, 50), 6.0f, 0, down ? 2.0f : 1.0f);
-            char num[4];  std::snprintf(num, sizeof num, "%d", idx + 1);
+            char num[16];  std::snprintf(num, sizeof num, "%d", idx + 1);
             dl->AddText(ImVec2(a.x + 7.0f, a.y + 4.0f), IM_COL32(255, 255, 255, 150), num);
             const bool light = down && p.type != PAD_ACTION;               // a bright pad gets dark text
             if (p.type == PAD_SAMPLE && smp_status == 1) {                 // the waveform, and a line where the sample is now
@@ -4488,6 +4498,12 @@ static void draw_effects_tab(Synth& s) {
             ImGui::Checkbox("Reverb", &f.reverb_on);
             if (ImGui::IsItemHovered()) ui_hint("Reverb: the sound of a room. Each channel sends some of itself to it (the Rev bar on its Mixer strip); nothing is heard until a channel sends");
             fx::ReverbParams& r = f.reverb;
+            {   // how long the tail rings (it falls by 60 dB in this time; with DAMP up the highs die sooner)
+                char tl[32];  std::snprintf(tl, sizeof tl, "Tail: about %.1f s", fx::reverb_tail_seconds(r));
+                ImGui::SameLine();
+                ImGui::TextDisabled("%s", tl);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("How long the reverb rings on after the sound stops: the time it takes to fall by 60 dB\n(the lows; with DAMP up the highs die sooner). Set by SIZE and PRE.");
+            }
             const fx::ReverbParams d;
             ImGui::BeginDisabled(!f.reverb_on);
             std::snprintf(tx, sizeof tx, "%.0f", r.size * 100.0f);

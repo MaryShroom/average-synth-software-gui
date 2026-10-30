@@ -34,6 +34,7 @@ struct Snapshot {
         int tune = 0;  int bend_range = 2;  float mod = 0.0f;  float expr = 1.0f;  bool latch = false;  bool muted = false;  bool solo = false;
     } ch[AUDIO_CHANNELS];
     float master_gain = 1.0f;
+    int64_t lead_frames = 0, tail_frames = 0;               // silence added before the song and after its end (the project's delay start / end)
     FxSettings fx;                                          // reverb, chorus, equalizer (see audio.h)
     float send[AUDIO_CHANNELS][2] = {};                     // each channel's reverb / chorus amount
     bool  limiter = true;
@@ -166,6 +167,14 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
     int wind_blocks = 0;
 
     static thread_local float block[2 * BLOCK], scratch[2 * BLOCK], rev_bus[2 * BLOCK], cho_bus[2 * BLOCK];
+    // delay start: silence before the song (the limiter's own delay is dropped from the first block below, so this is exact)
+    std::fill(block, block + 2 * BLOCK, 0.0f);
+    for (int64_t left = S.lead_frames; left > 0; ) {
+        if (cancel.load()) return false;
+        const int n = (int)std::min<int64_t>(left, BLOCK);
+        if (!sink.put(block, n)) return false;
+        left -= n;
+    }
     for (int64_t pos0 = 0; ; pos0 += BLOCK) {
         if (cancel.load()) return false;
 
@@ -267,6 +276,13 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
     std::fill(block, block + 2 * BLOCK, 0.0f);
     limiter.process(block, Limiter::LOOKAHEAD, S.limiter, SAMPLE_RATE);
     if (!sink.put(block, Limiter::LOOKAHEAD)) return false;
+    std::fill(block, block + 2 * BLOCK, 0.0f);                          // (the flush above wrote the limiter's last frames into it)
+    for (int64_t left = S.tail_frames; left > 0; ) {                    // delay end: silence after the last sound (and its reverb tail)
+        if (cancel.load()) return false;
+        const int n = (int)std::min<int64_t>(left, BLOCK);
+        if (!sink.put(block, n)) return false;
+        left -= n;
+    }
     progress = p1;
     return true;
 }
@@ -358,6 +374,8 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
     if (s.master_db <= Synth::MASTER_DB_MIN) { msg = "The master volume is -inf dB: the file would be silent"; return false; }
     snap->master_gain = std::pow(10.0f, s.master_db / 20.0f);
     snap->limiter = g_limiter_on.load();
+    snap->lead_frames = (int64_t)std::lround(std::clamp(g_export_delay_start.load(), 0.0f, EXPORT_DELAY_MAX) * (float)SAMPLE_RATE);
+    snap->tail_frames = (int64_t)std::lround(std::clamp(g_export_delay_end.load(), 0.0f, EXPORT_DELAY_MAX) * (float)SAMPLE_RATE);
     fx_get(snap->fx);
     for (int c = 0; c < AUDIO_CHANNELS; ++c) { snap->send[c][FX_REVERB] = g_ch_send[c][FX_REVERB].load();  snap->send[c][FX_CHORUS] = g_ch_send[c][FX_CHORUS].load(); }
     snap->max_voices = g_max_voices.load();

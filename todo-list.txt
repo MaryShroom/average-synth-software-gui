@@ -3,25 +3,37 @@
   GUI, voices per channel, buffer size, thread priority. Check "DSP %" and "late blocks" in the status bar when it happens  [0.7.0]
   First step done: the stalls counter and the audio buffer setting; test whether a bigger buffer removes it  [0.7.0]
   Test with headphones: play a long song, open and close a heavy app, watch "stalls", try audio buffer 512
+  Result so far (home PC, Megalovania): 365 stalls with buffer 256 every time, at idle (nothing else running), none with 512 (and
+  less CPU). Office PC: 128 stalls a little when switching apps, but pw-top shows ERR 0 and B/Q 0.01, so those may be callback jitter
+  and not real dropouts. Home test to do: stalls counter + pw-top ERR + crackle by ear, together. Still to find out
+  why the audio thread is late at 256 (sound server wake-ups? our callback?); maybe suggest a bigger buffer when stalls are counted;
+  (done: the counter now counts real underruns only, see underrun.h; test again at home to see what it says)
 * Effects, by ear: reverb and chorus on a real song (Rev / Cho bars on the Mixer strips), and that a WAV export has the reverb tail
   and the chorus in it (the EQ in the export is already checked with Audacity > Plot Spectrum)                        [0.7.0]
 * Sample pads: drag and drop a file onto a pad. Depends on the desktop telling us where the pointer is (X11 / Wayland); test on
   CachyOS and Ubuntu. The right-click > Sample > Choose file route always works                                       [0.7.0]
 
 // Major
-* Sample pads, step 2: a Rev / Cho send on every sample pad (its own reverb and chorus amount, like a Mixer strip)       [0.7.0]
 * Project format rework: either a project folder (the .asproj, its sounds and samples all inside, so a project works without
   the app's own folders) or one packed file that holds everything. Discuss first: samples / soundfont copied in or referenced,
   size of a project, sharing one, opening old .asproj files                                                          [0.8.0?]
 
 // Minor
-* Reverb: tail length readout (e.g. 'Tail: about 2.1 s') next to the knobs [0.7.0]
+* Sample rate, export: a choice in the Project tab next to the .wav format (44.1 / 48 / 96 kHz). The song is rendered at the engine's
+  rate and resampled when it is written (or rendered at the chosen rate if the engine can do it)                      [0.7.0]
+* Sample rate, playback: a choice in Settings > Output (44.1 / 48 kHz), applied at start. Today the rate is a compile-time constant
+  (SAMPLE_RATE, 44.1 kHz) used by the effects, tails and exporter, so this means making it a run-time value; PipeWire / the
+  sound card often run at 48 kHz, so matching it avoids a resample                                                    [0.8.0]
 * MIDI import / export gaps:
   - Later time-signature changes: a time-signature map (bar numbers, ruler, metronome follow it), then import / export
     them. Big change to the beat grid                                                                      [0.7.0+]
   - Time signatures the metre cannot represent (now falls back to 4/4): extend the denominators (1..32) with the map  [0.7.0+]
 * App theme (later): colours and font as one selectable theme. Ideas: light / dark, own palettes, a font per theme  [0.7.0+]
-* Equalizer: later options: an EQ per channel (today one EQ on the master), more band types                           [later]
+* Equalizer per channel: an EQ on every channel, with a switch per channel (instrument > channel EQ > master EQ > output, or
+  instrument > channel EQ > output), so one instrument can be fixed on its own. Default: off, only the master EQ   [later]
+* Aux sends and returns for reverb and chorus (like a mixing desk: the effects become return channels with their own level and
+  pan, and the sends feed them). Discuss first how to add it, or whether to add it at all                          [later]
+* Equalizer: later options: more band types                           [later]
 * Copy tsf.h (TinySoundFont) into the repo (third_party/tsf/) with the README licence note, so it can be read and patched. Skipped
   for now, the build downloads it                                                                                    [later]
 * Own soundfont player (replace TSF's voice rendering, keep its file loading): would allow the SoundFont's own reverb / chorus
@@ -38,7 +50,9 @@
 // Done in 0.7.0 so far
 * Master effects: Effects tab with a parametric equalizer (graph + live spectrum, 3 to 8 bands), reverb, chorus, and a Rev / Cho
   send on every Mixer strip (saved in the project, used by the WAV export)
-* Sample pads: WAV / FLAC / MP3 on a pad, one-shot / hold / loop, start at once / next beat / next bar, volume, waveform on the pad
+* Sample pads: WAV / FLAC / MP3 on a pad, one-shot / hold / loop, start at once / next beat / next bar, volume, waveform on the pad,
+  Rev / Cho send per pad
+* Project tab: Delay start / Delay end for the .wav export; Reverb tail readout; stalls counter counts real underruns only
 * Audio buffer setting + stalls counter; status messages as notifications (bottom line = hints only)
 * Keyboard bar: Numpad button, "Octave" label, channel + instrument selector; Panic at the bottom right; stereo master meter
 * Mixer: fixed strip width, master and channels as two viewports, dB markers, RNG bar, wheel over the bars

@@ -25,6 +25,13 @@ constexpr int PPQ = 960;                       // ticks per quarter note: notes 
 // Change it with audio_set_time_sig() and only while the transport is stopped.
 extern std::atomic<int> g_ts_num;
 extern std::atomic<int> g_ts_den;
+// ---- export delays (seconds, saved in the project) ----
+// The .wav export starts with g_export_delay_start seconds of silence and ends with g_export_delay_end seconds of silence
+// (after the last note and its reverb tail). Playing is not affected.
+constexpr float EXPORT_DELAY_MAX = 30.0f;
+extern std::atomic<float> g_export_delay_start;
+extern std::atomic<float> g_export_delay_end;
+
 void audio_set_time_sig(int num, int den);               // clamps; den is rounded to 2, 4, 8 or 16
 inline int ts_beat_ticks()     { return PPQ * 4 / g_ts_den.load(); }          // ticks in one beat of the signature
 inline int ts_beats_per_bar()  { return g_ts_num.load(); }

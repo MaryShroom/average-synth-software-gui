@@ -807,7 +807,17 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
                 if (first_tick(CTL_PAN) != 0) cc(0, 10, pan_to_value(chn.pan));
                 for (const CtlEvent& e : tr.ctl[CTL_PAN]) cc(e.tick, 10, e.value);
             }
+            {   // reverb (CC 91) and chorus (CC 93) send: written always, because players start with their own reverb send (40) when a file says nothing.
+                // Only what is heard: a send counts while its effect is switched on.
+                FxSettings fxs;  fx_get(fxs);
+                cc(0, 91, fxs.reverb_on ? (int)std::lround(g_ch_send[cc0][FX_REVERB].load() * 127.0f) : 0);
+                cc(0, 93, fxs.chorus_on ? (int)std::lround(g_ch_send[cc0][FX_CHORUS].load() * 127.0f) : 0);
+            }
             if (pitchfx) {
+                if (chn.tune != 0) {                                              // fine tune = RPN 1: 14 bits, 8192 = in tune, +-100 cents
+                    const int v = std::clamp(8192 + (int)std::lround((double)chn.tune * 8192.0 / 100.0), 0, 16383);
+                    cc(0, 101, 0); cc(0, 100, 1); cc(0, 6, v >> 7); cc(0, 38, v & 127); cc(0, 101, 127); cc(0, 100, 127);
+                }
                 if (!tr.ctl[CTL_BEND].empty()) {                                  // bend range = RPN 0, then "no RPN" so nothing else changes it
                     cc(0, 101, 0); cc(0, 100, 0); cc(0, 6, chn.bend_range); cc(0, 38, 0); cc(0, 101, 127); cc(0, 100, 127);
                     for (const CtlEvent& e : tr.ctl[CTL_BEND]) {

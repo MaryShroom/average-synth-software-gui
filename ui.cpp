@@ -3966,7 +3966,7 @@ static void draw_project_tab(Synth& s) {
         fb_import.SetTypeFilters({ ".mid", ".midi", ".MID", ".MIDI" });
     }
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Replaces the song with a MIDI file: notes, tempo changes, time signature, instruments, volume, pan, bend,\nmodulation and sustain. Drums (MIDI channel 10) go to a drum kit channel. Asks first when there are unsaved changes.");
+        ImGui::SetTooltip("Replaces the song with a MIDI file: notes, tempo changes, time signature, instruments, volume, pan, bend,\nmodulation, sustain, reverb / chorus send (CC91 / CC93) and tuning. Drums (MIDI channel 10) go to a drum kit channel.\nThe effect settings stay as they are. Things this synth cannot play (filter, aftertouch, ...) are listed in the message.\nAsks first when there are unsaved changes.");
     if (IconLabelButton(IC_MID_FILE, "Export .mid..."))
         open_browser(fb_midi, "Export MIDI", ".mid", dir, stem + ".mid");
     ImGui::Indent(ImGui::GetFrameHeight() * 1.4f);

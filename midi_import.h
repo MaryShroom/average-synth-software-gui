@@ -25,6 +25,9 @@ struct MidiImport {
         float volume = 100.0f / 127.0f;    // knob values before the first controller event (General MIDI defaults)
         float pan = 0.0f;
         int   bend_range = 2;
+        float send_rev = 0.0f, send_cho = 0.0f;   // CC91 / CC93 (0..1), the value at the channel's first note
+        int   tune = 0;                           // RPN 1 fine tune in cents (-100..100), at the first note
+        int   transpose = 0;                      // RPN 2 coarse tune in semitones (-24..24), at the first note
     } ch[Synth::NUM_CHANNELS];
     std::vector<TempoPoint> tempo;         // tempo[0].tick == 0
     int ts_num = 4, ts_den = 4;
@@ -76,6 +79,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
     std::vector<Ev> evs;
     size_t seq = 0;
     int truncated = 0, tracks_read = 0;
+    int aftertouch = 0, sysex_other = 0;                                          // ignored messages, counted for the warning
     for (int t = 0; t < ntrks && r.i + 8 <= data.size(); ++t) {
         const uint32_t id = r.u32();
         const uint32_t len = r.u32();
@@ -107,17 +111,19 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                 tr.i = at + ml;
             } else if (st == 0xF0 || st == 0xF7) {
                 const uint32_t ml = tr.vlq();
+                if (ml > 0 && tr.i < end && data[tr.i] != 0x7E) ++sysex_other;               // universal non-real-time (GM on / off) is harmless; the rest is not used
                 if (!tr.skip(ml)) break;
             } else if (st >= 0xF1) {
                 if (st == 0xF2) tr.skip(2); else if (st == 0xF1 || st == 0xF3) tr.skip(1);
             } else {
                 const int c = st & 15, hi = st & 0xF0;
                 if (hi == 0xC0)      { const int a = tr.u8();  if (tr.ok) evs.push_back({ scale(tick), K_PROG, seq++, c, a & 127, 0 }); }
-                else if (hi == 0xD0) { tr.u8(); }
+                else if (hi == 0xD0) { tr.u8();  ++aftertouch; }
                 else {
                     const int a = tr.u8(), b = tr.u8();
                     if (!tr.ok) break;
-                    if (hi == 0x80)      evs.push_back({ scale(tick), K_NOTE_OFF, seq++, c, a & 127, 0 });
+                    if (hi == 0xA0)      ++aftertouch;
+                    else if (hi == 0x80) evs.push_back({ scale(tick), K_NOTE_OFF, seq++, c, a & 127, 0 });
                     else if (hi == 0x90) evs.push_back({ scale(tick), b > 0 ? K_NOTE_ON : K_NOTE_OFF, seq++, c, a & 127, b & 127 });
                     else if (hi == 0xB0) evs.push_back({ scale(tick), K_CC, seq++, c, a & 127, b & 127 });
                     else if (hi == 0xE0) evs.push_back({ scale(tick), K_BEND, seq++, c, 0, (a & 127) | ((b & 127) << 7) });
@@ -137,7 +143,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
     bool owned[Synth::NUM_CHANNELS] = {};                                        // our channels in use
     for (int c = 0; c < 16; ++c) owned[c] = has_notes[c];
 
-    struct State { int bank = 0, lsb = 0, program = 0, rpn_m = 127, rpn_l = 127; bool bend_range_set = false; };
+    struct State { int bank = 0, lsb = 0, program = 0, rpn_m = 127, rpn_l = 127; bool bend_range_set = false; int fine_m = 64, fine_l = 0, coarse = 64; };
     State st[16];
     struct Seg { int key; int our; };
     std::vector<Seg> segs[16];
@@ -147,6 +153,11 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
     struct Pending { int our; size_t index; };
     std::map<int, std::deque<Pending>> open;
     int ignored_progs = 0, no_kit = 0, expression = 0, clamped_tempo = 0, odd_ts = 0, ts_changes = 0;
+    int cc91[16], cc93[16], rev_first[16], cho_first[16], rev_at[16], cho_at[16], fine_at[16], coarse_at[16];   // reverb / chorus send and tuning: now, first ever, at the first note
+    bool noted[16] = {};
+    int send_changes = 0, tune_changes = 0;
+    std::map<int, int> ignored_cc;
+    for (int i = 0; i < 16; ++i) { cc91[i] = cc93[i] = rev_first[i] = cho_first[i] = rev_at[i] = cho_at[i] = -1;  fine_at[i] = 8192;  coarse_at[i] = 64; }
     int cc7[16], cc11[16];                                                       // volume and expression per MIDI channel; the Volume lane is their product
     for (int i = 0; i < 16; ++i) { cc7[i] = 127;  cc11[i] = 127; }
     int64_t last_tick = 0;
@@ -193,12 +204,31 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                     case 11:  ++expression;  cc11[mc] = e.b;  add_lane(mc, CTL_VOLUME, e.tick, (cc7[mc] * cc11[mc] + 63) / 127);  break;
                     case 101: s.rpn_m = e.b;  break;
                     case 100: s.rpn_l = e.b;  break;
-                    case 6:   if (s.rpn_m == 0 && s.rpn_l == 0) { out.ch[mc].bend_range = std::clamp(e.b, 1, 12);  s.bend_range_set = true; }  break;
+                    case 6:
+                        if (s.rpn_m == 0 && s.rpn_l == 0) { out.ch[mc].bend_range = std::clamp(e.b, 1, 12);  s.bend_range_set = true; }
+                        else if (s.rpn_m == 0 && s.rpn_l == 1) { s.fine_m = e.b;  s.fine_l = 0; }       // fine tune: MSB (64 = in tune), then the LSB in CC38
+                        else if (s.rpn_m == 0 && s.rpn_l == 2) s.coarse = e.b;                          // coarse tune in semitones (64 = in tune)
+                        if (noted[mc] && s.rpn_m == 0 && (s.rpn_l == 1 || s.rpn_l == 2) && (((s.fine_m << 7) | s.fine_l) != fine_at[mc] || s.coarse != coarse_at[mc])) ++tune_changes;
+                        break;
+                    case 38:  if (s.rpn_m == 0 && s.rpn_l == 1) { s.fine_l = e.b;  if (noted[mc] && ((s.fine_m << 7) | s.fine_l) != fine_at[mc]) ++tune_changes; }  break;
+                    case 91:  cc91[mc] = e.b;  if (rev_first[mc] < 0) rev_first[mc] = e.b;
+                              if (noted[mc] && e.b != (rev_at[mc] >= 0 ? rev_at[mc] : rev_first[mc])) ++send_changes;
+                              break;
+                    case 93:  cc93[mc] = e.b;  if (cho_first[mc] < 0) cho_first[mc] = e.b;
+                              if (noted[mc] && e.b != (cho_at[mc] >= 0 ? cho_at[mc] : cho_first[mc])) ++send_changes;
+                              break;
+                    case 71: case 72: case 73: case 74: case 5: case 65: case 66: case 67: case 76: case 77: case 78: ++ignored_cc[e.a];  break;
+                    case 98: case 99: ++ignored_cc[99];  break;                                        // NRPN (manufacturer-specific sound edits)
                     default: break;
                 }
                 break;
             }
             case K_NOTE_ON: {
+                if (!noted[mc]) {                                                    // the send and tuning values a channel starts with
+                    noted[mc] = true;
+                    rev_at[mc] = cc91[mc];  cho_at[mc] = cc93[mc];
+                    fine_at[mc] = (st[mc].fine_m << 7) | st[mc].fine_l;  coarse_at[mc] = st[mc].coarse;
+                }
                 if (full) break;
                 if (out.notes >= MAX_NOTES) { full = true;  break; }
                 const State& s = st[mc];
@@ -261,6 +291,15 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
         if (!lane[mc][CTL_PAN].empty()) { const int v = lane[mc][CTL_PAN].front().value;  oc.pan = v <= 64 ? (float)(v - 64) / 64.0f : (float)(v - 64) / 63.0f; }
         // The bend range sits in the channel that parsed it: copy to channels split from the same MIDI channel
         if (origin[c] >= 0 && origin[c] != c) oc.bend_range = out.ch[origin[c]].bend_range;
+        {   // reverb / chorus send and tuning: the value at the first note, else the first one the file sets, else none
+            const int rv = rev_at[mc] >= 0 ? rev_at[mc] : rev_first[mc], cv = cho_at[mc] >= 0 ? cho_at[mc] : cho_first[mc];
+            oc.send_rev = rv > 0 ? (float)rv / 127.0f : 0.0f;
+            oc.send_cho = cv > 0 ? (float)cv / 127.0f : 0.0f;
+            if (!oc.drum) {                                                           // drum kits do not tune or transpose
+                oc.tune = std::clamp((int)std::lround((double)(fine_at[mc] - 8192) * 100.0 / 8192.0), -100, 100);
+                oc.transpose = std::clamp(coarse_at[mc] - 64, -24, 24);
+            }
+        }
         std::stable_sort(oc.notes.begin(), oc.notes.end(), [](const NoteEvent& a, const NoteEvent& b) { return a.start < b.start; });
     }
 
@@ -286,5 +325,23 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
     if (ts_changes) out.warnings += ", later time signature changes ignored";
     if (clamped_tempo) out.warnings += ", tempo limited to 10-400 BPM";
     if (expression) out.warnings += ", expression (CC11) merged into volume";
+    if (send_changes) out.warnings += ", reverb / chorus send changes inside the song are not followed (the value at the first note is used)";
+    if (tune_changes) out.warnings += ", tuning changes inside the song are not followed (the value at the first note is used)";
+    {
+        std::string ign;
+        auto add = [&](const char* what) { if (!ign.empty()) ign += ", ";  ign += what; };
+        auto has = [&](int cc) { return ignored_cc.count(cc) != 0; };
+        if (has(74)) add("filter cutoff");
+        if (has(71)) add("resonance");
+        if (has(73) || has(72)) add("attack / release");
+        if (has(76) || has(77) || has(78)) add("vibrato settings");
+        if (has(5) || has(65)) add("portamento");
+        if (has(66)) add("sostenuto");
+        if (has(67)) add("soft pedal");
+        if (has(99)) add("NRPN");
+        if (aftertouch) add("aftertouch");
+        if (sysex_other) add("SysEx");
+        if (!ign.empty()) out.warnings += ", not used by this synth: " + ign;
+    }
     return true;
 }

@@ -47,6 +47,7 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg) {
         audio_set_time_sig(in.ts_num, in.ts_den);
     }
     s.loop_start = s.loop_end = 0;  s.loop_on = false;  s.sync_loop();
+    g_export_delay_start = 0.0f;  g_export_delay_end = 0.0f;                                // like New: the delays belong to a song
     const int count = std::max(1, s.preset_count);
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         MidiImport::Chan& ic = in.ch[c];
@@ -54,7 +55,9 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg) {
         s.ch[c].preset = ic.preset >= 0 ? std::min(ic.preset, count - 1) : def;
         s.ch[c].want_bank = ic.want_bank;  s.ch[c].want_prog = ic.want_prog;       // what the file asked for, also when the font lacks it
         g_ch_mono[c] = false;
+        g_ch_send[c][FX_REVERB] = ic.send_rev;  g_ch_send[c][FX_CHORUS] = ic.send_cho;      // a song starts from its own sends (the effect settings stay as they are)
         if (!ic.notes.empty()) {
+            s.ch[c].tune = ic.tune;  s.ch[c].transpose = ic.transpose;
             s.ch[c].volume = std::clamp(ic.volume, 0.0f, 1.0f);
             s.ch[c].pan = std::clamp(ic.pan, -1.0f, 1.0f);
             s.ch[c].bend_range = ic.bend_range;

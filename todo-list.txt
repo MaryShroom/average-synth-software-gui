@@ -27,10 +27,6 @@
   - Later time-signature changes: a time-signature map (bar numbers, ruler, metronome follow it), then import / export
     them. Big change to the beat grid                                                                      [0.7.0+]
   - Time signatures the metre cannot represent (now falls back to 4/4): extend the denominators (1..32) with the map  [0.7.0+]
-  - Reverb / chorus sends: import CC91 / CC93 into the channel's Rev / Cho bars, export them back (check how wet GM files get)    [0.7.0]
-  - Tuning: import RPN 1 / 2 (fine / coarse tune) into TUNE (and TRN), export TUNE as RPN 1                                  [0.7.0]
-  - Import warnings for what is ignored (cutoff / resonance CC74 / CC71, attack / release CC73 / CC72, portamento, sostenuto,
-    soft pedal, aftertouch, SysEx resets), so a different sound than in other players is explained                          [0.7.0]
   - Export: format 0 option; end-of-track after the reverb tail (use "Delay end"); loop region as markers (and import them)   [0.7.0+]
   - Import: add a file into the current song / onto a chosen channel (today it replaces the song); SMPTE-timed files; track
     names, markers and key signature (we have no channel names yet)                                                          [later]
@@ -60,6 +56,8 @@
   send on every Mixer strip (saved in the project, used by the WAV export)
 * Sample pads: WAV / FLAC / MP3 on a pad, one-shot / hold / loop, start at once / next beat / next bar, volume, waveform on the pad,
   Rev / Cho send per pad
+* MIDI: CC91 / CC93 reverb / chorus sends and RPN 1 / 2 tuning in import and export, warnings for what a file asks and the synth
+  cannot play, import starts from the file's own sends (effect settings stay)
 * Project: "with soundfont" on Save (off by default, background copy) and Open looks beside the project for the soundfont; export .wav sample rate (44.1 / 48 / 88.2 / 96 kHz); Project tab: Delay start / Delay end for the .wav export; Reverb tail readout; stalls counter counts real underruns only
 * Audio buffer setting + stalls counter; status messages as notifications (bottom line = hints only)
 * Keyboard bar: Numpad button, "Octave" label, channel + instrument selector; Panic at the bottom right; stereo master meter

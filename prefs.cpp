@@ -65,6 +65,14 @@ void prefs_load() {
             }
             continue;
         }
+        if (key == "padfx") {                                        // padfx <bank> <number> <reverb> <chorus> (older files have none: 0)
+            int b = -1, i = -1;  double rv = 0.0, ch = 0.0;
+            if (in >> b >> i >> rv >> ch && b >= 0 && b < PAD_BANKS && i >= 0 && i < PAD_COUNT && g_prefs.pads.pad[b][i].type == PAD_SAMPLE) {
+                g_prefs.pads.pad[b][i].send_rev = (float)std::clamp(std::isfinite(rv) ? rv : 0.0, 0.0, 1.0);
+                g_prefs.pads.pad[b][i].send_cho = (float)std::clamp(std::isfinite(ch) ? ch : 0.0, 0.0, 1.0);
+            }
+            continue;
+        }
         if (key == "padsample") {                                    // padsample <bank> <number> <mode> <sync> <gain> <path to the end of the line>
             int b = -1, i = -1, mode = 0, sync = 0;  double gain = 1.0;
             if (in >> b >> i >> mode >> sync >> gain && b >= 0 && b < PAD_BANKS && i >= 0 && i < PAD_COUNT && g_prefs.pads.pad[b][i].type == PAD_SAMPLE) {
@@ -130,7 +138,10 @@ void prefs_apply(Synth& s) {
     s.pads          = g_prefs.pads;
     for (int b = 0; b < PAD_BANKS; ++b)                                    // load the samples now, so the first press does not wait for a file
         for (int i = 0; i < PAD_COUNT; ++i)
-            if (s.pads.pad[b][i].type == PAD_SAMPLE) audio_sample_ensure(b * PAD_COUNT + i, s.pads.pad[b][i].path);
+            if (s.pads.pad[b][i].type == PAD_SAMPLE) {
+                audio_sample_ensure(b * PAD_COUNT + i, s.pads.pad[b][i].path);
+                audio_sample_set_sends(b * PAD_COUNT + i, s.pads.pad[b][i].send_rev, s.pads.pad[b][i].send_cho);
+            }
 }
 
 void prefs_save(const Synth& s) {
@@ -176,7 +187,8 @@ void prefs_save(const Synth& s) {
             for (int i = 0; i < PAD_COUNT; ++i) {
                 const Pad& p = s.pads.pad[b][i];
                 f << "pad " << b << ' ' << i << ' ' << p.type << ' ' << p.value << "\n";
-                if (p.type == PAD_SAMPLE) f << "padsample " << b << ' ' << i << ' ' << p.mode << ' ' << p.sync << ' ' << p.gain << ' ' << p.path << "\n";
+                if (p.type == PAD_SAMPLE) { f << "padsample " << b << ' ' << i << ' ' << p.mode << ' ' << p.sync << ' ' << p.gain << ' ' << p.path << "\n";
+                                            f << "padfx " << b << ' ' << i << ' ' << p.send_rev << ' ' << p.send_cho << "\n"; }
             }
         f << "native_frame " << (g_prefs.native_frame ? 1 : 0) << "\n";
         f << "smooth_text " << (g_prefs.smooth_text ? 1 : 0) << "\n";

@@ -3531,6 +3531,7 @@ static void set_pad_sample(Synth& s, int bank, int idx, const fs::path& p) {
     if (pd.type != PAD_SAMPLE) { pd = Pad{};  pd.type = PAD_SAMPLE; }
     pd.path = p.string();
     g_sample_dir = p.parent_path();
+    audio_sample_set_sends(bank * PAD_COUNT + idx, pd.send_rev, pd.send_cho);
     std::string msg;  double secs = 0.0;
     const int st = audio_sample_ensure(bank * PAD_COUNT + idx, pd.path, &msg, &secs);
     char t[200];
@@ -4294,6 +4295,15 @@ static void draw_pads_tab(Synth& s) {
             ImGui::SetNextItemWidth(160.0f);
             if (ImGui::SliderFloat("##padgain", &pct, 0.0f, 100.0f, "Volume %.0f%%", ImGuiSliderFlags_AlwaysClamp)) p.gain = pct / 100.0f;
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Volume of this sample (the master volume comes on top).");
+            {                                                                    // reverb / chorus sends, like the bars on a Mixer strip
+                FxSettings fxs;  fx_get(fxs);
+                const float bh = ImGui::GetFrameHeight();
+                send_bar("##padrev", ImGui::GetCursorScreenPos(), 160.0f, bh, &p.send_rev, "Rev", IM_COL32(90, 150, 240, 255), fxs.reverb_on);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Reverb send: how much of this sample goes into the reverb%s.\nDrag or click to set, wheel = 5 %% (Shift 1 %%), double-click = 0.\nThe reverb itself is set in the Effects tab.", fxs.reverb_on ? "" : " (it is off in the Effects tab now)");
+                send_bar("##padcho", ImGui::GetCursorScreenPos(), 160.0f, bh, &p.send_cho, "Cho", IM_COL32(170, 120, 240, 255), fxs.chorus_on);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Chorus send: how much of this sample goes into the chorus%s.\nDrag or click to set, wheel = 5 %% (Shift 1 %%), double-click = 0.\nThe chorus itself is set in the Effects tab.", fxs.chorus_on ? "" : " (it is off in the Effects tab now)");
+                audio_sample_set_sends(edit_slot, p.send_rev, p.send_cho);                   // live: a playing loop follows it
+            }
         }
         ImGui::EndPopup();
     }

@@ -112,6 +112,12 @@ void audio_sample_press(int slot, int mode, int sync, float gain) {
     g_sampler.press(slot, mode, gain, start);
 }
 
+void audio_sample_set_sends(int slot, float rev, float cho) {
+    if (slot < 0 || slot >= smp::SLOTS) return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_sampler.set_sends(slot, rev, cho);
+}
+
 void audio_sample_release(int slot) {
     if (slot < 0 || slot >= smp::SLOTS) return;
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -606,7 +612,8 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             cur_pos += n;
         }
 
-        g_sampler.render(out, (int)frameCount, base, running);       // the pads' samples join the mix here: they get the master volume, the EQ and the limiter
+        g_sampler.render(out, (int)frameCount, base, running,           // the pads' samples join the mix here: they get the master volume, the EQ and the limiter,
+                         fxc.reverb_on ? rev_bus.data() : nullptr, fxc.chorus_on ? cho_bus.data() : nullptr, &rev_fed, &cho_fed);   // and their reverb / chorus send
 
         // Effects: the sends' wet sound is added, then the equalizer shapes the whole mix (the metronome is added later, so it stays dry).
         // A reverb keeps ringing after its input stops, so it keeps running for a while (its tail), then is emptied.

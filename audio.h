@@ -83,6 +83,7 @@ int  audio_sample_info(int slot, std::string* msg = nullptr, double* seconds = n
 const std::vector<float>& audio_sample_peaks(int slot);              // a waveform overview (loudness 0..1 per slice, oldest first); empty when nothing is loaded
 void audio_sample_reload(int slot);                                  // the next ensure reads the file again (after a failure, once the file is back)
 void audio_sample_press(int slot, int mode, int sync, float gain);   // sync: 0 at once, 1 next beat, 2 next bar (only while the song plays)
+void audio_sample_set_sends(int slot, float rev, float cho);         // how much of the slot goes to the reverb / chorus (0..1)
 void audio_sample_release(int slot);                                 // key up (stops a Hold sample)
 void audio_sample_stop_all();
 bool  audio_sample_any_active();                                     // a sample is playing or waiting for its beat: keep drawing frames

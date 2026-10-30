@@ -5,7 +5,8 @@
 //   one-shot  plays to the end; pressing it again restarts it
 //   hold      plays while the key is down (the release stops it)
 //   loop      press to start, press again to stop; it wraps seamlessly
-// Starts and stops are faded over a few milliseconds so they do not click. render() ADDS to the buffer it is given.
+// Starts and stops are faded over a few milliseconds so they do not click. render() ADDS to the buffer it is given, and also adds
+// each slot's share (its reverb / chorus send) to the two effect buses it is given.
 // Not thread-safe by itself: the caller (audio.cpp) holds its audio mutex around every call. The state_ / progress_ arrays may be read from any thread.
 #pragma once
 
@@ -35,6 +36,7 @@ public:
         hard_stop(slot);
     }
     bool has_data(int slot) const { return v_[slot].data && v_[slot].data->frames() > 0; }
+    void set_sends(int slot, float rev, float cho) { send_[slot][0] = std::clamp(rev, 0.0f, 1.0f);  send_[slot][1] = std::clamp(cho, 0.0f, 1.0f); }
 
     // start_frame < 0: at once. Otherwise: when the song clock reaches that frame (arm); render() is told the clock.
     // In LOOP mode a running (or armed) slot is stopped instead. Returns false when there is nothing to play.
@@ -63,7 +65,8 @@ public:
 
     // Adds the playing samples to out (interleaved stereo, `frames` frames). block_start = the song clock at the first frame;
     // running = the transport runs (an armed slot starts at once when it does not: there is no beat to wait for).
-    void render(float* out, int frames, int64_t block_start, bool running) {
+    // rev_bus / cho_bus (may be null: that effect is off): interleaved stereo like out. *rev_fed / *cho_fed are set when something was added.
+    void render(float* out, int frames, int64_t block_start, bool running, float* rev_bus = nullptr, float* cho_bus = nullptr, bool* rev_fed = nullptr, bool* cho_fed = nullptr) {
         for (int s = 0; s < SLOTS; ++s) {
             V& v = v_[s];
             int first = 0;
@@ -76,6 +79,7 @@ public:
             if (v.state != PLAYING) continue;
             const float* pcm = v.data->pcm.data();
             const size_t n = v.data->frames();
+            const float sr = rev_bus ? send_[s][0] : 0.0f, sc = cho_bus ? send_[s][1] : 0.0f;
             for (int i = first; i < frames; ++i) {
                 if (v.pos >= n) {                                                    // the end
                     if (v.mode == LOOP && !v.stopping) v.pos = 0; else { v.state = IDLE;  v.stopping = false;  break; }
@@ -87,8 +91,10 @@ public:
                     if (v.out_gain <= 0.0f) { v.state = IDLE;  v.stopping = false;  break; }
                     g *= v.out_gain;
                 }
-                out[2 * i]     += pcm[2 * v.pos]     * g;
-                out[2 * i + 1] += pcm[2 * v.pos + 1] * g;
+                const float l = pcm[2 * v.pos] * g, r = pcm[2 * v.pos + 1] * g;
+                out[2 * i] += l;  out[2 * i + 1] += r;
+                if (sr > 0.0f) { rev_bus[2 * i] += l * sr;  rev_bus[2 * i + 1] += r * sr;  if (rev_fed) *rev_fed = true; }
+                if (sc > 0.0f) { cho_bus[2 * i] += l * sc;  cho_bus[2 * i + 1] += r * sc;  if (cho_fed) *cho_fed = true; }
                 ++v.pos;
             }
             publish(s);
@@ -118,6 +124,7 @@ private:
         progress_[slot].store(v.state == PLAYING && v.data && v.data->frames() ? (float)v.pos / (float)v.data->frames() : 0.0f, std::memory_order_relaxed);
     }
     V v_[SLOTS];
+    float send_[SLOTS][2] = {};                                                     // reverb / chorus amount of each slot (0..1)
     std::atomic<int>   state_[SLOTS] = {};
     std::atomic<float> progress_[SLOTS] = {};
 };

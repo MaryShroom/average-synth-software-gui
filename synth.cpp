@@ -592,6 +592,7 @@ void Synth::pad_press(int idx, bool down) {
     } else if (p.type == PAD_SAMPLE) {
         const int slot = pads.bank * PAD_COUNT + idx;
         audio_sample_ensure(slot, p.path);                                            // (does nothing when it is loaded already)
+        audio_sample_set_sends(slot, p.send_rev, p.send_cho);
         audio_sample_press(slot, p.mode, p.sync, p.gain);
         pad_sample_slot[idx] = slot;
     }

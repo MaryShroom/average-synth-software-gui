@@ -4666,6 +4666,36 @@ static void draw_effects_tab(Synth& s) {
     if (!(f == before)) { f.eq.clamp(); fx_set(f); }
 }
 
+// A slider with a - and a + button after it (one step each; held down they repeat), so a value can be set exactly.
+// Ctrl+click on the slider types a number. True when the value changed.
+static bool slider_int_steps(const char* id, int* v, int lo, int hi, const char* fmt, float slider_w) {
+    bool changed = false;
+    ImGui::PushID(id);
+    ImGui::SetNextItemWidth(slider_w);
+    if (ImGui::SliderInt("##s", v, lo, hi, fmt, ImGuiSliderFlags_AlwaysClamp)) changed = true;
+    ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+    ImGui::SameLine();
+    if (IconButton("minus", IC_REMOVE, "-")) { *v = std::max(lo, *v - 1);  changed = true; }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("One less (hold to repeat)");
+    ImGui::SameLine();
+    if (IconButton("plus", IC_ADD, "+")) { *v = std::min(hi, *v + 1);  changed = true; }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("One more (hold to repeat)");
+    ImGui::PopItemFlag();
+    ImGui::PopID();
+    return changed;
+}
+
+// The highest voice count lately; it falls by one per frame. Both the Settings tab and the footer show it, so it is updated once per frame.
+static int voices_recent_peak() {
+    static int peak = 0, frame = -1;
+    const int now_v = g_voices.load();
+    if (frame != ImGui::GetFrameCount()) {
+        frame = ImGui::GetFrameCount();
+        peak = std::max(now_v, peak - (peak > now_v ? 1 : 0));
+    } else peak = std::max(peak, now_v);
+    return peak;
+}
+
 static void draw_settings_tab() {
     // ---- Recording
     ImGui::SeparatorText("Recording");
@@ -4673,14 +4703,13 @@ static void draw_settings_tab() {
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Latency compensation:");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(180.0f);
-    if (ImGui::SliderInt("##latency", &ms, 0, 250, "%d ms", ImGuiSliderFlags_AlwaysClamp)) g_latency_ms = ms;
+    if (slider_int_steps("latency", &ms, 0, 250, "%d ms", 180.0f)) g_latency_ms = ms;
     settings_note("What you hear is a little later than the song clock, so notes you play along to the metronome or "
     "to earlier takes are recorded a bit late. This moves recorded notes earlier by that amount.\n\n"
     "To tune it: record a part, then record a second part on the same notes while the first plays back. "
     "In the Piano Roll the two should start together. If the new notes sit late, raise the value; "
     "if they sit early, lower it. The starting value is the audio buffer size, but PipeWire or "
-    "PulseAudio often add more.");
+    "PulseAudio often add more.\n\nThe - and + buttons change it by one (hold to repeat); Ctrl+click on the slider types a number.");
 
     // ---- Graphics
     ImGui::Spacing();
@@ -4921,16 +4950,15 @@ static void draw_settings_tab() {
         ImGui::AlignTextToFramePadding();
         ImGui::Text("Max voices per channel:");
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(180.0f);
-        if (ImGui::SliderInt("##maxvoices", &mv_n, MAX_VOICES_MIN, MAX_VOICES_MAX, "%d", ImGuiSliderFlags_AlwaysClamp)) audio_set_max_voices(mv_n);
-        static int peak_v = 0;                                                    // the highest count lately, falls slowly
+        if (slider_int_steps("maxvoices", &mv_n, MAX_VOICES_MIN, MAX_VOICES_MAX, "%d", 180.0f)) audio_set_max_voices(mv_n);
         const int now_v = g_voices.load();
-        peak_v = std::max(now_v, peak_v - (peak_v > now_v ? 1 : 0));
+        const int peak_v = voices_recent_peak();
         ImGui::SameLine();
         ImGui::Text("Sounding now: %d (recent peak %d)", now_v, peak_v);
         settings_note("One note can use several voices (a soundfont layers its samples). When a channel is full, a new note takes over "
                       "the voice that has been fading the longest; if every voice is still held, that note does not sound. "
-                      "A lower limit keeps the CPU load in check when you play very fast or hold the pedal. Lowering it cuts notes that are sounding.");
+                      "A lower limit keeps the CPU load in check when you play very fast or hold the pedal. Lowering it cuts notes that are sounding. "
+                      "The - and + buttons change it by one (hold to repeat); Ctrl+click on the slider types a number. The footer shows the same count as Voices: now (recent peak).");
     }
 }
 
@@ -5552,7 +5580,10 @@ void draw_ui(Synth& s, const Stats& st) {
     ImGui::SameLine();
     ImGui::TextDisabled("CPU: %.1f%% |", st.cpu_percent);
     ImGui::SameLine();
-    ImGui::TextDisabled("Memory: %.1f MB", st.rss_mb);
+    ImGui::TextDisabled("Memory: %.1f MB |", st.rss_mb);
+    ImGui::SameLine();
+    ImGui::TextDisabled("Voices: %d (%d)", g_voices.load(), voices_recent_peak());
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Voices sounding now (and the recent peak in brackets), all channels together.\nThe limit per channel is in Settings > Performance.");
 
     // ---- Panic (right side of the last row) ----
     const bool panic_icon = icon_available(IC_PANIC);

@@ -5,6 +5,8 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Settings: the Latency compensation and Max voices per channel sliders have - and + buttons (one step, hold to repeat); Ctrl+click on a slider types a number.
+- The footer shows Voices: now (recent peak), after Memory, with the same numbers as Settings > Performance.
 - MIDI import reads the reverb and chorus send (CC91 / CC93) of each channel into its Rev / Cho bars (the value at the channel's first note; none = 0), and the tuning (RPN 1 fine tune into TUNE, RPN 2 coarse tune into TRN, drums excluded). The status message now lists what the file asks for and this synth cannot play (filter cutoff, resonance, attack / release, vibrato settings, portamento, sostenuto, soft pedal, NRPN, aftertouch, SysEx) and tells when sends or tuning change inside the song (only the first value is used).
 - MIDI export writes the Rev / Cho send of each channel as CC91 / CC93 (always, as 0 when the effect is off or the send is 0, because players start with a reverb send of their own) and the TUNE as RPN 1.
 - Sample pads: a pad can play a WAV, FLAC or MP3 file (120 seconds at most). Right-click a pad > Sample > Choose file, or drop a file on the pad. Modes: One-shot, Hold (plays while the key is down) and Loop (press to start, again to stop); a sample can start at once, on the next beat or on the next bar of the playing song; each has its own volume. The pad shows the waveform, a progress line while it plays, a blink while it waits for its beat, and red "missing" when the file is gone (Try again in the pad's menu). Samples are saved with the pads in the program settings, go through the master volume, EQ and limiter, and are not recorded or in the WAV export.

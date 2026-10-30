@@ -32,6 +32,8 @@
     names, markers and key signature (we have no channel names yet)                                                          [later]
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
     our own soundfont player
+* Bend / mod control type (Settings): joystick, reverse joystick (bend horizontal, mod vertical), vertical sliders or horizontal
+  sliders, for the bend / mod pad on the Mixer strips and wherever else it appears                                    [0.7.0+]
 * App theme (later): colours and font as one selectable theme. Ideas: light / dark, own palettes, a font per theme  [0.7.0+]
 * Equalizer per channel: an EQ on every channel, with a switch per channel (instrument > channel EQ > master EQ > output, or
   instrument > channel EQ > output), so one instrument can be fixed on its own. Default: off, only the master EQ   [later]
@@ -56,6 +58,7 @@
   send on every Mixer strip (saved in the project, used by the WAV export)
 * Sample pads: WAV / FLAC / MP3 on a pad, one-shot / hold / loop, start at once / next beat / next bar, volume, waveform on the pad,
   Rev / Cho send per pad
+* Settings: - / + buttons next to the Latency compensation and Max voices sliders; Voices: now (peak) in the footer
 * MIDI: CC91 / CC93 reverb / chorus sends and RPN 1 / 2 tuning in import and export, warnings for what a file asks and the synth
   cannot play, import starts from the file's own sends (effect settings stay)
 * Project: "with soundfont" on Save (off by default, background copy) and Open looks beside the project for the soundfont; export .wav sample rate (44.1 / 48 / 88.2 / 96 kHz); Project tab: Delay start / Delay end for the .wav export; Reverb tail readout; stalls counter counts real underruns only

@@ -684,7 +684,58 @@ static void put_meta(std::vector<uint8_t>& b, uint8_t type, const std::vector<ui
     b.insert(b.end(), data.begin(), data.end());
 }
 
-bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_font) {
+// Format 0: the events of all the format-1 tracks in one track, in time order. Each track keeps its own order (so a note-off
+// stays before the next note-on) and the tempo track goes first at equal ticks. The tracks are our own, so the bytes are
+// simple: no running status. Track and instrument names are dropped (there is no track to name); one name is written instead.
+static std::vector<uint8_t> merge_tracks_to_one(const std::vector<std::vector<uint8_t>>& tracks, const std::string& name) {
+    struct E { int64_t tick; std::vector<uint8_t> bytes; };
+    std::vector<E> all;
+    int64_t end_tick = 0;
+    for (const auto& t : tracks) {
+        size_t i = 0;
+        int64_t tick = 0;
+        auto vlq = [&]() { uint32_t v = 0; while (i < t.size()) { const uint8_t b = t[i++]; v = (v << 7) | (b & 0x7F); if (!(b & 0x80)) break; } return v; };
+        while (i < t.size()) {
+            tick += vlq();
+            if (i >= t.size()) break;
+            const uint8_t st = t[i];
+            std::vector<uint8_t> b;
+            if (st == 0xFF) {
+                const size_t start = i;
+                if (i + 2 > t.size()) break;
+                const uint8_t type = t[i + 1];
+                i += 2;
+                const uint32_t len = vlq();
+                if (i + len > t.size()) break;
+                i += len;
+                if (type == 0x2F) { end_tick = std::max(end_tick, tick);  continue; }
+                if (type == 0x03 || type == 0x04) continue;
+                b.assign(t.begin() + (std::ptrdiff_t)start, t.begin() + (std::ptrdiff_t)i);
+            } else {
+                const size_t n = ((st & 0xF0) == 0xC0 || (st & 0xF0) == 0xD0) ? 2 : 3;
+                if (i + n > t.size()) break;
+                b.assign(t.begin() + (std::ptrdiff_t)i, t.begin() + (std::ptrdiff_t)(i + n));
+                i += n;
+            }
+            end_tick = std::max(end_tick, tick);
+            all.push_back({ tick, std::move(b) });
+        }
+    }
+    std::stable_sort(all.begin(), all.end(), [](const E& a, const E& b) { return a.tick < b.tick; });
+    std::vector<uint8_t> o;
+    put_meta(o, 0x03, std::vector<uint8_t>(name.begin(), name.end()));
+    int64_t last = 0;
+    for (const E& e : all) {
+        put_vlq(o, (uint32_t)(e.tick - last));
+        last = e.tick;
+        o.insert(o.end(), e.bytes.begin(), e.bytes.end());
+    }
+    put_vlq(o, (uint32_t)(end_tick - last));
+    o.push_back(0xFF);  o.push_back(0x2F);  o.push_back(0);
+    return o;
+}
+
+bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_font, int format) {
     if (g_transport_running.load()) { msg = "Stop playing or recording first"; return false; }
     fs::path path = path_in;
     if (path.extension() != ".mid") path += ".mid";
@@ -867,9 +918,14 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
     }
     if (total == 0) { msg = "Nothing recorded yet, nothing to export"; return false; }
 
+    if (format == 0) {                               // one track with everything
+        std::vector<std::vector<uint8_t>> one;
+        one.push_back(merge_tracks_to_one(tracks, "Average Synth Software"));
+        tracks = std::move(one);
+    }
     std::vector<uint8_t> out = { 'M', 'T', 'h', 'd' };
     put32(out, 6);
-    put16(out, 1);                                   // format 1: several tracks played together
+    put16(out, format == 0 ? 0 : 1);                 // format 1: several tracks played together; format 0: a single track
     put16(out, (unsigned)tracks.size());
     put16(out, PPQ);                                 // ticks per quarter note: same as our own
     for (const auto& t : tracks) {
@@ -882,7 +938,7 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
     f.write(reinterpret_cast<const char*>(out.data()), (std::streamsize)out.size());
     f.flush();
     if (!f) { msg = "Couldn't write " + path.string(); return false; }
-    msg = "Exported " + path.filename().string() + " (" + std::to_string(total) + " notes, " + std::to_string(ctl_count) + " controller events)" + notes_msg;
+    msg = "Exported " + path.filename().string() + " (" + std::to_string(total) + " notes, " + std::to_string(ctl_count) + " controller events" + (format == 0 ? ", format 0" : "") + ")" + notes_msg;
 
     if (copy_font && s.font_index >= 0 && s.font_index < (int)s.fonts.size()) {   // the soundfont, next to the .mid
         const fs::path src = s.fonts[s.font_index];

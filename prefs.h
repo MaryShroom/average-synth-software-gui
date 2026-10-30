@@ -22,6 +22,7 @@ struct Prefs {
     std::string render_driver = "auto";   // SDL render driver: "auto" = a GPU driver first, or a name from SDL (opengl, software, ...); used at the next start
     PadSet pads;                 // performance pads, read at start (prefs_apply gives them to the Synth)
     bool  project_font = false;  // Project tab: copy the soundfont beside a saved .asproj
+    int   mid_format = 1;        // Export .mid: 1 = a track per channel, 0 = one track
     bool  copy_font = true;      // Project tab: copy the soundfont beside an exported .mid
 
     // Collected from / applied to the live objects at startup and exit.

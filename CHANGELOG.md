@@ -5,6 +5,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Export .mid: a format box under the button (saved as `mid_format`). Format 1 (the default, as before) writes a tempo track and one track per channel, with names and instruments: what DAWs and editors expect. Format 0 writes everything in a single track, in time order, which the oldest players, some hardware keyboards, ringtone / karaoke players and game engines need. The two files play and import identically.
 - Settings: the Latency compensation and Max voices per channel sliders have - and + buttons (one step, hold to repeat); Ctrl+click on a slider types a number.
 - The footer shows Voices: now (recent peak), after Memory, with the same numbers as Settings > Performance.
 - MIDI import reads the reverb and chorus send (CC91 / CC93) of each channel into its Rev / Cho bars (the value at the channel's first note; none = 0), and the tuning (RPN 1 fine tune into TUNE, RPN 2 coarse tune into TRN, drums excluded). The status message now lists what the file asks for and this synth cannot play (filter cutoff, resonance, attack / release, vibrato settings, portamento, sostenuto, soft pedal, NRPN, aftertouch, SysEx) and tells when sends or tuning change inside the song (only the first value is used).

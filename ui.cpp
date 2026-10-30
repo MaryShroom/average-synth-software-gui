@@ -3571,7 +3571,7 @@ static void copy_font_after_save(Synth& s, const fs::path& project_file) {
 static void do_save(Synth& s, const fs::path& p, SaveKind kind) {
     std::string m;
     if (kind == SAVE_MIDI) {
-        const bool ok = export_midi(s, p, m, g_prefs.copy_font);
+        const bool ok = export_midi(s, p, m, g_prefs.copy_font, g_prefs.mid_format);
         ui_toast(m, !ok);
     } else if (kind == SAVE_WAV) {                                 // renders on a background thread; the progress box follows
         AudioExportOptions o;
@@ -3970,6 +3970,21 @@ static void draw_project_tab(Synth& s) {
     if (IconLabelButton(IC_MID_FILE, "Export .mid..."))
         open_browser(fb_midi, "Export MIDI", ".mid", dir, stem + ".mid");
     ImGui::Indent(ImGui::GetFrameHeight() * 1.4f);
+    {   // which MIDI file format
+        static const char* const MID_FORMATS[] = { "Format 0 (one track)", "Format 1 (a track per channel)" };
+        g_prefs.mid_format = g_prefs.mid_format == 0 ? 0 : 1;
+        ImGui::SetNextItemWidth(ImGui::CalcTextSize(MID_FORMATS[1]).x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFontSize() * 1.5f);
+        if (ImGui::BeginCombo("##midfmt", MID_FORMATS[g_prefs.mid_format])) {
+            for (int i = 1; i >= 0; --i)
+                if (ImGui::Selectable(MID_FORMATS[i], i == g_prefs.mid_format)) g_prefs.mid_format = i;
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Format 1: a tempo track and one track per channel, with names and instruments. What DAWs and editors write\n"
+            "and expect: best for editing and for sharing with other software.\n"
+            "Format 0: everything in a single track. The most compatible: pick it when a player or hardware\n"
+            "(some keyboards, ringtone and karaoke players, game engines) will not play format 1.");
+    }
     ImGui::Checkbox("with soundfont", &g_prefs.copy_font);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Also copy the soundfont (.sf2) next to the .mid.\n"

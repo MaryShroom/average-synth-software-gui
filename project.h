@@ -24,8 +24,9 @@ bool project_copy_font_start(const Synth& s, const fs::path& project_file, std::
 bool project_copy_font_running();
 bool project_copy_font_poll(std::string& msg, bool& ok);
 void project_copy_font_shutdown();            // waits for a running copy to finish (call before quitting)
-bool export_midi (Synth& s, const fs::path& path, std::string& msg, bool copy_font = false);   // adds .mid if missing;
-                                                                                               // copy_font: put the soundfont file beside it
+bool export_midi (Synth& s, const fs::path& path, std::string& msg, bool copy_font = false, int format = 1);   // adds .mid if missing;
+                                                                                               // copy_font: put the soundfont file beside it; format: 1 = a tempo track and one track per channel (editors),
+                                                                                               // 0 = everything in one track (the most compatible)
 bool import_midi(Synth& s, const fs::path& path, std::string& msg);   // replaces the song with a .mid file (midi_import.cpp)
 void project_open(Synth& s, const fs::path& path);         // load_project + remember the path + status text (what the Open button does)
 int  project_font_index(const Synth& s, const fs::path& path);   // index in s.fonts of the soundfont the file needs, if it is installed

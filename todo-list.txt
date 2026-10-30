@@ -1,13 +1,10 @@
 // Bugs / to check
-* Crackle in playback when CPU usage is higher (not at low load). Find out what the audio thread waits on: the lock shared with the
-  GUI, voices per channel, buffer size, thread priority. Check "DSP %" and "late blocks" in the status bar when it happens  [0.7.0]
-  First step done: the stalls counter and the audio buffer setting; test whether a bigger buffer removes it  [0.7.0]
-  Test with headphones: play a long song, open and close a heavy app, watch "stalls", try audio buffer 512
-  Result so far (home PC, Megalovania): 365 stalls with buffer 256 every time, at idle (nothing else running), none with 512 (and
-  less CPU). Office PC: 128 stalls a little when switching apps, but pw-top shows ERR 0 and B/Q 0.01, so those may be callback jitter
-  and not real dropouts. Home test to do: stalls counter + pw-top ERR + crackle by ear, together. Still to find out
-  why the audio thread is late at 256 (sound server wake-ups? our callback?); maybe suggest a bigger buffer when stalls are counted;
-  (done: the counter now counts real underruns only, see underrun.h; test again at home to see what it says)
+* Crackle / stalls: mostly resolved. With buffer 256 (default) there are no stalls at idle at home or at the office, no audible crackle,
+  and top -H shows the audio thread at about 3% (DSP 2%, peak 6%). The stalls counter now counts real underruns only (underrun.h);
+  the old 365 stalls at idle were jitter. What is left (not urgent): at buffer 128 on the home PC (AMD Ryzen) the counter climbs
+  (11699) and the CPU goes up to 46% while pw-top shows ERR 0 and B/Q 0.00, not explained yet. Stalls also rise when other programs
+  start (normal). Ideas if it matters: top -H at 128 to see which thread is busy; a diagnostic panel (callback gap, callback time);
+  test the power profile / CPU governor (performance) and deep C-states on the Ryzen; maybe suggest a bigger buffer when stalls count  [0.7.0]
 * Effects, by ear: reverb and chorus on a real song (Rev / Cho bars on the Mixer strips), and that a WAV export has the reverb tail
   and the chorus in it (the EQ in the export is already checked with Audacity > Plot Spectrum)                        [0.7.0]
 * Sample pads: drag and drop a file onto a pad. Works on Ubuntu (the file lands on the pad under the pointer). Still to test on
@@ -27,7 +24,7 @@
   - Later time-signature changes: a time-signature map (bar numbers, ruler, metronome follow it), then import / export
     them. Big change to the beat grid                                                                      [0.7.0+]
   - Time signatures the metre cannot represent (now falls back to 4/4): extend the denominators (1..32) with the map  [0.7.0+]
-  - Export: format 0 option; end-of-track after the reverb tail (use "Delay end"); loop region as markers (and import them)   [0.7.0+]
+  - Export: end-of-track after the reverb tail (use "Delay end"); loop region as markers (and import them)                  [0.7.0+]
   - Import: add a file into the current song / onto a chosen channel (today it replaces the song); SMPTE-timed files; track
     names, markers and key signature (we have no channel names yet)                                                          [later]
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
@@ -58,6 +55,7 @@
   send on every Mixer strip (saved in the project, used by the WAV export)
 * Sample pads: WAV / FLAC / MP3 on a pad, one-shot / hold / loop, start at once / next beat / next bar, volume, waveform on the pad,
   Rev / Cho send per pad
+* Export .mid: format 0 / format 1 box (format 1 by default)
 * Settings: - / + buttons next to the Latency compensation and Max voices sliders; Voices: now (peak) in the footer
 * MIDI: CC91 / CC93 reverb / chorus sends and RPN 1 / 2 tuning in import and export, warnings for what a file asks and the synth
   cannot play, import starts from the file's own sends (effect settings stay)

@@ -14,13 +14,12 @@
   CachyOS and Ubuntu. The right-click > Sample > Choose file route always works                                       [0.7.0]
 
 // Major
-* Project format rework: either a project folder (the .asproj, its sounds and samples all inside, so a project works without
-  the app's own folders) or one packed file that holds everything. Discuss first: samples / soundfont copied in or referenced,
-  size of a project, sharing one, opening old .asproj files                                                          [0.8.0?]
+* Project package: "Export as package (.zip)" = the .asproj and its .sf2 in one file for sharing (the "with soundfont" box on Save
+  already puts the .sf2 beside the project). Only if it is wanted; sample pads stay in the settings                    [later]
 
 // Minor
-* Sample rate, export: a choice in the Project tab next to the .wav format (44.1 / 48 / 96 kHz). The song is rendered at the engine's
-  rate and resampled when it is written (or rendered at the chosen rate if the engine can do it)                      [0.7.0]
+* Export to other sound formats (FLAC, MP3, OGG ...) next to .wav: needs an encoder library (libFLAC, LAME / libmp3lame, libvorbis) or
+  ffmpeg on the system; think about the licences (LAME is LGPL) and how it is built; FLAC first, since it is lossless and the easiest  [later]
 * Sample rate, playback: a choice in Settings > Output (44.1 / 48 kHz), applied at start. Today the rate is a compile-time constant
   (SAMPLE_RATE, 44.1 kHz) used by the effects, tails and exporter, so this means making it a run-time value; PipeWire / the
   sound card often run at 48 kHz, so matching it avoids a resample                                                    [0.8.0]
@@ -28,6 +27,15 @@
   - Later time-signature changes: a time-signature map (bar numbers, ruler, metronome follow it), then import / export
     them. Big change to the beat grid                                                                      [0.7.0+]
   - Time signatures the metre cannot represent (now falls back to 4/4): extend the denominators (1..32) with the map  [0.7.0+]
+  - Reverb / chorus sends: import CC91 / CC93 into the channel's Rev / Cho bars, export them back (check how wet GM files get)    [0.7.0]
+  - Tuning: import RPN 1 / 2 (fine / coarse tune) into TUNE (and TRN), export TUNE as RPN 1                                  [0.7.0]
+  - Import warnings for what is ignored (cutoff / resonance CC74 / CC71, attack / release CC73 / CC72, portamento, sostenuto,
+    soft pedal, aftertouch, SysEx resets), so a different sound than in other players is explained                          [0.7.0]
+  - Export: format 0 option; end-of-track after the reverb tail (use "Delay end"); loop region as markers (and import them)   [0.7.0+]
+  - Import: add a file into the current song / onto a chosen channel (today it replaces the song); SMPTE-timed files; track
+    names, markers and key signature (we have no channel names yet)                                                          [later]
+  - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
+    our own soundfont player
 * App theme (later): colours and font as one selectable theme. Ideas: light / dark, own palettes, a font per theme  [0.7.0+]
 * Equalizer per channel: an EQ on every channel, with a switch per channel (instrument > channel EQ > master EQ > output, or
   instrument > channel EQ > output), so one instrument can be fixed on its own. Default: off, only the master EQ   [later]
@@ -52,7 +60,7 @@
   send on every Mixer strip (saved in the project, used by the WAV export)
 * Sample pads: WAV / FLAC / MP3 on a pad, one-shot / hold / loop, start at once / next beat / next bar, volume, waveform on the pad,
   Rev / Cho send per pad
-* Project tab: Delay start / Delay end for the .wav export; Reverb tail readout; stalls counter counts real underruns only
+* Project: "with soundfont" on Save (off by default, background copy) and Open looks beside the project for the soundfont; export .wav sample rate (44.1 / 48 / 88.2 / 96 kHz); Project tab: Delay start / Delay end for the .wav export; Reverb tail readout; stalls counter counts real underruns only
 * Audio buffer setting + stalls counter; status messages as notifications (bottom line = hints only)
 * Keyboard bar: Numpad button, "Octave" label, channel + instrument selector; Panic at the bottom right; stereo master meter
 * Mixer: fixed strip width, master and channels as two viewports, dB markers, RNG bar, wheel over the bars

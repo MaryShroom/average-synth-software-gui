@@ -2,6 +2,7 @@
 
 #include "audio.h"
 #include "limiter.h"
+#include "resample.h"
 #include "tsf.h"
 
 #include <algorithm>
@@ -50,8 +51,8 @@ struct Snapshot {
 
 class WavWriter {
 public:
-    bool open(const fs::path& path, WavFormat fmt) {
-        fmt_ = fmt;
+    bool open(const fs::path& path, WavFormat fmt, int rate) {
+        fmt_ = fmt;  rate_ = rate;
         f_ = std::fopen(path.c_str(), "wb");
         if (!f_) return false;
         header(0);
@@ -102,12 +103,13 @@ private:
         std::fwrite("RIFF", 1, 4, f_);  u32(4 + 24 + extra + 8 + data_bytes + (data_bytes & 1));
         std::fwrite("WAVE", 1, 4, f_);
         std::fwrite("fmt ", 1, 4, f_);  u32(16);
-        u16(fl ? 3 : 1);  u16(2);  u32(SAMPLE_RATE);  u32((uint32_t)(SAMPLE_RATE * 2 * bps));  u16((uint16_t)(2 * bps));  u16((uint16_t)(8 * bps));
+        u16(fl ? 3 : 1);  u16(2);  u32((uint32_t)rate_);  u32((uint32_t)(rate_ * 2 * bps));  u16((uint16_t)(2 * bps));  u16((uint16_t)(8 * bps));
         if (fl) { std::fwrite("fact", 1, 4, f_);  u32(4);  u32(frames); }
         std::fwrite("data", 1, 4, f_);  u32(data_bytes);
     }
     std::FILE* f_ = nullptr;
     WavFormat fmt_ = WavFormat::PCM24;
+    int rate_ = SAMPLE_RATE;
     std::vector<unsigned char> buf_;
     uint64_t data_ = 0;
     uint32_t seed_ = 2463534242u;
@@ -287,6 +289,14 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
     return true;
 }
 
+// Sits in front of another sink and converts the sample rate (the engine always renders at SAMPLE_RATE).
+struct ResampleSink : Sink {
+    Sink& next;  Resampler rs;
+    ResampleSink(Sink& n, int out_rate) : next(n) { rs.init(SAMPLE_RATE, out_rate); }
+    bool put(const float* in, int frames) override { return rs.push(in, frames, [this](const float* o, int n) { return next.put(o, n); }); }
+    bool finish() { return rs.finish([this](const float* o, int n) { return next.put(o, n); }); }
+};
+
 struct PeakSink : Sink {
     float peak = 0.0f;
     bool put(const float* in, int frames) override { for (int i = 0; i < 2 * frames; ++i) peak = std::max(peak, std::fabs(in[i])); return true; }
@@ -321,7 +331,8 @@ void worker() {
         bool alive = true;
         if (S.opt.normalize) {
             PeakSink ps;
-            alive = render_pass(S, S.sf[0], ps, g_cancel, g_progress, 0.0f, 0.5f);
+            ResampleSink rps(ps, S.opt.sample_rate);                                  // the peak is measured in the file's own rate
+            alive = render_pass(S, S.sf[0], rps, g_cancel, g_progress, 0.0f, 0.5f) && rps.finish();
             if (alive) {
                 if (ps.peak > 1.0e-4f) gain = 0.891251f / ps.peak;                    // -1 dBFS
                 else { msg = "The song is silent: nothing to export"; alive = false; }
@@ -329,12 +340,13 @@ void worker() {
         }
         WavWriter w;
         if (alive) {
-            if (!w.open(part, S.opt.format)) { msg = "Could not write " + S.path.filename().string(); alive = false; }
+            if (!w.open(part, S.opt.format, S.opt.sample_rate)) { msg = "Could not write " + S.path.filename().string(); alive = false; }
         }
         if (alive) {
             const int pass = S.passes - 1;
             WavSink ws(&w, gain);
-            alive = render_pass(S, S.sf[pass], ws, g_cancel, g_progress, S.opt.normalize ? 0.5f : 0.0f, 1.0f);
+            ResampleSink rws(ws, S.opt.sample_rate);
+            alive = render_pass(S, S.sf[pass], rws, g_cancel, g_progress, S.opt.normalize ? 0.5f : 0.0f, 1.0f) && rws.finish();
             if (!alive && !g_cancel.load()) msg = w.too_big() ? "The song is too long for a .wav file (4 GB limit)" : "Could not write " + S.path.filename().string() + " (disk full?)";
             ok = w.close(alive) && alive;
             if (alive && !ok) msg = "Could not write " + S.path.filename().string();
@@ -380,6 +392,7 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
     for (int c = 0; c < AUDIO_CHANNELS; ++c) { snap->send[c][FX_REVERB] = g_ch_send[c][FX_REVERB].load();  snap->send[c][FX_CHORUS] = g_ch_send[c][FX_CHORUS].load(); }
     snap->max_voices = g_max_voices.load();
     snap->opt = opt;
+    if (opt.sample_rate != 44100 && opt.sample_rate != 48000 && opt.sample_rate != 88200 && opt.sample_rate != 96000) snap->opt.sample_rate = 44100;
     snap->path = path;
     snap->passes = opt.normalize ? 2 : 1;
     for (int c = 0; c < AUDIO_CHANNELS; ++c) {

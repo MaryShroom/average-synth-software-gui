@@ -15,6 +15,7 @@
 //   ui.*, piano.*   the Dear ImGui tabs (Channels, Piano Roll, Control, Notes, Tempo, Project, Settings) and the piano
 //   ctl_edit.h      editing controller lanes (the Control tab): erase, put, replace, on/off bars, shapes
 //   limiter.h       the safety limiter on the master output (look-ahead, header-only)
+//   resample.h      sample-rate conversion for the .wav export (header-only)
 //   underrun.h      real-underrun detection for the stalls counter (header-only)
 //   export_audio.*  Export .wav: renders the song offline on a background thread
 //   help.*          the keyboard help window (F1)
@@ -536,6 +537,7 @@ int main(int argc, char* argv[]) {
     g_prefs.win_max = (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0;
     prefs_save(synth);
     midi_shutdown();
+    project_copy_font_shutdown();             // a soundfont copy that is running is finished first (a few seconds at most)
     audio_export_shutdown();                  // a running export is cancelled (its half-written file is removed)
     audio_close();                            // stop audio before freeing the soundfont
     icons_shutdown();

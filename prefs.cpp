@@ -111,6 +111,7 @@ void prefs_load() {
         else if (key == "vel_curve")  g_prefs.vel_curve  = v != 0.0 ? 1 : 0;
         else if (key == "audio_buffer") { g_prefs.audio_buffer = (int)std::clamp(v, 128.0, 2048.0);  g_audio_buffer = g_prefs.audio_buffer; }
         else if (key == "wav_format")    g_prefs.wav_format    = (int)std::clamp(v, 0.0, 2.0);
+        else if (key == "wav_rate")      g_prefs.wav_rate      = (v == 48000 || v == 88200 || v == 96000) ? (int)v : 44100;
         else if (key == "wav_normalize") g_prefs.wav_normalize = v != 0;
         else if (key == "max_voices") g_prefs.max_voices = (int)std::clamp(v, (double)MAX_VOICES_MIN, (double)MAX_VOICES_MAX);
         else if (key == "metro_vol")  g_prefs.metro_vol  = std::clamp(v, 0.0, 1.0);
@@ -121,6 +122,7 @@ void prefs_load() {
         else if (key == "pad_bank")   g_prefs.pads.bank    = (int)std::clamp(v, 0.0, (double)PAD_BANKS - 1);
         else if (key == "pad_channel") g_prefs.pads.channel = (int)std::clamp(v, -2.0, (double)Synth::NUM_CHANNELS - 1);
         else if (key == "mid_font")   g_prefs.copy_font  = v != 0;
+        else if (key == "proj_font")  g_prefs.project_font = v != 0;
         // unknown keys are skipped, so a newer file still loads in an older build
     }
 }
@@ -162,6 +164,7 @@ void prefs_save(const Synth& s) {
         f << "audio_buffer " << g_prefs.audio_buffer << "\n";
         f << "max_voices " << g_max_voices.load() << "\n";
         f << "wav_format " << g_prefs.wav_format << "\n";
+        f << "wav_rate " << g_prefs.wav_rate << "\n";
         f << "wav_normalize " << (g_prefs.wav_normalize ? 1 : 0) << "\n";
         f << "metro_vol "  << g_metro_vol.load() << "\n";
         f << "metronome "  << (g_metronome.load() ? 1 : 0) << "\n";
@@ -195,6 +198,7 @@ void prefs_save(const Synth& s) {
         f << "follow_pos " << g_prefs.follow_pos << "\n";
         f << "pencil "     << (g_prefs.pencil ? 1 : 0) << "\n";
         f << "mid_font "   << (g_prefs.copy_font ? 1 : 0) << "\n";
+        f << "proj_font "  << (g_prefs.project_font ? 1 : 0) << "\n";
         if (!f) return;
     }
     fs::rename(tmp, path, ec);

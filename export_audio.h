@@ -12,6 +12,7 @@ enum class WavFormat { PCM16 = 0, PCM24 = 1, FLOAT32 = 2 };
 
 struct AudioExportOptions {
     WavFormat format = WavFormat::PCM24;
+    int  sample_rate = 44100;    // 44100, 48000, 88200 or 96000: the engine renders at 44.1 kHz and the file is resampled (resample.h)
     bool normalize = false;      // scale the whole file so its loudest sample is at -1 dBFS (renders twice)
 };
 

@@ -3560,6 +3560,14 @@ static void open_browser(ImGui::FileBrowser& fb, const char* title, const std::s
     fb.Open();
 }
 
+// "with soundfont": after a successful Save, the soundfont goes beside the project (background copy; the result comes as a toast).
+static void copy_font_after_save(Synth& s, const fs::path& project_file) {
+    if (!g_prefs.project_font) return;
+    std::string cm;
+    const bool started = project_copy_font_start(s, project_file, cm);
+    if (!cm.empty()) ui_toast(cm, !started);
+}
+
 static void do_save(Synth& s, const fs::path& p, SaveKind kind) {
     std::string m;
     if (kind == SAVE_MIDI) {
@@ -3568,10 +3576,12 @@ static void do_save(Synth& s, const fs::path& p, SaveKind kind) {
     } else if (kind == SAVE_WAV) {                                 // renders on a background thread; the progress box follows
         AudioExportOptions o;
         o.format = (WavFormat)std::clamp(g_prefs.wav_format, 0, 2);
+        o.sample_rate = g_prefs.wav_rate;
         o.normalize = g_prefs.wav_normalize;
         if (!audio_export_start(s, p, o, m)) ui_toast(m, true);
     } else if (save_project(s, p, m)) {
         s.project_path = p;
+        copy_font_after_save(s, p);
         if (quit_after_save) { quit_after_save = false;  quit_save_seen = false;  s.quit_now = true; }
     }
     s.status = m;
@@ -3582,6 +3592,7 @@ static void save_current(Synth& s) {
     std::string m;
     const bool ok = save_project(s, s.project_path, m);
     s.status = m;
+    if (ok) copy_font_after_save(s, s.project_path);
     if (ok && save_quit) s.quit_now = true;
     save_quit = false;
 }
@@ -3676,6 +3687,7 @@ static void draw_export_modal(Synth& s) {
     std::string msg;
     bool ok = false;
     if (audio_export_poll(msg, ok)) { s.status = msg; ui_toast(msg, !ok); }
+    if (project_copy_font_poll(msg, ok)) ui_toast(msg, !ok);
     static bool shown = false;
     if (audio_export_running() && !shown) { ImGui::OpenPopup("Exporting audio"); shown = true; }
     center_next_window();
@@ -3942,6 +3954,13 @@ static void draw_project_tab(Synth& s) {
     }
     if (IconLabelButton(IC_PROJECT_FILE, "Save As..."))
         open_browser(fb_save, "Save project as", ".asproj", dir, stem + ".asproj");
+    ImGui::Indent(ImGui::GetFrameHeight() * 1.4f);
+    ImGui::Checkbox("with soundfont##proj", &g_prefs.project_font);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("When saving, also copy the soundfont (.sf2) next to the project file (a big file is copied in the background;\n"
+        "nothing is copied when it is already there). Opening a project whose soundfont is not installed\n"
+        "looks next to the project first, so the project plays the same on another computer.");
+    ImGui::Unindent(ImGui::GetFrameHeight() * 1.4f);
     if (IconLabelButton(IC_MID_FILE, "Import .mid...")) {
         open_browser(fb_import, "Import MIDI", ".mid", dir);
         fb_import.SetTypeFilters({ ".mid", ".midi", ".MID", ".MIDI" });
@@ -3977,7 +3996,20 @@ static void draw_project_tab(Synth& s) {
             if (ImGui::Selectable(WAV_FORMATS[i], i == g_prefs.wav_format)) g_prefs.wav_format = i;
         ImGui::EndCombo();
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sample format of the .wav file (44.1 kHz stereo).\n16-bit gets a little dither; 32-bit float keeps everything.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sample format of the .wav file (stereo).\n16-bit gets a little dither; 32-bit float keeps everything.");
+    {   // sample rate of the file: the song is rendered at 44.1 kHz and converted when it is written
+        static const int   RATES[]      = { 44100, 48000, 88200, 96000 };
+        static const char* const RATE_NAMES[] = { "44.1 kHz", "48 kHz", "88.2 kHz", "96 kHz" };
+        int ri = 0;
+        for (int i = 0; i < 4; ++i) if (g_prefs.wav_rate == RATES[i]) ri = i;
+        ImGui::SetNextItemWidth(ImGui::CalcTextSize("32-bit float").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFontSize() * 1.5f);   // as wide as the format box above
+        if (ImGui::BeginCombo("##wavrate", RATE_NAMES[ri])) {
+            for (int i = 0; i < 4; ++i)
+                if (ImGui::Selectable(RATE_NAMES[i], i == ri)) g_prefs.wav_rate = RATES[i];
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sample rate of the .wav file. The song is always rendered at 44.1 kHz; for the other rates the\nfile is converted when it is written (a high-quality filter, nothing is shifted).\nUse 48 kHz for video or when your sound card runs at 48 kHz.");
+    }
     ImGui::Checkbox("normalize", &g_prefs.wav_normalize);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Scale the file so its loudest sample is at -1 dB (it renders twice, so it takes longer).");
     {   // silence the export adds around the song (saved in the project; playing is not affected)
@@ -4871,6 +4903,11 @@ static void draw_settings_tab() {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(230.0f);
         if (ImGui::Combo("##audiobuf", &idx, NAMES, 5)) g_prefs.audio_buffer = SIZES[idx];
+        ImGui::SameLine();
+        if (g_prefs.audio_buffer != g_audio_buffer.load())                                    // chosen, but the running audio still has the old size
+            ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.25f, 1.0f), "Restart required");
+        else
+            ImGui::TextDisabled("(restart to apply)");
         settings_note("Frames per audio period. A small buffer plays with less delay; a bigger one survives CPU spikes (another program starting or closing) "
                       "without crackle. If you hear dropouts, try the next size. The status bar counts \"late blocks\" (the program was too slow) and \"stalls\" "
                       "(the system did not run the audio in time). Takes effect the next time the program starts. The .wav export does not use it.");

@@ -16,6 +16,8 @@
 #include <functional>
 #include <cstring>
 #include <future>
+#include <thread>
+#include <atomic>
 
 fs::path project_dir() {
     const char* home = std::getenv("HOME");
@@ -202,6 +204,81 @@ bool save_project(Synth& s, const fs::path& path_in, std::string& msg) {
     return true;
 }
 
+// ---- the soundfont beside the project (background copy)
+namespace {
+std::thread       g_fc_thread;
+std::atomic<bool> g_fc_running{false};
+std::atomic<bool> g_fc_done{false};
+std::string       g_fc_msg;                    // written by the worker before g_fc_done is set
+bool              g_fc_ok = false;
+
+void fc_worker(fs::path src, fs::path dst) {
+    const fs::path part = dst.string() + ".part";
+    bool ok = false;
+    {
+        std::ifstream in(src, std::ios::binary);
+        std::ofstream out(part, std::ios::binary | std::ios::trunc);
+        if (in && out) {
+            std::vector<char> buf(1 << 20);
+            while (in) {
+                in.read(buf.data(), (std::streamsize)buf.size());
+                const std::streamsize n = in.gcount();
+                if (n > 0) out.write(buf.data(), n);
+                if (!out) break;
+            }
+            out.flush();
+            ok = in.eof() && (bool)out;
+        }
+    }
+    std::error_code ec;
+    if (ok) { fs::rename(part, dst, ec);  ok = !ec; }
+    if (!ok) fs::remove(part, ec);
+    g_fc_msg = ok ? "Copied " + src.filename().string() + " next to the project"
+                  : "Couldn't copy " + src.filename().string() + " next to the project (disk full?)";
+    g_fc_ok = ok;
+    g_fc_done = true;
+}
+}  // namespace
+
+bool project_copy_font_start(const Synth& s, const fs::path& project_file, std::string& msg) {
+    msg.clear();
+    if (s.font_index < 0 || s.font_index >= (int)s.fonts.size()) return false;
+    if (g_fc_running.load()) { msg = "A soundfont copy is still running";  return false; }
+    const fs::path src = s.fonts[(size_t)s.font_index];
+    fs::path dir = project_file.parent_path();
+    if (dir.empty()) dir = ".";
+    const fs::path dst = dir / src.filename();
+    std::error_code ec;
+    if (fs::equivalent(src, dst, ec)) return false;                       // the project is saved in the soundfont's own folder
+    ec.clear();
+    const auto src_size = fs::file_size(src, ec);
+    if (ec) { msg = "Can't read " + src.filename().string();  return false; }
+    ec.clear();
+    if (fs::exists(dst, ec) && fs::file_size(dst, ec) == src_size) return false;   // already there
+    if (g_fc_thread.joinable()) g_fc_thread.join();
+    g_fc_done = false;
+    g_fc_running = true;
+    g_fc_thread = std::thread(fc_worker, src, dst);
+    msg = "Copying " + src.filename().string() + " (" + std::to_string((unsigned long long)(src_size / (1024 * 1024))) + " MB) next to the project ...";
+    return true;
+}
+
+bool project_copy_font_running() { return g_fc_running.load(); }
+
+bool project_copy_font_poll(std::string& msg, bool& ok) {
+    if (!g_fc_running.load() || !g_fc_done.exchange(false)) return false;
+    if (g_fc_thread.joinable()) g_fc_thread.join();
+    g_fc_running = false;
+    msg = g_fc_msg;
+    ok = g_fc_ok;
+    return true;
+}
+
+void project_copy_font_shutdown() {
+    if (g_fc_thread.joinable()) g_fc_thread.join();
+    g_fc_running = false;
+}
+
 bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     if (g_transport_running.load()) { msg = "Stop playing or recording first"; return false; }
 
@@ -359,6 +436,19 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 break;
             }
 
+        if (!found && fs::path(font).filename() == fs::path(font)) {       // not installed: look beside the project (and in its sf2 folder)
+            for (const fs::path& dir : { path.parent_path(), path.parent_path() / "sf2" }) {
+                const fs::path cand = dir / font;
+                std::error_code ec;
+                if (!fs::is_regular_file(cand, ec)) continue;
+                s.fonts.push_back(cand);
+                const int before = s.font_index;
+                s.select_soundfont((int)s.fonts.size() - 1);
+                if (s.font_index == (int)s.fonts.size() - 1) { found = true;  extra = " - using the soundfont next to the project"; }
+                else { s.fonts.pop_back();  s.font_index = before; }          // it would not load: treated as missing
+                break;
+            }
+        }
         if (!found) {                                                      // keep the current font; the project now differs from its file
             s.missing_font = font;  s.lost_font = font;
             extra = " - soundfont " + font + " is not installed, using " +

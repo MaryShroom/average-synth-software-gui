@@ -17,6 +17,13 @@ fs::path project_find_autosave();                          // newest leftover au
 bool     project_recover(Synth& s, const fs::path& file, std::string& msg);
 void     project_autosave_discard();                       // delete the autosave this session wrote
 bool     new_project(Synth& s, std::string& msg);          // empty song, default instruments, no file
+// "with soundfont" on Save: puts the soundfont file beside the .asproj, on a background thread (a soundfont can be hundreds of MB).
+// Start: true when a copy was started (msg = "Copying ..."); false when there is nothing to do (the file is already there, msg empty)
+// or it could not start (msg says why). Poll: GUI thread, once per frame; true exactly once when the copy has finished.
+bool project_copy_font_start(const Synth& s, const fs::path& project_file, std::string& msg);
+bool project_copy_font_running();
+bool project_copy_font_poll(std::string& msg, bool& ok);
+void project_copy_font_shutdown();            // waits for a running copy to finish (call before quitting)
 bool export_midi (Synth& s, const fs::path& path, std::string& msg, bool copy_font = false);   // adds .mid if missing;
                                                                                                // copy_font: put the soundfont file beside it
 bool import_midi(Synth& s, const fs::path& path, std::string& msg);   // replaces the song with a .mid file (midi_import.cpp)

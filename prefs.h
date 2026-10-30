@@ -21,6 +21,7 @@ struct Prefs {
     bool  native_frame = true;   // true = the window manager's title bar; false = our own title bar (borderless window)
     std::string render_driver = "auto";   // SDL render driver: "auto" = a GPU driver first, or a name from SDL (opengl, software, ...); used at the next start
     PadSet pads;                 // performance pads, read at start (prefs_apply gives them to the Synth)
+    bool  project_font = false;  // Project tab: copy the soundfont beside a saved .asproj
     bool  copy_font = true;      // Project tab: copy the soundfont beside an exported .mid
 
     // Collected from / applied to the live objects at startup and exit.
@@ -30,6 +31,7 @@ struct Prefs {
     int   audio_buffer = 256;    // frames per audio period (128 .. 2048): bigger survives CPU spikes, smaller plays with less delay; read at start
     int   max_voices = MAX_VOICES_DEFAULT;   // voice limit per channel
     int   wav_format = 1;        // Export .wav: 0 = 16 bit, 1 = 24 bit, 2 = 32 bit float
+    int   wav_rate = 44100;      // Export .wav: sample rate (44100, 48000, 88200 or 96000)
     bool  wav_normalize = false; // Export .wav: scale to -1 dBFS
     float metro_vol  = 0.8f;
     bool  metronome  = false;

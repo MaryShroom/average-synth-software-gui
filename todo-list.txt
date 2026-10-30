@@ -10,8 +10,8 @@
   (done: the counter now counts real underruns only, see underrun.h; test again at home to see what it says)
 * Effects, by ear: reverb and chorus on a real song (Rev / Cho bars on the Mixer strips), and that a WAV export has the reverb tail
   and the chorus in it (the EQ in the export is already checked with Audacity > Plot Spectrum)                        [0.7.0]
-* Sample pads: drag and drop a file onto a pad. Depends on the desktop telling us where the pointer is (X11 / Wayland); test on
-  CachyOS and Ubuntu. The right-click > Sample > Choose file route always works                                       [0.7.0]
+* Sample pads: drag and drop a file onto a pad. Works on Ubuntu (the file lands on the pad under the pointer). Still to test on
+  CachyOS (KDE), X11 and Wayland if both are used. The right-click > Sample > Choose file route always works           [0.7.0]
 
 // Major
 * Project package: "Export as package (.zip)" = the .asproj and its .sf2 in one file for sharing (the "with soundfont" box on Save

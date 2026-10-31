@@ -5,6 +5,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Channel names: double-click or right-click a channel's label in the Channels tab (or its number on the Mixer strip) to rename it; empty = "Channel N". Names are saved in the project (`chname` lines), written as the track name when exporting .mid format 1, and read back when importing a .mid whose track holds a single channel. Format 0 files have no per-channel track, so they carry no names. Names are cut at 32 characters.
 - Mixer strips: a Bend lock button under the bend / mod control keeps the pitch bend where you leave it (you can play with both hands); it can still be moved while locked, and switching it off lets the bend spring back.
 - Settings > Mixer > Bend / mod control (saved as `bm_type`): Pad: bend sideways (bend left / right, mod up; as before), Pad: bend up/down (bend up / down, mod left / right), Sliders: upright or Sliders: flat.
 - Export .mid ends after the last note plus Delay end (Project tab), so a player keeps the reverb tail instead of cutting it off. With Delay end at 0 nothing changes.

@@ -40,6 +40,19 @@ struct Sf2Preset { std::string name; int bank, prog; };
 // The preset list of a SoundFont 2 file, read from its header chunk without loading the samples. False when the file is not a readable .sf2.
 bool sf2_preset_table(const fs::path& file, std::vector<Sf2Preset>& out);
 
+
+// A channel name as the program keeps it: no control characters, no spaces at the ends, at most 32 bytes (never cut inside a UTF-8 character).
+// Names that are only the default label ("Channel 3") count as no name.
+inline std::string clean_channel_name(const std::string& in) {
+    std::string t;
+    for (unsigned char ch : in) t += (ch < 32 || ch == 127) ? ' ' : (char)ch;
+    size_t a = t.find_first_not_of(' '), b = t.find_last_not_of(' ');
+    t = a == std::string::npos ? std::string() : t.substr(a, b - a + 1);
+    if (t.size() > 32) { size_t n = 32; while (n > 0 && ((unsigned char)t[n] & 0xC0) == 0x80) --n; t.resize(n);  while (!t.empty() && t.back() == ' ') t.pop_back(); }
+    if (t.rfind("Channel ", 0) == 0 && t.size() > 8 && t.find_first_not_of("0123456789", 8) == std::string::npos) t.clear();
+    return t;
+}
+
 struct Synth {
     std::vector<fs::path> fonts;
     int font_index = -1;
@@ -84,6 +97,7 @@ struct Synth {
         int   bend_range = 2;      // pitch bend range in semitones, 1..12 (saved in projects)
         int   tune = 0;            // cents, -100..+100: fine tuning of the whole channel (also while a note rings)
         int   transpose = 0;       // semitones, -24..+24: shifts what you hear, the stored notes stay as played (ignored for drum kits)
+        std::string name;          // the channel's own name (empty = "Channel N"); saved in projects, written to / read from MIDI track names
     };
     ChannelCfg ch[NUM_CHANNELS];
     ChannelCfg& cur() { return ch[channel]; }   // the selected channel's settings

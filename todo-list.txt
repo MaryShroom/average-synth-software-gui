@@ -11,8 +11,6 @@
   CachyOS (KDE), X11 and Wayland if both are used. The right-click > Sample > Choose file route always works           [0.7.0]
 
 // Major
-* Project package: "Export as package (.zip)" = the .asproj and its .sf2 in one file for sharing (the "with soundfont" box on Save
-  already puts the .sf2 beside the project). Only if it is wanted; sample pads stay in the settings                    [later]
 
 // Minor
 * Export to other sound formats (FLAC, MP3, OGG ...) next to .wav: needs an encoder library (libFLAC, LAME / libmp3lame, libvorbis) or
@@ -24,8 +22,7 @@
   - Later time-signature changes: a time-signature map (bar numbers, ruler, metronome follow it), then import / export
     them. Big change to the beat grid                                                                      [0.7.0+]
   - Time signatures the metre cannot represent (now falls back to 4/4): extend the denominators (1..32) with the map  [0.7.0+]
-  - Import: add a file into the current song / onto a chosen channel (today it replaces the song); SMPTE-timed files; track
-    names, markers and key signature (we have no channel names yet)                                                          [later]
+  - Import: add a file into the current song / onto a chosen channel (today it replaces the song); SMPTE-timed files; markers and key signature                                                          [later]
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
     our own soundfont player
 * App theme (later): colours and font as one selectable theme. Ideas: light / dark, own palettes, a font per theme  [0.7.0+]
@@ -33,8 +30,12 @@
   instrument > channel EQ > output), so one instrument can be fixed on its own. Default: off, only the master EQ   [later]
 * Aux sends and returns for reverb and chorus (like a mixing desk: the effects become return channels with their own level and
   pan, and the sends feed them). Discuss first how to add it, or whether to add it at all                          [later]
-* Track names: a MIDI track name will replace the "Channel X" label in the Channels tab (rename exists now), and later the other places that show
-  it; read on import, written on export (format 1)                                                                [later]
+* Channel names in more places: the name is shown in the Channels tab only (and as a tooltip on the Mixer strip number); later the Piano
+  Roll header, the Control tab, the keyboard bar's channel selector, the Notes tab and the sample pad's channel list      [later]
+* Samples folder: sample audio goes into a folder of the project, e.g. ~/AverageSynthSoftware/project1/samples/ : dropping or choosing a
+  file for a pad copies it there (with a copy progress) and the pad uses that path, so the project folder holds everything and can be
+  moved or shared as it is. Replaces the idea of a separate "Export as package (.zip)". Open questions: a name clash in the folder,
+  what happens to a project that is not saved yet, and projects that already point at files elsewhere   [later]
 * Equalizer presets (save / load a set of bands, a few built-in ones such as bass boost, vocal, flat) 
                                                                                                                 [later]
 * Playback speed: play the song slower / faster (a percentage, tempo stays in the file); for practising, not exported  [later]
@@ -57,6 +58,8 @@
   send on every Mixer strip (saved in the project, used by the WAV export)
 * Sample pads: WAV / FLAC / MP3 on a pad, one-shot / hold / loop, start at once / next beat / next bar, volume, waveform on the pad,
   Rev / Cho send per pad
+* Channel names: rename a channel in the Channels tab (double-click or right-click the label, or the strip number on the Mixer); saved in the
+  project, written as the track name in .mid format 1 and read back on import (a track with a single channel)
 * Mixer: Bend lock button and a Bend / mod control type (pad bend sideways / up-down, sliders upright / flat) in Settings
 * Export .mid: format 0 / format 1 box (format 1 by default); file ends after Delay end; loop region as loopStart / loopEnd markers, also read on import
 * Settings: - / + buttons next to the Latency compensation and Max voices sliders; Voices: now (peak) in the footer

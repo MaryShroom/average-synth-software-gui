@@ -63,6 +63,25 @@ static void item_text(const char* txt, float pad_l = 10.0f) {
     ImGui::GetWindowDrawList()->AddText(ImVec2(mn.x + pad_l, y), ImGui::GetColorU32(ImGuiCol_Text), txt);
 }
 
+// The channel name box: a small popup that opens on a double-click or right-click on a channel's label.
+// Call it every frame right after the label item (same ID stack); open = true on the frame that asks for it.
+// Enter applies, Esc / a click elsewhere cancels, an empty name goes back to "Channel N".
+static void channel_rename_popup(Synth& s, int c, bool open) {
+    static char buf[40];
+    if (open) { std::snprintf(buf, sizeof buf, "%s", s.ch[c].name.c_str());  ImGui::OpenPopup("##chrename"); }
+    if (ImGui::BeginPopup("##chrename")) {
+        ImGui::Text("Name of channel %d", c + 1);
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        ImGui::SetNextItemWidth(220.0f);
+        bool apply = ImGui::InputTextWithHint("##chname", "Channel N (the default)", buf, sizeof buf, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+        if (ImGui::Button("OK")) apply = true;
+        ImGui::SameLine();
+        if (ImGui::Button("Default name")) { buf[0] = 0;  apply = true; }
+        if (apply) { s.ch[c].name = clean_channel_name(buf);  ImGui::CloseCurrentPopup(); }
+        ImGui::EndPopup();
+    }
+}
+
 // ---- playhead follow (Channels previews, piano roll, Control tab) ----
 // Page: when the playhead reaches the right edge, the view jumps so it sits at follow_pos % again.
 // Smooth: the view scrolls continuously once the playhead is past follow_pos %. Off: the view stays where it is.
@@ -620,7 +639,20 @@ static void draw_channel_list(Synth& s) {
         if (ImGui::Selectable("##channel", false, ImGuiSelectableFlags_None, ImVec2(0, row_h)))
             s.select_channel(c);
         ImGui::PopStyleColor(2);
-        item_text(num, 14.0f);
+        const bool rename_ask = ImGui::IsItemHovered() && (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right));
+        const bool label_hov = ImGui::IsItemHovered();
+        if (s.ch[c].name.empty()) item_text(num, 14.0f);
+        else {                                                                    // the name, with "Channel N" small underneath
+            const ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const float cy = (mn.y + mx.y) * 0.5f, lh = ImGui::GetTextLineHeight();
+            dl->PushClipRect(ImVec2(mn.x, mn.y), ImVec2(mx.x - BARS_W - 8.0f - 10.0f - ms_w - 8.0f, mx.y), true);
+            dl->AddText(ImVec2(mn.x + 14.0f, cy - lh), ImGui::GetColorU32(ImGuiCol_Text), s.ch[c].name.c_str());
+            dl->AddText(ImVec2(mn.x + 14.0f, cy + 1.0f), IM_COL32(255, 255, 255, 150), num);
+            dl->PopClipRect();
+        }
+        if (label_hov) ImGui::SetTooltip("%s\nClick to select, double-click or right-click to rename.", s.ch[c].name.empty() ? num : (std::string(num) + ": " + s.ch[c].name).c_str());
+        channel_rename_popup(s, c, rename_ask);
         const ImVec2 rmin = ImGui::GetItemRectMin(), rmax = ImGui::GetItemRectMax();
         if (c == s.channel) {                                              // selected channel: light-blue bar on the left edge
             ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -2299,7 +2331,12 @@ static void draw_mixer_tab(Synth& s) {
             // header
             ImGui::SetCursorScreenPos(ImVec2(ix, y + pad));
             if (ImGui::InvisibleButton("##sel", ImVec2(iw, hdr_h))) s.select_channel(c);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Select channel %d.", c + 1);
+            const bool hdr_hov = ImGui::IsItemHovered();
+            if (hdr_hov) {
+                if (s.ch[c].name.empty()) ImGui::SetTooltip("Select channel %d. Double-click or right-click to rename it.", c + 1);
+                else ImGui::SetTooltip("Channel %d: %s\nClick to select, double-click or right-click to rename.", c + 1, s.ch[c].name.c_str());
+            }
+            channel_rename_popup(s, c, hdr_hov && (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right)));
             dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), ImColor::HSV(c / 16.0f, 0.75f, ImGui::IsItemHovered() ? 0.72f : 0.62f), 3.0f);
             { char t[8]; std::snprintf(t, sizeof t, "%d", c + 1); centred(ix, iw, y + pad + (hdr_h - lh) * 0.5f, t, IM_COL32(255, 255, 255, 255)); }
             y += pad + hdr_h + gap;

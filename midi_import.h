@@ -29,6 +29,7 @@ struct MidiImport {
         float send_rev = 0.0f, send_cho = 0.0f;   // CC91 / CC93 (0..1), the value at the channel's first note
         int   tune = 0;                           // RPN 1 fine tune in cents (-100..100), at the first note
         int   transpose = 0;                      // RPN 2 coarse tune in semitones (-24..24), at the first note
+        std::string name;                         // the name of the track that holds only this channel's notes ("" = none)
     } ch[Synth::NUM_CHANNELS];
     std::vector<TempoPoint> tempo;         // tempo[0].tick == 0
     int ts_num = 4, ts_den = 4;
@@ -81,6 +82,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
     std::vector<Ev> evs;
     size_t seq = 0;
     int truncated = 0, tracks_read = 0;
+    std::string chan_name[16];                                                    // track name of each MIDI channel (a track that holds one channel only)
     int aftertouch = 0, sysex_other = 0;                                          // ignored messages, counted for the warning
     for (int t = 0; t < ntrks && r.i + 8 <= data.size(); ++t) {
         const uint32_t id = r.u32();
@@ -91,6 +93,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
         Reader tr{ data.data(), end, r.i };
         int64_t tick = 0;
         int running = 0;
+        std::string trk_name;  unsigned trk_chans = 0;                              // this track's name, and the channels its notes use
         while (tr.i < end && tr.ok) {
             const uint32_t dt = tr.vlq();
             tick += dt;
@@ -106,7 +109,8 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                 if (!tr.ok || ml > end - tr.i) { tr.ok = false; break; }
                 const size_t at = tr.i;
                 if (type == 0x2F) { tr.i = end; break; }
-                if (type == 0x51 && ml >= 3)
+                if (type == 0x03 && trk_name.empty()) trk_name.assign((const char*)data.data() + at, ml);   // track name
+                else if (type == 0x51 && ml >= 3)
                     evs.push_back({ scale(tick), K_META, seq++, 0, (int)((data[at] << 16) | (data[at + 1] << 8) | data[at + 2]), 0 });
                 else if (type == 0x58 && ml >= 2)
                     evs.push_back({ scale(tick), K_META, seq++, 1, (int)data[at], (int)data[at + 1] });
@@ -132,13 +136,17 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                     if (!tr.ok) break;
                     if (hi == 0xA0)      ++aftertouch;
                     else if (hi == 0x80) evs.push_back({ scale(tick), K_NOTE_OFF, seq++, c, a & 127, 0 });
-                    else if (hi == 0x90) evs.push_back({ scale(tick), b > 0 ? K_NOTE_ON : K_NOTE_OFF, seq++, c, a & 127, b & 127 });
+                    else if (hi == 0x90) { evs.push_back({ scale(tick), b > 0 ? K_NOTE_ON : K_NOTE_OFF, seq++, c, a & 127, b & 127 });  if (b > 0) trk_chans |= 1u << c; }
                     else if (hi == 0xB0) evs.push_back({ scale(tick), K_CC, seq++, c, a & 127, b & 127 });
                     else if (hi == 0xE0) evs.push_back({ scale(tick), K_BEND, seq++, c, 0, (a & 127) | ((b & 127) << 7) });
                 }
             }
         }
         if (!tr.ok) ++truncated;
+        if (!trk_name.empty() && trk_chans && (trk_chans & (trk_chans - 1)) == 0) {   // named, and exactly one channel plays in it
+            int mc = 0;  while (!((trk_chans >> mc) & 1u)) ++mc;
+            if (chan_name[mc].empty()) chan_name[mc] = trk_name;
+        }
         r.i = end;
     }
     if (tracks_read == 0) { err = "No tracks in the MIDI file"; return false; }
@@ -310,6 +318,8 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                 oc.transpose = std::clamp(coarse_at[mc] - 64, -24, 24);
             }
         }
+        oc.name = clean_channel_name(chan_name[mc]);
+        if (mc == 9 && oc.drum) { std::string l; for (char ch : oc.name) l += (char)std::tolower((unsigned char)ch); if (l == "drums") oc.name.clear(); }   // our own default label
         std::stable_sort(oc.notes.begin(), oc.notes.end(), [](const NoteEvent& a, const NoteEvent& b) { return a.start < b.start; });
     }
 

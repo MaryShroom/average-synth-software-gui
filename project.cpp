@@ -37,6 +37,7 @@ struct ProjectData {
     std::string font;                                  // file name of the soundfont, "-" = none
     struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; int bend_range; float mod; int sustain; int want_bank, want_prog; float expression; } ch[Synth::NUM_CHANNELS];
     float send[Synth::NUM_CHANNELS][2] = {};           // reverb / chorus amount of each channel
+    std::string name[Synth::NUM_CHANNELS];             // channel names ("" = the default label)
     FxSettings fx;                                     // reverb, chorus, equalizer
     float delay_start = 0.0f, delay_end = 0.0f;        // seconds of silence the .wav export adds before and after the song
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS]; // only notes that are long enough to be saved
@@ -53,6 +54,7 @@ static ProjectData take_snapshot(const Synth& s) {
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0, s.ch[c].transpose, s.ch[c].tune, s.ch[c].muted ? 1 : 0, s.ch[c].bend_range, s.ch[c].mod, s.ch[c].sustain ? 1 : 0, s.ch[c].want_bank, s.ch[c].want_prog, s.ch[c].expression };
         d.send[c][FX_REVERB] = g_ch_send[c][FX_REVERB].load();  d.send[c][FX_CHORUS] = g_ch_send[c][FX_CHORUS].load();
+        d.name[c] = s.ch[c].name;
         for (const NoteEvent& n : s.tracks[c].notes) if (n.length > 0) d.notes[c].push_back(n);
         for (int t = 0; t < CTL_COUNT; ++t) d.ctl[c][t] = s.tracks[c].ctl[t];
     }
@@ -115,6 +117,8 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
           << " mod=" << d.ch[c].mod << " sustain=" << d.ch[c].sustain
           << " bank=" << d.ch[c].want_bank << " program=" << d.ch[c].want_prog << " expression=" << d.ch[c].expression
           << " reverb=" << d.send[c][FX_REVERB] << " chorus=" << d.send[c][FX_CHORUS] << "\n";     // the wanted instrument (-1: none); older versions skip the keys
+    for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
+        if (!d.name[c].empty()) f << "chname " << c << ' ' << d.name[c] << "\n";           // "chname <channel> <name to the end of the line>": only named channels; older versions skip it
     // effects: "fx reverb=<on> size= damp= width= predelay= rmix= chorus=<on> rate= depth= cmix=", "eq on=<0/1> bands=<n>", "eqband <i> type= freq= gain= q=" (older versions skip these lines)
     f << "fx reverb=" << (d.fx.reverb_on ? 1 : 0) << " size=" << d.fx.reverb.size << " damp=" << d.fx.reverb.damp << " width=" << d.fx.reverb.width
       << " predelay=" << d.fx.reverb.predelay_ms << " rmix=" << d.fx.reverb.mix << " chorus=" << (d.fx.chorus_on ? 1 : 0)
@@ -166,6 +170,7 @@ uint64_t project_fingerprint(const Synth& s) {
         mix((uint64_t)(int64_t)s.ch[c].transpose);
         mix((uint64_t)(int64_t)s.ch[c].bend_range);  mix(bits(s.ch[c].mod));  mix(s.ch[c].sustain ? 1 : 0);  mix(bits(s.ch[c].expression));
         mix(bits(g_ch_send[c][FX_REVERB].load()));  mix(bits(g_ch_send[c][FX_CHORUS].load()));
+        mix(0x700000000ull + s.ch[c].name.size());  for (unsigned char ch : s.ch[c].name) mix(ch);
     }
     mix(0x600000000ull);  mix(bits(g_export_delay_start.load()));  mix(bits(g_export_delay_end.load()));
     {
@@ -301,6 +306,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     std::vector<TempoPoint> changes;                                 // "tempo <tick> <bpm>" lines (older files have none)
     std::string font;
     Cfg cfg[Synth::NUM_CHANNELS];
+    std::string names[Synth::NUM_CHANNELS];                         // "chname" lines (older files have none)
     FxSettings fxs;                                                  // "fx", "eq", "eqband" lines (older files have none: all defaults)
     float delay_start = 0.0f, delay_end = 0.0f;                      // "delay" line (older files have none)
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS];
@@ -371,6 +377,9 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 v.want_prog  = (int)num("program",    v.want_prog, -1, 127);
                 cfg[c] = v;
             }
+        } else if (key == "chname") {
+            int c = -1;
+            if (in >> c && c >= 0 && c < Synth::NUM_CHANNELS) { std::string nm;  std::getline(in >> std::ws, nm);  names[c] = clean_channel_name(nm); }
         } else if (key == "fx" || key == "eq" || key == "eqband") {
             int band = -1;
             if (key == "eqband" && (!(in >> band) || band < 0 || band >= fx::EQ_MAX_BANDS)) continue;
@@ -481,6 +490,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         s.ch[c].mod        = cfg[c].mod;
         s.ch[c].sustain    = cfg[c].sustain;
         s.ch[c].expression = std::clamp(cfg[c].expression, 0.0f, 1.0f);
+        s.ch[c].name       = names[c];
         s.ch[c].solo       = false;                                  // solo is never saved
         g_ch_send[c][FX_REVERB] = std::clamp(cfg[c].send_rev, 0.0f, 1.0f);
         g_ch_send[c][FX_CHORUS] = std::clamp(cfg[c].send_cho, 0.0f, 1.0f);
@@ -710,11 +720,11 @@ static std::vector<uint8_t> merge_tracks_to_one(const std::vector<std::vector<ui
                 i += len;
                 if (type == 0x2F) { end_tick = std::max(end_tick, tick);  continue; }
                 if (type == 0x03 || type == 0x04) continue;
-                b.assign(t.begin() + (std::ptrdiff_t)start, t.begin() + (std::ptrdiff_t)i);
+                for (size_t k = start; k < i; ++k) b.push_back(t[k]);                 // (a loop, not assign(): GCC 13 wrongly warns about a null source there)
             } else {
                 const size_t n = ((st & 0xF0) == 0xC0 || (st & 0xF0) == 0xD0) ? 2 : 3;
                 if (i + n > t.size()) break;
-                b.assign(t.begin() + (std::ptrdiff_t)i, t.begin() + (std::ptrdiff_t)(i + n));
+                for (size_t k = i; k < i + n; ++k) b.push_back(t[k]);
                 i += n;
             }
             end_tick = std::max(end_tick, tick);
@@ -918,7 +928,7 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
                     notes_msg += ", drum kits differ (used the kit of channel " + std::to_string(c0 + 1) + ")";
 
         std::vector<uint8_t> t;
-        std::string nm = (m == 9 && drum[c0]) ? "Drums" : "Channel " + std::to_string(c0 + 1);
+        std::string nm = !s.ch[c0].name.empty() ? s.ch[c0].name : (m == 9 && drum[c0]) ? "Drums" : "Channel " + std::to_string(c0 + 1);
         if (m == 9 && drum[c0] && group.size() > 1) nm += " (channels merged)";
         put_meta(t, 0x03, std::vector<uint8_t>(nm.begin(), nm.end()));
         if (!inst_name[c0].empty())                                            // instrument name, for editors and humans

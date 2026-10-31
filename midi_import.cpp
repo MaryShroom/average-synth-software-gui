@@ -55,6 +55,7 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg) {
         s.ch[c] = Synth::ChannelCfg{};
         s.ch[c].preset = ic.preset >= 0 ? std::min(ic.preset, count - 1) : def;
         s.ch[c].want_bank = ic.want_bank;  s.ch[c].want_prog = ic.want_prog;       // what the file asked for, also when the font lacks it
+        s.ch[c].name = ic.name;                                                     // the file's track name, when one track holds just this channel
         g_ch_mono[c] = false;
         g_ch_send[c][FX_REVERB] = ic.send_rev;  g_ch_send[c][FX_CHORUS] = ic.send_cho;      // a song starts from its own sends (the effect settings stay as they are)
         if (!ic.notes.empty()) {

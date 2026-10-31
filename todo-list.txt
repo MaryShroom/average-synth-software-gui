@@ -36,11 +36,14 @@
   file for a pad copies it there (with a copy progress) and the pad uses that path, so the project folder holds everything and can be
   moved or shared as it is. Replaces the idea of a separate "Export as package (.zip)". Open questions: a name clash in the folder,
   what happens to a project that is not saved yet, and projects that already point at files elsewhere   [later]
-* Equalizer presets, later: a few built-in ones (flat, bass boost, vocal, ...) next to the saved ones; a preset for the channel EQ when that exists  [later]
+* Equalizer presets, later: more built-in ones if wanted   [later]
+* Channel EQ + its presets (next, one step, do not split): 1) per-channel EqParams (default off) saved in the project (`cheq` lines) and in
+  the fingerprint, Eq processor per channel in the audio path before the master EQ, UI: an EQ button on the Mixer strip opening the same
+  graph / band table for that channel; 2) presets: the same Presets... popup (built-in + saved + import / export), same .eq files, so a
+  preset works on the master and on any channel. Watch the CPU: only channels with the EQ on are processed  [next]
 * Peak dB line inside the level bars (Mixer strips, Channels tab, master), like Audacity: a thin line that holds the recent peak and
   falls slowly, optionally with the number in the tooltip                                                         [later]
 * Playback speed: play the song slower / faster (a percentage, tempo stays in the file); for practising, not exported  [later]
-* Equalizer: later options: more band types                           [later]
 * Copy tsf.h (TinySoundFont) into the repo (third_party/tsf/) with the README licence note, so it can be read and patched. Skipped
   for now, the build downloads it                                                                                    [later]
 * Own soundfont player (replace TSF's voice rendering, keep its file loading): would allow the SoundFont's own reverb / chorus
@@ -61,6 +64,8 @@
   Rev / Cho send per pad
 * Equalizer presets: Presets... button on the Effects tab: save the bands under a name (plain text files, one per preset, in
   ~/.config/average-synth-software/eq/), load, delete, Import / Export a preset file
+* Equalizer: 13 built-in presets (Flat, Bass boost, Treble boost, Warm, Bright and clear, Less mud, Vocal presence, Loudness, Small speakers,
+  Telephone, Muffled, Hum remover 50 / 60 Hz) in the Presets popup; five more band types: Notch, Band pass, All pass, Low cut 24 dB, High cut 24 dB
 * Channel names: rename a channel in the Channels tab (double-click or right-click the label, or the strip number on the Mixer); saved in the
   project, written as the track name in .mid format 1 and read back on import (a track with a single channel)
 * Mixer: Bend lock button and a Bend / mod control type (pad bend sideways / up-down, sliders upright / flat) in Settings

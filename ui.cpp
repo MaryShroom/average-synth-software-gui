@@ -4539,7 +4539,7 @@ static void draw_eq_graph(fx::EqParams& eq, float width, float height, bool show
     for (int i = 0; i < NPTS; ++i) {
         const float f = fx::EQ_FMIN * std::pow(10.0f, 3.0f * (float)i / (float)(NPTS - 1));
         float g = 0.0f;
-        for (int b = 0; b < eq.bands; ++b) g += fx::eq_mag_db(fx::eq_coef(eq.b[b], sr), f, sr);
+        for (int b = 0; b < eq.bands; ++b) g += fx::eq_band_db(eq.b[b], f, sr);
         pts[i] = ImVec2(p0.x + W * (float)i / (float)(NPTS - 1), g_to_y(std::clamp(g, -fx::EQ_GAIN_MAX * 1.5f, fx::EQ_GAIN_MAX * 1.5f)));
     }
     for (int i = 0; i + 1 < NPTS; ++i) {
@@ -4587,7 +4587,7 @@ static void draw_eq_graph(fx::EqParams& eq, float width, float height, bool show
         fx::EqBand& k = eq.b[hot];
         if (ImGui::IsMouseDoubleClicked(0) && fx::eq_type_has_gain(k.type)) { k.gain = 0.0f; eq.on = true; }
         if (io.MouseWheel != 0.0f) {                                              // keeps the wheel from also scrolling the page
-            k.q = std::clamp(k.q * std::pow(io.KeyShift ? 1.03f : 1.12f, io.MouseWheel), fx::EQ_Q_MIN, fx::EQ_Q_MAX);
+            if (fx::eq_type_has_q(k.type)) k.q = std::clamp(k.q * std::pow(io.KeyShift ? 1.03f : 1.12f, io.MouseWheel), fx::EQ_Q_MIN, fx::EQ_Q_MAX);
             io.MouseWheel = 0.0f;  sel = hot;  eq.on = true;
         }
     }
@@ -4607,7 +4607,8 @@ static void draw_eq_graph(fx::EqParams& eq, float width, float height, bool show
     }
     if (hot >= 0) {
         const fx::EqBand& k = eq.b[hot];
-        ImGui::SetTooltip("Band %d: %s\n%.0f Hz   %+.1f dB   Q %.2f", hot + 1, fx::eq_type_name(k.type), k.freq, fx::eq_type_has_gain(k.type) ? k.gain : 0.0f, k.q);
+        if (fx::eq_type_has_q(k.type)) ImGui::SetTooltip("Band %d: %s\n%.0f Hz   %+.1f dB   Q %.2f", hot + 1, fx::eq_type_name(k.type), k.freq, fx::eq_type_has_gain(k.type) ? k.gain : 0.0f, k.q);
+        else ImGui::SetTooltip("Band %d: %s\n%.0f Hz", hot + 1, fx::eq_type_name(k.type), k.freq);
     }
 }
 
@@ -4621,6 +4622,21 @@ static void eq_presets_button(fx::EqParams& eq, int& sel) {
     if (ImGui::IsItemHovered()) ui_hint("Save the bands as a preset, load a saved one, or import / export a preset file");
     if (!ImGui::BeginPopup("##eqpresets")) return;
     const float w = 300.0f;
+    ImGui::TextDisabled("Built-in presets");
+    if (ImGui::BeginChild("##eqbuiltin", ImVec2(w, 6.0f * ImGui::GetFrameHeightWithSpacing() + 4.0f), ImGuiChildFlags_Borders)) {
+        const auto& bl = eqp::builtins();
+        for (size_t i = 0; i < bl.size(); ++i) {
+            ImGui::PushID(1000 + (int)i);
+            if (ImGui::Selectable(bl[i].name)) {
+                eq = bl[i].p;  eq.on = true;  sel = 0;
+                ui_toast(std::string("Equalizer preset: ") + bl[i].name, false);
+                ImGui::CloseCurrentPopup();
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Load \"%s\" into the equalizer (%d bands). Change it and use Save to keep your own version.", bl[i].name, bl[i].p.bands);
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
     ImGui::TextDisabled("Saved presets");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Kept as plain text files in\n%s", eqp::dir().string().c_str());
     bool began = false;                                                           // BeginChild was called: EndChild is due, even if the list became empty by a delete
@@ -4811,7 +4827,10 @@ static void draw_effects_tab(Synth& s) {
             ImGui::SetNextItemWidth(-FLT_MIN);
             if (ImGui::BeginCombo("##type", fx::eq_type_name(k.type))) {
                 for (int t = 0; t < fx::EQ_TYPE_COUNT; ++t)
+                {
                     if (ImGui::Selectable(fx::eq_type_name(t), k.type == t)) { k.type = t; if (!fx::eq_type_has_gain(t)) k.gain = 0.0f; eq.on = true; sel = b; }
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", fx::eq_type_help(t));
+                }
                 ImGui::EndCombo();
             }
             ImGui::TableNextColumn();
@@ -4823,8 +4842,10 @@ static void draw_effects_tab(Synth& s) {
             if (ImGui::DragFloat("##gain", &k.gain, 0.1f, -fx::EQ_GAIN_MAX, fx::EQ_GAIN_MAX, "%+.1f dB", ImGuiSliderFlags_AlwaysClamp)) { eq.on = true; sel = b; }
             ImGui::EndDisabled();
             ImGui::TableNextColumn();
+            ImGui::BeginDisabled(!fx::eq_type_has_q(k.type));
             ImGui::SetNextItemWidth(-FLT_MIN);
             if (ImGui::DragFloat("##q", &k.q, 0.01f, fx::EQ_Q_MIN, fx::EQ_Q_MAX, "%.2f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp)) { eq.on = true; sel = b; }
+            ImGui::EndDisabled();
             ImGui::PopID();
         }
         ImGui::EndTable();

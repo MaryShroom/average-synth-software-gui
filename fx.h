@@ -172,12 +172,33 @@ private:
 
 constexpr int EQ_MAX_BANDS = 8, EQ_MIN_BANDS = 3;
 constexpr float EQ_FMIN = 20.0f, EQ_FMAX = 20000.0f, EQ_GAIN_MAX = 18.0f, EQ_Q_MIN = 0.1f, EQ_Q_MAX = 10.0f;
-enum EqType { EQ_PEAK = 0, EQ_LOW_SHELF, EQ_HIGH_SHELF, EQ_LOW_CUT, EQ_HIGH_CUT, EQ_TYPE_COUNT };
+// The numbers are saved in projects: new types only go at the end (before EQ_TYPE_COUNT), never in the middle.
+enum EqType { EQ_PEAK = 0, EQ_LOW_SHELF, EQ_HIGH_SHELF, EQ_LOW_CUT, EQ_HIGH_CUT,
+              EQ_NOTCH, EQ_BAND_PASS, EQ_ALL_PASS, EQ_LOW_CUT_24, EQ_HIGH_CUT_24, EQ_TYPE_COUNT };
 inline const char* eq_type_name(int t) {
-    static const char* n[EQ_TYPE_COUNT] = { "Peak", "Low shelf", "High shelf", "Low cut", "High cut" };
+    static const char* n[EQ_TYPE_COUNT] = { "Peak", "Low shelf", "High shelf", "Low cut 12 dB", "High cut 12 dB",
+                                            "Notch", "Band pass", "All pass", "Low cut 24 dB", "High cut 24 dB" };
     return n[std::clamp(t, 0, (int)EQ_TYPE_COUNT - 1)];
 }
 inline bool eq_type_has_gain(int t) { return t == EQ_PEAK || t == EQ_LOW_SHELF || t == EQ_HIGH_SHELF; }
+inline bool eq_type_has_q(int t) { return t != EQ_LOW_CUT_24 && t != EQ_HIGH_CUT_24; }      // the 24 dB cuts have a fixed (Butterworth) shape
+inline bool eq_type_two_stage(int t) { return t == EQ_LOW_CUT_24 || t == EQ_HIGH_CUT_24; }  // two filters in a row
+// What a type does, for tooltips and the help text.
+inline const char* eq_type_help(int t) {
+    switch (t) {
+        case EQ_PEAK:        return "Peak: raises or lowers a band around the frequency (Q = how narrow).";
+        case EQ_LOW_SHELF:   return "Low shelf: raises or lowers everything below the frequency.";
+        case EQ_HIGH_SHELF:  return "High shelf: raises or lowers everything above the frequency.";
+        case EQ_LOW_CUT:     return "Low cut 12 dB: removes the low end below the frequency (12 dB per octave; Q adds a bump at the edge).";
+        case EQ_HIGH_CUT:    return "High cut 12 dB: removes the top above the frequency (12 dB per octave; Q adds a bump at the edge).";
+        case EQ_NOTCH:       return "Notch: cuts a very narrow band completely (hum, a ringing note). Higher Q = narrower.";
+        case EQ_BAND_PASS:   return "Band pass: keeps only a band around the frequency (Q = how narrow) and removes the rest.";
+        case EQ_ALL_PASS:    return "All pass: the loudness stays the same, only the phase turns. Rarely wanted alone; it changes how bands add up.";
+        case EQ_LOW_CUT_24:  return "Low cut 24 dB: a steeper low cut (24 dB per octave, no bump).";
+        case EQ_HIGH_CUT_24: return "High cut 24 dB: a steeper high cut (24 dB per octave, no bump).";
+    }
+    return "";
+}
 
 struct EqBand {
     int type = EQ_PEAK;
@@ -217,7 +238,29 @@ struct EqParams {
 
 struct BiquadCoef { float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0; bool active = false; };
 
+// The filters without gain: 0 low cut, 1 high cut, 2 notch, 3 band pass, 4 all pass (RBJ "Audio EQ Cookbook", second order).
+inline BiquadCoef eq_pass_coef(int kind, float freq, float q, float sr) {
+    BiquadCoef c;
+    const float f = std::clamp(freq, EQ_FMIN, std::min(EQ_FMAX, 0.45f * sr));
+    const float w0 = 2.0f * PI * f / sr, cw = std::cos(w0), sw = std::sin(w0), al = sw / (2.0f * q);
+    float b0, b1, b2;
+    switch (kind) {
+        case 0:  b0 = (1 + cw) / 2;  b1 = -(1 + cw);  b2 = (1 + cw) / 2;  break;      // low cut = high-pass
+        case 1:  b0 = (1 - cw) / 2;  b1 = 1 - cw;     b2 = (1 - cw) / 2;  break;      // high cut = low-pass
+        case 2:  b0 = 1;             b1 = -2 * cw;    b2 = 1;             break;      // notch
+        case 3:  b0 = al;            b1 = 0;          b2 = -al;           break;      // band pass (peak gain 0 dB)
+        default: b0 = 1 - al;        b1 = -2 * cw;    b2 = 1 + al;        break;      // all pass
+    }
+    const float a0 = 1 + al;
+    c.b0 = b0 / a0;  c.b1 = b1 / a0;  c.b2 = b2 / a0;  c.a1 = -2 * cw / a0;  c.a2 = (1 - al) / a0;  c.active = true;
+    return c;
+}
+
+// 24 dB per octave = two 12 dB filters in a row with the Q values of a 4th-order Butterworth filter.
+constexpr float EQ_BUTTER4_Q1 = 0.5412f, EQ_BUTTER4_Q2 = 1.3066f;
+
 // RBJ "Audio EQ Cookbook" filters. A peak or shelf with no gain does nothing, so it is skipped (inactive).
+// eq_coef is a band's (first) filter, eq_coef2 its second one (only the 24 dB cuts have one).
 inline BiquadCoef eq_coef(const EqBand& k, float sr) {
     BiquadCoef c;
     const float f = std::clamp(k.freq, EQ_FMIN, std::min(EQ_FMAX, 0.45f * sr));
@@ -238,14 +281,24 @@ inline BiquadCoef eq_coef(const EqBand& k, float sr) {
             b0 = A * ((A + 1) + (A - 1) * cw + t);  b1 = -2 * A * ((A - 1) + (A + 1) * cw); b2 = A * ((A + 1) + (A - 1) * cw - t);
             a0 = (A + 1) - (A - 1) * cw + t;        a1 = 2 * ((A - 1) - (A + 1) * cw);      a2 = (A + 1) - (A - 1) * cw - t;
         }
-    } else {                                                            // low cut = high-pass, high cut = low-pass (12 dB per octave)
-        const float al = sw / (2.0f * q);
-        if (k.type == EQ_LOW_CUT) { b0 = (1 + cw) / 2;  b1 = -(1 + cw);  b2 = (1 + cw) / 2; }
-        else                      { b0 = (1 - cw) / 2;  b1 = 1 - cw;     b2 = (1 - cw) / 2; }
-        a0 = 1 + al;  a1 = -2 * cw;  a2 = 1 - al;
+    } else {
+        switch (k.type) {
+            case EQ_LOW_CUT:     return eq_pass_coef(0, f, q, sr);
+            case EQ_HIGH_CUT:    return eq_pass_coef(1, f, q, sr);
+            case EQ_NOTCH:       return eq_pass_coef(2, f, q, sr);
+            case EQ_BAND_PASS:   return eq_pass_coef(3, f, q, sr);
+            case EQ_ALL_PASS:    return eq_pass_coef(4, f, q, sr);
+            case EQ_LOW_CUT_24:  return eq_pass_coef(0, f, EQ_BUTTER4_Q1, sr);
+            case EQ_HIGH_CUT_24: return eq_pass_coef(1, f, EQ_BUTTER4_Q1, sr);
+            default:             return c;
+        }
     }
     c.b0 = b0 / a0;  c.b1 = b1 / a0;  c.b2 = b2 / a0;  c.a1 = a1 / a0;  c.a2 = a2 / a0;  c.active = true;
     return c;
+}
+inline BiquadCoef eq_coef2(const EqBand& k, float sr) {
+    if (!eq_type_two_stage(k.type)) return BiquadCoef();
+    return eq_pass_coef(k.type == EQ_LOW_CUT_24 ? 0 : 1, k.freq, EQ_BUTTER4_Q2, sr);
 }
 
 // Gain of one filter at frequency f, in dB.
@@ -259,11 +312,16 @@ inline float eq_mag_db(const BiquadCoef& c, float f, float sr) {
     return 10.0f * std::log10(std::max(n, 1.0e-20f) / std::max(d, 1.0e-20f));
 }
 
+// The response of one band (both of its filters) at frequency f, in dB.
+inline float eq_band_db(const EqBand& k, float f, float sr) {
+    return eq_mag_db(eq_coef(k, sr), f, sr) + eq_mag_db(eq_coef2(k, sr), f, sr);
+}
+
 // The response of the whole equalizer at frequency f, in dB (0 when it is off).
 inline float eq_total_db(const EqParams& p, float f, float sr) {
     if (!p.on) return 0.0f;
     float db = 0.0f;
-    for (int i = 0; i < p.bands; ++i) db += eq_mag_db(eq_coef(p.b[i], sr), f, sr);
+    for (int i = 0; i < p.bands; ++i) db += eq_band_db(p.b[i], f, sr);
     return db;
 }
 
@@ -272,34 +330,35 @@ public:
     void set(const EqParams& p, float sr) {
         on_ = p.on;
         n_ = std::clamp(p.bands, (int)EQ_MIN_BANDS, (int)EQ_MAX_BANDS);
-        for (int i = 0; i < n_; ++i) c_[i] = eq_coef(p.b[i], sr);       // the filters' memory is kept: a moving band doesn't click
+        for (int i = 0; i < n_; ++i) { c_[i] = eq_coef(p.b[i], sr);  c2_[i] = eq_coef2(p.b[i], sr); }   // the filters' memory is kept: a moving band doesn't click
     }
     bool active() const { return on_; }
     void clear() { std::memset(z_, 0, sizeof z_); }
     void process(float* io, int frames) {                              // interleaved stereo, in place
         if (!on_) return;
-        for (int i = 0; i < n_; ++i) {
-            const BiquadCoef& c = c_[i];
-            if (!c.active) continue;
-            for (int ch = 0; ch < 2; ++ch) {                            // transposed direct form II
-                float z1 = z_[i][ch][0], z2 = z_[i][ch][1];
-                for (int k = 0; k < frames; ++k) {
-                    const float x = io[2 * k + ch];
-                    const float y = c.b0 * x + z1;
-                    z1 = c.b1 * x - c.a1 * y + z2;
-                    z2 = c.b2 * x - c.a2 * y;
-                    io[2 * k + ch] = y;
+        for (int i = 0; i < n_; ++i)
+            for (int st = 0; st < 2; ++st) {                            // a band's first filter, then its second one (24 dB cuts)
+                const BiquadCoef& c = st == 0 ? c_[i] : c2_[i];
+                if (!c.active) continue;
+                for (int ch = 0; ch < 2; ++ch) {                        // transposed direct form II
+                    float z1 = z_[i][st][ch][0], z2 = z_[i][st][ch][1];
+                    for (int k = 0; k < frames; ++k) {
+                        const float x = io[2 * k + ch];
+                        const float y = c.b0 * x + z1;
+                        z1 = c.b1 * x - c.a1 * y + z2;
+                        z2 = c.b2 * x - c.a2 * y;
+                        io[2 * k + ch] = y;
+                    }
+                    z_[i][st][ch][0] = std::fabs(z1) < 1.0e-20f ? 0.0f : z1;
+                    z_[i][st][ch][1] = std::fabs(z2) < 1.0e-20f ? 0.0f : z2;
                 }
-                z_[i][ch][0] = std::fabs(z1) < 1.0e-20f ? 0.0f : z1;
-                z_[i][ch][1] = std::fabs(z2) < 1.0e-20f ? 0.0f : z2;
             }
-        }
     }
 private:
     bool on_ = false;
     int n_ = 5;
-    BiquadCoef c_[EQ_MAX_BANDS];
-    float z_[EQ_MAX_BANDS][2][2] = {};
+    BiquadCoef c_[EQ_MAX_BANDS], c2_[EQ_MAX_BANDS];
+    float z_[EQ_MAX_BANDS][2][2][2] = {};                               // band, filter, channel, memory
 };
 
 // ------------------------------------------------------------------ Spectrum

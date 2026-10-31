@@ -135,7 +135,7 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | `instance.h` / `instance.cpp` | Single-instance guard |
 | `version.h` | The name and version shown on the splash screen (the version comes from CMakeLists.txt) |
 | `stats.h` | CPU, memory and FPS readout |
-| `knob.h` / `toggle.h` / `xypad.h` | Custom ImGui widgets: knob, glowing on/off switch, bend/mod pad |
+| `knob.h` / `toggle.h` / `xypad.h` / `bendmod.h` | Custom ImGui widgets: knob, glowing on/off switch, bend/mod pad, and the four bend/mod control looks |
 | `imfilebrowser.h` | File dialog for Dear ImGui |
 
 </details>

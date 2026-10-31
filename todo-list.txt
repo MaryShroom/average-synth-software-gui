@@ -28,13 +28,16 @@
     names, markers and key signature (we have no channel names yet)                                                          [later]
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
     our own soundfont player
-* Bend / mod control type (Settings): joystick, reverse joystick (bend horizontal, mod vertical), vertical sliders or horizontal
-  sliders, for the bend / mod pad on the Mixer strips and wherever else it appears                                    [0.7.0+]
 * App theme (later): colours and font as one selectable theme. Ideas: light / dark, own palettes, a font per theme  [0.7.0+]
 * Equalizer per channel: an EQ on every channel, with a switch per channel (instrument > channel EQ > master EQ > output, or
   instrument > channel EQ > output), so one instrument can be fixed on its own. Default: off, only the master EQ   [later]
 * Aux sends and returns for reverb and chorus (like a mixing desk: the effects become return channels with their own level and
   pan, and the sends feed them). Discuss first how to add it, or whether to add it at all                          [later]
+* Track names: a MIDI track name will replace the "Channel X" label in the Channels tab (rename exists now), and later the other places that show
+  it; read on import, written on export (format 1)                                                                [later]
+* Equalizer presets (save / load a set of bands, a few built-in ones such as bass boost, vocal, flat) 
+                                                                                                                [later]
+* Playback speed: play the song slower / faster (a percentage, tempo stays in the file); for practising, not exported  [later]
 * Equalizer: later options: more band types                           [later]
 * Copy tsf.h (TinySoundFont) into the repo (third_party/tsf/) with the README licence note, so it can be read and patched. Skipped
   for now, the build downloads it                                                                                    [later]
@@ -54,6 +57,7 @@
   send on every Mixer strip (saved in the project, used by the WAV export)
 * Sample pads: WAV / FLAC / MP3 on a pad, one-shot / hold / loop, start at once / next beat / next bar, volume, waveform on the pad,
   Rev / Cho send per pad
+* Mixer: Bend lock button and a Bend / mod control type (pad bend sideways / up-down, sliders upright / flat) in Settings
 * Export .mid: format 0 / format 1 box (format 1 by default); file ends after Delay end; loop region as loopStart / loopEnd markers, also read on import
 * Settings: - / + buttons next to the Latency compensation and Max voices sliders; Voices: now (peak) in the footer
 * MIDI: CC91 / CC93 reverb / chorus sends and RPN 1 / 2 tuning in import and export, warnings for what a file asks and the synth

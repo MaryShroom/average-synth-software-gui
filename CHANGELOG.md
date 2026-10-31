@@ -5,6 +5,8 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Mixer strips: a Bend lock button under the bend / mod control keeps the pitch bend where you leave it (you can play with both hands); it can still be moved while locked, and switching it off lets the bend spring back.
+- Settings > Mixer > Bend / mod control (saved as `bm_type`): Pad: bend sideways (bend left / right, mod up; as before), Pad: bend up/down (bend up / down, mod left / right), Sliders: upright or Sliders: flat.
 - Export .mid ends after the last note plus Delay end (Project tab), so a player keeps the reverb tail instead of cutting it off. With Delay end at 0 nothing changes.
 - The loop region goes into an exported .mid as `loopStart` / `loopEnd` markers (only while the loop is on), and importing a .mid with those markers marks the region (the loop stays off). Works in format 0 and format 1.
 - Export .mid: a format box under the button (saved as `mid_format`). Format 1 (the default, as before) writes a tempo track and one track per channel, with names and instruments: what DAWs and editors expect. Format 0 writes everything in a single track, in time order, which the oldest players, some hardware keyboards, ringtone / karaoke players and game engines need. The two files play and import identically.

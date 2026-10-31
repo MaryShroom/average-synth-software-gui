@@ -14,6 +14,7 @@
 #include "knob.h"
 #include "toggle.h"
 #include "xypad.h"
+#include "bendmod.h"
 #include "help.h"
 #include "ctl_edit.h"
 #include "hint.h"
@@ -2196,7 +2197,9 @@ static void draw_mixer_tab(Synth& s) {
     const float knob_d = std::clamp(strip_w - 22.0f, 24.0f, 38.0f), pan_h = knob_d + 2.0f;
     const float kd = 34.0f, kcell_h = kd + lh + 3.0f;                                           // a small knob and its label
     const float pad_sz = std::min(strip_w - 2.0f * pad, 76.0f), pad_row_h = pad_sz + lh + 3.0f + 3.0f;   // the bend / mod pad: a square row of its own
-    const float knobs_h = kn ? 2.0f * (kcell_h + 3.0f) + (fh + 3.0f) + 4.0f + pad_row_h + (lh + 4.0f) + gap : 0.0f;   // 2 rows of knobs, a row of Sustain / Mono, the pad, then the bend range bar
+    const float lock_h = lh + 4.0f + 2.0f;                                                       // the bend lock button under the pad
+    static bool bend_lock[16] = {};                                                              // per channel: the bend stays where it was left
+    const float knobs_h = kn ? 2.0f * (kcell_h + 3.0f) + (fh + 3.0f) + 4.0f + pad_row_h + lock_h + (lh + 4.0f) + gap : 0.0f;   // 2 rows of knobs, a row of Sustain / Mono, the pad, then the bend range bar
     const float send_h = lh + 4.0f, sends_h = 2.0f * send_h + 2.0f;                              // the reverb and chorus send bars
     const float fixed_h = 2.0f * pad + hdr_h + name_h + pan_h + sends_h + db_h + ms_h + 6.0f * gap + (kn ? knobs_h + gap : 0.0f);   // everything but the fader, margins included
     const float fader_h = std::max(80.0f, H - fixed_h);
@@ -2417,13 +2420,28 @@ static void draw_mixer_tab(Synth& s) {
                 ImGui::SetCursorScreenPos(ImVec2(ix + std::floor((iw - pad_sz) * 0.5f), y));
                 ImGui::BeginDisabled(drum);
                 float bend = g_ch_bend[c].load(), mod = g_ch_mod[c].load();           // live values: the pad follows the song while it plays
-                if (XYPad("##bm", "BEND / MOD", &bend, &mod, pad_sz, true, false)) { s.set_bend(c, bend);  s.set_mod(c, mod); }
+                if (BendModControl("##bm", "BEND / MOD", g_prefs.bm_type, &bend, &mod, pad_sz, bend_lock[c])) { s.set_bend(c, bend);  s.set_mod(c, mod); }
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                     ImGui::SetTooltip(drum ? "Drum kits have no pitch bend or modulation."
-                                           : "Left / right: pitch bend (springs back to the middle when released).\nUp: modulation = vibrato (stays where you leave it).\nBend %+.2f of the range, modulation %.0f%%.\nDouble-click: reset both.",
+                                           : "Pitch bend (springs back to the middle when released, unless Lock is on) and modulation = vibrato (stays where you leave it).\nBend %+.2f of the range, modulation %.0f%%.\nDouble-click: reset. The layout can be changed in Settings > Mixer.",
                                       bend, mod * 100.0f);
                 ImGui::EndDisabled();
                 y += pad_row_h;
+
+                // bend lock: hold the bend without holding the mouse (it can still be moved while locked)
+                ImGui::BeginDisabled(drum);
+                ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                const bool lk = bend_lock[c];
+                if (lk) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.50f, 0.15f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.60f, 0.25f, 1)); }
+                if (ImGui::Button("Bend lock##bl", ImVec2(iw, lh + 4.0f))) {
+                    bend_lock[c] = !lk;
+                    if (lk) s.set_bend(c, 0.0f);                                  // unlocked: the bend springs back now
+                }
+                if (lk) ImGui::PopStyleColor(2);
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip(drum ? "Drum kits have no pitch bend." : "Bend lock of channel %d: on = the pitch bend stays where you leave it, so you can play with both hands.\nIt can still be moved while locked (drag, or double-click to centre). Switching it off lets the bend spring back.", c + 1);
+                ImGui::EndDisabled();
+                y += lock_h;
 
                 // pitch bend range of the pad: a thin bar, 1 to 12 semitones
                 ImGui::BeginDisabled(drum);
@@ -4816,6 +4834,21 @@ static void draw_settings_tab() {
                       "In the Piano Roll and the Control tab the percentage is measured over the whole width including the keys, so 50% is the middle of the window. "
                       "Smooth: the view scrolls steadily once the playhead passes that position. Off: the view stays where it is. "
                       "The Follow button next to each Zoom slider changes the mode quickly.");
+    }
+
+    // ---- Mixer
+    ImGui::Spacing();
+    ImGui::SeparatorText("Mixer");
+    {
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Bend / mod control:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(190.0f);
+        ImGui::Combo("##bmtype", &g_prefs.bm_type, bm_type_names(), BM_TYPES);
+        settings_note("How the pitch bend and modulation are controlled on the Mixer strips. Pad: bend sideways: a pad, bend left / right, modulation up. "
+                      "Pad: bend up/down: bend up / down, modulation left / right. Sliders: upright: two upright bars, B = bend (the middle line is 0) and M = modulation. "
+                      "Sliders: flat: the same two bars lying down. The bend springs back when you let go; the Bend lock button under the control keeps it where it is "
+                      "(it can still be moved). Modulation always stays.");
     }
 
     // ---- Metronome

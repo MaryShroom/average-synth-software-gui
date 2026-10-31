@@ -7,6 +7,8 @@
 // x runs from -1 (left) to +1 (right), y from 0 (bottom) to 1 (top). Drag inside the pad to move the dot.
 // x_spring / y_spring: that axis jumps back to 0 when the mouse is released (like a pitch wheel); otherwise it stays.
 // Double-click = both axes back to 0. Inside ImGui::BeginDisabled() it is drawn dimmed and ignores the mouse.
+// swap: the axes change places on screen: y (0..1) runs left to right and x (-1..1) bottom to top.
+// held: the x axis is being held by a lock; the dot is drawn orange.
 #pragma once
 
 #include "imgui.h"
@@ -16,7 +18,7 @@
 #include <cmath>
 
 inline bool XYPad(const char* id, const char* label, float* x, float* y, float size = 64.0f,
-                  bool x_spring = true, bool y_spring = false) {
+                  bool x_spring = true, bool y_spring = false, bool swap = false, bool held = false) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImGuiStorage* store = ImGui::GetStateStorage();
     const ImGuiID k_skip = ImGui::GetID(id) + 1;                      // "ignore the drag until the mouse is released"
@@ -30,7 +32,8 @@ inline bool XYPad(const char* id, const char* label, float* x, float* y, float s
     ImGui::InvisibleButton(id, ImVec2(w, size + lab_h));
     const bool hovered = ImGui::IsItemHovered();
     const bool active  = ImGui::IsItemActive();
-    if (hovered) ui_hint("Pad: drag left/right = pitch bend (springs back), up = modulation (stays) | double-click centres both");
+    if (hovered) ui_hint(swap ? "Pad: drag up/down = pitch bend (springs back), right = modulation (stays) | double-click centres both"
+                              : "Pad: drag left/right = pitch bend (springs back), up = modulation (stays) | double-click centres both");
 
     // ---- input ----
     const float bx = *x, by = *y;
@@ -42,9 +45,11 @@ inline bool XYPad(const char* id, const char* label, float* x, float* y, float s
     if (store->GetInt(k_skip, 0) && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) store->SetInt(k_skip, 0);
     if (active && !store->GetInt(k_skip, 0)) {
         const ImVec2 m = ImGui::GetIO().MousePos;
-        const float half = size * 0.5f - inset;
-        *x = std::clamp((m.x - (q0.x + size * 0.5f)) / half, -1.0f, 1.0f);
-        *y = std::clamp(((q1.y - inset) - m.y) / (size - 2.0f * inset), 0.0f, 1.0f);
+        const float span = size - 2.0f * inset;
+        const float fh = std::clamp((m.x - (q0.x + inset)) / span, 0.0f, 1.0f);          // 0..1 across the pad
+        const float fv = std::clamp(((q1.y - inset) - m.y) / span, 0.0f, 1.0f);          // 0..1 up the pad
+        if (swap) { *x = fv * 2.0f - 1.0f;  *y = fh; }
+        else      { *x = fh * 2.0f - 1.0f;  *y = fv; }
     }
     if (ImGui::IsItemDeactivated()) {                                 // let go: the spring axes return to the middle / bottom
         if (x_spring) *x = 0.0f;
@@ -61,16 +66,18 @@ inline bool XYPad(const char* id, const char* label, float* x, float* y, float s
     dl->AddRectFilled(q0, q1, col(18, 26, 38, 255), 3.0f);
     for (int i = 1; i < 4; ++i) {                                     // faint grid, quarters
         const float t = size * i * 0.25f;
-        dl->AddLine(ImVec2(q0.x + t, q0.y), ImVec2(q0.x + t, q1.y), col(40, 64, 96, i == 2 ? 200 : 90));
-        dl->AddLine(ImVec2(q0.x, q0.y + t), ImVec2(q1.x, q0.y + t), col(40, 64, 96, 90));
+        dl->AddLine(ImVec2(q0.x + t, q0.y), ImVec2(q0.x + t, q1.y), col(40, 64, 96, (i == 2 && !swap) ? 200 : 90));
+        dl->AddLine(ImVec2(q0.x, q0.y + t), ImVec2(q1.x, q0.y + t), col(40, 64, 96, (i == 2 && swap) ? 200 : 90));
     }
     dl->AddRect(q0, q1, col(30, 47, 71, 255), 3.0f);
 
-    const ImVec2 d(q0.x + size * 0.5f + *x * (size * 0.5f - inset), (q1.y - inset) - *y * (size - 2.0f * inset));
+    const float span = size - 2.0f * inset;
+    const float dh = swap ? *y : (*x + 1.0f) * 0.5f, dv = swap ? (*x + 1.0f) * 0.5f : *y;
+    const ImVec2 d(q0.x + inset + dh * span, (q1.y - inset) - dv * span);
     dl->AddLine(ImVec2(d.x, q0.y), ImVec2(d.x, q1.y), col(58, 115, 184, 90));       // crosshair through the dot
     dl->AddLine(ImVec2(q0.x, d.y), ImVec2(q1.x, d.y), col(58, 115, 184, 90));
-    dl->AddCircleFilled(d, rad * 1.8f, col(58, 115, 184, 60));                      // soft glow
-    dl->AddCircleFilled(d, rad, lit ? col(120, 175, 235, 255) : col(58, 115, 184, 255));
+    dl->AddCircleFilled(d, rad * 1.8f, held ? col(230, 170, 70, 70) : col(58, 115, 184, 60));   // soft glow
+    dl->AddCircleFilled(d, rad, held ? col(240, 185, 90, 255) : lit ? col(120, 175, 235, 255) : col(58, 115, 184, 255));
 
     if (lab_h > 0.0f)
         dl->AddText(ImVec2(std::floor(p.x + (w - lab_w) * 0.5f), q1.y + 2.0f), col(255, 255, 255, 255), label);

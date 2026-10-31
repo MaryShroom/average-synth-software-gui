@@ -15,13 +15,15 @@ std::string g_render_active;
 std::vector<std::string> g_render_drivers;
 static int g_latency_auto = 20;       // what audio_open() measured, to tell "left alone" from "set by the user"
 
-static fs::path prefs_path() {
+fs::path prefs_config_dir() {
     fs::path base;
     if (const char* x = std::getenv("XDG_CONFIG_HOME"); x && *x) base = x;
     else if (const char* h = std::getenv("HOME"); h && *h)       base = fs::path(h) / ".config";
     else                                                         base = ".";
-    return base / "average-synth-software" / "settings.conf";
+    return base / "average-synth-software";
 }
+
+static fs::path prefs_path() { return prefs_config_dir() / "settings.conf"; }
 
 void prefs_load() {
     std::ifstream f(prefs_path());

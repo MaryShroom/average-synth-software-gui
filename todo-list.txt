@@ -36,8 +36,9 @@
   file for a pad copies it there (with a copy progress) and the pad uses that path, so the project folder holds everything and can be
   moved or shared as it is. Replaces the idea of a separate "Export as package (.zip)". Open questions: a name clash in the folder,
   what happens to a project that is not saved yet, and projects that already point at files elsewhere   [later]
-* Equalizer presets (save / load a set of bands, a few built-in ones such as bass boost, vocal, flat) 
-                                                                                                                [later]
+* Equalizer presets, later: a few built-in ones (flat, bass boost, vocal, ...) next to the saved ones; a preset for the channel EQ when that exists  [later]
+* Peak dB line inside the level bars (Mixer strips, Channels tab, master), like Audacity: a thin line that holds the recent peak and
+  falls slowly, optionally with the number in the tooltip                                                         [later]
 * Playback speed: play the song slower / faster (a percentage, tempo stays in the file); for practising, not exported  [later]
 * Equalizer: later options: more band types                           [later]
 * Copy tsf.h (TinySoundFont) into the repo (third_party/tsf/) with the README licence note, so it can be read and patched. Skipped
@@ -58,6 +59,8 @@
   send on every Mixer strip (saved in the project, used by the WAV export)
 * Sample pads: WAV / FLAC / MP3 on a pad, one-shot / hold / loop, start at once / next beat / next bar, volume, waveform on the pad,
   Rev / Cho send per pad
+* Equalizer presets: Presets... button on the Effects tab: save the bands under a name (plain text files, one per preset, in
+  ~/.config/average-synth-software/eq/), load, delete, Import / Export a preset file
 * Channel names: rename a channel in the Channels tab (double-click or right-click the label, or the strip number on the Mixer); saved in the
   project, written as the track name in .mid format 1 and read back on import (a track with a single channel)
 * Mixer: Bend lock button and a Bend / mod control type (pad bend sideways / up-down, sliders upright / flat) in Settings

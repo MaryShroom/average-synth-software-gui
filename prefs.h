@@ -47,6 +47,7 @@ extern Prefs g_prefs;
 extern std::vector<std::string> g_render_drivers;   // the drivers SDL offers on this machine (filled at start-up)
 extern std::string g_render_active;   // the render driver SDL really gave us (set once at start-up), shown in Settings and on the splash
 
+std::filesystem::path prefs_config_dir();   // ~/.config/average-synth-software (or under $XDG_CONFIG_HOME): settings.conf and the eq/ folder live here
 void prefs_load();                    // fills g_prefs from the file (missing / bad lines keep the defaults)
 void prefs_apply(Synth& s);           // call after audio_open(), before synth.apply_volume()
 void prefs_save(const Synth& s);      // call before audio_close()

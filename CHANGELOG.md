@@ -5,6 +5,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Equalizer presets: a Presets... button next to the equalizer's Reset. Save the bands under a name, click a saved preset to load it (the equalizer switches on), x deletes it (asks once more). Presets are plain text files (`<name>.eq`, readable and editable by hand) in `~/.config/average-synth-software/eq/`; a preset holds the bands only, not the on / off switch. Import reads a preset file from anywhere (and keeps a copy in the list, under a free name), Export writes the current bands to a file you choose. Values from a hand-written file are limited to what the equalizer allows.
 - Channel names: double-click or right-click a channel's label in the Channels tab (or its number on the Mixer strip) to rename it; empty = "Channel N". Names are saved in the project (`chname` lines), written as the track name when exporting .mid format 1, and read back when importing a .mid whose track holds a single channel. Format 0 files have no per-channel track, so they carry no names. Names are cut at 32 characters.
 - Mixer strips: a Bend lock button under the bend / mod control keeps the pitch bend where you leave it (you can play with both hands); it can still be moved while locked, and switching it off lets the bend spring back.
 - Settings > Mixer > Bend / mod control (saved as `bm_type`): Pad: bend sideways (bend left / right, mod up; as before), Pad: bend up/down (bend up / down, mod left / right), Sliders: upright or Sliders: flat.

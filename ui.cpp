@@ -15,6 +15,7 @@
 #include "toggle.h"
 #include "xypad.h"
 #include "bendmod.h"
+#include "eqpreset.h"
 #include "help.h"
 #include "ctl_edit.h"
 #include "hint.h"
@@ -3562,7 +3563,10 @@ static ImGui::FileBrowser fb_midi(ImGuiFileBrowserFlags_EnterNewFilename | ImGui
 ImGuiFileBrowserFlags_CloseOnEsc);
 static ImGui::FileBrowser fb_wav(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir |
 ImGuiFileBrowserFlags_CloseOnEsc);
-enum SaveKind { SAVE_PROJECT, SAVE_MIDI, SAVE_WAV };
+static ImGui::FileBrowser fb_eq_import(ImGuiFileBrowserFlags_CloseOnEsc);                         // an equalizer preset file to import
+static ImGui::FileBrowser fb_eq_export(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir | ImGuiFileBrowserFlags_CloseOnEsc);
+static fs::path g_eq_io_dir;                                                                       // where those two open (where the last one was)
+enum SaveKind { SAVE_PROJECT, SAVE_MIDI, SAVE_WAV, SAVE_EQ };
 
 static fs::path pending_path;             // a save target that already exists, waiting for "Replace?"
 static bool     pending_new  = false;     // ... or "New" is what waits for it
@@ -3634,6 +3638,11 @@ static void do_save(Synth& s, const fs::path& p, SaveKind kind) {
         o.sample_rate = g_prefs.wav_rate;
         o.normalize = g_prefs.wav_normalize;
         if (!audio_export_start(s, p, o, m)) ui_toast(m, true);
+    } else if (kind == SAVE_EQ) {                                  // the equalizer bands as they are now
+        FxSettings f;  fx_get(f);
+        const bool ok = eqp::write_file(p, f.eq, m);
+        g_eq_io_dir = p.parent_path();
+        ui_toast(ok ? "Exported equalizer preset " + p.filename().string() : m, !ok);
     } else if (save_project(s, p, m)) {
         s.project_path = p;
         copy_font_after_save(s, p);
@@ -3678,7 +3687,7 @@ static void open_project(Synth& s, const fs::path& p) {
 
 // Adds the extension if the user left it off, and asks before replacing an existing file.
 static void request_save(Synth& s, fs::path p, SaveKind kind) {
-    const char* ext = kind == SAVE_MIDI ? ".mid" : kind == SAVE_WAV ? ".wav" : ".asproj";
+    const char* ext = kind == SAVE_MIDI ? ".mid" : kind == SAVE_WAV ? ".wav" : kind == SAVE_EQ ? eqp::EXT : ".asproj";
     if (p.extension() != ext) p += ext;
     std::error_code ec;
     if (fs::exists(p, ec)) {
@@ -3772,6 +3781,8 @@ static void draw_file_dialogs(Synth& s) {
     fb_save.Display();
     fb_midi.Display();
     fb_wav.Display();
+    fb_eq_import.Display();
+    fb_eq_export.Display();
     fb_sample.Display();
     if (fb_sample.HasSelected()) {
         const fs::path p = fb_sample.GetSelected();
@@ -3834,6 +3845,26 @@ static void draw_file_dialogs(Synth& s) {
         const fs::path p = fb_wav.GetSelected();
         fb_wav.ClearSelected();
         request_save(s, p, SAVE_WAV);
+    }
+    if (fb_eq_export.HasSelected()) {
+        const fs::path p = fb_eq_export.GetSelected();
+        fb_eq_export.ClearSelected();
+        request_save(s, p, SAVE_EQ);
+    }
+    if (fb_eq_import.HasSelected()) {                              // the file's bands go into the equalizer (it is switched on) and are kept in the preset list
+        const fs::path p = fb_eq_import.GetSelected();
+        fb_eq_import.ClearSelected();
+        g_eq_io_dir = p.parent_path();
+        FxSettings f;  fx_get(f);
+        std::string m;
+        if (eqp::read_file(p, f.eq, m)) {
+            f.eq.on = true;  fx_set(f);
+            std::string nm = eqp::clean_name(p.stem().string());
+            if (nm.empty()) nm = "Imported";
+            nm = eqp::free_name(nm);
+            std::string m2;
+            ui_toast(eqp::save(nm, f.eq, m2) ? "Imported equalizer preset as \"" + nm + "\"" : "Imported the equalizer preset, but could not keep a copy: " + m2, false);
+        } else ui_toast(m, true);
     }
     draw_export_modal(s);
 
@@ -4580,6 +4611,71 @@ static void draw_eq_graph(fx::EqParams& eq, float width, float height, bool show
     }
 }
 
+// "Presets..." next to the equalizer's Reset button: a popup with the saved presets (click = load, x = delete), a name box to save the
+// current bands, and Import / Export of a preset file. Loading a preset switches the equalizer on.
+static void eq_presets_button(fx::EqParams& eq, int& sel) {
+    static std::vector<std::string> names;
+    static char nm[64];
+    static std::string del_pending;                                               // the preset whose x was clicked once
+    if (ImGui::Button("Presets...##eq")) { names = eqp::list();  del_pending.clear();  ImGui::OpenPopup("##eqpresets"); }
+    if (ImGui::IsItemHovered()) ui_hint("Save the bands as a preset, load a saved one, or import / export a preset file");
+    if (!ImGui::BeginPopup("##eqpresets")) return;
+    const float w = 300.0f;
+    ImGui::TextDisabled("Saved presets");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Kept as plain text files in\n%s", eqp::dir().string().c_str());
+    bool began = false;                                                           // BeginChild was called: EndChild is due, even if the list became empty by a delete
+    if (names.empty()) ImGui::TextDisabled("(none yet)");
+    else if (began = true, ImGui::BeginChild("##eqplist", ImVec2(w, std::min((float)names.size(), 8.0f) * ImGui::GetFrameHeightWithSpacing() + 4.0f), ImGuiChildFlags_Borders)) {
+        for (size_t i = 0; i < names.size(); ++i) {
+            ImGui::PushID((int)i);
+            const std::string name = names[i];
+            const float bw = ImGui::CalcTextSize("Delete?").x + 12.0f;
+            if (ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_None, ImVec2(w - bw - 24.0f, 0))) {
+                fx::EqParams q = eq;  std::string m;
+                if (eqp::load(name, q, m)) { eq = q;  eq.on = true;  sel = 0;  std::snprintf(nm, sizeof nm, "%s", name.c_str());  ui_toast("Equalizer preset: " + name, false);  ImGui::CloseCurrentPopup(); }
+                else ui_toast(m, true);
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Load \"%s\" into the equalizer.", name.c_str());
+            ImGui::SameLine();
+            const bool ask = del_pending == name;
+            if (ImGui::SmallButton(ask ? "Delete?" : "x")) {
+                if (ask) { eqp::remove(name);  names = eqp::list();  del_pending.clear(); }
+                else del_pending = name;
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip(ask ? "Click again to delete the preset file." : "Delete this preset (asks once more).");
+            ImGui::PopID();
+            if (i < names.size() && names[i] != name) break;                      // the list changed under us
+        }
+    }
+    if (began) ImGui::EndChild();
+    ImGui::Separator();
+    ImGui::TextUnformatted("Save the current bands as:");
+    ImGui::SetNextItemWidth(w - 60.0f);
+    bool save = ImGui::InputTextWithHint("##eqpname", "name", nm, sizeof nm, ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    if (ImGui::Button("Save##eqp")) save = true;
+    const std::string clean = eqp::clean_name(nm);
+    if (!clean.empty() && eqp::exists(clean)) ImGui::TextDisabled("A preset with this name is replaced.");
+    if (save) {
+        std::string m;
+        if (clean.empty()) ui_toast("Type a name for the preset", true);
+        else if (eqp::save(clean, eq, m)) { names = eqp::list();  ui_toast("Saved equalizer preset \"" + clean + "\"", false);  std::snprintf(nm, sizeof nm, "%s", clean.c_str()); }
+        else ui_toast(m, true);
+    }
+    ImGui::Separator();
+    auto io_dir = []() { if (g_eq_io_dir.empty()) { const char* h = std::getenv("HOME");  g_eq_io_dir = h && *h ? fs::path(h) : fs::path("."); }  return g_eq_io_dir; };
+    if (ImGui::Button("Import...##eqp")) { open_browser(fb_eq_import, "Import equalizer preset", ".*", io_dir());  ImGui::CloseCurrentPopup(); }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Read a preset file: its bands go into the equalizer, and a copy is kept in the saved presets.");
+    ImGui::SameLine();
+    if (ImGui::Button("Export...##eqp")) {
+        const std::string stem = clean.empty() ? std::string("equalizer") : clean;
+        open_browser(fb_eq_export, "Export equalizer preset", eqp::EXT, io_dir(), stem + eqp::EXT);
+        ImGui::CloseCurrentPopup();
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Write the current bands to a preset file you can share.");
+    ImGui::EndPopup();
+}
+
 static void draw_effects_tab(Synth& s) {
     (void)s;
     static bool show_spectrum = true;
@@ -4663,6 +4759,8 @@ static void draw_effects_tab(Synth& s) {
     ImGui::SameLine(0.0f, 16.0f);
     if (ImGui::Button("Reset##eq")) { const bool was = eq.on; eq.reset(); eq.on = was; }
     if (ImGui::IsItemHovered()) ui_hint("Put all bands back to flat (0 dB) at their default frequencies");
+    ImGui::SameLine(0.0f, 16.0f);
+    eq_presets_button(eq, sel);
     ImGui::SameLine(0.0f, 16.0f);
     ImGui::BeginDisabled(eq.bands >= fx::EQ_MAX_BANDS);
     if (IconButton("eqadd", IC_ADD, "Add band")) { eq.b[eq.bands] = fx::EqParams::default_band(eq.bands);  sel = eq.bands;  ++eq.bands;  eq.on = true; }

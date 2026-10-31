@@ -47,6 +47,7 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg) {
         audio_set_time_sig(in.ts_num, in.ts_den);
     }
     s.loop_start = s.loop_end = 0;  s.loop_on = false;  s.sync_loop();
+    if (in.loop_start >= 0 && in.loop_end > in.loop_start) s.set_loop(in.loop_start, in.loop_end, false);   // the file's loop markers: the region is marked, the loop stays off
     g_export_delay_start = 0.0f;  g_export_delay_end = 0.0f;                                // like New: the delays belong to a song
     const int count = std::max(1, s.preset_count);
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {

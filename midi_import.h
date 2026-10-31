@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <deque>
@@ -31,6 +32,7 @@ struct MidiImport {
     } ch[Synth::NUM_CHANNELS];
     std::vector<TempoPoint> tempo;         // tempo[0].tick == 0
     int ts_num = 4, ts_den = 4;
+    int64_t loop_start = -1, loop_end = -1;   // "loopStart" / "loopEnd" markers (ticks), -1 = none
     size_t notes = 0;
     int channels_used = 0;
     std::string warnings;                  // ", ..." pieces appended to the status text
@@ -52,7 +54,7 @@ struct Reader {
 
 enum Kind { K_NOTE_OFF = 0, K_META = 1, K_CC = 2, K_PROG = 3, K_BEND = 4, K_NOTE_ON = 5 };   // also the order of events at the same tick
 
-struct Ev { int64_t tick; int kind; size_t seq; int ch, a, b; };     // meta: ch = 0 tempo (a = microseconds per quarter), 1 time signature (a = numerator, b = power of two)
+struct Ev { int64_t tick; int kind; size_t seq; int ch, a, b; };     // meta: ch = 0 tempo (a = microseconds per quarter), 1 time signature (a = numerator, b = power of two), 2 / 3 loopStart / loopEnd marker
 
 }  // namespace midi_detail
 
@@ -108,6 +110,12 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                     evs.push_back({ scale(tick), K_META, seq++, 0, (int)((data[at] << 16) | (data[at + 1] << 8) | data[at + 2]), 0 });
                 else if (type == 0x58 && ml >= 2)
                     evs.push_back({ scale(tick), K_META, seq++, 1, (int)data[at], (int)data[at + 1] });
+                else if (type == 0x06 && ml >= 7 && ml <= 16) {                          // a marker: only "loopStart" / "loopEnd" mean something here
+                    std::string txt;
+                    for (uint32_t k = 0; k < ml; ++k) txt += (char)std::tolower(data[at + k]);
+                    if (txt == "loopstart") evs.push_back({ scale(tick), K_META, seq++, 2, 0, 0 });
+                    else if (txt == "loopend") evs.push_back({ scale(tick), K_META, seq++, 3, 0, 0 });
+                }
                 tr.i = at + ml;
             } else if (st == 0xF0 || st == 0xF7) {
                 const uint32_t ml = tr.vlq();
@@ -179,7 +187,9 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
         const int mc = e.ch;
         switch (e.kind) {
             case K_META:
-                if (e.ch == 0) {
+                if (e.ch == 2) { if (out.loop_start < 0) out.loop_start = e.tick; }
+                else if (e.ch == 3) { if (out.loop_end < 0) out.loop_end = e.tick; }
+                else if (e.ch == 0) {
                     if (e.a > 0) tempos.push_back({ e.tick, 60000000.0 / (double)e.a });
                 } else {
                     if (!have_ts) {

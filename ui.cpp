@@ -3966,7 +3966,7 @@ static void draw_project_tab(Synth& s) {
         fb_import.SetTypeFilters({ ".mid", ".midi", ".MID", ".MIDI" });
     }
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Replaces the song with a MIDI file: notes, tempo changes, time signature, instruments, volume, pan, bend,\nmodulation, sustain, reverb / chorus send (CC91 / CC93) and tuning. Drums (MIDI channel 10) go to a drum kit channel.\nThe effect settings stay as they are. Things this synth cannot play (filter, aftertouch, ...) are listed in the message.\nAsks first when there are unsaved changes.");
+        ImGui::SetTooltip("Replaces the song with a MIDI file: notes, tempo changes, time signature, instruments, volume, pan, bend,\nmodulation, sustain, reverb / chorus send (CC91 / CC93), tuning and loop markers. Drums (MIDI channel 10) go to a drum kit channel.\nThe effect settings stay as they are. Things this synth cannot play (filter, aftertouch, ...) are listed in the message.\nAsks first when there are unsaved changes.");
     if (IconLabelButton(IC_MID_FILE, "Export .mid..."))
         open_browser(fb_midi, "Export MIDI", ".mid", dir, stem + ".mid");
     ImGui::Indent(ImGui::GetFrameHeight() * 1.4f);
@@ -4035,7 +4035,7 @@ static void draw_project_tab(Synth& s) {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Silence at the start of the exported .wav, before the first note (0 = none).\nDrag, or double-click to type. Saved in the project.");
         ImGui::SetNextItemWidth(w - ImGui::CalcTextSize("Delay start").x);
         if (ImGui::DragFloat("Delay end", &de, 0.05f, 0.0f, EXPORT_DELAY_MAX, "%.1f s", ImGuiSliderFlags_AlwaysClamp)) g_export_delay_end = std::clamp(de, 0.0f, EXPORT_DELAY_MAX);
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Silence at the end of the exported .wav, after the last note and its reverb tail (0 = none).\nDrag, or double-click to type. Saved in the project.");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Silence at the end of the exported .wav, after the last note and its reverb tail (0 = none).\nThe exported .mid ends that long after the last note too, so a player keeps the reverb tail.\nDrag, or double-click to type. Saved in the project.");
     }
     ImGui::Unindent(ImGui::GetFrameHeight() * 1.4f);
     ImGui::EndDisabled();

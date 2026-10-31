@@ -5,6 +5,8 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Export .mid ends after the last note plus Delay end (Project tab), so a player keeps the reverb tail instead of cutting it off. With Delay end at 0 nothing changes.
+- The loop region goes into an exported .mid as `loopStart` / `loopEnd` markers (only while the loop is on), and importing a .mid with those markers marks the region (the loop stays off). Works in format 0 and format 1.
 - Export .mid: a format box under the button (saved as `mid_format`). Format 1 (the default, as before) writes a tempo track and one track per channel, with names and instruments: what DAWs and editors expect. Format 0 writes everything in a single track, in time order, which the oldest players, some hardware keyboards, ringtone / karaoke players and game engines need. The two files play and import identically.
 - Settings: the Latency compensation and Max voices per channel sliders have - and + buttons (one step, hold to repeat); Ctrl+click on a slider types a number.
 - The footer shows Voices: now (recent peak), after Memory, with the same numbers as Settings > Performance.

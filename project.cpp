@@ -768,26 +768,51 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
 
     std::vector<std::vector<uint8_t>> tracks;
 
-    // Track 0: tempo and time signature
+    // Track 0: tempo, time signature, the loop markers, and where the file ends
     {
         std::vector<uint8_t> t;
-        auto put_tempo = [&](int64_t delta, double bpm) {
-            const uint32_t us = (uint32_t)std::llround(60000000.0 / bpm);      // microseconds per quarter note
-            put_vlq(t, (uint32_t)delta);  t.push_back(0xFF);  t.push_back(0x51);  t.push_back(3);
-            t.push_back((uint8_t)(us >> 16));  t.push_back((uint8_t)(us >> 8));  t.push_back((uint8_t)us);
+        struct Meta { int64_t tick; std::vector<uint8_t> bytes; };               // one meta event at an absolute tick (the delta is worked out when writing)
+        std::vector<Meta> metas;
+        auto meta = [&](int64_t tick, uint8_t type, const std::vector<uint8_t>& data) {
+            Meta m{ tick, { 0xFF, type } };
+            std::vector<uint8_t> len;  put_vlq(len, (uint32_t)data.size());
+            m.bytes.insert(m.bytes.end(), len.begin(), len.end());
+            m.bytes.insert(m.bytes.end(), data.begin(), data.end());
+            metas.push_back(std::move(m));
         };
-        put_tempo(0, g_tempo[0].bpm);
+        auto tempo = [&](int64_t tick, double bpm) {
+            const uint32_t us = (uint32_t)std::llround(60000000.0 / bpm);      // microseconds per quarter note
+            meta(tick, 0x51, { (uint8_t)(us >> 16), (uint8_t)(us >> 8), (uint8_t)us });
+        };
+        tempo(0, g_tempo[0].bpm);
         {                                                                          // time signature: numerator, denominator as a power of two,
             const int den = g_ts_den.load();                                       // MIDI clocks per metronome click, 32nds per quarter
-            put_meta(t, 0x58, { (uint8_t)g_ts_num.load(), (uint8_t)(den == 2 ? 1 : den == 4 ? 2 : den == 8 ? 3 : 4), (uint8_t)(24 * 4 / den), 8 });
+            meta(0, 0x58, { (uint8_t)g_ts_num.load(), (uint8_t)(den == 2 ? 1 : den == 4 ? 2 : den == 8 ? 3 : 4), (uint8_t)(24 * 4 / den), 8 });
         }
         if (!font_name.empty()) {                                              // which soundfont the song was made with
             const std::string txt = "SoundFont: " + font_name;
-            put_meta(t, 0x01, std::vector<uint8_t>(txt.begin(), txt.end()));
+            meta(0, 0x01, std::vector<uint8_t>(txt.begin(), txt.end()));
         }
-        for (size_t i = 1; i < g_tempo.size(); ++i)                            // tempo changes, delta-timed
-            put_tempo(g_tempo[i].tick - g_tempo[i - 1].tick, g_tempo[i].bpm);
-        put_meta(t, 0x2F, {});
+        for (size_t i = 1; i < g_tempo.size(); ++i) tempo(g_tempo[i].tick, g_tempo[i].bpm);   // tempo changes
+        if (s.loop_on && s.has_loop()) {                                       // the loop region, as the markers many players and editors know
+            const std::string a = "loopStart", b = "loopEnd";
+            meta(s.loop_start, 0x06, std::vector<uint8_t>(a.begin(), a.end()));
+            meta(s.loop_end,   0x06, std::vector<uint8_t>(b.begin(), b.end()));
+        }
+        std::stable_sort(metas.begin(), metas.end(), [](const Meta& x, const Meta& y) { return x.tick < y.tick; });
+        int64_t last = 0;
+        for (const Meta& m : metas) { put_vlq(t, (uint32_t)(m.tick - last));  last = m.tick;  t.insert(t.end(), m.bytes.begin(), m.bytes.end()); }
+        int64_t end_tick = last;
+        if (g_export_delay_end.load() > 0.0f) {                                // "Delay end": the file ends that long after the last sound, so a player keeps the reverb tail
+            int64_t song_end = 0;
+            for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+                for (const NoteEvent& n : s.tracks[c].notes) if (n.length > 0) song_end = std::max(song_end, n.start + n.length);
+                for (const auto& l : s.tracks[c].ctl) if (!l.empty()) song_end = std::max(song_end, l.back().tick);
+            }
+            const int64_t frames = ticks_to_frames(song_end) + (int64_t)std::llround((double)g_export_delay_end.load() * SAMPLE_RATE);
+            end_tick = std::max(end_tick, frames_to_ticks(frames));
+        }
+        put_vlq(t, (uint32_t)(end_tick - last));  t.push_back(0xFF);  t.push_back(0x2F);  t.push_back(0);
         tracks.push_back(std::move(t));
     }
 

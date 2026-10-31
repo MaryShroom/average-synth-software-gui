@@ -24,7 +24,6 @@
   - Later time-signature changes: a time-signature map (bar numbers, ruler, metronome follow it), then import / export
     them. Big change to the beat grid                                                                      [0.7.0+]
   - Time signatures the metre cannot represent (now falls back to 4/4): extend the denominators (1..32) with the map  [0.7.0+]
-  - Export: end-of-track after the reverb tail (use "Delay end"); loop region as markers (and import them)                  [0.7.0+]
   - Import: add a file into the current song / onto a chosen channel (today it replaces the song); SMPTE-timed files; track
     names, markers and key signature (we have no channel names yet)                                                          [later]
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
@@ -55,7 +54,7 @@
   send on every Mixer strip (saved in the project, used by the WAV export)
 * Sample pads: WAV / FLAC / MP3 on a pad, one-shot / hold / loop, start at once / next beat / next bar, volume, waveform on the pad,
   Rev / Cho send per pad
-* Export .mid: format 0 / format 1 box (format 1 by default)
+* Export .mid: format 0 / format 1 box (format 1 by default); file ends after Delay end; loop region as loopStart / loopEnd markers, also read on import
 * Settings: - / + buttons next to the Latency compensation and Max voices sliders; Voices: now (peak) in the footer
 * MIDI: CC91 / CC93 reverb / chorus sends and RPN 1 / 2 tuning in import and export, warnings for what a file asks and the synth
   cannot play, import starts from the file's own sends (effect settings stay)

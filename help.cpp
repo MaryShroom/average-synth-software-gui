@@ -12,7 +12,7 @@
 #include <vector>
 
 // ---------------------------------------------------------------- what the keys do
-enum Cat { C_PIANO_W, C_PIANO_B, C_OCTAVE, C_INSTR, C_FONT, C_VOLUME, C_MUTE, C_SUSTAIN, C_PANIC, C_KEYS, C_HELP, C_ROLL, C_PADS, C_COUNT };
+enum Cat { C_PIANO_W, C_PIANO_B, C_OCTAVE, C_INSTR, C_FONT, C_CHANNEL, C_VOLUME, C_MUTE, C_SUSTAIN, C_PANIC, C_KEYS, C_HELP, C_ROLL, C_PADS, C_COUNT };
 
 struct CatInfo { ImU32 color; const char* legend; };
 static const CatInfo CATS[C_COUNT] = {
@@ -21,6 +21,7 @@ static const CatInfo CATS[C_COUNT] = {
     { IM_COL32( 60, 105, 180, 255), "Octave down / up" },
     { IM_COL32(200, 125,  45, 255), "Previous / next instrument" },
     { IM_COL32(150,  85, 165, 255), "Next / previous soundfont" },
+    { IM_COL32( 60, 160, 200, 255), "Previous / next channel" },
     { IM_COL32(170, 150,  45, 255), "Master volume down / up (1 dB)" },
     { IM_COL32(170,  70,  90, 255), "Master mute" },
     { IM_COL32(120,  95, 210, 255), "Sustain pedal (hold)" },
@@ -87,6 +88,8 @@ static bool binding(const Synth& s, int sc, bool ctrl, bool shift, Bind& b) {
         case SDL_SCANCODE_RIGHT:  return set(C_INSTR,  "Inst+", "Next instrument on the selected channel");
         case SDL_SCANCODE_UP:     return set(C_FONT,   "SF+", "Next soundfont");
         case SDL_SCANCODE_DOWN:   return set(C_FONT,   "SF-", "Previous soundfont");
+        case SDL_SCANCODE_LEFTBRACKET:  return set(C_CHANNEL, "Ch-", "Previous channel (1 goes round to 16)");
+        case SDL_SCANCODE_RIGHTBRACKET: return set(C_CHANNEL, "Ch+", "Next channel (16 goes round to 1)");
         case SDL_SCANCODE_MINUS:  return set(C_VOLUME, "Vol-", "Master volume down");
         case SDL_SCANCODE_EQUALS: return set(C_VOLUME, "Vol+", "Master volume up");
         case SDL_SCANCODE_M:      return set(C_MUTE,   "Mute", "Master mute / unmute");
@@ -255,7 +258,7 @@ void draw_help(Synth& s) {
     ImGui::Separator();
     ImGui::Text("What the keys do");
     ImGui::Spacing();
-    static const char* KEYS_TEXT[C_COUNT] = { "A S D F G H J K L ;", "W E T Y U O P", "Z / X", "Left / Right", "Up / Down", "-  /  =", "M", "Space", "Esc", "Tab", "F1", "Ctrl + C X V Z Y A D" };
+    static const char* KEYS_TEXT[C_COUNT] = { "A S D F G H J K L ;", "W E T Y U O P", "Z / X", "Left / Right", "Up / Down", "[ / ]", "-  /  =", "M", "Space", "Esc", "Tab", "F1", "Ctrl + C X V Z Y A D" };
     const float line_h = ImGui::GetTextLineHeightWithSpacing();
     const float keys_x = ImGui::GetTextLineHeight() + 8.0f;                        // keys column, after the colour swatch
     const float desc_x = keys_x + ImGui::CalcTextSize("Ctrl + C X V Z Y A D").x + 16.0f;

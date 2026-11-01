@@ -62,6 +62,8 @@ bool handle_key(Synth& s, const SDL_KeyboardEvent& k) {
         case SDL_SCANCODE_RIGHT: s.change_preset(+1);     break;
         case SDL_SCANCODE_UP:    s.change_soundfont(+1);  break;
         case SDL_SCANCODE_DOWN:  s.change_soundfont(-1);  break;
+        case SDL_SCANCODE_LEFTBRACKET:  s.select_channel((s.channel + Synth::NUM_CHANNELS - 1) % Synth::NUM_CHANNELS);  break;   // previous channel (1 wraps to 16)
+        case SDL_SCANCODE_RIGHTBRACKET: s.select_channel((s.channel + 1) % Synth::NUM_CHANNELS);                         break;   // next channel
         case SDL_SCANCODE_MINUS: s.change_master_db(-1);   break;
         case SDL_SCANCODE_EQUALS:s.change_master_db(+1);   break;
         case SDL_SCANCODE_M:     s.toggle_mute();         break;

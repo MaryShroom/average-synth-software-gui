@@ -5597,8 +5597,10 @@ void draw_ui(Synth& s, const Stats& st) {
     // ---- Main area ----
     const bool show_piano = s.show_piano;
     const float piano_total = show_piano ? piano_h + S : 0.0f;
-    const bool custom_bar = g_custom_frame.load();
+    const bool fullscreen = g_window && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;   // F11: no title bar of our own
+    const bool custom_bar = g_custom_frame.load() && !fullscreen;
     if (custom_bar) draw_title_bar(s, st);
+    else if (g_custom_frame.load()) { g_tb_h = 0;  g_tb_nodrag_x = 0;  g_tb_logical_h = 0.0f; }
     if (begin_fixed_child("main", ImVec2(0, -(footer_h + piano_total)), ImGuiChildFlags_None)) {
         // ---- Header/Title ---- (with our own title bar these live in the bar)
         if (!custom_bar) {

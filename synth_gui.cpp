@@ -97,7 +97,7 @@ float             g_tb_logical_h = 0.0f;
 
 // With our own title bar the window has no frame, so the window manager asks us what each spot is: the bar moves the window,
 // the outer few pixels resize it. The bar's size is published by ui.cpp every frame (window pixels).
-static SDL_HitTestResult titlebar_hit_test(SDL_Window* win, const SDL_Point* a, void*) {
+static SDL_HitTestResult titlebar_region(SDL_Window* win, const SDL_Point* a) {
     if (!g_custom_frame.load()) return SDL_HITTEST_NORMAL;
     int w = 0, h = 0;
     SDL_GetWindowSize(win, &w, &h);
@@ -118,12 +118,41 @@ static SDL_HitTestResult titlebar_hit_test(SDL_Window* win, const SDL_Point* a, 
     return SDL_HITTEST_NORMAL;
 }
 
+// SDL asks this when the left button goes down, and a press answered "draggable" is taken by the window manager: the program never sees it,
+// so a double-click on the bar can't be seen as a double-click. It is spotted here instead. Some SDL versions (and SDL 3 behind the SDL 2
+// compatibility layer) also ask on plain mouse movement, so a call counts as a press only when it is one: on X11 the button is read from
+// the server; elsewhere a press is a call at the same spot as the call before (the mouse did not move) or after a pause. Two presses on the
+// bar within 0.4 s, in the same place (2 pixels), are a double-click: the second is answered "normal" (no move starts) and the main loop
+// maximizes / restores.
+static std::atomic<bool> g_tb_double{false};
+static SDL_HitTestResult titlebar_hit_test(SDL_Window* win, const SDL_Point* a, void*) {
+    static SDL_Point prev_call = { -1000, -1000 };
+    static Uint32 prev_call_t = 0, press_t = 0;
+    static SDL_Point press_p = { -1000, -1000 };
+    const SDL_HitTestResult r = titlebar_region(win, a);
+    const Uint32 now = SDL_GetTicks();
+    const bool same_spot = a->x == prev_call.x && a->y == prev_call.y;
+    const bool paused = now - prev_call_t >= 150;
+    prev_call = *a;  prev_call_t = now;
+    if (r != SDL_HITTEST_DRAGGABLE) return r;
+    const char* drv = SDL_GetCurrentVideoDriver();
+    const bool is_press = drv && std::strcmp(drv, "x11") == 0 ? (SDL_GetGlobalMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0
+                                                              : (same_spot || paused);
+    if (!is_press) return r;
+    const bool dbl = press_t != 0 && now - press_t <= 400 && std::abs(a->x - press_p.x) <= 2 && std::abs(a->y - press_p.y) <= 2;
+    press_t = dbl ? 0 : now;                                                 // a triple click is a new first click
+    press_p = *a;
+    if (!dbl) return r;
+    g_tb_double = true;
+    return SDL_HITTEST_NORMAL;
+}
+
 // A frameless window gets no resize cursors from the window manager: show them over the edges and corners ourselves.
 static void titlebar_edge_cursor(SDL_Window* win) {
     if (!g_custom_frame.load() || SDL_GetMouseFocus() != win || ImGui::IsAnyMouseDown()) return;
     SDL_Point p;
     SDL_GetMouseState(&p.x, &p.y);
-    switch (titlebar_hit_test(win, &p, nullptr)) {
+    switch (titlebar_region(win, &p)) {
         case SDL_HITTEST_RESIZE_TOPLEFT:     case SDL_HITTEST_RESIZE_BOTTOMRIGHT: ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNWSE); break;
         case SDL_HITTEST_RESIZE_TOPRIGHT:    case SDL_HITTEST_RESIZE_BOTTOMLEFT:  ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNESW); break;
         case SDL_HITTEST_RESIZE_LEFT:        case SDL_HITTEST_RESIZE_RIGHT:       ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);   break;
@@ -502,6 +531,9 @@ int main(int argc, char* argv[]) {
                     break;
             }
             got = SDL_PollEvent(&e) != 0;
+        }
+        if (g_tb_double.exchange(false)) {    // double-click on the custom title bar: maximize / restore, like a normal window's bar
+            if (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) SDL_RestoreWindow(window); else SDL_MaximizeWindow(window);
         }
         midi_pump(synth);                     // MIDI keyboard messages that arrived (and the saved device, when it appears)
         if (synth.quit_now) running = false;  // the UI's "Save" / "Don't save"

@@ -12,7 +12,7 @@
 #include <vector>
 
 // ---------------------------------------------------------------- what the keys do
-enum Cat { C_PIANO_W, C_PIANO_B, C_OCTAVE, C_INSTR, C_FONT, C_CHANNEL, C_VOLUME, C_MUTE, C_SUSTAIN, C_PANIC, C_KEYS, C_HELP, C_ROLL, C_PADS, C_COUNT };
+enum Cat { C_PIANO_W, C_PIANO_B, C_OCTAVE, C_INSTR, C_FONT, C_CHANNEL, C_VOLUME, C_MUTE, C_SUSTAIN, C_PANIC, C_KEYS, C_HELP, C_WINDOW, C_ROLL, C_PADS, C_COUNT };
 
 struct CatInfo { ImU32 color; const char* legend; };
 static const CatInfo CATS[C_COUNT] = {
@@ -28,6 +28,7 @@ static const CatInfo CATS[C_COUNT] = {
     { IM_COL32(210,  50,  45, 255), "Panic: stop all sound" },
     { IM_COL32( 45, 150, 160, 255), "Piano keys on / off" },
     { IM_COL32(110, 120, 150, 255), "This help window" },
+    { IM_COL32( 90, 130, 200, 255), "Fullscreen on / off" },
     { IM_COL32(205,  95, 140, 255), "Hold Ctrl: piano roll shortcuts" },
     { IM_COL32(215, 110,  65, 255), "Performance pads (Numpad 1-9; 0 = next bank)" },
 };
@@ -97,6 +98,7 @@ static bool binding(const Synth& s, int sc, bool ctrl, bool shift, Bind& b) {
         case SDL_SCANCODE_ESCAPE: return set(C_PANIC,  "Panic", "Panic: stop all sound at once");
         case SDL_SCANCODE_TAB:    return set(C_KEYS,   "Keys", "Turn the computer-keyboard piano keys on / off");
         case SDL_SCANCODE_F1:     return set(C_HELP,   "Help", "Show / hide this window");
+        case SDL_SCANCODE_F11:    return set(C_WINDOW, "Full", "Fullscreen: the window takes the whole screen; press again to go back");
         default: return false;
     }
 }
@@ -258,7 +260,7 @@ void draw_help(Synth& s) {
     ImGui::Separator();
     ImGui::Text("What the keys do");
     ImGui::Spacing();
-    static const char* KEYS_TEXT[C_COUNT] = { "A S D F G H J K L ;", "W E T Y U O P", "Z / X", "Left / Right", "Up / Down", "[ / ]", "-  /  =", "M", "Space", "Esc", "Tab", "F1", "Ctrl + C X V Z Y A D" };
+    static const char* KEYS_TEXT[C_COUNT] = { "A S D F G H J K L ;", "W E T Y U O P", "Z / X", "Left / Right", "Up / Down", "[ / ]", "-  /  =", "M", "Space", "Esc", "Tab", "F1", "F11", "Ctrl + C X V Z Y A D" };
     const float line_h = ImGui::GetTextLineHeightWithSpacing();
     const float keys_x = ImGui::GetTextLineHeight() + 8.0f;                        // keys column, after the colour swatch
     const float desc_x = keys_x + ImGui::CalcTextSize("Ctrl + C X V Z Y A D").x + 16.0f;

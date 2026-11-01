@@ -7,8 +7,6 @@
   test the power profile / CPU governor (performance) and deep C-states on the Ryzen; maybe suggest a bigger buffer when stalls count.
   Seen on the home Ryzen 7 5700X3D: the CPU use is not constant, sometimes high right after the program starts, other times calm. Likely
   the CPU idling at a low clock and ramping up late (governor / power profile), not the program. Test with the performance governor  [0.7.0]
-* Sample pads: drag and drop a file onto a pad. Works on Ubuntu (the file lands on the pad under the pointer). Still to test on
-  CachyOS (KDE), X11 and Wayland if both are used. The right-click > Sample > Choose file route always works           [0.7.0]
 
 // Major
 
@@ -38,8 +36,7 @@
   for now, the build downloads it                                                                                    [later]
 * Own soundfont player (replace TSF's voice rendering, keep its file loading): would allow the SoundFont's own reverb / chorus
   sends and per-voice effects, and tracing issues in our own code. A lot of work; think about it after the project format   [later]
-* Custom title bar follow-ups: make it the default once it is tested on more window managers;
-  double-click on the bar to maximize (the window manager takes the click while dragging)  [later]
+* Custom title bar follow-up: make it the default once it is tested on more window managers  [later]
 * Icons drawn but not used yet: up, down, pause
 * Pause and Seeker: Pause keeps the position (Play carries on from it, Stop goes back to the start position); Seeker is a song-position
   bar next to the transport (click or drag to jump, shows the loop region), the same jump as clicking the ruler  [later, with the pause icon]
@@ -54,6 +51,9 @@
 // Features
 
 // Done in 0.7.0 so far
+* F11 fullscreen on / off (the whole screen, the custom title bar hidden meanwhile)
+* Double-click on the custom title bar maximizes / restores the window (spotted in the window-manager hit test, as the click never reaches the program)
+* Sample pads: drag and drop a file onto a pad works on Ubuntu and on CachyOS (KDE, Wayland)
 * Equalizer per channel (off by default): Effects tab > Equalizer for > Master / channel, EQ bar on every Mixer strip; presets shared; in the
   project, playback and export; the spectrum behind the curve follows the chosen channel; Copy to... puts an EQ onto other channels
 * FLAC export: a small own encoder (flacenc.h, no library): Project tab > file type .wav / .flac, 16 or 24 bit, all four rates, normalize;

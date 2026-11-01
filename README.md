@@ -93,6 +93,7 @@ The window must have focus to receive the keyboard. The `F1` window shows the wh
 | `Z` / `X` | Octave down / up (-5 to +5) |
 | `Left` / `Right` | Previous / next instrument on the selected channel |
 | `Up` / `Down` | Next / previous soundfont |
+| `F11` | Fullscreen: the window takes the whole screen; press again to go back |
 | `[` / `]` | Previous / next channel (1 goes round to 16 and back) |
 | `-` / `=` | Master volume down / up (1 dB) |
 | `M` | Master mute / unmute |

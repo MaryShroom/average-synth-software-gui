@@ -113,6 +113,7 @@ void prefs_load() {
         else if (key == "vel_curve")  g_prefs.vel_curve  = v != 0.0 ? 1 : 0;
         else if (key == "audio_buffer") { g_prefs.audio_buffer = (int)std::clamp(v, 128.0, 2048.0);  g_audio_buffer = g_prefs.audio_buffer; }
         else if (key == "wav_format")    g_prefs.wav_format    = (int)std::clamp(v, 0.0, 2.0);
+        else if (key == "aud_flac")      g_prefs.audio_flac    = v != 0;
         else if (key == "wav_rate")      g_prefs.wav_rate      = (v == 48000 || v == 88200 || v == 96000) ? (int)v : 44100;
         else if (key == "wav_normalize") g_prefs.wav_normalize = v != 0;
         else if (key == "max_voices") g_prefs.max_voices = (int)std::clamp(v, (double)MAX_VOICES_MIN, (double)MAX_VOICES_MAX);
@@ -173,6 +174,7 @@ void prefs_save(const Synth& s) {
         f << "audio_buffer " << g_prefs.audio_buffer << "\n";
         f << "max_voices " << g_max_voices.load() << "\n";
         f << "wav_format " << g_prefs.wav_format << "\n";
+        f << "aud_flac " << (g_prefs.audio_flac ? 1 : 0) << "\n";
         f << "wav_rate " << g_prefs.wav_rate << "\n";
         f << "wav_normalize " << (g_prefs.wav_normalize ? 1 : 0) << "\n";
         f << "metro_vol "  << g_metro_vol.load() << "\n";

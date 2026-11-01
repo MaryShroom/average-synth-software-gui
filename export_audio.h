@@ -1,4 +1,4 @@
-// Export the song to a .wav file. The song is rendered offline (faster than real time) on a background thread with its
+// Export the song to a .wav or .flac file. The song is rendered offline (faster than real time) on a background thread with its
 // own copies of the 16 instruments, so playing, recording and editing can go on meanwhile. It sounds like playback:
 // the same channel settings (instrument, volume, pan, mono, transpose, tune, bend range, modulation, sustain latch,
 // mute and solo), the recorded notes and controllers, the master volume and the safety limiter. Not included: the
@@ -13,6 +13,7 @@ enum class WavFormat { PCM16 = 0, PCM24 = 1, FLOAT32 = 2 };
 struct AudioExportOptions {
     WavFormat format = WavFormat::PCM24;
     int  sample_rate = 44100;    // 44100, 48000, 88200 or 96000: the engine renders at 44.1 kHz and the file is resampled (resample.h)
+    bool flac = false;           // write a .flac (16 or 24 bit; 32-bit float becomes 24) instead of a .wav
     bool normalize = false;      // scale the whole file so its loudest sample is at -1 dBFS (renders twice)
 };
 

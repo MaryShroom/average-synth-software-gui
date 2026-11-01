@@ -1,6 +1,7 @@
 #include "export_audio.h"
 
 #include "audio.h"
+#include "flacenc.h"
 #include "limiter.h"
 #include "resample.h"
 #include "tsf.h"
@@ -302,6 +303,12 @@ struct PeakSink : Sink {
     bool put(const float* in, int frames) override { for (int i = 0; i < 2 * frames; ++i) peak = std::max(peak, std::fabs(in[i])); return true; }
 };
 
+struct FlacSink : Sink {
+    flacenc::Writer* w; float gain;
+    FlacSink(flacenc::Writer* wr, float g) : w(wr), gain(g) {}
+    bool put(const float* in, int frames) override { return w->write(in, frames, gain); }
+};
+
 struct WavSink : Sink {
     WavWriter* w; float gain;
     WavSink(WavWriter* wr, float g) : w(wr), gain(g) {}
@@ -339,16 +346,20 @@ void worker() {
             }
         }
         WavWriter w;
+        flacenc::Writer fw;
         if (alive) {
-            if (!w.open(part, S.opt.format, S.opt.sample_rate)) { msg = "Could not write " + S.path.filename().string(); alive = false; }
+            const bool opened = S.opt.flac ? fw.open(part, S.opt.format == WavFormat::PCM16 ? 16 : 24, S.opt.sample_rate)
+                                           : w.open(part, S.opt.format, S.opt.sample_rate);
+            if (!opened) { msg = "Could not write " + S.path.filename().string(); alive = false; }
         }
         if (alive) {
             const int pass = S.passes - 1;
             WavSink ws(&w, gain);
-            ResampleSink rws(ws, S.opt.sample_rate);
+            FlacSink fs_(&fw, gain);
+            ResampleSink rws(S.opt.flac ? static_cast<Sink&>(fs_) : static_cast<Sink&>(ws), S.opt.sample_rate);
             alive = render_pass(S, S.sf[pass], rws, g_cancel, g_progress, S.opt.normalize ? 0.5f : 0.0f, 1.0f) && rws.finish();
-            if (!alive && !g_cancel.load()) msg = w.too_big() ? "The song is too long for a .wav file (4 GB limit)" : "Could not write " + S.path.filename().string() + " (disk full?)";
-            ok = w.close(alive) && alive;
+            if (!alive && !g_cancel.load()) msg = (!S.opt.flac && w.too_big()) ? "The song is too long for a .wav file (4 GB limit)" : "Could not write " + S.path.filename().string() + " (disk full?)";
+            ok = (S.opt.flac ? fw.close(alive) : w.close(alive)) && alive;
             if (alive && !ok) msg = "Could not write " + S.path.filename().string();
         }
         std::error_code ec;
@@ -379,7 +390,8 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
     if (g_snap) { msg = "An export is already running"; return false; }
     SpeedScope normal_speed;                               // files never follow the practice speed
     fs::path path = path_in;
-    if (path.extension() != ".wav") path += ".wav";
+    const char* want_ext = opt.flac ? ".flac" : ".wav";
+    if (path.extension() != want_ext) path += want_ext;
 
     auto snap = std::make_unique<Snapshot>();
     snap->events = s.build_events();

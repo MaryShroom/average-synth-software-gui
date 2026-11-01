@@ -25,7 +25,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 - Master volume in dB with a safety limiter, level meters, and a GM or linear velocity response.
 
 **Files**
-- Projects (`.asproj`, optionally with the soundfont copied beside it), MIDI import / export, and `.wav` export (16 / 24-bit or 32-bit float, optional normalize, 44.1 / 48 / 88.2 / 96 kHz, silence before and after the song).
+- Projects (`.asproj`, optionally with the soundfont copied beside it), MIDI import / export, and `.wav` / `.flac` export (16 / 24-bit, or 32-bit float for .wav, optional normalize, 44.1 / 48 / 88.2 / 96 kHz, silence before and after the song).
 - Unsaved-changes warnings and crash recovery from a hidden autosave.
 
 **Interface**
@@ -115,7 +115,8 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | `input.h` / `input.cpp` | Computer keyboard to notes and shortcuts |
 | `ui.h` / `ui.cpp` | All tabs: Channels, Mixer, Effects, Rack, Piano Roll, Control, Notes, Pads, Project, Settings |
 | `ctl_edit.h` | Editing a controller lane: erase, put, replace, on/off bars and the shape generators |
-| `export_audio.h` / `export_audio.cpp` | Export .wav: offline renderer on a background thread, WAV writer |
+| `export_audio.h` / `export_audio.cpp` | Export .wav / .flac: offline renderer on a background thread, WAV writer |
+| `flacenc.h` | A small FLAC encoder (16 / 24 bit stereo, fixed predictors, Rice coding; header-only) |
 | `limiter.h` | The master safety limiter (look-ahead, header-only) |
 | `resample.h` | Sample-rate conversion for the .wav export (header-only) |
 | `underrun.h` | Detects real audio underruns for the status bar's stalls counter (header-only) |

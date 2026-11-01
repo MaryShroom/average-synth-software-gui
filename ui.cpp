@@ -3716,6 +3716,7 @@ static void do_save(Synth& s, const fs::path& p, SaveKind kind) {
     } else if (kind == SAVE_WAV) {                                 // renders on a background thread; the progress box follows
         AudioExportOptions o;
         o.format = (WavFormat)std::clamp(g_prefs.wav_format, 0, 2);
+        o.flac = p.extension() == ".flac";                         // the file name decides (a typed .flac wins over the box)
         o.sample_rate = g_prefs.wav_rate;
         o.normalize = g_prefs.wav_normalize;
         if (!audio_export_start(s, p, o, m)) ui_toast(m, true);
@@ -3768,8 +3769,9 @@ static void open_project(Synth& s, const fs::path& p) {
 
 // Adds the extension if the user left it off, and asks before replacing an existing file.
 static void request_save(Synth& s, fs::path p, SaveKind kind) {
-    const char* ext = kind == SAVE_MIDI ? ".mid" : kind == SAVE_WAV ? ".wav" : kind == SAVE_EQ ? eqp::EXT : ".asproj";
-    if (p.extension() != ext) p += ext;
+    const char* ext = kind == SAVE_MIDI ? ".mid" : kind == SAVE_WAV ? (g_prefs.audio_flac ? ".flac" : ".wav") : kind == SAVE_EQ ? eqp::EXT : ".asproj";
+    if (kind == SAVE_WAV && (p.extension() == ".wav" || p.extension() == ".flac")) { /* the name decides */ }
+    else if (p.extension() != ext) p += ext;
     std::error_code ec;
     if (fs::exists(p, ec)) {
         pending_path = p;
@@ -4164,22 +4166,35 @@ static void draw_project_tab(Synth& s) {
 
     ImGui::Spacing();
     ImGui::BeginDisabled(audio_export_running());
-    if (IconLabelButton(IC_WAV_FILE, "Export .wav..."))
-        open_browser(fb_wav, "Export audio", ".wav", dir, stem + ".wav");
+    const char* const aext = g_prefs.audio_flac ? ".flac" : ".wav";
+    if (IconLabelButton(IC_WAV_FILE, g_prefs.audio_flac ? "Export .flac..." : "Export .wav..."))
+        open_browser(fb_wav, "Export audio", aext, dir, stem + aext);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Renders the whole song to an audio file, faster than playing it.\n"
         "It sounds like playback: channel settings, mute and solo, master volume and the limiter.\n"
         "The metronome is not included.");
     ImGui::Indent(ImGui::GetFrameHeight() * 1.4f);
     ImGui::SetNextItemWidth(ImGui::CalcTextSize("32-bit float").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFontSize() * 1.5f);
+    {   // file type: .wav or .flac (lossless, smaller; the box below follows it)
+        static const char* const FILE_TYPES[] = { ".wav", ".flac" };
+        ImGui::SetNextItemWidth(ImGui::CalcTextSize("32-bit float").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFontSize() * 1.5f);
+        if (ImGui::BeginCombo("##audtype", FILE_TYPES[g_prefs.audio_flac ? 1 : 0])) {
+            for (int i = 0; i < 2; ++i)
+                if (ImGui::Selectable(FILE_TYPES[i], (i == 1) == g_prefs.audio_flac)) g_prefs.audio_flac = i == 1;
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("File type of the exported audio.\n.wav: uncompressed, opens everywhere. .flac: lossless, about half the size (16 or 24 bit).\nTyping .wav or .flac at the end of the file name in the save box picks the type too.");
+    }
     static const char* const WAV_FORMATS[] = { "16-bit", "24-bit", "32-bit float" };
     g_prefs.wav_format = std::clamp(g_prefs.wav_format, 0, 2);
+    if (g_prefs.audio_flac && g_prefs.wav_format == 2) g_prefs.wav_format = 1;       // FLAC has no float format: 24-bit
+    ImGui::SetNextItemWidth(ImGui::CalcTextSize("32-bit float").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFontSize() * 1.5f);
     if (ImGui::BeginCombo("##wavfmt", WAV_FORMATS[g_prefs.wav_format])) {
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < (g_prefs.audio_flac ? 2 : 3); ++i)
             if (ImGui::Selectable(WAV_FORMATS[i], i == g_prefs.wav_format)) g_prefs.wav_format = i;
         ImGui::EndCombo();
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sample format of the .wav file (stereo).\n16-bit gets a little dither; 32-bit float keeps everything.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sample format of the file (stereo).\n16-bit gets a little dither; 32-bit float (.wav only) keeps everything.");
     {   // sample rate of the file: the song is rendered at 44.1 kHz and converted when it is written
         static const int   RATES[]      = { 44100, 48000, 88200, 96000 };
         static const char* const RATE_NAMES[] = { "44.1 kHz", "48 kHz", "88.2 kHz", "96 kHz" };

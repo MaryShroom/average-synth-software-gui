@@ -13,8 +13,10 @@
 // Major
 
 // Minor
-* Export to other sound formats (FLAC, MP3, OGG ...) next to .wav: needs an encoder library (libFLAC, LAME / libmp3lame, libvorbis) or
-  ffmpeg on the system; think about the licences (LAME is LGPL) and how it is built; FLAC first, since it is lossless and the easiest  [later]
+* FLAC export, step 2: smaller files with LPC prediction (flacenc.h has fixed predictors only: about half the .wav size today), the MD5 of
+  the audio in the header (it is left unset now), and tags (title, software, date)  [next]
+* Export to MP3 / OGG next to .wav and .flac: needs an encoder library (LAME / libmp3lame, libvorbis) or ffmpeg on the system; think about
+  the licences (LAME is LGPL) and how it is built  [later]
 * Sample rate, playback: a choice in Settings > Output (44.1 / 48 kHz), applied at start. Today the rate is a compile-time constant
   (SAMPLE_RATE, 44.1 kHz) used by the effects, tails and exporter, so this means making it a run-time value; PipeWire / the
   sound card often run at 48 kHz, so matching it avoids a resample                                                    [0.8.0]
@@ -56,6 +58,8 @@
 // Features
 
 // Done in 0.7.0 so far
+* FLAC export, step 1: a small own encoder (flacenc.h, no library): Project tab > file type .wav / .flac, 16 or 24 bit, all four rates,
+  normalize; checked against ffmpeg
 * Playback speed: a box next to the BPM (25% to 200%) plays the song slower / faster for practising; the tempo in the file stays, nothing is
   exported or saved with it, changeable while playing, locked while recording. Pad samples and pitch are not stretched
 * Master effects: Effects tab with a parametric equalizer (graph + live spectrum, 3 to 8 bands), reverb, chorus, and a Rev / Cho

@@ -22,6 +22,9 @@ struct Prefs {
     std::string render_driver = "auto";   // SDL render driver: "auto" = a GPU driver first, or a name from SDL (opengl, software, ...); used at the next start
     PadSet pads;                 // performance pads, read at start (prefs_apply gives them to the Synth)
     bool  project_font = false;  // Project tab: copy the soundfont beside a saved .asproj
+    int   fps_mode = 1;          // frame rate limit while drawing: 0 = 30 fps, 1 = 60 fps, 2 = unlimited
+    bool  vsync = false;         // wait for the display's refresh when presenting a frame
+    bool  power_save = true;     // idle (nothing happening) = redraw only 10 times a second; off = keep drawing at the frame rate limit
     bool  smp_copy = true;       // a sample put on a pad is copied into ~/AverageSynthSoftware/samples/ (the pad uses the copy)
     int   eq_curve = 0;          // equalizer graph: 0 = total curve, 1 = a curve per band, 2 = both
     int   bm_type = 0;           // Mixer bend / mod control: 0 pad bend sideways, 1 pad bend up/down, 2 sliders upright, 3 sliders flat

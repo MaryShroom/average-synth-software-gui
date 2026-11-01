@@ -375,7 +375,7 @@ int main(int argc, char* argv[]) {
 
     Stats stats;
 
-    // Main loop, drawn on demand: at full speed (about 60 fps) while something is happening, otherwise only every
+    // Main loop, drawn on demand: at the frame rate limit (Settings, 60 fps by default) while something is happening, otherwise only every
     // IDLE_WAIT_MS so the DSP/CPU readouts stay alive. The thread sleeps inside SDL_WaitEventTimeout in between.
     constexpr Uint32 IDLE_WAIT_MS = 100;      // idle redraw interval (10 per second)
     constexpr Uint32 ACTIVE_MS    = 300;      // keep drawing at full speed this long after any event
@@ -389,7 +389,6 @@ int main(int argc, char* argv[]) {
     auto request_quit = [&]() { project_tick(synth, true);  if (synth.dirty) synth.ask_quit = true; else running = false; };
     std::string last_title;
 
-    constexpr Uint32 FRAME_MS = 16;           // while busy: draw at most ~60 frames per second
     Uint32 last_draw = 0;
     Uint32 resize_until = 0;                  // the window size is changing: follow the display's refresh (vsync) instead of the 60 fps cap
     bool   vsync_on = false, vsync_failed = false;
@@ -453,6 +452,7 @@ int main(int argc, char* argv[]) {
                            (synth.show_piano && synth.piano_recenter > 0) ||
                            meters_active() ||                  // bars still moving
                            ui_peak_holds_active() ||           // a peak line still falling
+                           !g_prefs.power_save ||              // Power save off: keep drawing at the frame rate even when nothing happens
                            synth.muted ||                      // the Master Mute button pulses
                            audio_export_running() || ui_toast_active() ||   // progress bar, fading message
                            audio_sample_any_active() ||        // a sample pad's progress line
@@ -510,10 +510,12 @@ int main(int argc, char* argv[]) {
         {   // While the window is being resized, Present waits for the display's refresh (vsync): a new frame per refresh, no more, no busy loop.
             const bool resizing = !SDL_TICKS_PASSED(SDL_GetTicks(), resize_until);
 #if SDL_VERSION_ATLEAST(2, 0, 18)
-            if (resizing && !vsync_on && !vsync_failed) { if (SDL_RenderSetVSync(renderer, 1) == 0) vsync_on = true; else vsync_failed = true; }
-            else if (!resizing && vsync_on)             { SDL_RenderSetVSync(renderer, 0);  vsync_on = false; }
+            const bool want_vsync = resizing || g_prefs.vsync;                  // the V-sync setting, or just while the window is resized
+            if (want_vsync && !vsync_on && !vsync_failed) { if (SDL_RenderSetVSync(renderer, 1) == 0) vsync_on = true; else vsync_failed = true; }
+            else if (!want_vsync && vsync_on)             { SDL_RenderSetVSync(renderer, 0);  vsync_on = false; }
 #endif
-            if (busy && SDL_GetTicks() - last_draw < FRAME_MS && !(resizing && vsync_on)) continue;   // the usual cap (also when vsync is not available)
+            const Uint32 frame_ms = g_prefs.fps_mode == 0 ? 33 : g_prefs.fps_mode == 1 ? 16 : 0;   // the frame rate limit: 30 fps, 60 fps, unlimited
+            if (busy && SDL_GetTicks() - last_draw < frame_ms && !(resizing && vsync_on)) continue;   // the cap (also when vsync is not available)
         }     // between frames: go back to listening for keys
         last_draw = SDL_GetTicks();
 

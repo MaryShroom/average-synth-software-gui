@@ -30,13 +30,12 @@
   instrument > channel EQ > output), so one instrument can be fixed on its own. Default: off, only the master EQ   [later]
 * Aux sends and returns for reverb and chorus (like a mixing desk: the effects become return channels with their own level and
   pan, and the sends feed them). Discuss first how to add it, or whether to add it at all                          [later]
-* Refresh rate (Settings): 30 fps, 60 fps or unlimited (no cap); a V-sync toggle; a Power save toggle (on today: while the program is
-  inactive it drops to 10 fps)                                                                                      [later]
-* Mic channels: Mic 1 and Mic 2, only for recording audio (input device, level, record onto a track that plays back with the song and goes
-  into the .wav export); and a Sample channel that records which sample pads were pressed during a recording (once / hold / loop), so
-  the pad performance replays with the song                                                                         [future version]
-* Recording channels (future version): Mic 1 and Mic 2 channels only for recording audio, and a Sample / sound channel that records which
-  pads were pressed during a recording and how (once, hold, loop), so a song can replay them                    [future]
+* Audio recording channels (future version): channels that only record audio, from any source: a microphone / line input, or another program's
+  sound (a monitor / loopback input), picked per channel in the audio input list. Two of them (Rec 1, Rec 2): one for a voice and one for an
+  instrument, or the mic and the other program's sound at the same time; the recording sits on a track that plays back with the song and goes
+  into the .wav export (level, mute, a latency compensation of its own). Needs an audio input in the engine (today output only).
+  A Sample / sound channel to go with it: records which pads were pressed during a recording and how (once / hold / loop), so the pad
+  performance replays with the song                                                                                     [future version]
 * Playback speed: play the song slower / faster (a percentage, tempo stays in the file); for practising, not exported  [later]
 * Copy tsf.h (TinySoundFont) into the repo (third_party/tsf/) with the README licence note, so it can be read and patched. Skipped
   for now, the build downloads it                                                                                    [later]
@@ -70,6 +69,7 @@
 * Level bars: a thin peak line (also in the header's master meter) (Mixer strips, master, Channels tab) that holds the recent peak for 1.2 s, then falls about 21 dB/s
 * Samples folder: a sample put on a pad (file browser or drag and drop) is copied into ~/AverageSynthSoftware/samples/ (background copy, progress
   box with Cancel after 0.3 s, a name clash keeps both: "kick (2).wav") and the pad uses the copy; Settings > Sample pads can switch it off
+* Refresh rate (Settings > Refresh rate): frame rate limit 30 fps / 60 fps (default) / unlimited, a V-sync toggle, and Power save (on: idle = 10 fps)
 * Channel names: rename a channel in the Channels tab (double-click or right-click the label, or the strip number on the Mixer); saved in the
   project, written as the track name in .mid format 1 and read back on import (a track with a single channel)
 * Mixer: Bend lock button and a Bend / mod control type (pad bend sideways / up-down, sliders upright / flat) in Settings

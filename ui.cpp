@@ -5076,6 +5076,27 @@ static void draw_settings_tab() {
                       "Software drawing uses more CPU, which can matter while a lot of notes are playing.");
     }
 
+    // ---- Refresh rate
+    ImGui::Spacing();
+    ImGui::SeparatorText("Refresh rate");
+    {
+        static const char* RATES[] = { "30 fps", "60 fps", "Unlimited" };
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Frame rate limit:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::Combo("##fpscap", &g_prefs.fps_mode, RATES, 3);
+        ImGui::SameLine(0.0f, 20.0f);
+        ImGui::Checkbox("V-sync", &g_prefs.vsync);
+        ImGui::SameLine(0.0f, 20.0f);
+        ImGui::Checkbox("Power save", &g_prefs.power_save);
+        settings_note("How often the window is redrawn while something is happening (playing, moving a control, the meters moving). Unlimited has no cap: it draws as fast as the "
+                      "computer allows, which keeps one CPU core busy and is only useful for measuring. V-sync makes each frame wait for the display's refresh, which avoids tearing; "
+                      "with it on, the display's rate (for example 144 Hz) is the highest you get, and the limit above still applies. Power save (on by default): when nothing "
+                      "is happening the window is redrawn only 10 times a second; off = it keeps drawing at the frame rate limit all the time, which uses more CPU. "
+                      "The audio is not affected by any of these.");
+    }
+
     // ---- Playback view
     ImGui::Spacing();
     ImGui::SeparatorText("Playback view");

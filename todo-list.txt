@@ -30,8 +30,6 @@
   instrument > channel EQ > output), so one instrument can be fixed on its own. Default: off, only the master EQ   [later]
 * Aux sends and returns for reverb and chorus (like a mixing desk: the effects become return channels with their own level and
   pan, and the sends feed them). Discuss first how to add it, or whether to add it at all                          [later]
-* Channel names in more places: the name is shown in the Channels tab only (and as a tooltip on the Mixer strip number); later the Piano
-  Roll header, the Control tab, the keyboard bar's channel selector, the Notes tab and the sample pad's channel list      [later]
 * Samples folder: sample audio goes into a folder of the project, e.g. ~/AverageSynthSoftware/project1/samples/ : dropping or choosing a
   file for a pad copies it there (with a copy progress) and the pad uses that path, so the project folder holds everything and can be
   moved or shared as it is. Replaces the idea of a separate "Export as package (.zip)". Open questions: a name clash in the folder,
@@ -64,7 +62,9 @@
 * Equalizer: 13 built-in presets (Flat, Bass boost, Treble boost, Warm, Bright and clear, Less mud, Vocal presence, Loudness, Small speakers,
   Telephone, Muffled, Hum remover 50 / 60 Hz) in the Presets popup; five more band types: Notch, Band pass, All pass, Low cut 24 dB, High cut 24 dB
 * Equalizer graph: a Curves box (Total curve / Each band / Total + bands): each band's own curve in its colour, saved as `eq_curve`
-* Level bars: a thin peak line (Mixer strips, master, Channels tab) that holds the recent peak for 1.2 s, then falls about 21 dB/s
+* Channel names also in: the instrument popup title, the Piano Roll header, the Mixer status line, the Control tab hint, the missing-instruments list,
+  the pad channel box and its list, and the keyboard bar's channel button and list ("Ch 4 Bass")
+* Level bars: a thin peak line (also in the header's master meter) (Mixer strips, master, Channels tab) that holds the recent peak for 1.2 s, then falls about 21 dB/s
 * Channel names: rename a channel in the Channels tab (double-click or right-click the label, or the strip number on the Mixer); saved in the
   project, written as the track name in .mid format 1 and read back on import (a track with a single channel)
 * Mixer: Bend lock button and a Bend / mod control type (pad bend sideways / up-down, sliders upright / flat) in Settings

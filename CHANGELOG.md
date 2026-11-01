@@ -5,6 +5,8 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Channel names show wherever a channel is mentioned: the instrument popup, the Piano Roll header ("Channel 3 (Lead): 12 notes"), the Mixer status line, the Control tab hint, the missing-instruments list, the pad "Notes sound on" box and its list, and the keyboard bar's channel button ("Ch 4 Bass") and channel list.
+- The master level meter in the header has the same peak lines as the level bars (one per side, holds about a second, then falls).
 - Level bars (Mixer strips, master, Channels tab): a thin peak line holds the highest recent level of each bar for about a second, then falls slowly, like the meter in Audacity.
 - Equalizer graph: a Curves box next to Spectrum with Total curve (as before), Each band (every band's own curve in its colour, the selected one thicker) or Total + bands, to see what each band contributes. Saved as `eq_curve`.
 - Equalizer: built-in presets at the top of the Presets... popup (Flat, Bass boost, Treble boost, Warm, Bright and clear, Less mud, Vocal presence, Loudness (smile), Small speakers, Telephone, Muffled, Hum remover 50 Hz and 60 Hz). Click one to load it; change it and Save to keep your own version.

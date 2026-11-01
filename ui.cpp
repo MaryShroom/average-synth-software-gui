@@ -85,6 +85,20 @@ static void item_text(const char* txt, float pad_l = 10.0f) {
     ImGui::GetWindowDrawList()->AddText(ImVec2(mn.x + pad_l, y), ImGui::GetColorU32(ImGuiCol_Text), txt);
 }
 
+// Channel names where a channel is mentioned: ch_text for sentences ("Channel 3" or "Channel 3 (Lead)"), ch_item for list rows ("3  Lead  - Piano 1",
+// or "3  Piano 1" when the channel has no name).
+static std::string ch_text(const Synth& s, int c) {
+    std::string t = "Channel " + std::to_string(c + 1);
+    if (!s.ch[c].name.empty()) t += " (" + s.ch[c].name + ")";
+    return t;
+}
+static std::string ch_item(const Synth& s, int c, const std::string& rest) {
+    char n[16];  std::snprintf(n, sizeof n, "%2d", c + 1);
+    std::string t = std::string(n) + "  ";
+    if (s.ch[c].name.empty()) return t + rest;
+    return t + s.ch[c].name + (rest.empty() ? std::string() : "  - " + rest);
+}
+
 // The channel name box: a small popup that opens on a double-click or right-click on a channel's label.
 // Call it every frame right after the label item (same ID stack); open = true on the frame that asks for it.
 // Enter applies, Esc / a click elsewhere cancels, an empty name goes back to "Channel N".
@@ -553,7 +567,7 @@ static void instrument_popup(Synth& s, int c) {
     static ImGuiTextFilter filt;
     const int pr = s.ch[c].preset;
     if (ImGui::IsWindowAppearing()) { filt.Clear();  ImGui::SetKeyboardFocusHere(); }
-    ImGui::TextDisabled("Channel %d instrument", c + 1);
+    ImGui::TextDisabled("%s instrument", ch_text(s, c).c_str());
     filt.Draw("##filter", 260.0f);
     if (ImGui::BeginChild("##instlist", ImVec2(260.0f, 300.0f), ImGuiChildFlags_None)) {
         for (int i = 0; i < (int)s.preset_names.size(); ++i) {
@@ -766,7 +780,7 @@ static void draw_notes_tab(Synth& s) {
     Track& t = s.tracks[s.channel];
 
     ImGui::AlignTextToFramePadding();
-    ImGui::Text("Channel %d: %d notes", s.channel + 1, (int)t.notes.size());
+    ImGui::Text("%s: %d notes", ch_text(s, s.channel).c_str(), (int)t.notes.size());
     ImGui::SameLine();
     const bool can_clear = !s.recording && s.held.empty() && !t.notes.empty();   // open notes point into this vector
     ImGui::BeginDisabled(!can_clear);
@@ -2234,7 +2248,7 @@ static void draw_mixer_tab(Synth& s) {
     if (ImGui::IsItemHovered()) ui_hint("Every strip has its own knobs: velocity, transpose, tune, bend range, expression, bend / mod pad, Sustain and Mono");
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("Channel %d selected: click a strip's number to select another.", s.channel + 1);
+    ImGui::TextDisabled("%s selected: click a strip's number to select another.", ch_text(s, s.channel).c_str());
 
     const float master_w = std::max(88.0f, ImGui::CalcTextSize("Limit -00.0 dB").x + 14.0f);
     const ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -3110,7 +3124,7 @@ static void draw_control_tab(Synth& s) {
                           "Ctrl+Z / Ctrl+Y: undo / redo controller edits\n"
                           "Recording writes into these lanes when you stop (pad, pedal, volume and pan knobs).\n"
                           "Tempo: one lane for the whole song, 10-400 BPM in half steps; the point at the start can only move up and down.",
-                          is_tempo ? "Whole song," : ("Channel " + std::to_string(s.channel + 1) + ",").c_str(), info.name);
+                          is_tempo ? "Whole song," : (ch_text(s, s.channel) + ",").c_str(), info.name);
 
     // ---- canvas ----
     const int64_t cur_tick = frames_to_ticks(g_song_pos.load());
@@ -3915,7 +3929,7 @@ static void draw_file_dialogs(Synth& s) {
             for (const Synth::InstrMiss& m : s.font_ask_list) {
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                ImGui::Text("Channel %d%s", m.channel + 1, s.tracks[m.channel].notes.empty() ? " (empty)" : "");
+                ImGui::Text("%s%s", ch_text(s, m.channel).c_str(), s.tracks[m.channel].notes.empty() ? " (empty)" : "");
                 ImGui::TableNextColumn();
                 if (m.want_name.empty()) ImGui::Text("%s %d", m.bank == 128 ? "Drum kit" : "Program", m.prog);
                 else                     ImGui::TextUnformatted(m.want_name.c_str());
@@ -4272,7 +4286,7 @@ static void draw_pads_tab(Synth& s) {
         char prev[120];
         if (ps.channel == -1)      std::snprintf(prev, sizeof prev, "Auto: channel %d", now + 1);
         else if (ps.channel == -2) std::snprintf(prev, sizeof prev, "Selected channel (%d)", s.channel + 1);
-        else                       std::snprintf(prev, sizeof prev, "Channel %d", ps.channel + 1);
+        else                       std::snprintf(prev, sizeof prev, "%s", ch_text(s, ps.channel).c_str());
         ImGui::SetNextItemWidth(220.0f);
         const bool padch_open = ImGui::BeginCombo("##padch", prev);
         row2_right = ImGui::GetItemRectMax().x;
@@ -4281,9 +4295,8 @@ static void draw_pads_tab(Synth& s) {
             if (ImGui::Selectable("Selected channel", ps.channel == -2)) ps.channel = -2;
             for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
                 const int p = s.ch[c].preset;
-                char item[200];
-                std::snprintf(item, sizeof item, "%2d  %s%s", c + 1, p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?", s.is_drum_channel(c) ? "  (drum kit)" : "");
-                if (ImGui::Selectable(item, ps.channel == c)) ps.channel = c;
+                const std::string item = ch_item(s, c, std::string(p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?") + (s.is_drum_channel(c) ? "  (drum kit)" : ""));
+                if (ImGui::Selectable(item.c_str(), ps.channel == c)) ps.channel = c;
             }
             ImGui::EndCombo();
         }
@@ -5480,12 +5493,24 @@ void draw_ui(Synth& s, const Stats& st) {
             mdl->PushClipRect(ImVec2(a.x + 1.0f, a.y + 1.0f), ImVec2(a.x + vol_w - 1.0f, a.y + h - 1.0f), true);
             const float x70 = a.x + vol_w * 0.7f, x90 = a.x + vol_w * 0.9f;
             const float ymid = std::floor(a.y + h * 0.5f);                    // two bars: left on top, right below, like a stereo level meter
+            static float ph[2] = {}, pa[2] = {};                              // per bar: the held peak, and how long it has been held
+            const float pdt = std::min(ImGui::GetIO().DeltaTime, 0.1f);
             for (int side = 0; side < 2; ++side) {
                 const float y0 = side == 0 ? a.y + 1.0f : ymid + 1.0f, y1 = side == 0 ? ymid : a.y + h - 1.0f;
                 const float xe = a.x + vol_w * meter_pos(side == 0 ? ml : mr);
                 mdl->AddRectFilled(ImVec2(a.x, y0), ImVec2(std::min(xe, x70), y1), IM_COL32(60, 150, 90, 170));
                 if (xe > x70) mdl->AddRectFilled(ImVec2(x70, y0), ImVec2(std::min(xe, x90), y1), IM_COL32(200, 170, 50, 180));
                 if (xe > x90) mdl->AddRectFilled(ImVec2(x90, y0), ImVec2(xe, y1), IM_COL32(210, 70, 60, 190));
+                const float lv = meter_pos(side == 0 ? ml : mr);              // the peak line: holds 1.2 s, then falls like the level bars
+                pa[side] += pdt;
+                if (lv >= ph[side]) { ph[side] = lv;  pa[side] = 0.0f; }
+                else if (pa[side] > 1.2f) ph[side] = std::max(lv, ph[side] - 0.35f * pdt);
+                if (ph[side] < 0.01f) ph[side] = 0.0f;
+                if (ph[side] > 0.0f) {
+                    g_peak_holds_busy = true;
+                    const float px = std::min(a.x + vol_w * ph[side], a.x + vol_w - 2.0f);
+                    mdl->AddRectFilled(ImVec2(px - 1.0f, y0), ImVec2(px + 0.5f, y1), ph[side] > 0.9f ? IM_COL32(255, 130, 120, 255) : ph[side] > 0.7f ? IM_COL32(255, 235, 120, 255) : IM_COL32(170, 255, 200, 255));
+                }
             }
             mdl->PopClipRect();
             for (int db : { -40, -20, -10, -6 }) {
@@ -5760,10 +5785,11 @@ void draw_ui(Synth& s, const Stats& st) {
     const bool tog_icon = icon_available(IC_PIANO);
     const float tog_w = tog_icon ? icon_btn_w(IC_PIANO, "") : std::max(ImGui::CalcTextSize("Hide piano").x, ImGui::CalcTextSize("Show piano").x) + pad;
     // ---- channel and instrument (click "Ch 4" for the channel list, the name for the instrument list), right-anchored left of the piano toggle ----
-    char foot_ch[16];  std::snprintf(foot_ch, sizeof foot_ch, "Ch %d", s.channel + 1);
+    const std::string foot_ch_s = s.cur().name.empty() ? "Ch " + std::to_string(s.channel + 1) : "Ch " + std::to_string(s.channel + 1) + " " + s.cur().name;
+    const char* foot_ch = foot_ch_s.c_str();
     const char* foot_nm = s.cur().preset >= 0 && s.cur().preset < (int)s.preset_names.size() ? s.preset_names[s.cur().preset].c_str() : "?";
     if (std::isdigit((unsigned char)foot_nm[0])) { while (*foot_nm && *foot_nm != ' ') ++foot_nm; while (*foot_nm == ' ') ++foot_nm; }
-    const float foot_ch_w = ImGui::CalcTextSize(foot_ch).x + 10.0f;
+    const float foot_ch_w = std::min(ImGui::CalcTextSize(foot_ch).x + 10.0f, 130.0f);
     const float foot_nm_w = std::min(ImGui::CalcTextSize(foot_nm).x, 150.0f) + 22.0f;
     const float foot_w = foot_ch_w + foot_nm_w;
     ImGui::SameLine(0.0f, 0.0f);
@@ -5775,15 +5801,16 @@ void draw_ui(Synth& s, const Stats& st) {
         const ImVec2 q0 = ImGui::GetCursorScreenPos();
         if (ImGui::InvisibleButton("##ch", ImVec2(foot_ch_w, fh_))) ImGui::OpenPopup("##chp");
         const bool h1 = ImGui::IsItemHovered();
-        if (h1) ImGui::SetTooltip("Selected channel: click to pick another one.");
+        if (h1) ImGui::SetTooltip("%s: click to pick another channel.", ch_text(s, s.channel).c_str());
+        fdl->PushClipRect(q0, ImVec2(q0.x + foot_ch_w - 4.0f, q0.y + fh_), true);
         fdl->AddText(ImVec2(q0.x + 2.0f, q0.y + (fh_ - lh_) * 0.5f), h1 ? IM_COL32(255, 255, 255, 255) : IM_COL32(170, 175, 190, 255), foot_ch);
+        fdl->PopClipRect();
         if (ImGui::BeginPopup("##chp")) {
             if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
             for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
                 const int p = s.ch[c].preset;
-                char item[200];
-                std::snprintf(item, sizeof item, "%2d  %s", c + 1, p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?");
-                if (ImGui::Selectable(item, c == s.channel)) s.select_channel(c);
+                const std::string item = ch_item(s, c, p < (int)s.preset_names.size() ? s.preset_names[p] : std::string("?"));
+                if (ImGui::Selectable(item.c_str(), c == s.channel)) s.select_channel(c);
             }
             ImGui::EndPopup();
         }

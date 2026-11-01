@@ -4542,11 +4542,29 @@ static void draw_eq_graph(fx::EqParams& eq, float width, float height, bool show
         for (int b = 0; b < eq.bands; ++b) g += fx::eq_band_db(eq.b[b], f, sr);
         pts[i] = ImVec2(p0.x + W * (float)i / (float)(NPTS - 1), g_to_y(std::clamp(g, -fx::EQ_GAIN_MAX * 1.5f, fx::EQ_GAIN_MAX * 1.5f)));
     }
-    for (int i = 0; i + 1 < NPTS; ++i) {
-        const ImVec2 a = pts[i], b = pts[i + 1];
-        dl->AddQuadFilled(ImVec2(a.x, mid), a, b, ImVec2(b.x, mid), IM_COL32(120, 200, 255, (int)(40 * alpha)));
+    const int curve_mode = std::clamp(g_prefs.eq_curve, 0, 2);                      // 0 total, 1 each band, 2 both
+    if (curve_mode != 0) {                                                          // every band's own curve, in the band's colour
+        for (int b = 0; b < eq.bands; ++b) {
+            ImVec2 bp[NPTS];
+            for (int i = 0; i < NPTS; ++i) {
+                const float f = fx::EQ_FMIN * std::pow(10.0f, 3.0f * (float)i / (float)(NPTS - 1));
+                const float g = fx::eq_band_db(eq.b[b], f, sr);
+                bp[i] = ImVec2(p0.x + W * (float)i / (float)(NPTS - 1), g_to_y(std::clamp(g, -fx::EQ_GAIN_MAX * 1.5f, fx::EQ_GAIN_MAX * 1.5f)));
+            }
+            const bool is_sel = b == sel;
+            if (curve_mode == 1)
+                for (int i = 0; i + 1 < NPTS; ++i)
+                    dl->AddQuadFilled(ImVec2(bp[i].x, mid), bp[i], bp[i + 1], ImVec2(bp[i + 1].x, mid), eq_band_color(b, (int)((is_sel ? 55 : 28) * alpha)));
+            dl->AddPolyline(bp, NPTS, eq_band_color(b, (int)((is_sel ? 255 : 190) * alpha)), ImDrawFlags_None, is_sel ? 2.2f : 1.4f);
+        }
     }
-    dl->AddPolyline(pts, NPTS, IM_COL32(150, 215, 255, (int)(255 * alpha)), ImDrawFlags_None, 2.0f);
+    if (curve_mode != 1) {                                                          // the sum of all bands, filled towards 0 dB
+        for (int i = 0; i + 1 < NPTS; ++i) {
+            const ImVec2 a = pts[i], b = pts[i + 1];
+            dl->AddQuadFilled(ImVec2(a.x, mid), a, b, ImVec2(b.x, mid), IM_COL32(120, 200, 255, (int)(40 * alpha)));
+        }
+        dl->AddPolyline(pts, NPTS, IM_COL32(150, 215, 255, (int)(255 * alpha)), ImDrawFlags_None, 2.0f);
+    }
     dl->PopClipRect();
     dl->AddRect(p0, p1, IM_COL32(255, 255, 255, 40), 3.0f);
 
@@ -4771,6 +4789,13 @@ static void draw_effects_tab(Synth& s) {
     if (ImGui::IsItemHovered()) ui_hint("Equalizer on the whole output, before the master volume. Off = the sound goes through untouched");
     ImGui::SameLine(0.0f, 16.0f);
     ImGui::Checkbox("Spectrum", &show_spectrum);
+    ImGui::SameLine();
+    {
+        static const char* CURVES[] = { "Total curve", "Each band", "Total + bands" };
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::Combo("##eqcurve", &g_prefs.eq_curve, CURVES, 3);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("What the graph draws: the total response of all bands, the curve of each band on its own (in the band's colour), or both.");
+    }
     if (ImGui::IsItemHovered()) ui_hint("Live spectrum of the final output behind the curve (20 Hz - 20 kHz, floor -80 dB)");
     ImGui::SameLine(0.0f, 16.0f);
     if (ImGui::Button("Reset##eq")) { const bool was = eq.on; eq.reset(); eq.on = was; }

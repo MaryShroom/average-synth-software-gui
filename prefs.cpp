@@ -124,6 +124,7 @@ void prefs_load() {
         else if (key == "pad_bank")   g_prefs.pads.bank    = (int)std::clamp(v, 0.0, (double)PAD_BANKS - 1);
         else if (key == "pad_channel") g_prefs.pads.channel = (int)std::clamp(v, -2.0, (double)Synth::NUM_CHANNELS - 1);
         else if (key == "mid_font")   g_prefs.copy_font  = v != 0;
+        else if (key == "eq_curve")   g_prefs.eq_curve = (int)std::clamp(v, 0.0, 2.0);
         else if (key == "bm_type")    g_prefs.bm_type = (int)std::clamp(v, 0.0, 3.0);
         else if (key == "mid_format") g_prefs.mid_format = v == 0 ? 0 : 1;
         else if (key == "proj_font")  g_prefs.project_font = v != 0;
@@ -202,6 +203,7 @@ void prefs_save(const Synth& s) {
         f << "follow_pos " << g_prefs.follow_pos << "\n";
         f << "pencil "     << (g_prefs.pencil ? 1 : 0) << "\n";
         f << "mid_font "   << (g_prefs.copy_font ? 1 : 0) << "\n";
+        f << "eq_curve " << g_prefs.eq_curve << "\n";
         f << "bm_type " << g_prefs.bm_type << "\n";
         f << "mid_format " << g_prefs.mid_format << "\n";
         f << "proj_font "  << (g_prefs.project_font ? 1 : 0) << "\n";

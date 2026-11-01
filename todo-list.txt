@@ -66,6 +66,7 @@
   ~/.config/average-synth-software/eq/), load, delete, Import / Export a preset file
 * Equalizer: 13 built-in presets (Flat, Bass boost, Treble boost, Warm, Bright and clear, Less mud, Vocal presence, Loudness, Small speakers,
   Telephone, Muffled, Hum remover 50 / 60 Hz) in the Presets popup; five more band types: Notch, Band pass, All pass, Low cut 24 dB, High cut 24 dB
+* Equalizer graph: a Curves box (Total curve / Each band / Total + bands): each band's own curve in its colour, saved as `eq_curve`
 * Channel names: rename a channel in the Channels tab (double-click or right-click the label, or the strip number on the Mixer); saved in the
   project, written as the track name in .mid format 1 and read back on import (a track with a single channel)
 * Mixer: Bend lock button and a Bend / mod control type (pad bend sideways / up-down, sliders upright / flat) in Settings

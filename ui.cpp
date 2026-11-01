@@ -16,6 +16,7 @@
 #include "xypad.h"
 #include "bendmod.h"
 #include "eqpreset.h"
+#include "samplefolder.h"
 #include "help.h"
 #include "ctl_edit.h"
 #include "hint.h"
@@ -45,7 +46,8 @@ constexpr float BARS_W = 2 * BAR_W + BAR_GAP;
 
 // Two vertical bars (left, right), top-left corner at p, h tall. Draws only, doesn't move the cursor.
 static bool g_peak_holds_busy = false;                                  // set while any peak line is above the floor (checked once per frame)
-bool ui_peak_holds_active() { const bool b = g_peak_holds_busy;  g_peak_holds_busy = false;  return b; }
+static bool g_sample_copy_busy = false;                                 // a sample is being copied: frames are needed for the progress bar
+bool ui_peak_holds_active() { const bool b = g_peak_holds_busy;  g_peak_holds_busy = false;  return b || g_sample_copy_busy; }
 
 // The two level bars. A thin peak line sits at the highest recent level of each bar, stays for a moment, then falls slowly (like Audacity's
 // meter); it is kept per bar in the window's state storage, keyed by the ID stack, so every strip has its own.
@@ -3620,7 +3622,7 @@ static bool sample_extension_ok(const fs::path& p) {
 }
 
 // Puts the file on a pad as a sample (the pad keeps its mode / start / volume when it already was a sample pad) and loads it now.
-static void set_pad_sample(Synth& s, int bank, int idx, const fs::path& p) {
+static void apply_pad_sample(Synth& s, int bank, int idx, const fs::path& p) {
     Pad& pd = s.pads.pad[bank][idx];
     if (pd.type != PAD_SAMPLE) { pd = Pad{};  pd.type = PAD_SAMPLE; }
     pd.path = p.string();
@@ -3632,6 +3634,50 @@ static void set_pad_sample(Synth& s, int bank, int idx, const fs::path& p) {
     if (st == 2) ui_toast(msg, true);
     else if (!msg.empty()) ui_toast(msg, false);                                  // a warning (cut at 120 s)
     else { std::snprintf(t, sizeof t, "Pad %d, bank %c: %s (%.1f s)", idx + 1, 'A' + bank, p.filename().string().c_str(), secs);  ui_toast(t, false); }
+}
+
+// The samples folder: a file for a pad is copied into ~/AverageSynthSoftware/samples/ first (a background copy, with a progress box when it
+// takes more than a moment), and the pad uses the copy. A file that already is in the folder, or the setting being off, uses the file as it is.
+static smpdir::Copier g_copy;
+static double g_copy_t0 = 0.0;
+static bool   g_copy_popup = false;
+
+void ui_sample_copy_shutdown() { g_copy.cancel();  g_copy.join(); }
+
+static void set_pad_sample(Synth& s, int bank, int idx, const fs::path& p) {
+    g_sample_dir = p.parent_path();
+    if (!g_prefs.smp_copy || smpdir::inside(p)) { apply_pad_sample(s, bank, idx, p);  return; }
+    std::string err;
+    if (g_copy.running()) { ui_toast("Still copying " + g_copy.src().filename().string() + ", try again in a moment", true);  return; }
+    g_copy.finish();
+    if (!g_copy.start(p, bank, idx, err)) { ui_toast(err + " - using the file where it is", true);  apply_pad_sample(s, bank, idx, p);  return; }
+    g_copy_t0 = ImGui::GetTime();  g_copy_popup = false;  g_sample_copy_busy = true;
+}
+
+// Every frame (top level): the progress box, and what happens when the copy ends.
+static void sample_copy_poll(Synth& s) {
+    const int st = g_copy.state();
+    if (st == smpdir::Copier::IDLE) return;
+    if (st == smpdir::Copier::RUNNING && !g_copy_popup && ImGui::GetTime() - g_copy_t0 > 0.3) { ImGui::OpenPopup("Copying sample");  g_copy_popup = true; }
+    if (g_copy_popup) {
+        const ImVec2 c = ImGui::GetMainViewport()->GetCenter();
+        ImGui::SetNextWindowPos(c, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        if (ImGui::BeginPopupModal("Copying sample", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+            ImGui::Text("Copying %s into the samples folder", g_copy.src().filename().string().c_str());
+            ImGui::ProgressBar((float)g_copy.fraction(), ImVec2(340.0f, 0.0f));
+            if (ImGui::Button("Cancel")) g_copy.cancel();
+            if (st != smpdir::Copier::RUNNING) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+    }
+    if (st == smpdir::Copier::RUNNING) return;
+    const int bank = g_copy.bank(), idx = g_copy.idx();
+    const fs::path src = g_copy.src(), dst = g_copy.dst();
+    const std::string err = g_copy.error();
+    g_copy.finish();  g_copy_popup = false;  g_sample_copy_busy = false;
+    if (st == smpdir::Copier::DONE) apply_pad_sample(s, bank, idx, dst);
+    else if (st == smpdir::Copier::FAILED) { ui_toast(err + " - using the file where it is", true);  apply_pad_sample(s, bank, idx, src); }
+    else ui_toast("Copy cancelled, the pad is unchanged", false);
 }
 
 static bool     want_new     = false;     // the New button was pressed (handled in draw_file_dialogs, at the top level)
@@ -3825,6 +3871,7 @@ static void draw_file_dialogs(Synth& s) {
         if (sample_extension_ok(p)) set_pad_sample(s, g_sample_bank, g_sample_idx, p);
         else ui_toast("Use a WAV, FLAC or MP3 file", true);
     }
+    sample_copy_poll(s);
 
     if (fb_open.HasSelected()) {
         const fs::path p = fb_open.GetSelected();
@@ -5203,6 +5250,17 @@ static void draw_settings_tab() {
         settings_note("Frames per audio period. A small buffer plays with less delay; a bigger one survives CPU spikes (another program starting or closing) "
                       "without crackle. If you hear dropouts, try the next size. The status bar counts \"late blocks\" (the program was too slow) and \"stalls\" "
                       "(the system did not run the audio in time). Takes effect the next time the program starts. The .wav export does not use it.");
+    }
+
+    // ---- Sample pads
+    ImGui::Spacing();
+    ImGui::SeparatorText("Sample pads");
+    {
+        ImGui::Checkbox("Copy a sample into the samples folder", &g_prefs.smp_copy);
+        const fs::path sd = smpdir::dir();
+        settings_note(("When a file is put on a pad (the file browser or drag and drop), a copy goes into " + (sd.empty() ? std::string("the samples folder (no home folder found)") : sd.string()) +
+                       " and the pad uses the copy, so the sound stays even if the original is moved or deleted. A file with the same name is kept: the new one becomes \"name (2)\". "
+                       "Big files show a progress box with Cancel. Off = the pad uses the file where it is. Pads you set up before keep the path they have.").c_str());
     }
 
     // ---- Performance

@@ -120,6 +120,7 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | `resample.h` | Sample-rate conversion for the .wav export (header-only) |
 | `underrun.h` | Detects real audio underruns for the status bar's stalls counter (header-only) |
 | `fx.h` | Reverb, chorus, equalizer and spectrum analysis (header-only) |
+| `samplefolder.h` | The samples folder: copies a pad's sample there in the background, with progress and cancel (header-only) |
 | `eqpreset.h` | Equalizer presets: the built-in ones, the text format, the preset folder, save / load / import / export (header-only) |
 | `help.h` / `help.cpp` | The keyboard and mouse help window |
 | `frame.h` | The window frame: globals shared by the window code and the custom title bar (hit test, bar size) |

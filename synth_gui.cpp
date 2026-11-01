@@ -538,7 +538,7 @@ int main(int argc, char* argv[]) {
     g_prefs.win_max = (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0;
     prefs_save(synth);
     midi_shutdown();
-    project_copy_font_shutdown();             // a soundfont copy that is running is finished first (a few seconds at most)
+    project_copy_font_shutdown();  ui_sample_copy_shutdown();             // a soundfont copy that is running is finished first (a few seconds at most)
     audio_export_shutdown();                  // a running export is cancelled (its half-written file is removed)
     audio_close();                            // stop audio before freeing the soundfont
     icons_shutdown();

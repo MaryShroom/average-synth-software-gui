@@ -5,6 +5,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Samples folder: a sample put on a pad (file browser or drag and drop) is copied into `~/AverageSynthSoftware/samples/` and the pad uses the copy, so the sound stays even when the original is moved or deleted. The copy runs in the background; a progress box with Cancel appears when it takes more than a moment. A file with the same name is never overwritten: the new one is called `name (2)`. A file already in the folder is used as it is. Settings > Sample pads has a switch (`smp_copy`, on by default); pads set up before keep their paths.
 - Channel names show wherever a channel is mentioned: the instrument popup, the Piano Roll header ("Channel 3 (Lead): 12 notes"), the Mixer status line, the Control tab hint, the missing-instruments list, the pad "Notes sound on" box and its list, and the keyboard bar's channel button ("Ch 4 Bass") and channel list.
 - The master level meter in the header has the same peak lines as the level bars (one per side, holds about a second, then falls).
 - Level bars (Mixer strips, master, Channels tab): a thin peak line holds the highest recent level of each bar for about a second, then falls slowly, like the meter in Audacity.

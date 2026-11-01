@@ -22,6 +22,7 @@ struct Prefs {
     std::string render_driver = "auto";   // SDL render driver: "auto" = a GPU driver first, or a name from SDL (opengl, software, ...); used at the next start
     PadSet pads;                 // performance pads, read at start (prefs_apply gives them to the Synth)
     bool  project_font = false;  // Project tab: copy the soundfont beside a saved .asproj
+    bool  smp_copy = true;       // a sample put on a pad is copied into ~/AverageSynthSoftware/samples/ (the pad uses the copy)
     int   eq_curve = 0;          // equalizer graph: 0 = total curve, 1 = a curve per band, 2 = both
     int   bm_type = 0;           // Mixer bend / mod control: 0 pad bend sideways, 1 pad bend up/down, 2 sliders upright, 3 sliders flat
     int   mid_format = 1;        // Export .mid: 1 = a track per channel, 0 = one track

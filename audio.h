@@ -78,7 +78,8 @@ extern std::atomic<float> g_limiter_gr;            // how far the safety limiter
 extern std::atomic<bool>  g_limiter_on;            // safety limiter on the master output (see limiter.h)
 // ---- sound effects (see fx.h) ----
 // Reverb and chorus are sends: each channel has an amount for each (g_ch_send[c][FX_REVERB / FX_CHORUS], 0..1, default 0), and the
-// effects' return is added to the mix before the master volume. The equalizer works on the whole mix, also before the master volume.
+// effects' return is added to the mix before the master volume. The master equalizer works on the whole mix, also before the master volume;
+// every channel can also have its own equalizer (FxSettings::ch_eq), applied to that channel before its sends.
 // The settings are copied to the audio thread without ever making it wait. Change them with fx_set(); read them with fx_get().
 constexpr int FX_REVERB = 0, FX_CHORUS = 1;
 extern std::atomic<float> g_ch_send[AUDIO_CHANNELS][2];
@@ -87,14 +88,20 @@ struct FxSettings {
     fx::ReverbParams reverb;
     bool chorus_on = true;
     fx::ChorusParams chorus;
-    fx::EqParams eq;
-    bool operator==(const FxSettings& o) const { return reverb_on == o.reverb_on && reverb == o.reverb && chorus_on == o.chorus_on && chorus == o.chorus && eq == o.eq; }
+    fx::EqParams eq;                                 // the master equalizer
+    fx::EqParams ch_eq[AUDIO_CHANNELS];              // each channel's own equalizer (off by default): before the channel's sends, mute fade and meter
+    bool operator==(const FxSettings& o) const {
+        if (!(reverb_on == o.reverb_on && reverb == o.reverb && chorus_on == o.chorus_on && chorus == o.chorus && eq == o.eq)) return false;
+        for (int c = 0; c < AUDIO_CHANNELS; ++c) if (!(ch_eq[c] == o.ch_eq[c])) return false;
+        return true;
+    }
 };
 void fx_get(FxSettings& out);
 void fx_set(const FxSettings& in);                   // clamps nothing: the caller keeps values in range (fx::EqParams::clamp)
 void fx_reset();                                     // defaults, and every channel's sends back to 0
 // The spectrum of the final output: the GUI calls this every frame it shows the spectrum; the audio thread records only then.
-void spectrum_get(float* out_samples);               // the last fx::SPECTRUM_N mono samples, oldest first
+void spectrum_get(float* out_samples, int source = -1);   // the last fx::SPECTRUM_N mono samples, oldest first. source -1 = the final output,
+                                                     // 0..15 = that channel after its own equalizer (the audio thread records only the one asked for)
 // ---- sample pads (see sampler.h) ----
 // A slot is bank * 9 + pad. All of these are called from the GUI thread.
 // audio_sample_ensure makes the slot hold the file `path` (decoding it, 120 s at most, when it is not loaded already; "" clears the slot).

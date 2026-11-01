@@ -161,6 +161,9 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
     Limiter limiter;
     fx::Reverb reverb;  fx::Chorus chorus;  fx::Eq eq;      // the same effects as the live engine, with the settings the song has now
     reverb.set(S.fx.reverb);  chorus.set(S.fx.chorus);  eq.set(S.fx.eq, (float)SAMPLE_RATE);
+    fx::Eq ch_eq[AUDIO_CHANNELS];
+    bool ch_eq_dirty[AUDIO_CHANNELS] = {};
+    for (int c = 0; c < AUDIO_CHANNELS; ++c) ch_eq[c].set(S.fx.ch_eq[c], (float)SAMPLE_RATE);
     bool reverb_used = false, chorus_used = false;          // some channel sends to it (so its tail has to be waited for)
     for (int c = 0; c < AUDIO_CHANNELS; ++c) {
         reverb_used = reverb_used || (S.fx.reverb_on && S.send[c][FX_REVERB] > 0.0f);
@@ -228,11 +231,12 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
             for (int c = 0; c < AUDIO_CHANNELS; ++c) {
                 const bool silent = S.ch[c].muted || (any_solo && !S.ch[c].solo);
                 const float mute_target = silent ? 0.0f : 1.0f;
-                if (tsf_active_voice_count(sf[c]) == 0) { mute_gain[c] = mute_target; continue; }
+                if (tsf_active_voice_count(sf[c]) == 0) { mute_gain[c] = mute_target; if (ch_eq_dirty[c]) { ch_eq[c].clear();  ch_eq_dirty[c] = false; } continue; }
                 for (int o = 0; o < n; o += RENDER_CHUNK)       // tsf holds its envelopes constant inside one call: small calls make smooth fades (no clicks)
                     tsf_render_float(sf[c], scratch + 2 * o, std::min(RENDER_CHUNK, n - o), 0);
                 if (S.ch[c].mono)
                     for (int i = 0; i < n; ++i) { const float m = 0.5f * (scratch[2 * i] + scratch[2 * i + 1]); scratch[2 * i] = scratch[2 * i + 1] = m; }
+                if (ch_eq[c].active()) { ch_eq[c].process(scratch, n);  ch_eq_dirty[c] = true; }
                 if (mute_gain[c] == 1.0f && mute_target == 1.0f) {
                 } else if (mute_gain[c] == 0.0f && mute_target == 0.0f) {
                     continue;

@@ -142,6 +142,8 @@ static std::atomic<uint32_t> g_fx_ver{1};
 static fx::Reverb g_reverb;
 static fx::Chorus g_chorus;
 static fx::Eq     g_eq;
+static fx::Eq     g_ch_eq[AUDIO_CHANNELS];                 // the channel equalizers
+static bool       g_ch_eq_dirty[AUDIO_CHANNELS] = {};      // its filters hold sound (cleared when the channel goes idle, so an old note does not leak into the next)
 
 void fx_get(FxSettings& out) { std::lock_guard<std::mutex> l(g_fx_mutex); out = g_fx_cfg; }
 void fx_set(const FxSettings& in) {
@@ -157,7 +159,19 @@ constexpr int SPEC_RING = 16384;                        // a power of two, large
 static std::atomic<float>    g_spec_ring[SPEC_RING];
 static std::atomic<uint32_t> g_spec_w{0};
 static std::atomic<int>      g_spec_idle{1 << 20};        // callbacks since the GUI last asked (it records only while somebody looks)
-void spectrum_get(float* out) {
+static std::atomic<float>    g_cspec_ring[SPEC_RING];     // one channel's sound (after its equalizer, before mute / pan / sends / master), mono
+static std::atomic<uint32_t> g_cspec_w{0};
+static std::atomic<int>      g_cspec_src{-1};
+static std::atomic<int>      g_cspec_idle{1 << 20};
+void spectrum_get(float* out, int source) {
+    if (source >= 0 && source < AUDIO_CHANNELS) {
+        g_cspec_src.store(source, std::memory_order_relaxed);
+        g_cspec_idle.store(0, std::memory_order_relaxed);
+        const uint32_t w = g_cspec_w.load(std::memory_order_acquire);
+        for (int i = 0; i < fx::SPECTRUM_N; ++i)
+            out[i] = g_cspec_ring[(w - (uint32_t)fx::SPECTRUM_N + (uint32_t)i) & (SPEC_RING - 1)].load(std::memory_order_relaxed);
+        return;
+    }
     g_spec_idle.store(0, std::memory_order_relaxed);
     const uint32_t w = g_spec_w.load(std::memory_order_acquire);
     for (int i = 0; i < fx::SPECTRUM_N; ++i)
@@ -519,6 +533,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             if (v != fx_seen && g_fx_mutex.try_lock()) {
                 fxc = g_fx_cfg;  g_fx_mutex.unlock();  fx_seen = v;
                 g_reverb.set(fxc.reverb);  g_chorus.set(fxc.chorus);  g_eq.set(fxc.eq, (float)SAMPLE_RATE);
+                for (int c = 0; c < AUDIO_CHANNELS; ++c) g_ch_eq[c].set(fxc.ch_eq[c], (float)SAMPLE_RATE);
             }
         }
         std::fill(rev_bus.begin(), rev_bus.begin() + 2 * (size_t)frameCount, 0.0f);
@@ -592,11 +607,15 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             }
 
             float* dst = out + 2 * (size_t)done;
+            const int cspec = g_cspec_idle.load(std::memory_order_relaxed) < 400 ? g_cspec_src.load(std::memory_order_relaxed) : -1;   // the channel the display wants
+            const uint32_t cspec_w = g_cspec_w.load(std::memory_order_relaxed);
+            if (cspec >= 0) for (ma_uint32 i = 0; i < n; ++i) g_cspec_ring[(cspec_w + i) & (SPEC_RING - 1)].store(0.0f, std::memory_order_relaxed);   // silence unless it sounds
             for (int c = 0; c < AUDIO_CHANNELS; ++c) {
                 const bool silent = g_ch_muted[c].load(std::memory_order_relaxed) || (any_solo && !g_ch_solo[c].load(std::memory_order_relaxed));
                 const float mute_target = silent ? 0.0f : 1.0f;
                 if (tsf_active_voice_count(g_sf[c]) == 0) {              // idle channels cost almost nothing
                     mute_gain[c] = mute_target;                           // nothing to fade: a note that starts later is muted at once
+                    if (g_ch_eq_dirty[c]) { g_ch_eq[c].clear();  g_ch_eq_dirty[c] = false; }
                     continue;
                 }
                 tsf_render_float(g_sf[c], scratch, (int)n, 0);
@@ -605,6 +624,9 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                         const float m = 0.5f * (scratch[2 * i] + scratch[2 * i + 1]);
                         scratch[2 * i] = scratch[2 * i + 1] = m;
                     }
+                if (g_ch_eq[c].active()) { g_ch_eq[c].process(scratch, (int)n);  g_ch_eq_dirty[c] = true; }     // the channel's equalizer
+                if (c == cspec)
+                    for (ma_uint32 i = 0; i < n; ++i) g_cspec_ring[(cspec_w + i) & (SPEC_RING - 1)].store(0.5f * (scratch[2 * i] + scratch[2 * i + 1]), std::memory_order_relaxed);
 
                 // Mute: the channel keeps rendering (so its notes still end by themselves), but its sound is faded out over
                 // about 5 ms instead of cut, which would click.
@@ -629,9 +651,11 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                     dst[2 * i] += l;  dst[2 * i + 1] += r;
                 }
             }
+            if (cspec >= 0) g_cspec_w.store(cspec_w + n, std::memory_order_release);
             done += n;
             cur_pos += n;
         }
+        if (g_cspec_idle.load(std::memory_order_relaxed) < 400) g_cspec_idle.fetch_add(1, std::memory_order_relaxed);
 
         g_sampler.render(out, (int)frameCount, base, running,           // the pads' samples join the mix here: they get the master volume, the EQ and the limiter,
                          fxc.reverb_on ? rev_bus.data() : nullptr, fxc.chorus_on ? cho_bus.data() : nullptr, &rev_fed, &cho_fed);   // and their reverb / chorus send

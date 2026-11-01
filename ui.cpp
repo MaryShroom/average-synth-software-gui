@@ -2187,6 +2187,10 @@ static bool mixer_fader(const char* id, ImVec2 p, float w, float h, float* v01, 
 
 // A thin send bar: a label ("Rev 35") on a bar that fills with the amount (0..1). Drag or click = set, wheel = 5 % (Shift 1 %), double-click = 0.
 // p = top-left, w x h = the bar. Returns true when *v changed. It does not move the layout cursor beyond the bar.
+// The Effects tab's equalizer edits the master (-1) or one channel's own equalizer (0..15). The EQ bar on a Mixer strip picks the channel and asks for the tab.
+static int  g_eq_target = -1;
+static bool g_goto_effects = false;
+
 static bool send_bar(const char* id, ImVec2 p, float w, float h, float* v, const char* name, ImU32 col, bool enabled) {
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -2270,7 +2274,7 @@ static void draw_mixer_tab(Synth& s) {
     const float lock_h = lh + 4.0f + 2.0f;                                                       // the bend lock button under the pad
     static bool bend_lock[16] = {};                                                              // per channel: the bend stays where it was left
     const float knobs_h = kn ? 2.0f * (kcell_h + 3.0f) + (fh + 3.0f) + 4.0f + pad_row_h + lock_h + (lh + 4.0f) + gap : 0.0f;   // 2 rows of knobs, a row of Sustain / Mono, the pad, then the bend range bar
-    const float send_h = lh + 4.0f, sends_h = 2.0f * send_h + 2.0f;                              // the reverb and chorus send bars
+    const float send_h = lh + 4.0f, sends_h = 3.0f * send_h + 4.0f;                              // the reverb and chorus send bars and the EQ bar
     const float fixed_h = 2.0f * pad + hdr_h + name_h + pan_h + sends_h + db_h + ms_h + 6.0f * gap + (kn ? knobs_h + gap : 0.0f);   // everything but the fader, margins included
     const float fader_h = std::max(80.0f, H - fixed_h);
     const float SH = fixed_h + fader_h;                                                        // the strip's real height (H, or more in a very short window)
@@ -2426,7 +2430,25 @@ static void draw_mixer_tab(Synth& s) {
                     if (ImGui::IsItemHovered())
                         ImGui::SetTooltip("%s send of channel %d: how much of it goes into the %s.\nDrag or click to set, wheel = 5 %% (Shift 1 %%), double-click = 0.\nThe %s itself is set in the Effects tab%s.",
                                           k == 0 ? "Reverb" : "Chorus", c + 1, sb[k].what, sb[k].what, sb[k].on ? "" : " (it is off there now)");
-                    y += send_h + (k == 0 ? 2.0f : 0.0f);
+                    y += send_h + 2.0f;
+                }
+                {   // the channel's own equalizer: lit while it is on; click = edit it in the Effects tab, right-click = on / off
+                    const bool on = fxs.ch_eq[c].on;
+                    ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                    ImGui::PushID("cheq");
+                    ImGui::InvisibleButton("##eqbar", ImVec2(iw, send_h));
+                    ImGui::PopID();
+                    const bool hov = ImGui::IsItemHovered();
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) { g_eq_target = c; g_goto_effects = true; }
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { fxs.ch_eq[c].on = !on; fx_set(fxs); }
+                    ImDrawList* edl = ImGui::GetWindowDrawList();
+                    const ImVec2 p0(ix, y), p1(ix + iw, y + send_h);
+                    edl->AddRectFilled(p0, p1, on ? IM_COL32(60, 170, 110, 190) : IM_COL32(0, 0, 0, 90), 3.0f);
+                    edl->AddRect(p0, p1, hov ? IM_COL32(255, 255, 255, 120) : IM_COL32(255, 255, 255, 40), 3.0f);
+                    const ImVec2 ts = ImGui::CalcTextSize("EQ");
+                    edl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), on ? IM_COL32(255, 255, 255, 255) : IM_COL32(170, 175, 190, 255), "EQ");
+                    if (hov) ImGui::SetTooltip("Equalizer of channel %d (%s).\nClick: edit it in the Effects tab. Right-click: switch it on / off.\nIt works on this channel alone, before its Rev / Cho sends.", c + 1, on ? "on" : "off");
+                    y += send_h;
                 }
             }
             y += gap;
@@ -3722,7 +3744,7 @@ static void do_save(Synth& s, const fs::path& p, SaveKind kind) {
         if (!audio_export_start(s, p, o, m)) ui_toast(m, true);
     } else if (kind == SAVE_EQ) {                                  // the equalizer bands as they are now
         FxSettings f;  fx_get(f);
-        const bool ok = eqp::write_file(p, f.eq, m);
+        const bool ok = eqp::write_file(p, g_eq_target < 0 ? f.eq : f.ch_eq[g_eq_target], m);
         g_eq_io_dir = p.parent_path();
         ui_toast(ok ? "Exported equalizer preset " + p.filename().string() : m, !ok);
     } else if (save_project(s, p, m)) {
@@ -3941,13 +3963,14 @@ static void draw_file_dialogs(Synth& s) {
         g_eq_io_dir = p.parent_path();
         FxSettings f;  fx_get(f);
         std::string m;
-        if (eqp::read_file(p, f.eq, m)) {
-            f.eq.on = true;  fx_set(f);
+        fx::EqParams& tgt = g_eq_target < 0 ? f.eq : f.ch_eq[g_eq_target];
+        if (eqp::read_file(p, tgt, m)) {
+            tgt.on = true;  fx_set(f);
             std::string nm = eqp::clean_name(p.stem().string());
             if (nm.empty()) nm = "Imported";
             nm = eqp::free_name(nm);
             std::string m2;
-            ui_toast(eqp::save(nm, f.eq, m2) ? "Imported equalizer preset as \"" + nm + "\"" : "Imported the equalizer preset, but could not keep a copy: " + m2, false);
+            ui_toast(eqp::save(nm, tgt, m2) ? "Imported equalizer preset as \"" + nm + "\"" : "Imported the equalizer preset, but could not keep a copy: " + m2, false);
         } else ui_toast(m, true);
     }
     draw_export_modal(s);
@@ -4576,7 +4599,7 @@ static ImU32 eq_band_color(int i, int alpha = 255) {
     return (v & 0x00FFFFFFu) | ((ImU32)alpha << 24);
 }
 
-static void draw_eq_graph(fx::EqParams& eq, float width, float height, bool show_spectrum, int& sel) {
+static void draw_eq_graph(fx::EqParams& eq, float width, float height, int spectrum_src, int& sel) {      // spectrum_src: -2 none, -1 final output, 0..15 one channel
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float sr = (float)SAMPLE_RATE;
@@ -4594,11 +4617,13 @@ static void draw_eq_graph(fx::EqParams& eq, float width, float height, bool show
     dl->AddRectFilled(p0, p1, IM_COL32(18, 20, 26, 255), 3.0f);
     dl->PushClipRect(p0, p1, true);
 
-    // spectrum of the final output, behind everything (floor -80 dB, a full-scale sine reaches the top)
-    if (show_spectrum) {
+    // spectrum of the final output (or of the chosen channel, after its equalizer), behind everything (floor -80 dB, a full-scale sine reaches the top)
+    if (spectrum_src >= -1) {
         static float raw[fx::SPECTRUM_N], db[fx::SPECTRUM_N / 2], sm[fx::SPECTRUM_N / 2];
         static bool first = true;
-        spectrum_get(raw);
+        static int last_src = -2;
+        if (spectrum_src != last_src) { first = true;  last_src = spectrum_src; }          // another source: start the bars afresh
+        spectrum_get(raw, spectrum_src);
         fx::spectrum_db(raw, db);
         const float fall = 45.0f * io.DeltaTime;                                  // dB per frame the bars fall
         for (int k = 0; k < fx::SPECTRUM_N / 2; ++k) { sm[k] = first ? db[k] : std::max(db[k], sm[k] - fall);  }
@@ -4807,12 +4832,14 @@ static void eq_presets_button(fx::EqParams& eq, int& sel) {
 }
 
 static void draw_effects_tab(Synth& s) {
-    (void)s;
     static bool show_spectrum = true;
     static int sel = 0;
+    static int last_target = -1;
     FxSettings f;  fx_get(f);
     const FxSettings before = f;
-    fx::EqParams& eq = f.eq;
+    g_eq_target = std::clamp(g_eq_target, -1, AUDIO_CHANNELS - 1);
+    if (g_eq_target != last_target) { sel = 0;  last_target = g_eq_target; }
+    fx::EqParams& eq = g_eq_target < 0 ? f.eq : f.ch_eq[g_eq_target];
     sel = std::clamp(sel, 0, eq.bands - 1);
 
     // ---- Reverb and Chorus: send effects. Each channel decides how much it sends (the Rev / Cho bars on its Mixer strip). ----
@@ -4881,8 +4908,29 @@ static void draw_effects_tab(Synth& s) {
     }
 
     ImGui::SeparatorText("Equalizer");
+    {   // which equalizer: the master (the whole output) or one channel's own
+        std::string cur = g_eq_target < 0 ? std::string("Master (whole output)") : ch_item(s, g_eq_target, "");
+        if (g_eq_target >= 0 && f.ch_eq[g_eq_target].on) cur += "  [on]";
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Equalizer for");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(260.0f);
+        if (ImGui::BeginCombo("##eqtarget", cur.c_str())) {
+            if (ImGui::Selectable("Master (whole output)", g_eq_target < 0)) g_eq_target = -1;
+            for (int c = 0; c < AUDIO_CHANNELS; ++c) {
+                std::string t = ch_item(s, c, "");
+                if (f.ch_eq[c].on) t += "  [on]";
+                ImGui::PushID(c);
+                if (ImGui::Selectable(t.c_str(), g_eq_target == c)) g_eq_target = c;
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The master equalizer works on the whole output. A channel's own equalizer works on that channel alone,\nbefore its Rev / Cho sends (use it to fix one instrument). Channel equalizers are off until you switch them on.");
+    }
     ImGui::Checkbox("On##eq", &eq.on);
-    if (ImGui::IsItemHovered()) ui_hint("Equalizer on the whole output, before the master volume. Off = the sound goes through untouched");
+    if (ImGui::IsItemHovered()) ui_hint(g_eq_target < 0 ? "Equalizer on the whole output, before the master volume. Off = the sound goes through untouched"
+                                                       : "This channel's own equalizer (off = the channel goes through untouched)");
     ImGui::SameLine(0.0f, 16.0f);
     ImGui::Checkbox("Spectrum", &show_spectrum);
     ImGui::SameLine();
@@ -4892,12 +4940,53 @@ static void draw_effects_tab(Synth& s) {
         ImGui::Combo("##eqcurve", &g_prefs.eq_curve, CURVES, 3);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("What the graph draws: the total response of all bands, the curve of each band on its own (in the band's colour), or both.");
     }
-    if (ImGui::IsItemHovered()) ui_hint("Live spectrum of the final output behind the curve (20 Hz - 20 kHz, floor -80 dB)");
+    if (ImGui::IsItemHovered()) ui_hint("Live spectrum behind the curve (20 Hz - 20 kHz, floor -80 dB): the final output for the master, the channel's own sound (after its equalizer) for a channel");
     ImGui::SameLine(0.0f, 16.0f);
     if (ImGui::Button("Reset##eq")) { const bool was = eq.on; eq.reset(); eq.on = was; }
     if (ImGui::IsItemHovered()) ui_hint("Put all bands back to flat (0 dB) at their default frequencies");
     ImGui::SameLine(0.0f, 16.0f);
     eq_presets_button(eq, sel);
+    ImGui::SameLine();
+    {   // copy the shown equalizer (the master's or a channel's) onto other channels
+        static bool pick[AUDIO_CHANNELS];
+        if (ImGui::Button("Copy to...##eq")) {
+            for (int c = 0; c < AUDIO_CHANNELS; ++c) pick[c] = false;
+            ImGui::OpenPopup("##eqcopy");
+        }
+        if (ImGui::IsItemHovered()) ui_hint("Copy this equalizer (bands and on / off) onto other channels, replacing theirs");
+        if (ImGui::BeginPopup("##eqcopy")) {
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+            ImGui::TextDisabled("Copy %s to:", g_eq_target < 0 ? "the master equalizer" : ch_text(s, g_eq_target).c_str());
+            const float cw = ImGui::CalcTextSize("00  A long channel name").x + ImGui::GetFrameHeight() + 8.0f;
+            int picked = 0;
+            for (int c = 0; c < AUDIO_CHANNELS; ++c) {
+                if (c % 2) ImGui::SameLine(cw + 8.0f);
+                ImGui::BeginDisabled(c == g_eq_target);                                 // not onto itself
+                ImGui::PushID(c);
+                std::string t = ch_item(s, c, "");
+                if (f.ch_eq[c].on) t += " [on]";
+                ImGui::Checkbox(t.c_str(), &pick[c]);
+                ImGui::PopID();
+                ImGui::EndDisabled();
+                if (pick[c] && c != g_eq_target) ++picked;
+            }
+            if (ImGui::SmallButton("All")) for (int c = 0; c < AUDIO_CHANNELS; ++c) pick[c] = c != g_eq_target;
+            ImGui::SameLine();
+            if (ImGui::SmallButton("None")) for (int c = 0; c < AUDIO_CHANNELS; ++c) pick[c] = false;
+            ImGui::Separator();
+            ImGui::BeginDisabled(picked == 0);
+            char lab[48];  std::snprintf(lab, sizeof lab, picked == 1 ? "Copy to 1 channel" : "Copy to %d channels", picked);
+            if (ImGui::Button(lab)) {
+                for (int c = 0; c < AUDIO_CHANNELS; ++c) if (pick[c] && c != g_eq_target) f.ch_eq[c] = eq;
+                ui_toast(std::string("Copied the equalizer to ") + std::to_string(picked) + (picked == 1 ? " channel" : " channels"), false);
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+    }
     ImGui::SameLine(0.0f, 16.0f);
     ImGui::BeginDisabled(eq.bands >= fx::EQ_MAX_BANDS);
     if (IconButton("eqadd", IC_ADD, "Add band")) { eq.b[eq.bands] = fx::EqParams::default_band(eq.bands);  sel = eq.bands;  ++eq.bands;  eq.on = true; }
@@ -4922,7 +5011,7 @@ static void draw_effects_tab(Synth& s) {
     const float row_h = ImGui::GetFrameHeightWithSpacing();
     const float table_h = row_h * (float)(eq.bands + 1) + 8.0f;
     const float gh = std::clamp(ImGui::GetContentRegionAvail().y - table_h - 12.0f, 160.0f, 460.0f);
-    draw_eq_graph(eq, ImGui::GetContentRegionAvail().x, gh, show_spectrum, sel);
+    draw_eq_graph(eq, ImGui::GetContentRegionAvail().x, gh, show_spectrum ? g_eq_target : -2, sel);
 
     if (ImGui::BeginTable("##eqbands", 5, ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
         ImGui::TableSetupColumn("Band", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Band 8").x + 20.0f);
@@ -4973,7 +5062,7 @@ static void draw_effects_tab(Synth& s) {
     }
     if (ImGui::IsItemHovered()) ui_hint("Drag a value to change it | double-click or Ctrl+click to type one");
 
-    if (!(f == before)) { f.eq.clamp(); fx_set(f); }
+    if (!(f == before)) { f.eq.clamp();  for (auto& e : f.ch_eq) e.clamp();  fx_set(f); }
 }
 
 // A slider with a - and a + button after it (one step each; held down they repeat), so a value can be set exactly.
@@ -5839,7 +5928,7 @@ void draw_ui(Synth& s, const Stats& st) {
         if (ImGui::BeginTabBar("##tabs")) {
             if (ImGui::BeginTabItem("Channels")) { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_channel_list(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Mixer"))    { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_mixer_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Effects"))  { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_effects_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Effects", nullptr, g_goto_effects ? ImGuiTabItemFlags_SetSelected : 0))  { g_goto_effects = false; if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_effects_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Rack"))     { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_rack_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Piano Roll")) { draw_piano_roll(s); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Control"))  { draw_control_tab(s); ImGui::EndTabItem(); }

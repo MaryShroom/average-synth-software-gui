@@ -21,7 +21,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 
 **Sound**
 - SoundFont playback with a searchable instrument list; each channel remembers its instrument across soundfonts.
-- **Effects** tab: reverb and chorus (an amount per channel, set on its Mixer strip), and a parametric equalizer on the master output with a draggable curve and a live spectrum.
+- **Effects** tab: reverb and chorus (an amount per channel, set on its Mixer strip), and a parametric equalizer with a draggable curve, for the master output or for one channel on its own (both with a live spectrum) (off until switched on; the Mixer strip has an EQ bar that lights while it is on). Presets work for both.
 - Master volume in dB with a safety limiter, level meters, and a GM or linear velocity response.
 
 **Files**

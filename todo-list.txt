@@ -26,8 +26,6 @@
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
     our own soundfont player
 * App theme (later): colours and font as one selectable theme. Ideas: light / dark, own palettes, a font per theme  [0.7.0+]
-* Equalizer per channel: an EQ on every channel, with a switch per channel (instrument > channel EQ > master EQ > output, or
-  instrument > channel EQ > output), so one instrument can be fixed on its own. Default: off, only the master EQ   [later]
 * Aux sends and returns for reverb and chorus (like a mixing desk: the effects become return channels with their own level and
   pan, and the sends feed them). Discuss first how to add it, or whether to add it at all                          [later]
 * Audio recording channels (future version): channels that only record audio, from any source: a microphone / line input, or another program's
@@ -56,6 +54,8 @@
 // Features
 
 // Done in 0.7.0 so far
+* Equalizer per channel (off by default): Effects tab > Equalizer for > Master / channel, EQ bar on every Mixer strip; presets shared; in the
+  project, playback and export; the spectrum behind the curve follows the chosen channel; Copy to... puts an EQ onto other channels
 * FLAC export: a small own encoder (flacenc.h, no library): Project tab > file type .wav / .flac, 16 or 24 bit, all four rates, normalize;
   LPC prediction (as small as ffmpeg's `flac -8`), the MD5 of the audio in the header, and tags (TITLE = file name, ENCODER, DATE); checked against ffmpeg
 * Playback speed: a box next to the BPM (25% to 200%) plays the song slower / faster for practising; the tempo in the file stays, nothing is

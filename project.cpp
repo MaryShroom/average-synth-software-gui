@@ -747,6 +747,7 @@ static std::vector<uint8_t> merge_tracks_to_one(const std::vector<std::vector<ui
 
 bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_font, int format) {
     if (g_transport_running.load()) { msg = "Stop playing or recording first"; return false; }
+    SpeedScope normal_speed;                               // the delay-end maths below must not follow the practice speed
     fs::path path = path_in;
     if (path.extension() != ".mid") path += ".mid";
 

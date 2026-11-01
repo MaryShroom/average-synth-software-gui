@@ -377,6 +377,7 @@ void release_job() {
 
 bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOptions& opt, std::string& msg) {
     if (g_snap) { msg = "An export is already running"; return false; }
+    SpeedScope normal_speed;                               // files never follow the practice speed
     fs::path path = path_in;
     if (path.extension() != ".wav") path += ".wav";
 

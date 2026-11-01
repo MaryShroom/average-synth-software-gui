@@ -827,6 +827,33 @@ void Synth::set_loop(int64_t start, int64_t end, bool on) {
            + " to " + std::to_string(end / ts_bar_ticks() + 1) + "." + std::to_string(end % ts_bar_ticks() / ts_beat_ticks() + 1);
 }
 
+// Practice speed. Stopped: only the mapping changes (and the start position's frame). Playing: the events are built with the new speed on
+// this thread first, then under the lock the song tick now is found with the old speed and the audio thread carries on from it.
+void Synth::set_play_speed(double sp) {
+    sp = std::clamp(sp, PLAY_SPEED_MIN, PLAY_SPEED_MAX);
+    if (recording || sp == audio_play_speed()) return;
+    if (!g_transport_running.load()) {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        audio_set_play_speed(sp);
+        g_song_pos = ticks_to_frames(play_from);
+        sync_loop();
+        return;
+    }
+    std::vector<PlayEvent> ev;
+    { SpeedScope with_new(sp);  ev = build_events(); }
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_transport_running.load()) { audio_set_play_speed(sp); g_song_pos = ticks_to_frames(play_from); sync_loop(); return; }
+    const double tick_now = tempo_ticks_d((double)g_song_pos.load());       // old speed still in force
+    audio_set_play_speed(sp);
+    const int64_t pos = (int64_t)std::llround(tempo_frames_d(tick_now));
+    g_events.swap(ev);
+    g_next_event = std::lower_bound(g_events.begin(), g_events.end(), pos,
+                                    [](const PlayEvent& e, int64_t f) { return e.frame < f; }) - g_events.begin();
+    chase_locked(g_events, g_next_event);
+    g_song_pos = pos;
+    sync_loop();
+}
+
 void Synth::set_loop_on(bool on) {
     if (on && !has_loop()) {                                                         // nothing marked yet: 4 bars from the start position
         const int64_t bar = ts_bar_ticks();

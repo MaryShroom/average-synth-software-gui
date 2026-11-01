@@ -768,7 +768,7 @@ static void draw_channel_list(Synth& s) {
 static const char* NOTE_NAMES[12] = { "C","C#","D","D#","E","F","F#","G","G#","A","A#","B" };
 
 static void fmt_time(char* buf, size_t n, int64_t ticks) {            // ticks -> m:ss.mmm, following the tempo map
-    const double secs = ticks_to_frames(ticks) / (double)SAMPLE_RATE;
+    const double secs = ticks_to_frames(ticks) / (double)SAMPLE_RATE * audio_play_speed();   // song time at the real tempo
     std::snprintf(buf, n, "%d:%06.3f", (int)(secs / 60.0), std::fmod(secs, 60.0));
 }
 
@@ -5678,7 +5678,7 @@ void draw_ui(Synth& s, const Stats& st) {
 
         ImGui::SameLine();
         const float ph = pills || rec_pill ? pill_h() : ImGui::GetFrameHeight();
-        const double secs = g_song_pos.load() / (double)SAMPLE_RATE;
+        const double secs = g_song_pos.load() / (double)SAMPLE_RATE * audio_play_speed();   // song time, not wall time
         const int64_t cur_beat = frames_to_ticks(g_song_pos.load()) / ts_beat_ticks();
         const float x0 = ImGui::GetCursorPosX();
         char pos[48];
@@ -5715,6 +5715,30 @@ void draw_ui(Synth& s, const Stats& st) {
             ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
             ImGui::Text("%.1f", tempo_at(frames_to_ticks(g_song_pos.load())));
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Tempo at the playhead (BPM). The box on the left is the starting tempo.");
+        }
+
+        {   // practice speed: slower / faster playback; the tempo in the file stays, nothing is exported or saved with it
+            static const double SPEEDS[] = { 0.25, 0.5, 0.75, 0.9, 1.0, 1.25, 1.5, 2.0 };
+            const double cur = audio_play_speed();
+            char lab[16];  std::snprintf(lab, sizeof lab, "%d%%", (int)std::lround(cur * 100.0));
+            ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
+            ImGui::SetNextItemWidth(ImGui::CalcTextSize("000%").x + gs.FramePadding.x * 2 + ImGui::GetFrameHeight() + 4.0f);
+            ImGui::BeginDisabled(rec);
+            if (cur != 1.0) ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 190, 50, 255));
+            const bool open_speed = ImGui::BeginCombo("##speed", lab);
+            if (cur != 1.0) ImGui::PopStyleColor();
+            if (open_speed) {
+                for (double v : SPEEDS) {
+                    char b[16];  std::snprintf(b, sizeof b, "%d%%", (int)std::lround(v * 100.0));
+                    if (ImGui::Selectable(b, std::fabs(v - cur) < 1e-9)) s.set_play_speed(v);
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Playback speed, for practising: the song plays slower or faster, its tempo stays as written.\n"
+                                  "Not saved and not exported (files always use the real tempo). Pad samples and the pitch are not stretched.\n"
+                                  "Can be changed while playing; locked while recording.");
         }
 
         ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);

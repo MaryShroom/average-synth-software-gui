@@ -249,12 +249,21 @@ static size_t tempo_index_ticks(double ticks) {
 
 double tempo_at(int64_t tick) { return g_tempo[tempo_index_ticks((double)tick)].bpm; }
 
+static std::atomic<double> g_play_speed{1.0};
+static thread_local double t_speed_override = 0.0;            // > 0: this thread (export) ignores the global speed
+static double speed_now() { return t_speed_override > 0.0 ? t_speed_override : g_play_speed.load(std::memory_order_relaxed); }
+double audio_play_speed() { return g_play_speed.load(); }
+void   audio_set_play_speed(double s) { g_play_speed = std::clamp(s, PLAY_SPEED_MIN, PLAY_SPEED_MAX); }
+SpeedScope::SpeedScope(double s) : prev_(t_speed_override) { t_speed_override = std::clamp(s, PLAY_SPEED_MIN, PLAY_SPEED_MAX); }
+SpeedScope::~SpeedScope() { t_speed_override = prev_; }
+
 double tempo_frames_d(double ticks) {
     const size_t i = tempo_index_ticks(ticks);
-    return g_tempo_frames[i] + (ticks - (double)g_tempo[i].tick) * frames_per_tick(g_tempo[i].bpm);
+    return (g_tempo_frames[i] + (ticks - (double)g_tempo[i].tick) * frames_per_tick(g_tempo[i].bpm)) / speed_now();
 }
 
 double tempo_ticks_d(double frames) {
+    frames *= speed_now();
     size_t lo = 0, hi = g_tempo_frames.size();
     while (hi - lo > 1) {
         const size_t mid = (lo + hi) / 2;

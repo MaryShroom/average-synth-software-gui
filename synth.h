@@ -119,6 +119,7 @@ struct Synth {
     int64_t loop_start = 0, loop_end = 0;      // loop_end <= loop_start: no region marked
     bool    has_loop() const { return loop_end > loop_start; }
     void    set_loop(int64_t start, int64_t end, bool on);   // marks a region (at least one beat long), and turns the loop on or off
+    void    set_play_speed(double s);          // practice speed 0.25..2.0 (not saved, not exported); keeps the song position while playing
     void    set_loop_on(bool on);              // turning it on without a region marks 4 bars at the start position
     void    sync_loop();                       // ticks -> frames for the audio thread (tempo changes move them; Play / Rec call it)
     void    install_audio_hooks();             // once, before the audio starts: lets the audio thread ask for controller states after a loop jump

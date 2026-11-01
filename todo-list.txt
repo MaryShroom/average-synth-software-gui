@@ -36,7 +36,6 @@
   into the .wav export (level, mute, a latency compensation of its own). Needs an audio input in the engine (today output only).
   A Sample / sound channel to go with it: records which pads were pressed during a recording and how (once / hold / loop), so the pad
   performance replays with the song                                                                                     [future version]
-* Playback speed: play the song slower / faster (a percentage, tempo stays in the file); for practising, not exported  [later]
 * Copy tsf.h (TinySoundFont) into the repo (third_party/tsf/) with the README licence note, so it can be read and patched. Skipped
   for now, the build downloads it                                                                                    [later]
 * Own soundfont player (replace TSF's voice rendering, keep its file loading): would allow the SoundFont's own reverb / chorus
@@ -44,6 +43,8 @@
 * Custom title bar follow-ups: make it the default once it is tested on more window managers;
   double-click on the bar to maximize (the window manager takes the click while dragging)  [later]
 * Icons drawn but not used yet: up, down, pause
+* Pause and Seeker: Pause keeps the position (Play carries on from it, Stop goes back to the start position); Seeker is a song-position
+  bar next to the transport (click or drag to jump, shows the loop region), the same jump as clicking the ruler  [later, with the pause icon]
 * App preferences: add options together with the feature that needs them        [ongoing]
     - candidates: default octave, autosave interval, knob size, metronome sound
 
@@ -55,6 +56,8 @@
 // Features
 
 // Done in 0.7.0 so far
+* Playback speed: a box next to the BPM (25% to 200%) plays the song slower / faster for practising; the tempo in the file stays, nothing is
+  exported or saved with it, changeable while playing, locked while recording. Pad samples and pitch are not stretched
 * Master effects: Effects tab with a parametric equalizer (graph + live spectrum, 3 to 8 bands), reverb, chorus, and a Rev / Cho
   send on every Mixer strip (saved in the project, used by the WAV export)
 * Sample pads: WAV / FLAC / MP3 on a pad, one-shot / hold / loop, start at once / next beat / next bar, volume, waveform on the pad,

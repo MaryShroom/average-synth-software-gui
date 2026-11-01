@@ -52,6 +52,20 @@ bool    tempo_remove(int64_t tick);               // false for tick 0 or when th
 double  tempo_at(int64_t tick);                   // bpm in force at this tick
 double  tempo_frames_d(double ticks);             // ticks -> frames, fractional
 double  tempo_ticks_d(double frames);             // frames -> ticks, fractional
+// Playback speed (practising): 0.25..2.0, 1.0 = as written. It scales only the tick <-> frame mapping, so the song, the tempo map and the
+// files stay as they are. Export code puts a SpeedScope(1.0) on its thread so files never depend on it. The speed is changed only
+// through Synth::set_play_speed (it moves the playing position along); audio_play_speed() is for reading.
+constexpr double PLAY_SPEED_MIN = 0.25, PLAY_SPEED_MAX = 2.0;
+double  audio_play_speed();
+void    audio_set_play_speed(double s);           // clamps; the caller holds g_mutex while the transport runs
+struct SpeedScope {                               // this thread sees the speed given (default 1.0) until the scope ends
+    explicit SpeedScope(double s = 1.0);
+    ~SpeedScope();
+    SpeedScope(const SpeedScope&) = delete;
+    SpeedScope& operator=(const SpeedScope&) = delete;
+private:
+    double prev_;
+};
 inline int64_t ticks_to_frames(int64_t ticks) { return (int64_t)std::llround(tempo_frames_d((double)ticks)); }
 inline int64_t frames_to_ticks(int64_t frames) { return (int64_t)std::llround(tempo_ticks_d((double)frames)); }
 

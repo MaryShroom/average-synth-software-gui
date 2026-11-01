@@ -211,7 +211,12 @@ struct Synth {
     void close_note(const Held& h);            // caller must hold g_mutex: gives a recorded note its length
     void start_recording();
     void stop_transport();
-    void start_playback();
+    void start_playback();                     // from the start position, or from where Pause stopped it
+    void pause_transport();                    // playing: stop sound and clock here; Play carries on from this point (the start position stays)
+    bool paused() const { return paused_tick >= 0; }
+    int64_t paused_tick = -1;                  // ticks: where Pause stopped the song (< 0: not paused)
+    void toggle_play();                        // Play / Pause (the pad and the button)
+    void stop_button();                        // Stop: from playing, paused or recording back to the start position
     void poll_transport();                     // call every frame: stops the transport when playback ends
     std::vector<PlayEvent> build_events();     // no lock needed: only reads the tracks and the tempo map
 

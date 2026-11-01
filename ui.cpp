@@ -370,7 +370,7 @@ static float pill_btn_w(Icon ic, const char* fallback) {
     return icon_available(ic) ? ImGui::GetFrameHeight() * 1.9f : TbWrap::btn(fallback);
 }
 
-static bool PillButton(const char* id, Icon ic, const char* fallback, ImVec4 colour, int side) {   // side: 0 = left half of the pill, 1 = right half
+static bool PillButton(const char* id, Icon ic, const char* fallback, ImVec4 colour, int side) {   // side: 0 = left end of the pill, 1 = right end, 2 = middle (square)
     char lab[96];
     std::snprintf(lab, sizeof lab, "%s###%s", fallback, id);
     if (!icon_available(ic)) {
@@ -387,7 +387,7 @@ static bool PillButton(const char* id, Icon ic, const char* fallback, ImVec4 col
     if (down)     { f.x *= 0.8f;  f.y *= 0.8f;  f.z *= 0.8f; }
     else if (hov) { f.x = std::min(1.0f, f.x * 1.25f + 0.04f);  f.y = std::min(1.0f, f.y * 1.25f + 0.04f);  f.z = std::min(1.0f, f.z * 1.25f + 0.04f); }
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), ImGui::GetColorU32(f), h * 0.5f, side == 0 ? ImDrawFlags_RoundCornersLeft : ImDrawFlags_RoundCornersRight);
+    dl->AddRectFilled(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), ImGui::GetColorU32(f), side == 2 ? 0.0f : h * 0.5f, side == 0 ? ImDrawFlags_RoundCornersLeft : side == 1 ? ImDrawFlags_RoundCornersRight : ImDrawFlags_RoundCornersNone);
     const float is = std::min((float)ICON_LOGICAL_PX, ImGui::GetFrameHeight() - 4.0f);   // the icon keeps the size it had in the shorter pill
     const ImVec2 c(std::floor(p0.x + sz.x * 0.5f), std::floor(p0.y + sz.y * 0.5f));
     ImVec2 uv0, uv1;  icon_uv(ic, uv0, uv1);
@@ -5789,15 +5789,28 @@ void draw_ui(Synth& s, const Stats& st) {
         const bool pills = icon_available(IC_PLAY) && icon_available(IC_STOP);
         const bool rec_pill = icon_available(IC_REC) && icon_available(IC_REC_STOP);
 
+        const bool paused = s.paused();
+        const bool can_stop = running || paused;                       // Stop: playing, paused (recording stops with its own button)
         ImGui::BeginDisabled(rec);                                     // while recording, only the Rec button stops
         if (pills) {
-            const ImVec4 pc = running ? ImVec4(0.36f, 0.38f, 0.42f, 1.0f) : ImVec4(0.16f, 0.55f, 0.26f, 1.0f);   // green to start, grey to stop
-            if (PillButton("play", running ? IC_STOP : IC_PLAY, running ? "Stop" : "Play", pc, 0)) { if (running) s.stop_transport(); else s.start_playback(); }
-        } else if (ImGui::Button(running ? "Stop###play" : "Play###play", ImVec2(btn_w, 0))) {
-            if (running) s.stop_transport(); else s.start_playback();
+            const ImVec4 pc = running ? ImVec4(0.80f, 0.55f, 0.12f, 1.0f) : ImVec4(0.16f, 0.55f, 0.26f, 1.0f);   // green to start, amber to pause
+            const bool pause_ic = icon_available(IC_PAUSE);
+            if (PillButton("play", running && pause_ic ? IC_PAUSE : IC_PLAY, running ? "Pause" : "Play", pc, 0)) s.toggle_play();
+        } else if (ImGui::Button(running ? "Pause###play" : "Play###play", ImVec2(btn_w, 0))) {
+            s.toggle_play();
         }
         ImGui::EndDisabled();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip(running ? "Stop" : "Play from the start position");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip(running ? "Pause: keep the position, Play carries on from here" : paused ? "Play on from where it was paused" : "Play from the start position");
+
+        ImGui::SameLine(0.0f, pills ? 2.0f : -1.0f);
+        ImGui::BeginDisabled(!can_stop);
+        if (pills) {
+            const ImVec4 sc = can_stop ? ImVec4(0.36f, 0.38f, 0.42f, 1.0f) : ImVec4(0.24f, 0.25f, 0.27f, 1.0f);
+            if (PillButton("stop", IC_STOP, "Stop", sc, 2)) s.stop_button();
+        } else if (ImGui::Button("Stop###stop", ImVec2(btn_w, 0))) s.stop_button();
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Stop: back to the start position");
 
         ImGui::SameLine(0.0f, pills && rec_pill ? 2.0f : -1.0f);          // the two halves of the pill sit side by side
         if (rec_pill) {
@@ -5822,7 +5835,8 @@ void draw_ui(Synth& s, const Stats& st) {
                       (int)(cur_beat / ts_beats_per_bar()) + 1, (int)(cur_beat % ts_beats_per_bar()) + 1);
         ImFont* big = ui_font_big();                                   // the readout is as tall as the pill
         if (big) ImGui::PushFont(big);
-        ImGui::SetCursorPosY(row_y + std::max(0.0f, (ph - ImGui::GetTextLineHeight()) * 0.5f));
+        const float seek_h = 6.0f * ImGui::GetIO().FontGlobalScale + 2.0f;      // the seeker sits under the readout, flush with the pill's bottom
+        ImGui::SetCursorPosY(row_y + std::max(0.0f, (ph - seek_h - ImGui::GetTextLineHeight()) * 0.4f));
         ImGui::TextUnformatted(pos);
         // Fixed width so the tempo box doesn't shift, but never narrower than the text itself (bar 1000+, minutes 10+)
         const float pos_w = std::max(ImGui::CalcTextSize("00:00.000  0000.0").x, ImGui::CalcTextSize(pos).x + gs.ItemSpacing.x);
@@ -5952,6 +5966,49 @@ void draw_ui(Synth& s, const Stats& st) {
                 if (state == 0)      ImGui::SetTooltip("Mark loop: press at the start of the loop (while playing or stopped): the start is the nearest beat of the playhead.\nPress again at the end: the loop is marked and starts. Also a performance pad action.");
                 else if (state == 1) ImGui::SetTooltip("Mark end. Loop start: %s. Press at the end of the loop to mark it and start looping.", pos_name(s.loop_mark_start).c_str());
                 else                 ImGui::SetTooltip("Clear loop: remove the marked loop region.");
+            }
+        }
+
+        // ---- Seeker: the song position under the readout; click or drag to jump (while playing it jumps, stopped it sets the start position) ----
+        {
+            static int64_t song_end = 0;  static int song_end_age = 1000000;
+            if (++song_end_age > 30) {                                 // the song's length: the last note or controller change, refreshed twice a second
+                song_end_age = 0;  song_end = 0;
+                for (const Track& t : s.tracks) {
+                    for (const NoteEvent& n : t.notes) song_end = std::max(song_end, n.start + std::max<int64_t>(n.length, 0));
+                    for (const auto& l : t.ctl) if (!l.empty()) song_end = std::max(song_end, l.back().tick);
+                }
+            }
+            const int64_t cur = frames_to_ticks(g_song_pos.load());
+            const int64_t total = std::max<int64_t>({ song_end, cur, ts_bar_ticks() });
+            const float sh = seek_h;
+            ImGui::SetCursorPos(ImVec2(x0, row_y + ph - sh));
+            const ImVec2 p0 = ImGui::GetCursorScreenPos();
+            const float w = std::max(pos_w - gs.ItemSpacing.x, 40.0f);          // from the pill to the tempo box: does not change with the text
+            ImGui::BeginDisabled(rec);
+            ImGui::InvisibleButton("##seek", ImVec2(w, sh));
+            const bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
+            ImGui::EndDisabled();
+            if (act && !rec) {
+                const float f = std::clamp((ImGui::GetIO().MousePos.x - p0.x) / w, 0.0f, 1.0f);
+                const int64_t tk = (int64_t)std::llround((double)total * f);
+                if (tk != s.play_from || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { s.seek(tk);  g_follow_paused = false; }
+            }
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const float ty = p0.y + sh * 0.5f - 2.0f, th = 4.0f;
+            const float rr = th * 0.5f, a = rec ? 0.45f : 1.0f;
+            dl->AddRectFilled(ImVec2(p0.x, ty), ImVec2(p0.x + w, ty + th), IM_COL32(60, 62, 68, (int)(255 * a)), rr);
+            if (s.has_loop()) {
+                const float lx0 = p0.x + w * (float)std::min<double>(1.0, (double)s.loop_start / total), lx1 = p0.x + w * (float)std::min<double>(1.0, (double)s.loop_end / total);
+                dl->AddRectFilled(ImVec2(lx0, ty), ImVec2(std::max(lx1, lx0 + 1.0f), ty + th), IM_COL32(230, 200, 60, s.loop_on ? 150 : 70), rr);
+            }
+            const float px = p0.x + w * (float)std::min<double>(1.0, (double)cur / total);
+            dl->AddRectFilled(ImVec2(p0.x, ty), ImVec2(std::max(px, p0.x + 1.0f), ty + th), running ? IM_COL32(235, 80, 70, 255) : paused ? IM_COL32(230, 160, 40, 255) : IM_COL32(150, 152, 160, (int)(255 * a)), rr);
+            dl->AddCircleFilled(ImVec2(px, ty + th * 0.5f), hov || act ? 5.0f : 4.0f, IM_COL32(245, 245, 248, (int)(255 * a)));
+            if (hov && !rec) {
+                const float f = std::clamp((ImGui::GetIO().MousePos.x - p0.x) / w, 0.0f, 1.0f);
+                const double secs_at = (double)tempo_frames_d((double)(total * f)) / SAMPLE_RATE * audio_play_speed();
+                ImGui::SetTooltip("Seek: %d:%05.2f\nClick or drag to jump there", (int)(secs_at / 60.0), std::fmod(secs_at, 60.0));
             }
         }
 

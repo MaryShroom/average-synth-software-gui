@@ -9,7 +9,7 @@ constexpr int PAD_BANKS = 3;               // Numpad 0 cycles A, B, C
 constexpr int PAD_ID_BASE = 2000;          // key id of a sounding pad note in Synth::held (piano keys use scancodes, the mouse piano 1000)
 
 enum PadType   { PAD_NONE = 0, PAD_NOTE = 1, PAD_ACTION = 2, PAD_SAMPLE = 3 };
-enum PadAction { PA_PLAY, PA_RECORD, PA_METRONOME, PA_MARK_LOOP, PA_LOOP_ON, PA_UNDO, PA_MUTE, PA_PANIC, PA_COUNT };
+enum PadAction { PA_PLAY, PA_RECORD, PA_METRONOME, PA_MARK_LOOP, PA_LOOP_ON, PA_UNDO, PA_MUTE, PA_PANIC, PA_STOP, PA_COUNT };
 
 enum PadSampleMode { PSM_ONE_SHOT = 0, PSM_HOLD = 1, PSM_LOOP = 2 };    // same numbers as smp::Mode
 enum PadSampleSync { PSS_OFF = 0, PSS_BEAT = 1, PSS_BAR = 2 };          // while the song plays: start at once, on the next beat, or on the next bar
@@ -41,7 +41,7 @@ inline const char* pad_drum_name(int n) {
 }
 
 inline const char* pad_action_name(int a) {
-    static const char* NAMES[PA_COUNT] = { "Play / Stop", "Record", "Metronome", "Mark loop", "Loop on/off", "Undo", "Master mute", "Panic" };
+    static const char* NAMES[PA_COUNT] = { "Play / Pause", "Record", "Metronome", "Mark loop", "Loop on/off", "Undo", "Master mute", "Panic", "Stop" };
     return a >= 0 && a < PA_COUNT ? NAMES[a] : "?";
 }
 
@@ -71,7 +71,7 @@ struct PadSet {
     void reset() {                         // the General MIDI template; pad n is Numpad n (7 8 9 on top)
         static const int A[PAD_COUNT] = { 36, 38, 42, 45, 50, 46, 49, 51, 39 };   // kick, snare, closed hat / low tom, high tom, open hat / crash, ride, clap
         static const int B[PAD_COUNT] = { 35, 37, 44, 47, 48, 56, 55, 53, 54 };   // kick 2, side stick, pedal hat / mid toms, cowbell / splash, ride bell, tambourine
-        static const int C[PAD_COUNT] = { PA_PLAY, PA_RECORD, PA_METRONOME, PA_MARK_LOOP, PA_LOOP_ON, PA_UNDO, PA_MUTE, PA_PANIC, -1 };
+        static const int C[PAD_COUNT] = { PA_PLAY, PA_RECORD, PA_METRONOME, PA_MARK_LOOP, PA_LOOP_ON, PA_UNDO, PA_MUTE, PA_PANIC, PA_STOP };
         for (int i = 0; i < PAD_COUNT; ++i) {
             pad[0][i] = { PAD_NOTE, A[i] };
             pad[1][i] = { PAD_NOTE, B[i] };

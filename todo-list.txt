@@ -37,9 +37,7 @@
 * Own soundfont player (replace TSF's voice rendering, keep its file loading): would allow the SoundFont's own reverb / chorus
   sends and per-voice effects, and tracing issues in our own code. A lot of work; think about it after the project format   [later]
 * Custom title bar follow-up: make it the default once it is tested on more window managers  [later]
-* Icons drawn but not used yet: up, down, pause
-* Pause and Seeker: Pause keeps the position (Play carries on from it, Stop goes back to the start position); Seeker is a song-position
-  bar next to the transport (click or drag to jump, shows the loop region), the same jump as clicking the ruler  [later, with the pause icon]
+* Icons drawn but not used yet: up, down
 * App preferences: add options together with the feature that needs them        [ongoing]
     - candidates: default octave, autosave interval, knob size, metronome sound
 

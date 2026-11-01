@@ -606,9 +606,8 @@ void Synth::pad_next_bank() {
 void Synth::run_action(int action) {
     const bool running = g_transport_running.load();
     switch (action) {
-        case PA_PLAY:      if (recording) status = "Recording: use the Record pad or button to stop";
-                           else if (running) stop_transport(); else start_playback();
-                           break;
+        case PA_PLAY:      toggle_play();                       break;
+        case PA_STOP:      stop_button();                       break;
         case PA_RECORD:    if (recording) stop_transport(); else start_recording();   break;
         case PA_METRONOME: g_metronome = !g_metronome.load();  status = g_metronome.load() ? "Metronome on" : "Metronome off";  break;
         case PA_MARK_LOOP: mark_loop();                         break;
@@ -682,6 +681,7 @@ void Synth::close_note(const Held& h) {
 
 void Synth::start_recording() {
     if (recording) return;
+    paused_tick = -1;
     const bool fresh = !g_transport_running.load();        // starting from stopped: playback events for the overdub
     std::vector<PlayEvent> ev;
     if (fresh) ev = build_events();                        // before the lock, like start_playback
@@ -726,6 +726,7 @@ void Synth::stop_transport() {
     if (was_recording) merge_ctl_recording(stop_tick);
     recording = false;
     g_transport_running = false;
+    paused_tick = -1;
     clear_play_marks();
     restore_controllers_locked();                         // the song let go of the pitch wheel and the pedal
     g_song_pos = ticks_to_frames(play_from);              // back to the start position
@@ -775,12 +776,39 @@ std::vector<PlayEvent> Synth::build_events() {
     return ev;
 }
 
+void Synth::toggle_play() {
+    if (recording) status = "Recording: use the Record pad or button to stop";
+    else if (g_transport_running.load()) pause_transport();
+    else start_playback();
+}
+
+void Synth::stop_button() {
+    if (g_transport_running.load() || recording) stop_transport();
+    else if (paused()) {                                   // paused: Stop goes back to the start position
+        std::lock_guard<std::mutex> lock(g_mutex);
+        paused_tick = -1;
+        g_song_pos = ticks_to_frames(play_from);
+        status = "Stopped";
+    }
+}
+
+// Pause: the same as Stop (sound off, held controllers restored, the clock stopped), but the position is kept and the start position is not touched.
+void Synth::pause_transport() {
+    if (recording || !g_transport_running.load()) return;
+    const int64_t at = frames_to_ticks(g_song_pos.load());
+    stop_transport();
+    std::lock_guard<std::mutex> lock(g_mutex);
+    paused_tick = at;
+    g_song_pos = ticks_to_frames(at);
+    status = "Paused";
+}
+
 void Synth::start_playback() {
     if (g_transport_running.load()) return;
     std::vector<PlayEvent> ev = build_events();            // before the lock; declared first so the old list is freed after it
     if (ev.empty()) { status = "Nothing recorded yet"; return; }
     sync_loop();                                           // the tempo map may have changed since the loop was marked
-    const int64_t start_frame = ticks_to_frames(play_from);
+    const int64_t start_frame = ticks_to_frames(paused() ? paused_tick : play_from);
     const size_t first = std::lower_bound(ev.begin(), ev.end(), start_frame,
                                           [](const PlayEvent& e, int64_t f) { return e.frame < f; }) - ev.begin();
     if (first >= ev.size()) { status = "Nothing to play after the start position"; return; }
@@ -791,6 +819,7 @@ void Synth::start_playback() {
     chase_locked(g_events, g_next_event);                  // ... but bend, modulation and sustain are set as the song has them there
     g_playback_finished = false;
     g_song_pos = start_frame;
+    paused_tick = -1;
     g_late_blocks = 0;  g_stalls = 0;
     g_transport_running = true;
     status = "Playing...";
@@ -835,7 +864,7 @@ void Synth::set_play_speed(double sp) {
     if (!g_transport_running.load()) {
         std::lock_guard<std::mutex> lock(g_mutex);
         audio_set_play_speed(sp);
-        g_song_pos = ticks_to_frames(play_from);
+        g_song_pos = ticks_to_frames(paused() ? paused_tick : play_from);
         sync_loop();
         return;
     }
@@ -1194,6 +1223,7 @@ void Synth::delete_selected() {
 // The start position: Play and Rec begin here, Stop comes back here. While playing it is also a jump.
 void Synth::seek(int64_t tick) {
     if (recording) return;
+    paused_tick = -1;                                      // a new position ends the pause
     play_from = std::max<int64_t>(0, tick);
     const int64_t f = ticks_to_frames(play_from);
     std::lock_guard<std::mutex> lock(g_mutex);

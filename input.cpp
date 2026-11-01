@@ -19,6 +19,14 @@ int key_piano_semitone(int scancode) {
     return it == key_to_semitone.end() ? -1 : it->second;
 }
 
+// Fullscreen: the window takes the whole screen (no bar, no panels); again gives it back as it was
+void toggle_fullscreen(Synth& s) {
+    if (!g_window) return;
+    const bool full = (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
+    if (SDL_SetWindowFullscreen(g_window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) == 0) s.status = full ? "Window mode" : "Fullscreen (F11 to leave)";
+    else s.status = std::string("Fullscreen is not available here: ") + SDL_GetError();
+}
+
 // Input handling: returns false when the app should quit
 bool handle_key(Synth& s, const SDL_KeyboardEvent& k) {
     const int sc = k.keysym.scancode;
@@ -70,13 +78,7 @@ bool handle_key(Synth& s, const SDL_KeyboardEvent& k) {
         case SDL_SCANCODE_M:     s.toggle_mute();         break;
         case SDL_SCANCODE_ESCAPE:s.panic();               break;
         case SDL_SCANCODE_F1:    s.show_help = !s.show_help; break;
-        case SDL_SCANCODE_F11:   // fullscreen: the window takes the whole screen (no bar, no panels); F11 again gives it back as it was
-            if (g_window) {
-                const bool full = (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
-                if (SDL_SetWindowFullscreen(g_window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) == 0) s.status = full ? "Window mode" : "Fullscreen (F11 to leave)";
-                else s.status = std::string("Fullscreen is not available here: ") + SDL_GetError();
-            }
-            break;
+        case SDL_SCANCODE_F11:   toggle_fullscreen(s);    break;
         case SDL_SCANCODE_TAB:
             s.keys_enabled = !s.keys_enabled;
             if (!s.keys_enabled) s.release_keyboard_notes();

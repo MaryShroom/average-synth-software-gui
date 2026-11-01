@@ -22,6 +22,7 @@
 #include "hint.h"
 #include "icons.h"
 #include "frame.h"
+#include "input.h"
 #include <SDL.h>
 
 #include <algorithm>
@@ -5466,6 +5467,18 @@ static void draw_loading_box(Synth& s) {
 // Drawn at the top of the window while Settings > "Native window frame" is off (the window has no frame of its own). The bar is
 // dragged by the window manager through the hit test in synth_gui.cpp; this publishes its size for that. Title, FPS, help and the
 // window buttons live here.
+// The fullscreen glyph: four corner brackets. Outward (corners of a square, arms pointing in) = go fullscreen; inward = leave it.
+static void draw_fullscreen_glyph(ImDrawList* dl, ImVec2 c, float r, ImU32 col, bool leave) {
+    const float a = std::max(2.0f, r * 0.7f), e = leave ? r * 0.45f : r;
+    for (int sx = -1; sx <= 1; sx += 2)
+        for (int sy = -1; sy <= 1; sy += 2) {
+            const ImVec2 k(c.x + sx * e, c.y + sy * e);
+            const float dir = leave ? 1.0f : -1.0f;                                     // arms go outward when leaving, inward when entering
+            dl->AddLine(k, ImVec2(k.x + sx * dir * a, k.y), col, 1.0f);
+            dl->AddLine(k, ImVec2(k.x, k.y + sy * dir * a), col, 1.0f);
+        }
+}
+
 static void draw_title_bar(Synth& s, const Stats& st) {
     ImGuiIO& io = ImGui::GetIO();
     const ImGuiStyle& gs = ImGui::GetStyle();
@@ -5488,7 +5501,7 @@ static void draw_title_bar(Synth& s, const Stats& st) {
         if (hov || down) dl->AddRectFilled(a, b, kind == 2 ? (down ? IM_COL32(190, 55, 55, 255) : IM_COL32(222, 66, 66, 255))
                                                           : IM_COL32(255, 255, 255, down ? 52 : 28));
         const ImVec2 c(std::floor((a.x + b.x) * 0.5f), std::floor((a.y + b.y) * 0.5f));
-        {   // the icons/ files when there are some (the same four icons the drawn ones below stand in for)
+        if (kind != 4) {   // the icons/ files when there are some (the same four icons the drawn ones below stand in for)
             const Icon ic = kind == 0 ? IC_MINIMIZE : kind == 1 ? (maxed ? IC_RESTORE : IC_MAXIMIZE) : kind == 2 ? IC_CLOSE : IC_HELP;
             if (icon_available(ic)) {
                 const float is = std::min(10.0f, H - 8.0f);
@@ -5516,12 +5529,13 @@ static void draw_title_bar(Synth& s, const Stats& st) {
                 dl->AddLine(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r + 1.0f, c.y + r + 1.0f), col, 1.0f);
                 dl->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x + r + 1.0f, c.y - r - 1.0f), col, 1.0f);
                 break;
+            case 4: draw_fullscreen_glyph(dl, c, r, col, false); break;
             default: dl->AddText(ImVec2(c.x - ImGui::CalcTextSize("?").x * 0.5f, c.y - T * 0.5f), col, "?"); break;
         }
         return clicked;
     };
 
-    const float x_close = W - bw, x_max = x_close - bw, x_min = x_max - bw, x_help = x_min - H;
+    const float x_close = W - bw, x_max = x_close - bw, x_min = x_max - bw, x_help = x_min - H, x_full = x_help - H;
     if (button("##tb_close", x_close, bw, 2)) { SDL_Event q{};  q.type = SDL_QUIT;  SDL_PushEvent(&q); }     // the normal close path (asks about unsaved changes)
     ImGui::SetItemTooltip("Close");
     if (button("##tb_max", x_max, bw, 1)) { if (maxed) SDL_RestoreWindow(g_window); else SDL_MaximizeWindow(g_window); }
@@ -5530,10 +5544,12 @@ static void draw_title_bar(Synth& s, const Stats& st) {
     ImGui::SetItemTooltip("Minimize");
     if (button("##tb_help", x_help, H, 3)) s.show_help = !s.show_help;
     ImGui::SetItemTooltip("Keyboard help: every key and what it does (F1)");
+    if (button("##tb_full", x_full, H, 4)) toggle_fullscreen(s);
+    ImGui::SetItemTooltip("Fullscreen (F11)");
 
     char fps[16];
     std::snprintf(fps, sizeof fps, "%.0f FPS", st.fps);
-    const float fps_x = x_help - gs.ItemSpacing.x - ImGui::CalcTextSize(fps).x;
+    const float fps_x = x_full - gs.ItemSpacing.x - ImGui::CalcTextSize(fps).x;
     dl->AddText(ImVec2(fps_x, (H - T) * 0.5f), IM_COL32(130, 130, 145, 255), fps);
 
     // Title: "* project - Average Synth Software | render driver" (the * marks unsaved changes)
@@ -5551,7 +5567,7 @@ static void draw_title_bar(Synth& s, const Stats& st) {
     SDL_GetWindowSize(g_window, &ww, &wh);
     const float sc = W > 0.0f ? (float)ww / W : 1.0f;                     // window pixels per UI unit (the UI scale)
     g_tb_h = (int)std::ceil((H + 1.0f) * sc);
-    g_tb_nodrag_x = (int)std::floor(x_help * sc);
+    g_tb_nodrag_x = (int)std::floor(x_full * sc);
     g_tb_logical_h = H + 1.0f;
     ImGui::SetCursorPos(ImVec2(gs.WindowPadding.x, H + gs.ItemSpacing.y + 2.0f));
 }
@@ -5609,10 +5625,24 @@ void draw_ui(Synth& s, const Stats& st) {
         char fps[16];
         std::snprintf(fps, sizeof(fps), "%.0f FPS", st.fps);
         const float help_w = icon_available(IC_HELP) ? icon_btn_w(IC_HELP, "?") : ImGui::CalcTextSize("?").x + gs.FramePadding.x * 2;   // the help button after the FPS
+        const float full_w = ImGui::GetFrameHeight();                                                                                  // the fullscreen button between them
         ImGui::SameLine(0.0f, 0.0f);
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
-                            std::max(0.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(fps).x - gs.ItemSpacing.x - help_w));
+                            std::max(0.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(fps).x - 2.0f * gs.ItemSpacing.x - full_w - help_w));
         ImGui::TextDisabled("%s", fps);
+        ImGui::SameLine();
+        {
+            ImGui::InvisibleButton("##hdr_full", ImVec2(full_w, ImGui::GetFrameHeight()));
+            const bool hov = ImGui::IsItemHovered();
+            if (ImGui::IsItemClicked()) toggle_fullscreen(s);
+            const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+            ImDrawList* hdl = ImGui::GetWindowDrawList();
+            if (hov) hdl->AddRectFilled(a, b, IM_COL32(255, 255, 255, 28), 3.0f);
+            const bool is_full = g_window && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
+            draw_fullscreen_glyph(hdl, ImVec2(std::floor((a.x + b.x) * 0.5f), std::floor((a.y + b.y) * 0.5f)), std::floor(full_w * 0.26f),
+                                  hov ? IM_COL32(255, 255, 255, 255) : IM_COL32(200, 204, 214, 255), is_full);
+            ImGui::SetItemTooltip(is_full ? "Leave fullscreen (F11)" : "Fullscreen (F11)");
+        }
         ImGui::SameLine();
         if (IconButton("help", IC_HELP, "?")) s.show_help = !s.show_help;
         ImGui::SetItemTooltip("Keyboard help: every key and what it does (F1)");

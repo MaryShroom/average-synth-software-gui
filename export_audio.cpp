@@ -5,6 +5,7 @@
 #include "limiter.h"
 #include "resample.h"
 #include "tsf.h"
+#include "version.h"
 
 #include <algorithm>
 #include <atomic>
@@ -12,6 +13,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <memory>
 #include <system_error>
 #include <thread>
@@ -347,6 +349,17 @@ void worker() {
         }
         WavWriter w;
         flacenc::Writer fw;
+        if (alive && S.opt.flac) {                                                    // tags: the file name as title, this program, today's date
+            char date[16] = "";
+            const std::time_t now = std::time(nullptr);
+            std::tm tmv{};
+            if (localtime_r(&now, &tmv)) std::strftime(date, sizeof date, "%Y-%m-%d", &tmv);
+            std::vector<std::pair<std::string, std::string>> tags;
+            tags.emplace_back("TITLE", S.path.stem().string());
+            tags.emplace_back("ENCODER", std::string(APP_NAME) + " " + APP_VERSION);
+            if (date[0]) tags.emplace_back("DATE", date);
+            fw.set_tags(std::move(tags));
+        }
         if (alive) {
             const bool opened = S.opt.flac ? fw.open(part, S.opt.format == WavFormat::PCM16 ? 16 : 24, S.opt.sample_rate)
                                            : w.open(part, S.opt.format, S.opt.sample_rate);

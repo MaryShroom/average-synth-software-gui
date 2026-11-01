@@ -116,7 +116,7 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | `ui.h` / `ui.cpp` | All tabs: Channels, Mixer, Effects, Rack, Piano Roll, Control, Notes, Pads, Project, Settings |
 | `ctl_edit.h` | Editing a controller lane: erase, put, replace, on/off bars and the shape generators |
 | `export_audio.h` / `export_audio.cpp` | Export .wav / .flac: offline renderer on a background thread, WAV writer |
-| `flacenc.h` | A small FLAC encoder (16 / 24 bit stereo, fixed predictors, Rice coding; header-only) |
+| `flacenc.h` | A small FLAC encoder (16 / 24 bit stereo, LPC and Rice coding, MD5, tags; header-only) |
 | `limiter.h` | The master safety limiter (look-ahead, header-only) |
 | `resample.h` | Sample-rate conversion for the .wav export (header-only) |
 | `underrun.h` | Detects real audio underruns for the status bar's stalls counter (header-only) |

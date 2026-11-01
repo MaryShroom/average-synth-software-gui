@@ -5,6 +5,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Level bars (Mixer strips, master, Channels tab): a thin peak line holds the highest recent level of each bar for about a second, then falls slowly, like the meter in Audacity.
 - Equalizer graph: a Curves box next to Spectrum with Total curve (as before), Each band (every band's own curve in its colour, the selected one thicker) or Total + bands, to see what each band contributes. Saved as `eq_curve`.
 - Equalizer: built-in presets at the top of the Presets... popup (Flat, Bass boost, Treble boost, Warm, Bright and clear, Less mud, Vocal presence, Loudness (smile), Small speakers, Telephone, Muffled, Hum remover 50 Hz and 60 Hz). Click one to load it; change it and Save to keep your own version.
 - Equalizer: five more band types next to Peak, Low shelf, High shelf, Low cut and High cut: Notch (a narrow cut, for hum), Band pass, All pass, and steeper Low cut 24 dB / High cut 24 dB (two filters in a row, fixed Butterworth shape, so Q does not apply). Hover a type in the list for what it does. The two existing cuts are now called "Low cut 12 dB" / "High cut 12 dB"; nothing about them changed. Presets and projects that use the new types need this version (an older version shows them as a different type).

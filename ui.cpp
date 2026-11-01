@@ -44,9 +44,17 @@ constexpr float BAR_W = 6.0f, BAR_GAP = 2.0f;
 constexpr float BARS_W = 2 * BAR_W + BAR_GAP;
 
 // Two vertical bars (left, right), top-left corner at p, h tall. Draws only, doesn't move the cursor.
+static bool g_peak_holds_busy = false;                                  // set while any peak line is above the floor (checked once per frame)
+bool ui_peak_holds_active() { const bool b = g_peak_holds_busy;  g_peak_holds_busy = false;  return b; }
+
+// The two level bars. A thin peak line sits at the highest recent level of each bar, stays for a moment, then falls slowly (like Audacity's
+// meter); it is kept per bar in the window's state storage, keyed by the ID stack, so every strip has its own.
 static void draw_level_bars(ImVec2 p, float l, float r, float h) {
     const float pad = 3.0f, bh = h - 2 * pad;
     ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImGuiStorage* st = ImGui::GetStateStorage();
+    const ImGuiID k0 = ImGui::GetID("##peakhold");
+    const float dt = std::min(ImGui::GetIO().DeltaTime, 0.1f);
     const float v[2] = { meter_pos(l), meter_pos(r) };
     for (int i = 0; i < 2; ++i) {
         const ImVec2 a(p.x + i * (BAR_W + BAR_GAP), p.y + pad), b(a.x + BAR_W, a.y + bh);
@@ -54,6 +62,19 @@ static void draw_level_bars(ImVec2 p, float l, float r, float h) {
         const ImU32 col = v[i] > 0.9f ? IM_COL32(230, 70, 60, 255)
         : v[i] > 0.7f ? IM_COL32(230, 200, 60, 255) : IM_COL32(70, 200, 110, 255);
         dl->AddRectFilled(ImVec2(a.x, b.y - bh * v[i]), b, col);
+
+        const ImGuiID kh = k0 + (ImGuiID)(2 * i), ka = kh + 1;           // the held level, and how long it has been held
+        float hold = st->GetFloat(kh, 0.0f), age = st->GetFloat(ka, 0.0f) + dt;
+        if (v[i] >= hold) { hold = v[i];  age = 0.0f; }
+        else if (age > 1.2f) hold = std::max(v[i], hold - 0.35f * dt);   // after 1.2 s it falls about 21 dB per second
+        if (hold < 0.01f) hold = 0.0f;
+        st->SetFloat(kh, hold);  st->SetFloat(ka, age);
+        if (hold > 0.0f) {
+            g_peak_holds_busy = true;
+            const float y = std::clamp(b.y - bh * hold, a.y, b.y - 1.0f);
+            const ImU32 pc = hold > 0.9f ? IM_COL32(255, 120, 110, 255) : hold > 0.7f ? IM_COL32(255, 235, 120, 255) : IM_COL32(150, 255, 190, 255);
+            dl->AddRectFilled(ImVec2(a.x, y), ImVec2(b.x, y + 1.5f), pc);
+        }
     }
 }
 

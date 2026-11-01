@@ -4,9 +4,9 @@
   the old 365 stalls at idle were jitter. What is left (not urgent): at buffer 128 on the home PC (AMD Ryzen) the counter climbs
   (11699) and the CPU goes up to 46% while pw-top shows ERR 0 and B/Q 0.00, not explained yet. Stalls also rise when other programs
   start (normal). Ideas if it matters: top -H at 128 to see which thread is busy; a diagnostic panel (callback gap, callback time);
-  test the power profile / CPU governor (performance) and deep C-states on the Ryzen; maybe suggest a bigger buffer when stalls count  [0.7.0]
-* Effects, by ear: reverb and chorus on a real song (Rev / Cho bars on the Mixer strips), and that a WAV export has the reverb tail
-  and the chorus in it (the EQ in the export is already checked with Audacity > Plot Spectrum)                        [0.7.0]
+  test the power profile / CPU governor (performance) and deep C-states on the Ryzen; maybe suggest a bigger buffer when stalls count.
+  Seen on the home Ryzen 7 5700X3D: the CPU use is not constant, sometimes high right after the program starts, other times calm. Likely
+  the CPU idling at a low clock and ramping up late (governor / power profile), not the program. Test with the performance governor  [0.7.0]
 * Sample pads: drag and drop a file onto a pad. Works on Ubuntu (the file lands on the pad under the pointer). Still to test on
   CachyOS (KDE), X11 and Wayland if both are used. The right-click > Sample > Choose file route always works           [0.7.0]
 
@@ -41,8 +41,6 @@
   the fingerprint, Eq processor per channel in the audio path before the master EQ, UI: an EQ button on the Mixer strip opening the same
   graph / band table for that channel; 2) presets: the same Presets... popup (built-in + saved + import / export), same .eq files, so a
   preset works on the master and on any channel. Watch the CPU: only channels with the EQ on are processed  [next]
-* Peak dB line inside the level bars (Mixer strips, Channels tab, master), like Audacity: a thin line that holds the recent peak and
-  falls slowly, optionally with the number in the tooltip                                                         [later]
 * Playback speed: play the song slower / faster (a percentage, tempo stays in the file); for practising, not exported  [later]
 * Copy tsf.h (TinySoundFont) into the repo (third_party/tsf/) with the README licence note, so it can be read and patched. Skipped
   for now, the build downloads it                                                                                    [later]
@@ -53,7 +51,6 @@
 * Icons drawn but not used yet: up, down, pause
 * App preferences: add options together with the feature that needs them        [ongoing]
     - candidates: default octave, autosave interval, knob size, metronome sound
-* README: add nanosvg and RtMidi to the third-party note in the License section (optional)  [anytime]
 
 // Features
 
@@ -67,6 +64,7 @@
 * Equalizer: 13 built-in presets (Flat, Bass boost, Treble boost, Warm, Bright and clear, Less mud, Vocal presence, Loudness, Small speakers,
   Telephone, Muffled, Hum remover 50 / 60 Hz) in the Presets popup; five more band types: Notch, Band pass, All pass, Low cut 24 dB, High cut 24 dB
 * Equalizer graph: a Curves box (Total curve / Each band / Total + bands): each band's own curve in its colour, saved as `eq_curve`
+* Level bars: a thin peak line (Mixer strips, master, Channels tab) that holds the recent peak for 1.2 s, then falls about 21 dB/s
 * Channel names: rename a channel in the Channels tab (double-click or right-click the label, or the strip number on the Mixer); saved in the
   project, written as the track name in .mid format 1 and read back on import (a track with a single channel)
 * Mixer: Bend lock button and a Bend / mod control type (pad bend sideways / up-down, sliders upright / flat) in Settings

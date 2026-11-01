@@ -452,6 +452,7 @@ int main(int argc, char* argv[]) {
                            ImGui::IsAnyMouseDown() ||          // dragging a slider or playing the piano
                            (synth.show_piano && synth.piano_recenter > 0) ||
                            meters_active() ||                  // bars still moving
+                           ui_peak_holds_active() ||           // a peak line still falling
                            synth.muted ||                      // the Master Mute button pulses
                            audio_export_running() || ui_toast_active() ||   // progress bar, fading message
                            audio_sample_any_active() ||        // a sample pad's progress line

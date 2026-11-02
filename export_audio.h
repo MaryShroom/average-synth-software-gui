@@ -14,6 +14,7 @@ struct AudioExportOptions {
     WavFormat format = WavFormat::PCM24;
     int  sample_rate = 44100;    // 44100, 48000, 88200 or 96000: the engine renders at 44.1 kHz and the file is resampled (resample.h)
     bool flac = false;           // write a .flac (16 or 24 bit; 32-bit float becomes 24) instead of a .wav
+    double speed = 1.0;          // song speed (0.25 .. 2.0): the file plays slower / faster, the pitch of the notes stays (like Playback speed)
     bool normalize = false;      // scale the whole file so its loudest sample is at -1 dBFS (renders twice)
 };
 

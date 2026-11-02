@@ -3742,6 +3742,7 @@ static void do_save(Synth& s, const fs::path& p, SaveKind kind) {
         o.flac = p.extension() == ".flac";                         // the file name decides (a typed .flac wins over the box)
         o.sample_rate = g_prefs.wav_rate;
         o.normalize = g_prefs.wav_normalize;
+        o.speed = std::clamp(g_prefs.export_speed / 100.0, PLAY_SPEED_MIN, PLAY_SPEED_MAX);
         if (!audio_export_start(s, p, o, m)) ui_toast(m, true);
     } else if (kind == SAVE_EQ) {                                  // the equalizer bands as they are now
         FxSettings f;  fx_get(f);
@@ -4234,6 +4235,26 @@ static void draw_project_tab(Synth& s) {
     }
     ImGui::Checkbox("normalize", &g_prefs.wav_normalize);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Scale the file so its loudest sample is at -1 dB (it renders twice, so it takes longer).");
+    {   // song speed of the file: slower or faster than the song is written (the .mid is not affected)
+        static const int SPEEDS[] = { 25, 50, 75, 90, 100, 125, 150, 200 };
+        char cur[16];  std::snprintf(cur, sizeof cur, "%d%%", g_prefs.export_speed);
+        ImGui::SetNextItemWidth(ImGui::CalcTextSize("32-bit float").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFontSize() * 1.5f);
+        if (g_prefs.export_speed != 100) ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 190, 50, 255));
+        const bool open_sp = ImGui::BeginCombo("##expspeed", cur);
+        if (g_prefs.export_speed != 100) ImGui::PopStyleColor();
+        if (open_sp) {
+            for (int v : SPEEDS) {
+                char b[16];  std::snprintf(b, sizeof b, "%d%%", v);
+                if (ImGui::Selectable(b, v == g_prefs.export_speed)) g_prefs.export_speed = v;
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("song speed");
+        if (ImGui::IsItemHovered() || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("Song speed of the exported .wav / .flac: 50%% is twice as long, 200%% half as long. The tempo in the song is not changed,\nthe notes keep their pitch (like Playback speed next to the BPM, which this does not follow). Not used by the .mid export.");
+    }
     {   // silence the export adds around the song (saved in the project; playing is not affected)
         const float w = ImGui::CalcTextSize("Delay start").x + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::GetFontSize() * 7.0f;
         float ds = g_export_delay_start.load(), de = g_export_delay_end.load();

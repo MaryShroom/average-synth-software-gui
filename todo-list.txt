@@ -38,7 +38,6 @@
   sends and per-voice effects, and tracing issues in our own code. A lot of work; think about it after the project format   [later]
 * Custom title bar follow-up: make it the default once it is tested on more window managers  [later]
 * Icons drawn but not used yet: up, down
-* Song speed in audio export (like Playback speed, but baked into the file): WAV / FLAC only, not .mid   [later]
 * App preferences: add options together with the feature that needs them        [ongoing]
     - done so far: default octave, autosave interval, knob size, metronome sound, start tab, reopen last project, seeker options
 
@@ -57,6 +56,7 @@
   project, playback and export; the spectrum behind the curve follows the chosen channel; Copy to... puts an EQ onto other channels
 * FLAC export: a small own encoder (flacenc.h, no library): Project tab > file type .wav / .flac, 16 or 24 bit, all four rates, normalize;
   LPC prediction (as small as ffmpeg's `flac -8`), the MD5 of the audio in the header, and tags (TITLE = file name, ENCODER, DATE); checked against ffmpeg
+* Song speed in audio export: Project tab > box next to the file type (25% to 200%), WAV / FLAC only, not .mid
 * Playback speed: a box next to the BPM (25% to 200%) plays the song slower / faster for practising; the tempo in the file stays, nothing is
   exported or saved with it, changeable while playing, locked while recording. Pad samples and pitch are not stretched
 * Master effects: Effects tab with a parametric equalizer (graph + live spectrum, 3 to 8 bands), reverb, chorus, and a Rev / Cho

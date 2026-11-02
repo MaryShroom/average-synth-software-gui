@@ -5570,6 +5570,11 @@ static void draw_settings_tab(Synth& s) {
             ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.25f, 1.0f), "Restart required");
         else
             ImGui::TextDisabled("(restart to apply)");
+        if (!audio_device_info().empty()) {
+            ImGui::TextDisabled("Device: %s.  Since Play: longest burst of callbacks %.1f ms, longest gap %.1f ms, last stall %.1f ms", audio_device_info().c_str(),
+                                g_cb_burst_ms.load(), g_cb_gap_ms.load(), g_cb_stall_ms.load());
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("What the sound system really gave the program. Some systems (PipeWire's PulseAudio layer) call the program several times in a row\nand then wait: a burst. A gap longer than the burst plus the device buffer is a real dropout (counted as a stall).");
+        }
         settings_note("Frames per audio period. A small buffer plays with less delay; a bigger one survives CPU spikes (another program starting or closing) "
                       "without crackle. If you hear dropouts, try the next size. The status bar counts \"late blocks\" (the program was too slow) and \"stalls\" "
                       "(the system did not run the audio in time). Takes effect the next time the program starts. The .wav export does not use it.");

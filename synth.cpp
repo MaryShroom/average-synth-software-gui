@@ -696,7 +696,7 @@ void Synth::start_recording() {
     sync_loop();
     const int64_t start_frame = ticks_to_frames(play_from);
     std::lock_guard<std::mutex> lock(g_mutex);
-    g_late_blocks = 0;  g_stalls = 0;
+    g_late_blocks = 0;  g_stalls = 0;  g_cb_stats_clear = true;
     if (fresh) {
         g_song_pos = start_frame;
         g_events.swap(ev);
@@ -820,7 +820,7 @@ void Synth::start_playback() {
     g_playback_finished = false;
     g_song_pos = start_frame;
     paused_tick = -1;
-    g_late_blocks = 0;  g_stalls = 0;
+    g_late_blocks = 0;  g_stalls = 0;  g_cb_stats_clear = true;
     g_transport_running = true;
     status = "Playing...";
 }

@@ -298,6 +298,9 @@ std::atomic<float> g_dsp_peak{0.0f};
 std::atomic<int>   g_late_blocks{0};
 std::atomic<int>   g_stalls{0};
 std::atomic<int>   g_audio_buffer{256};
+std::atomic<float> g_cb_burst_ms{0.0f}, g_cb_gap_ms{0.0f}, g_cb_stall_ms{0.0f};   // diagnostics: the longest burst of back-to-back callbacks / longest gap between callbacks since Play
+std::atomic<bool>  g_cb_stats_clear{false};
+static std::string g_device_info;
 static std::atomic<double> g_device_buffer_ms{20.0};   // the whole device buffer (periods x period size), for the stalls counter
 std::atomic<bool>  g_ch_mono[AUDIO_CHANNELS];
 std::atomic<bool>  g_ch_muted[AUDIO_CHANNELS];
@@ -500,7 +503,9 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             meter.reset(cap);                                 // not counting (stopped): start again with a full queue
         } else {
             const double gap_ms = std::chrono::duration<double, std::milli>(t0 - last).count();
+            if (g_cb_stats_clear.exchange(false)) meter.clear_stats();
             if (meter.tick(gap_ms, 1000.0 * frameCount / (double)SAMPLE_RATE)) ++g_stalls;
+            g_cb_burst_ms = (float)meter.burst_max_ms();  g_cb_gap_ms = (float)meter.gap_max_ms();  g_cb_stall_ms = (float)meter.last_stall_gap_ms();
         }
         last = t0;  have_last = true;
     }
@@ -792,6 +797,8 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
     if (load > 1.0f) ++g_late_blocks;                             // took longer than the audio it made: a dropout risk
 }
 
+std::string audio_device_info() { return g_device_info; }
+
 bool audio_open() {
     ma_device_config config = ma_device_config_init(ma_device_type_playback);
     config.playback.format    = ma_format_f32;
@@ -803,6 +810,12 @@ bool audio_open() {
     const double buf_frames = (double)g_device.playback.internalPeriodSizeInFrames * g_device.playback.internalPeriods;
     g_latency_ms = std::clamp((int)std::lround(1000.0 * buf_frames / std::max<ma_uint32>(1, g_device.playback.internalSampleRate)), 0, 250);
     g_device_buffer_ms = 1000.0 * buf_frames / std::max<ma_uint32>(1, g_device.playback.internalSampleRate);
+    {
+        char b[160];
+        std::snprintf(b, sizeof b, "%s, %u x %u frames at %u Hz", ma_get_backend_name(g_device.pContext->backend),
+                      (unsigned)g_device.playback.internalPeriods, (unsigned)g_device.playback.internalPeriodSizeInFrames, (unsigned)g_device.playback.internalSampleRate);
+        g_device_info = b;
+    }
     g_device_ready = true;
     return true;
 }

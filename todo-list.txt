@@ -7,6 +7,8 @@
   test the power profile / CPU governor (performance) and deep C-states on the Ryzen; maybe suggest a bigger buffer when stalls count.
   Seen on the home Ryzen 7 5700X3D: the CPU use is not constant, sometimes high right after the program starts, other times calm. Likely
   the CPU idling at a low clock and ramping up late (governor / power profile), not the program. Test with the performance governor  [0.7.0]
+  Update: at 128 the counter showed 11700 stalls at 10% CPU. Suspected false alarms (PipeWire pulse delivers callbacks in bursts); the counter
+  is burst-aware now and Settings > Audio buffer shows device info plus the longest burst / gap. Check on the Ryzen: stalls should stay near 0 unless it crackles
 
 // Major
 

@@ -161,6 +161,9 @@ extern std::atomic<float> g_dsp_load;        // 0..1, fraction of the buffer tim
 extern std::atomic<float> g_dsp_peak;        // same, but the worst recent block (falls slowly)
 extern std::atomic<int>   g_late_blocks;     // blocks that took longer than the audio they made (reset by Play / Rec)
 extern std::atomic<int>   g_stalls;          // callbacks that came much later than the buffer lasts (the system did not run the audio thread in time: a dropout; reset by Play / Rec)
+extern std::atomic<float> g_cb_burst_ms, g_cb_gap_ms, g_cb_stall_ms;   // diagnostics since Play / Rec: the longest run of back-to-back callbacks, the longest gap between callbacks (ms)
+extern std::atomic<bool>  g_cb_stats_clear;             // set by Play / Rec: the two numbers above start again
+std::string audio_device_info();                        // "PulseAudio, 3 x 128 frames at 48000 Hz": what the device really gave us (empty before audio_open)
 extern std::atomic<int>   g_audio_buffer;    // frames per period asked of the device by audio_open() (128 .. 2048; the default is 256)
 extern std::atomic<bool> g_ch_mono[AUDIO_CHANNELS];   // true: this channel plays the same signal on both speakers
 extern std::atomic<bool> g_ch_solo[AUDIO_CHANNELS];   // true: this channel is soloed (while any is, only soloed channels are heard)

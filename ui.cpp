@@ -3645,7 +3645,7 @@ static bool sample_extension_ok(const fs::path& p) {
 }
 
 // Puts the file on a pad as a sample (the pad keeps its mode / start / volume when it already was a sample pad) and loads it now.
-static void apply_pad_sample(Synth& s, int bank, int idx, const fs::path& p) {
+static void apply_pad_sample(Synth& s, int bank, int idx, const fs::path& p, bool quiet = false) {
     Pad& pd = s.pads.pad[bank][idx];
     if (pd.type != PAD_SAMPLE) { pd = Pad{};  pd.type = PAD_SAMPLE; }
     pd.path = p.string();
@@ -3654,6 +3654,7 @@ static void apply_pad_sample(Synth& s, int bank, int idx, const fs::path& p) {
     std::string msg;  double secs = 0.0;
     const int st = audio_sample_ensure(bank * PAD_COUNT + idx, pd.path, &msg, &secs);
     char t[200];
+    if (quiet && st != 2) return;                                                  // Collect samples: one summary at the end
     if (st == 2) ui_toast(msg, true);
     else if (!msg.empty()) ui_toast(msg, false);                                  // a warning (cut at 120 s)
     else { std::snprintf(t, sizeof t, "Pad %d, bank %c: %s (%.1f s)", idx + 1, 'A' + bank, p.filename().string().c_str(), secs);  ui_toast(t, false); }
@@ -3677,8 +3678,92 @@ static void set_pad_sample(Synth& s, int bank, int idx, const fs::path& p) {
     g_copy_t0 = ImGui::GetTime();  g_copy_popup = false;  g_sample_copy_busy = true;
 }
 
+// Collect samples (Pads tab): every sample pad whose file is outside the samples folder gets a copy there and uses it. One file at a time through
+// g_copy; a file that already has an identical copy in the folder is reused, and so is the copy of an earlier pad with the same file.
+struct CollectJob {
+    bool on = false, open_popup = false;
+    std::vector<std::pair<int, int>> todo;          // (bank, pad) still to do
+    int total = 0, copied = 0, reused = 0, missing = 0, failed = 0;
+    bool cancelled = false;
+};
+static CollectJob g_col;
+
+static void collect_start(Synth& s) {
+    if (g_col.on) return;
+    if (g_copy.running() || smpdir::dir().empty()) { ui_toast("Can't collect samples now", true);  return; }
+    g_col = CollectJob();
+    for (int b = 0; b < PAD_BANKS; ++b)
+        for (int i = 0; i < PAD_COUNT; ++i) {
+            const Pad& p = s.pads.pad[b][i];
+            if (p.type == PAD_SAMPLE && !p.path.empty() && !smpdir::inside(p.path)) g_col.todo.push_back({ b, i });
+        }
+    g_col.total = (int)g_col.todo.size();
+    if (g_col.total == 0) { ui_toast("Nothing to collect: every sample is already in the samples folder", false);  return; }
+    std::reverse(g_col.todo.begin(), g_col.todo.end());                          // popped from the back, in pad order
+    g_col.on = true;  g_col.open_popup = true;  g_sample_copy_busy = true;
+}
+
+static void collect_finish() {
+    char t[240];
+    std::string extra;
+    if (g_col.missing) extra += ", " + std::to_string(g_col.missing) + " file(s) not found";
+    if (g_col.failed)  extra += ", " + std::to_string(g_col.failed) + " failed";
+    std::snprintf(t, sizeof t, "%s: %d copied, %d already there%s", g_col.cancelled ? "Collect cancelled" : "Samples collected", g_col.copied, g_col.reused, extra.c_str());
+    ui_toast(t, g_col.failed > 0);
+    g_col.on = false;  g_sample_copy_busy = false;
+}
+
+// Starts the next pad's copy (or reuses / skips); returns when a copy is running or the list is empty.
+static void collect_next(Synth& s) {
+    while (!g_col.todo.empty()) {
+        const auto [b, i] = g_col.todo.back();
+        g_col.todo.pop_back();
+        const fs::path src = s.pads.pad[b][i].path;
+        std::error_code ec;
+        if (smpdir::inside(src)) continue;                                       // changed meanwhile
+        if (!fs::is_regular_file(src, ec)) { ++g_col.missing;  continue; }
+        const fs::path same = smpdir::find_identical(smpdir::dir(), src);
+        if (!same.empty()) { apply_pad_sample(s, b, i, same, true);  ++g_col.reused;  continue; }
+        std::string err;
+        if (g_copy.start(src, b, i, err)) return;
+        ++g_col.failed;
+    }
+}
+
+static void collect_poll(Synth& s) {
+    if (!g_col.on) return;
+    if (g_col.open_popup) { ImGui::OpenPopup("Collecting samples");  g_col.open_popup = false; }
+    const int st = g_copy.state();
+    if (st == smpdir::Copier::DONE || st == smpdir::Copier::FAILED || st == smpdir::Copier::CANCELLED) {
+        const int bank = g_copy.bank(), idx = g_copy.idx();
+        const fs::path dst = g_copy.dst();
+        g_copy.finish();
+        if (st == smpdir::Copier::DONE)        { apply_pad_sample(s, bank, idx, dst, true);  ++g_col.copied; }
+        else if (st == smpdir::Copier::FAILED) ++g_col.failed;
+        else                                   { g_col.cancelled = true;  g_col.todo.clear(); }
+    }
+    if (g_copy.state() == smpdir::Copier::IDLE) {
+        collect_next(s);
+        if (g_copy.state() == smpdir::Copier::IDLE) {                            // nothing left
+            if (ImGui::BeginPopupModal("Collecting samples", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) { ImGui::CloseCurrentPopup();  ImGui::EndPopup(); }
+            collect_finish();
+            return;
+        }
+    }
+    const ImVec2 c = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(c, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (ImGui::BeginPopupModal("Collecting samples", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+        const int done = g_col.total - (int)g_col.todo.size();
+        ImGui::Text("Copying %s into the samples folder (%d of %d)", g_copy.src().filename().string().c_str(), done, g_col.total);
+        ImGui::ProgressBar((float)g_copy.fraction(), ImVec2(380.0f, 0.0f));
+        if (ImGui::Button("Cancel")) g_copy.cancel();
+        ImGui::EndPopup();
+    }
+}
+
 // Every frame (top level): the progress box, and what happens when the copy ends.
 static void sample_copy_poll(Synth& s) {
+    if (g_col.on) { collect_poll(s);  return; }
     const int st = g_copy.state();
     if (st == smpdir::Copier::IDLE) return;
     if (st == smpdir::Copier::RUNNING && !g_copy_popup && ImGui::GetTime() - g_copy_t0 > 0.3) { ImGui::OpenPopup("Copying sample");  g_copy_popup = true; }
@@ -4422,6 +4507,18 @@ static void draw_pads_tab(Synth& s) {
         for (int slot = 0; slot < PAD_BANKS * PAD_COUNT; ++slot) audio_sample_ensure(slot, "");        // the samples are let go
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back to the General MIDI drum template and the three banks as they came (sample pads are emptied)."); 
+    {
+        bool any_outside = false;
+        for (int b = 0; b < PAD_BANKS && !any_outside; ++b)
+            for (int i = 0; i < PAD_COUNT; ++i) { const Pad& p = ps.pad[b][i]; if (p.type == PAD_SAMPLE && !p.path.empty() && !smpdir::inside(p.path)) { any_outside = true; break; } }
+        tb.next(TbWrap::btn("Collect samples"));
+        ImGui::BeginDisabled(!any_outside || g_col.on || g_copy.running());
+        if (ImGui::Button("Collect samples")) collect_start(s);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("Copy the samples of all pads (every bank) that are not in the samples folder yet into it, and let the pads use the copies,\nso the sounds stay even if the originals are moved or deleted. A file that is already there is reused.%s",
+                              any_outside ? "" : "\nNothing to collect: every sample pad already uses a file in the samples folder.");
+    }
     ImGui::Spacing();
 
     // the grid: 7 8 9 / 4 5 6 / 1 2 3

@@ -4,6 +4,7 @@
 //   smpdir::dir()          the folder ($HOME/AverageSynthSoftware/samples; empty when there is no $HOME)
 //   smpdir::inside(p)      p already is in that folder (nothing to copy)
 //   smpdir::free_name(...) a file name that is not taken: "kick.wav", then "kick (2).wav", "kick (3).wav" ...
+//   smpdir::find_identical(folder, src)  a file in the folder with the same bytes (Collect samples reuses it)
 //   smpdir::Copier         one background copy at a time with a progress fraction and Cancel; the file is written as "<name>.part"
 //                          and renamed when complete, so a half copy never looks like a sample
 #pragma once
@@ -11,6 +12,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -51,6 +53,30 @@ inline std::string free_name(const fs::path& folder, const std::string& filename
         if (!taken(n)) return n;
     }
     return filename;
+}
+
+// A file in `folder` that has the same bytes as `src` (looked for by size first, so only likely files are read); empty when there is none.
+inline fs::path find_identical(const fs::path& folder, const fs::path& src) {
+    std::error_code ec;
+    const auto size = fs::file_size(src, ec);
+    if (ec || !fs::is_directory(folder, ec)) return fs::path();
+    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        if (!it->is_regular_file(e2) || it->path().extension() == ".part") continue;
+        if (it->file_size(e2) != size || e2) continue;
+        std::ifstream a(src, std::ios::binary), b(it->path(), std::ios::binary);
+        if (!a || !b) continue;
+        char x[65536], y[65536];
+        bool same = true;
+        while (same && a) {
+            a.read(x, sizeof x);  const std::streamsize n = a.gcount();
+            b.read(y, n);
+            if (b.gcount() != n || std::memcmp(x, y, (size_t)n) != 0) same = false;
+            if (n < (std::streamsize)sizeof x) break;
+        }
+        if (same) return it->path();
+    }
+    return fs::path();
 }
 
 class Copier {

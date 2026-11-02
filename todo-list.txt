@@ -44,7 +44,6 @@
 // Later, samples folder follow-ups
 * Pads still live in the program settings, not in a project. If pads ever move into projects, the samples folder can move next to the project
   (<project folder>/samples/); "Export as package" is not needed while the samples are in one folder
-* Copy already-set pads into the folder (a "Collect samples" button), reuse an identical file instead of a second copy      [later]
 
 // Features
 
@@ -56,6 +55,7 @@
   project, playback and export; the spectrum behind the curve follows the chosen channel; Copy to... puts an EQ onto other channels
 * FLAC export: a small own encoder (flacenc.h, no library): Project tab > file type .wav / .flac, 16 or 24 bit, all four rates, normalize;
   LPC prediction (as small as ffmpeg's `flac -8`), the MD5 of the audio in the header, and tags (TITLE = file name, ENCODER, DATE); checked against ffmpeg
+* Collect samples: Pads tab > Collect samples copies every sample pad's file that is outside the samples folder into it (reusing identical files)
 * Song speed in audio export: Project tab > box next to the file type (25% to 200%), WAV / FLAC only, not .mid
 * Playback speed: a box next to the BPM (25% to 200%) plays the song slower / faster for practising; the tempo in the file stays, nothing is
   exported or saved with it, changeable while playing, locked while recording. Pad samples and pitch are not stretched

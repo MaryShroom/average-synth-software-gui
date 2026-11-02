@@ -1,4 +1,5 @@
 #include "prefs.h"
+#include "padsio.h"
 
 #include "audio.h"
 
@@ -65,38 +66,7 @@ void prefs_load() {
             if (name.size() <= 200) g_prefs.midi_device = name;
             continue;
         }
-        if (key == "pad") {                                          // pad <bank> <number 0..8> <type> <value>
-            int b = -1, i = -1, t = -1, val = -1;
-            if (in >> b >> i >> t >> val && b >= 0 && b < PAD_BANKS && i >= 0 && i < PAD_COUNT) {
-                if (t == PAD_NOTE && val >= 0 && val <= 127)             g_prefs.pads.pad[b][i] = { PAD_NOTE, val };
-                else if (t == PAD_ACTION && val >= 0 && val < PA_COUNT)  g_prefs.pads.pad[b][i] = { PAD_ACTION, val };
-                else if (t == PAD_NONE)                                  g_prefs.pads.pad[b][i] = { PAD_NONE, 0 };
-                else if (t == PAD_SAMPLE)                                { g_prefs.pads.pad[b][i] = Pad{};  g_prefs.pads.pad[b][i].type = PAD_SAMPLE; }   // its settings follow on a "padsample" line
-            }
-            continue;
-        }
-        if (key == "padfx") {                                        // padfx <bank> <number> <reverb> <chorus> (older files have none: 0)
-            int b = -1, i = -1;  double rv = 0.0, ch = 0.0;
-            if (in >> b >> i >> rv >> ch && b >= 0 && b < PAD_BANKS && i >= 0 && i < PAD_COUNT && g_prefs.pads.pad[b][i].type == PAD_SAMPLE) {
-                g_prefs.pads.pad[b][i].send_rev = (float)std::clamp(std::isfinite(rv) ? rv : 0.0, 0.0, 1.0);
-                g_prefs.pads.pad[b][i].send_cho = (float)std::clamp(std::isfinite(ch) ? ch : 0.0, 0.0, 1.0);
-            }
-            continue;
-        }
-        if (key == "padsample") {                                    // padsample <bank> <number> <mode> <sync> <gain> <path to the end of the line>
-            int b = -1, i = -1, mode = 0, sync = 0;  double gain = 1.0;
-            if (in >> b >> i >> mode >> sync >> gain && b >= 0 && b < PAD_BANKS && i >= 0 && i < PAD_COUNT && g_prefs.pads.pad[b][i].type == PAD_SAMPLE) {
-                std::string path;
-                std::getline(in, path);
-                while (!path.empty() && (path.front() == ' ' || path.front() == '\t')) path.erase(path.begin());
-                while (!path.empty() && (path.back() == '\r' || path.back() == ' ')) path.pop_back();
-                Pad& p = g_prefs.pads.pad[b][i];
-                p.path = path.size() <= 1000 ? path : std::string();
-                p.mode = std::clamp(mode, 0, 2);  p.sync = std::clamp(sync, 0, 2);
-                p.gain = (float)std::clamp(std::isfinite(gain) ? gain : 1.0, 0.0, 1.0);
-            }
-            continue;
-        }
+        if (padsio::read_line(key, in, g_prefs.pads)) continue;      // pad / padsample / padfx
         double v = 0;
         if (!(in >> v) || !std::isfinite(v)) continue;
         if      (key == "snap")       g_prefs.snap_idx   = (int)std::clamp(v, 0.0, 4.0);
@@ -150,6 +120,7 @@ void prefs_load() {
         else if (key == "octave_start") g_prefs.octave_start = (int)std::clamp(v, -5.0, 5.0);
         else if (key == "autosave_secs") g_prefs.autosave_secs = (int)std::clamp(v, 0.0, 3600.0);
         else if (key == "mid_format") g_prefs.mid_format = v == 0 ? 0 : 1;
+        else if (key == "pkg_font")   g_prefs.pkg_font = v != 0;
         else if (key == "proj_font")  g_prefs.project_font = v != 0;
         // unknown keys are skipped, so a newer file still loads in an older build
     }
@@ -228,13 +199,7 @@ void prefs_save(const Synth& s) {
         f << "pads_on "    << (s.pads.enabled ? 1 : 0) << "\n";
         f << "pad_bank "   << s.pads.bank << "\n";
         f << "pad_channel " << s.pads.channel << "\n";
-        for (int b = 0; b < PAD_BANKS; ++b)
-            for (int i = 0; i < PAD_COUNT; ++i) {
-                const Pad& p = s.pads.pad[b][i];
-                f << "pad " << b << ' ' << i << ' ' << p.type << ' ' << p.value << "\n";
-                if (p.type == PAD_SAMPLE) { f << "padsample " << b << ' ' << i << ' ' << p.mode << ' ' << p.sync << ' ' << p.gain << ' ' << p.path << "\n";
-                                            f << "padfx " << b << ' ' << i << ' ' << p.send_rev << ' ' << p.send_cho << "\n"; }
-            }
+        padsio::write(f, s.pads);
         f << "native_frame " << (g_prefs.native_frame ? 1 : 0) << "\n";
         f << "smooth_text " << (g_prefs.smooth_text ? 1 : 0) << "\n";
         f << "follow_pos " << g_prefs.follow_pos << "\n";
@@ -247,6 +212,7 @@ void prefs_save(const Synth& s) {
         f << "eq_curve " << g_prefs.eq_curve << "\n";
         f << "bm_type " << g_prefs.bm_type << "\n";
         f << "mid_format " << g_prefs.mid_format << "\n";
+        f << "pkg_font "   << (g_prefs.pkg_font ? 1 : 0) << "\n";
         f << "proj_font "  << (g_prefs.project_font ? 1 : 0) << "\n";
         if (!f) return;
     }

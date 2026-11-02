@@ -21,6 +21,7 @@ struct Prefs {
     bool  native_frame = true;   // true = the window manager's title bar; false = our own title bar (borderless window)
     std::string render_driver = "auto";   // SDL render driver: "auto" = a GPU driver first, or a name from SDL (opengl, software, ...); used at the next start
     PadSet pads;                 // performance pads, read at start (prefs_apply gives them to the Synth)
+    bool  pkg_font = false;      // Project tab: Export package includes the soundfont
     bool  project_font = false;  // Project tab: copy the soundfont beside a saved .asproj
     int   fps_mode = 1;          // frame rate limit while drawing: 0 = 30 fps, 1 = 60 fps, 2 = unlimited
     bool  vsync = false;         // wait for the display's refresh when presenting a frame

@@ -63,6 +63,7 @@ inline fs::path find_identical(const fs::path& folder, const fs::path& src) {
     for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
         std::error_code e2;
         if (!it->is_regular_file(e2) || it->path().extension() == ".part") continue;
+        if (fs::equivalent(it->path(), src, e2)) continue;                     // not the file itself
         if (it->file_size(e2) != size || e2) continue;
         std::ifstream a(src, std::ios::binary), b(it->path(), std::ios::binary);
         if (!a || !b) continue;

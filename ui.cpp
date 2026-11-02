@@ -17,6 +17,8 @@
 #include "bendmod.h"
 #include "eqpreset.h"
 #include "samplefolder.h"
+#include "package.h"
+#include "padpreset.h"
 #include "help.h"
 #include "ctl_edit.h"
 #include "hint.h"
@@ -3626,7 +3628,17 @@ ImGuiFileBrowserFlags_CloseOnEsc);
 static ImGui::FileBrowser fb_eq_import(ImGuiFileBrowserFlags_CloseOnEsc);                         // an equalizer preset file to import
 static ImGui::FileBrowser fb_eq_export(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir | ImGuiFileBrowserFlags_CloseOnEsc);
 static fs::path g_eq_io_dir;                                                                       // where those two open (where the last one was)
-enum SaveKind { SAVE_PROJECT, SAVE_MIDI, SAVE_WAV, SAVE_EQ };
+static ImGui::FileBrowser fb_pkg_save(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir | ImGuiFileBrowserFlags_CloseOnEsc);   // Export package
+static ImGui::FileBrowser fb_pkg_open(ImGuiFileBrowserFlags_CloseOnEsc);                                                                         // Import package
+static ImGui::FileBrowser fb_pads_save(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir | ImGuiFileBrowserFlags_CloseOnEsc);   // Presets: Save as file
+static ImGui::FileBrowser fb_pads_open(ImGuiFileBrowserFlags_CloseOnEsc);                                                                         // Presets: Open file
+static fs::path    g_pads_io_dir;                         // where the preset file browsers open
+static std::string g_preset_current;                      // the preset loaded or saved last (marked in the Presets list)
+static std::string g_pads_export_name;                    // the preset the file browser saves ("" = the pads as they are now)
+enum SaveKind { SAVE_PROJECT, SAVE_MIDI, SAVE_WAV, SAVE_EQ, SAVE_PACKAGE, SAVE_PADS };
+static pkg::Job g_pkg;                                    // the package being made or opened (a background thread; the box is drawn in package_poll)
+static bool     g_pkg_open_popup = false;
+static bool     pending_pkg = false;                      // the "Discard changes?" box is for opening a package
 
 static fs::path pending_path;             // a save target that already exists, waiting for "Replace?"
 static bool     pending_new  = false;     // ... or "New" is what waits for it
@@ -3761,6 +3773,62 @@ static void collect_poll(Synth& s) {
     }
 }
 
+static void open_project(Synth& s, const fs::path& p);
+
+// Makes `np` the pad layout (what is switched on, the bank and the channel stay as they are) and loads its samples.
+static void apply_pad_set(Synth& s, PadSet np) {
+    np.enabled = s.pads.enabled;  np.bank = s.pads.bank;  np.channel = s.pads.channel;
+    for (int slot = 0; slot < PAD_BANKS * PAD_COUNT; ++slot) audio_sample_ensure(slot, "");
+    s.pads = np;
+    for (int b = 0; b < PAD_BANKS; ++b)
+        for (int i = 0; i < PAD_COUNT; ++i) {
+            const Pad& p = s.pads.pad[b][i];
+            if (p.type != PAD_SAMPLE) continue;
+            audio_sample_set_sends(b * PAD_COUNT + i, p.send_rev, p.send_cho);
+            audio_sample_ensure(b * PAD_COUNT + i, p.path);
+        }
+}
+
+static void start_package_import(Synth& s, const fs::path& zip) {
+    (void)s;
+    pkg::ImportSpec is;
+    is.zip = zip;  is.projects_dir = project_dir();  is.samples_dir = smpdir::dir();
+    std::string m;
+    if (is.samples_dir.empty()) { ui_toast("No home folder for the samples folder", true);  return; }
+    if (!g_pkg.start_import(is, m)) ui_toast(m, true);
+    else { g_pkg_open_popup = true;  g_sample_copy_busy = true; }
+}
+
+// Every frame (top level): the package progress box, and what happens when it ends.
+static void package_poll(Synth& s) {
+    if (g_pkg.state() == pkg::Job::IDLE) return;
+    if (g_pkg_open_popup) { ImGui::OpenPopup("Package");  g_pkg_open_popup = false; }
+    const int st = g_pkg.state();
+    const ImVec2 c = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(c, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (ImGui::BeginPopupModal("Package", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove)) {
+        ImGui::Text(g_pkg.is_export() ? "Making the package: %s" : "Opening the package: %s", g_pkg.what().c_str());
+        ImGui::ProgressBar((float)g_pkg.fraction(), ImVec2(380.0f, 0.0f));
+        if (ImGui::Button("Cancel")) g_pkg.cancel();
+        if (st != pkg::Job::RUNNING) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    if (st == pkg::Job::RUNNING) return;
+    const bool exporting = g_pkg.is_export();
+    const std::string msg = g_pkg.message();
+    const pkg::ImportResult res = g_pkg.import_result();
+    g_pkg.finish();  g_sample_copy_busy = false;
+    if (st != pkg::Job::DONE) { ui_toast(msg, st == pkg::Job::FAILED);  return; }
+    ui_toast(msg, false);
+    if (exporting) return;
+    apply_pad_set(s, res.pads);
+    if (res.has_pads) {                                            // the package's pads are also kept as a pads preset (Pads tab > Presets)
+        const std::string pn = padpreset::save_unique(res.name, res.pads);
+        if (!pn.empty()) ui_toast("Pads saved as the preset \"" + pn + "\"", false);
+    }
+    open_project(s, res.project);
+}
+
 // Every frame (top level): the progress box, and what happens when the copy ends.
 static void sample_copy_poll(Synth& s) {
     if (g_col.on) { collect_poll(s);  return; }
@@ -3829,6 +3897,20 @@ static void do_save(Synth& s, const fs::path& p, SaveKind kind) {
         o.normalize = g_prefs.wav_normalize;
         o.speed = std::clamp(g_prefs.export_speed / 100.0, PLAY_SPEED_MIN, PLAY_SPEED_MAX);
         if (!audio_export_start(s, p, o, m)) ui_toast(m, true);
+    } else if (kind == SAVE_PADS) {                                // a pads preset (or the pads as they are) as a file to share
+        std::string text;
+        if (g_pads_export_name.empty() || !padpreset::read_text(g_pads_export_name, text)) text = padpreset::to_text(s.pads);
+        const bool ok = padpreset::write_file(p, text, m);
+        ui_toast(ok ? "Saved the pads preset " + p.filename().string() : m, !ok);
+    } else if (kind == SAVE_PACKAGE) {                             // a background job; the progress box follows
+        pkg::ExportSpec es;
+        es.zip = p;
+        es.project_name = (s.project_path.empty() ? p.stem() : s.project_path.stem()).string() + ".asproj";
+        es.project_text = project_to_text(s);
+        es.pads = s.pads;
+        if (g_prefs.pkg_font && s.font_index >= 0 && s.font_index < (int)s.fonts.size()) es.font = s.fonts[(size_t)s.font_index];
+        if (!g_pkg.start_export(es, m)) ui_toast(m, true);
+        else { g_pkg_open_popup = true;  g_sample_copy_busy = true; }
     } else if (kind == SAVE_EQ) {                                  // the equalizer bands as they are now
         FxSettings f;  fx_get(f);
         const bool ok = eqp::write_file(p, g_eq_target < 0 ? f.eq : f.ch_eq[g_eq_target], m);
@@ -3878,7 +3960,7 @@ static void open_project(Synth& s, const fs::path& p) {
 
 // Adds the extension if the user left it off, and asks before replacing an existing file.
 static void request_save(Synth& s, fs::path p, SaveKind kind) {
-    const char* ext = kind == SAVE_MIDI ? ".mid" : kind == SAVE_WAV ? (g_prefs.audio_flac ? ".flac" : ".wav") : kind == SAVE_EQ ? eqp::EXT : ".asproj";
+    const char* ext = kind == SAVE_PADS ? padpreset::EXT : kind == SAVE_PACKAGE ? ".zip" : kind == SAVE_MIDI ? ".mid" : kind == SAVE_WAV ? (g_prefs.audio_flac ? ".flac" : ".wav") : kind == SAVE_EQ ? eqp::EXT : ".asproj";
     if (kind == SAVE_WAV && (p.extension() == ".wav" || p.extension() == ".flac")) { /* the name decides */ }
     else if (p.extension() != ext) p += ext;
     std::error_code ec;
@@ -3975,6 +4057,10 @@ static void draw_file_dialogs(Synth& s) {
     fb_wav.Display();
     fb_eq_import.Display();
     fb_eq_export.Display();
+    fb_pkg_save.Display();
+    fb_pkg_open.Display();
+    fb_pads_save.Display();
+    fb_pads_open.Display();
     fb_sample.Display();
     if (fb_sample.HasSelected()) {
         const fs::path p = fb_sample.GetSelected();
@@ -3983,19 +4069,50 @@ static void draw_file_dialogs(Synth& s) {
         else ui_toast("Use a WAV, FLAC or MP3 file", true);
     }
     sample_copy_poll(s);
+    package_poll(s);
+
+    if (fb_pads_save.HasSelected()) {
+        const fs::path p = fb_pads_save.GetSelected();
+        fb_pads_save.ClearSelected();
+        request_save(s, p, SAVE_PADS);
+    }
+    if (fb_pads_open.HasSelected()) {                              // a .pads file: kept in the presets and loaded
+        const fs::path p = fb_pads_open.GetSelected();
+        fb_pads_open.ClearSelected();
+        PadSet np;  int missing = 0;  std::string err;
+        const std::string name = padpreset::import_file(p, np, missing, err);
+        if (name.empty()) ui_toast(err, true);
+        else {
+            apply_pad_set(s, np);
+            g_preset_current = name;
+            ui_toast("Pads: " + name + (missing ? " (" + std::to_string(missing) + " sample file(s) not found)" : std::string()), missing > 0);
+        }
+    }
+    if (fb_pkg_save.HasSelected()) {
+        const fs::path p = fb_pkg_save.GetSelected();
+        fb_pkg_save.ClearSelected();
+        request_save(s, p, SAVE_PACKAGE);
+    }
+    if (fb_pkg_open.HasSelected()) {
+        const fs::path p = fb_pkg_open.GetSelected();
+        fb_pkg_open.ClearSelected();
+        project_tick(s, true);
+        if (s.dirty) { pending_open = p;  pending_new = false;  pending_midi = false;  pending_pkg = true;  ImGui::OpenPopup("Discard changes?"); }
+        else start_package_import(s, p);
+    }
 
     if (fb_open.HasSelected()) {
         const fs::path p = fb_open.GetSelected();
         fb_open.ClearSelected();
         project_tick(s, true);                                        // are there unsaved changes right now?
-        if (s.dirty) { pending_open = p;  pending_new = false;  pending_midi = false;  ImGui::OpenPopup("Discard changes?"); }
+        if (s.dirty) { pending_open = p;  pending_new = false;  pending_midi = false;  pending_pkg = false;  ImGui::OpenPopup("Discard changes?"); }
         else open_project(s, p);
     }
     if (fb_import.HasSelected()) {
         const fs::path p = fb_import.GetSelected();
         fb_import.ClearSelected();
         project_tick(s, true);
-        if (s.dirty) { pending_open = p;  pending_new = false;  pending_midi = true;  ImGui::OpenPopup("Discard changes?"); }
+        if (s.dirty) { pending_open = p;  pending_new = false;  pending_midi = true;  pending_pkg = false;  ImGui::OpenPopup("Discard changes?"); }
         else do_import(s, p);
     }
     if (want_save) {
@@ -4021,7 +4138,7 @@ static void draw_file_dialogs(Synth& s) {
     if (want_new) {
         want_new = false;
         project_tick(s, true);
-        if (s.dirty) { pending_new = true;  pending_midi = false;  ImGui::OpenPopup("Discard changes?"); }
+        if (s.dirty) { pending_new = true;  pending_midi = false;  pending_pkg = false;  ImGui::OpenPopup("Discard changes?"); }
         else do_new(s);
     }
     if (fb_save.HasSelected()) {
@@ -4166,10 +4283,12 @@ static void draw_file_dialogs(Synth& s) {
         ImGui::Text("The current project has changes that are not saved.");
         if (pending_new) ImGui::Text("Start a new project anyway?");
         else             ImGui::Text(pending_midi ? "Import %s anyway?" : "Open %s anyway?", pending_open.filename().string().c_str());
+        if (pending_pkg && !pending_new) ImGui::TextDisabled("Its pads replace yours.");
         ImGui::Spacing();
         if (ImGui::Button(pending_new ? "Start new" : pending_midi ? "Import anyway" : "Open anyway", ImVec2(110, 0))) {
             if (pending_new)       do_new(s);
             else if (pending_midi) do_import(s, pending_open);
+            else if (pending_pkg)  start_package_import(s, pending_open);
             else                   open_project(s, pending_open);
             ImGui::CloseCurrentPopup();
         }
@@ -4241,6 +4360,19 @@ static void draw_project_tab(Synth& s) {
         "nothing is copied when it is already there). Opening a project whose soundfont is not installed\n"
         "looks next to the project first, so the project plays the same on another computer.");
     ImGui::Unindent(ImGui::GetFrameHeight() * 1.4f);
+    if (IconLabelButton(IC_PROJECT_FILE, "Export package..."))
+        open_browser(fb_pkg_save, "Export package", ".zip", dir, stem + ".zip");
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("One .zip with the project, the pad layout and every sample the pads use (and the soundfont, when ticked),\nto move the song to another computer. Import package puts it all back.");
+    ImGui::Indent(ImGui::GetFrameHeight() * 1.4f);
+    ImGui::Checkbox("with soundfont##pkg", &g_prefs.pkg_font);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Put the soundfont (.sf2) into the package too. It can be hundreds of MB, so it is off by default;\nwithout it the project opens with an installed soundfont (or asks for one).");
+    ImGui::Unindent(ImGui::GetFrameHeight() * 1.4f);
+    if (IconLabelButton(IC_PROJECT_FILE, "Import package..."))
+        open_browser(fb_pkg_open, "Import package", ".zip", dir);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Opens a package made by Export package: its samples go into the samples folder (a file that is already there is reused),\nits pads replace your pads, and the project opens from <projects>/packages/<name>/ (with its soundfont, if it has one).");
     if (IconLabelButton(IC_MID_FILE, "Import .mid...")) {
         open_browser(fb_import, "Import MIDI", ".mid", dir);
         fb_import.SetTypeFilters({ ".mid", ".midi", ".MID", ".MIDI" });
@@ -4441,6 +4573,8 @@ static void settings_note(const char* text) {                                  /
 // Numpad 1-9 as pads (7 8 9 on top, like the keys), three banks (Numpad 0 switches). Left-click a pad to play it, right-click to program it.
 static std::string fit_text(float size, float max_w, std::string text);   // (defined further down)
 
+static std::vector<std::string> g_preset_names;                       // the pads presets listed in the Presets box (refreshed when it opens)
+
 static void draw_pads_tab(Synth& s) {
     ImGuiIO& io = ImGui::GetIO();
     const ImGuiStyle& gs = ImGui::GetStyle();
@@ -4505,12 +4639,90 @@ static void draw_pads_tab(Synth& s) {
     if (IconButton("resetpads", IC_RESET_PADS, "Reset pads")) {
         const bool en = ps.enabled; const int ch = ps.channel;  ps = PadSet();  ps.enabled = en;  ps.channel = ch;
         for (int slot = 0; slot < PAD_BANKS * PAD_COUNT; ++slot) audio_sample_ensure(slot, "");        // the samples are let go
+        g_preset_current = "Default";
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back to the General MIDI drum template and the three banks as they came (sample pads are emptied)."); 
     {
         bool any_outside = false;
         for (int b = 0; b < PAD_BANKS && !any_outside; ++b)
             for (int i = 0; i < PAD_COUNT; ++i) { const Pad& p = ps.pad[b][i]; if (p.type == PAD_SAMPLE && !p.path.empty() && !smpdir::inside(p.path)) { any_outside = true; break; } }
+        tb.next(TbWrap::btn("Presets..."));
+        if (ImGui::Button("Presets...")) { ImGui::OpenPopup("##padpresets");  g_preset_names = padpreset::list(); }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pad presets: whole pad layouts kept in ~/AverageSynthSoftware/pads. Load one, or save the pads as they are now.\nImporting a package saves its pads here too.");
+        if (ImGui::BeginPopup("##padpresets")) {
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+            static PadSet before;  static bool have_before = false;       // the pads before the last load: "Undo load"
+            auto load_set = [&](const PadSet& np, const std::string& label, int missing) {
+                before = s.pads;  have_before = true;
+                apply_pad_set(s, np);
+                g_preset_current = label;
+                ui_toast("Pads: " + label + (missing ? " (" + std::to_string(missing) + " sample file(s) not found)" : std::string()), missing > 0);
+            };
+            ImGui::TextDisabled("Load a preset (right-click: rename, save as file, delete)");
+            if (ImGui::BeginChild("##presetlist", ImVec2(ImGui::CalcTextSize("A fairly long preset name here").x + 40.0f, std::min(12.0f, (float)g_preset_names.size() + 1.0f) * ImGui::GetFrameHeightWithSpacing()), ImGuiChildFlags_None)) {
+                if (ImGui::Selectable("Default (General MIDI drums)", g_preset_current == "Default")) {
+                    PadSet d;  load_set(d, "Default", 0);  ImGui::CloseCurrentPopup();
+                }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("The pads as they came: the General MIDI drum template in banks A and B, the actions in bank C (the same as Reset pads).");
+                std::string to_delete, to_rename_from, to_rename_to;
+                for (const std::string& n : g_preset_names) {
+                    if (ImGui::Selectable(n.c_str(), g_preset_current == n)) {
+                        PadSet np;  int missing = 0;  std::string err;
+                        if (padpreset::load(n, np, missing, err)) load_set(np, n, missing);
+                        else ui_toast(err, true);
+                        ImGui::CloseCurrentPopup();
+                    }
+                    if (ImGui::IsItemHovered()) {
+                        int sp = 0, ms = 0;
+                        if (padpreset::summary(n, sp, ms)) ImGui::SetTooltip("%d sample pad(s)%s", sp, ms ? (", " + std::to_string(ms) + " file(s) not found").c_str() : "");
+                    }
+                    if (ImGui::BeginPopupContextItem(("##pd" + n).c_str())) {
+                        static char rn[80];
+                        if (ImGui::IsWindowAppearing()) { std::snprintf(rn, sizeof rn, "%s", n.c_str());  ImGui::SetKeyboardFocusHere(); }
+                        ImGui::SetNextItemWidth(180.0f);
+                        const bool enter = ImGui::InputText("##rename", rn, sizeof rn, ImGuiInputTextFlags_EnterReturnsTrue);
+                        ImGui::SameLine();
+                        if (ImGui::Button("Rename") || enter) { to_rename_from = n;  to_rename_to = rn;  ImGui::CloseCurrentPopup(); }
+                        if (ImGui::MenuItem("Save as file...")) { g_pads_export_name = n;  open_browser(fb_pads_save, "Save pads preset as a file", padpreset::EXT, g_pads_io_dir.empty() ? project_dir() : g_pads_io_dir, n + padpreset::EXT);  ImGui::CloseCurrentPopup(); }
+                        if (ImGui::MenuItem("Delete preset")) to_delete = n;
+                        ImGui::EndPopup();
+                    }
+                }
+                if (!to_delete.empty()) { padpreset::remove(to_delete);  if (g_preset_current == to_delete) g_preset_current.clear();  g_preset_names = padpreset::list(); }
+                if (!to_rename_from.empty()) {
+                    std::string err;
+                    if (padpreset::rename(to_rename_from, to_rename_to, err)) {
+                        if (g_preset_current == to_rename_from) g_preset_current = padpreset::clean_name(to_rename_to);
+                        g_preset_names = padpreset::list();
+                    } else ui_toast(err, true);
+                }
+            }
+            ImGui::EndChild();
+            if (ImGui::Button("Open file...")) { open_browser(fb_pads_open, "Open a pads preset file", padpreset::EXT, g_pads_io_dir.empty() ? project_dir() : g_pads_io_dir);  ImGui::CloseCurrentPopup(); }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Load a .pads file somebody sent you. It is kept in your presets too.\nIts samples must be in your samples folder (a package brings them).");
+            ImGui::SameLine();
+            if (ImGui::Button("Save as file...")) { g_pads_export_name.clear();  open_browser(fb_pads_save, "Save the pads as a file", padpreset::EXT, g_pads_io_dir.empty() ? project_dir() : g_pads_io_dir, "pads" + std::string(padpreset::EXT));  ImGui::CloseCurrentPopup(); }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Write the pads as they are now into a .pads file to share (right-click a preset to save that one).\nSamples are not inside it: use Export package for those.");
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!have_before);
+            if (ImGui::Button("Undo load")) { apply_pad_set(s, before);  have_before = false;  g_preset_current.clear();  ImGui::CloseCurrentPopup(); }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Put back the pads you had before the last preset was loaded (this session).");
+            ImGui::Separator();
+            static char name[80] = "";
+            ImGui::SetNextItemWidth(180.0f);
+            ImGui::InputTextWithHint("##presetname", "name for the current pads", name, sizeof name);
+            ImGui::SameLine();
+            const bool exists = std::find(g_preset_names.begin(), g_preset_names.end(), padpreset::clean_name(name)) != g_preset_names.end();
+            ImGui::BeginDisabled(padpreset::clean_name(name).empty());
+            if (ImGui::Button(exists ? "Replace" : "Save")) {
+                std::string err;
+                if (padpreset::save(name, ps, err)) { g_preset_current = padpreset::clean_name(name);  ui_toast("Pads saved as the preset \"" + g_preset_current + "\"", false);  g_preset_names = padpreset::list();  name[0] = 0; }
+                else ui_toast(err, true);
+            }
+            ImGui::EndDisabled();
+            ImGui::EndPopup();
+        }
         tb.next(TbWrap::btn("Collect samples"));
         ImGui::BeginDisabled(!any_outside || g_col.on || g_copy.running());
         if (ImGui::Button("Collect samples")) collect_start(s);

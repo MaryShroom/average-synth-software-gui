@@ -1,14 +1,8 @@
 // Bugs / to check
-* Crackle / stalls: mostly resolved. With buffer 256 (default) there are no stalls at idle at home or at the office, no audible crackle,
-  and top -H shows the audio thread at about 3% (DSP 2%, peak 6%). The stalls counter now counts real underruns only (underrun.h);
-  the old 365 stalls at idle were jitter. What is left (not urgent): at buffer 128 on the home PC (AMD Ryzen) the counter climbs
-  (11699) and the CPU goes up to 46% while pw-top shows ERR 0 and B/Q 0.00, not explained yet. Stalls also rise when other programs
-  start (normal). Ideas if it matters: top -H at 128 to see which thread is busy; a diagnostic panel (callback gap, callback time);
-  test the power profile / CPU governor (performance) and deep C-states on the Ryzen; maybe suggest a bigger buffer when stalls count.
-  Seen on the home Ryzen 7 5700X3D: the CPU use is not constant, sometimes high right after the program starts, other times calm. Likely
-  the CPU idling at a low clock and ramping up late (governor / power profile), not the program. Test with the performance governor  [0.7.0]
-  Update: at 128 the counter showed 11700 stalls at 10% CPU. Suspected false alarms (PipeWire pulse delivers callbacks in bursts); the counter
-  is burst-aware now and Settings > Audio buffer shows device info plus the longest burst / gap. Check on the Ryzen: stalls should stay near 0 unless it crackles
+* Crackle / stalls: resolved. Buffer 256 (default) has no stalls or crackle; buffer 128 on the home Ryzen showed thousands of false "stalls"
+  (PipeWire's pulse layer delivers callbacks in bursts of 3-4 with an 11 ms wait). The counter is burst-aware now (underrun.h), and at 128
+  it shows 0 stalls and no crackle. Settings > Audio buffer shows the device, longest burst / gap and the last stall for future reports.
+  Ideas only if it comes back: top -H at 128, the performance governor / deep C-states on the Ryzen, suggest a bigger buffer on stalls  [done 0.7.0]
 
 // Major
 
@@ -45,7 +39,7 @@
 
 // Later, samples folder follow-ups
 * Pads still live in the program settings, not in a project. If pads ever move into projects, the samples folder can move next to the project
-  (<project folder>/samples/); "Export as package" is not needed while the samples are in one folder
+  (<project folder>/samples/)
 
 // Features
 
@@ -57,7 +51,10 @@
   project, playback and export; the spectrum behind the curve follows the chosen channel; Copy to... puts an EQ onto other channels
 * FLAC export: a small own encoder (flacenc.h, no library): Project tab > file type .wav / .flac, 16 or 24 bit, all four rates, normalize;
   LPC prediction (as small as ffmpeg's `flac -8`), the MD5 of the audio in the header, and tags (TITLE = file name, ENCODER, DATE); checked against ffmpeg
+* Export / Import package (Project tab): project + pads + their samples (+ soundfont) in one .zip
+* Pads presets: Pads tab > Presets... (files in ~/AverageSynthSoftware/pads); a package import saves its pads there
 * Collect samples: Pads tab > Collect samples copies every sample pad's file that is outside the samples folder into it (reusing identical files)
+* Stalls counter at buffer 128: burst-aware (false alarms on PipeWire gone), Settings shows the audio device and the longest burst / gap
 * Song speed in audio export: Project tab > box next to the file type (25% to 200%), WAV / FLAC only, not .mid
 * Playback speed: a box next to the BPM (25% to 200%) plays the song slower / faster for practising; the tempo in the file stays, nothing is
   exported or saved with it, changeable while playing, locked while recording. Pad samples and pitch are not stretched

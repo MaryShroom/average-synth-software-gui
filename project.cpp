@@ -224,6 +224,14 @@ bool save_project(Synth& s, const fs::path& path_in, std::string& msg) {
     return true;
 }
 
+// The text a .asproj file of the project as it is now would hold (a package puts it into its .zip; nothing is saved, nothing is marked clean).
+std::string project_to_text(const Synth& s) {
+    std::ostringstream os;
+    size_t total = 0;
+    write_project(take_snapshot(s), os, total);
+    return os.str();
+}
+
 // ---- the soundfont beside the project (background copy)
 namespace {
 std::thread       g_fc_thread;

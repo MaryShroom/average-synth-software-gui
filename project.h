@@ -8,6 +8,7 @@
 
 fs::path project_dir();                                    // default folder for the dialogs
 bool save_project(Synth& s, const fs::path& path, std::string& msg);   // adds .asproj if missing
+std::string project_to_text(const Synth& s);                 // what a .asproj of the project as it is now would hold (nothing is saved)
 bool load_project(Synth& s, const fs::path& path, std::string& msg);
 // ---- unsaved changes and autosave ----
 uint64_t project_fingerprint(const Synth& s);              // a hash of everything a .asproj file would contain

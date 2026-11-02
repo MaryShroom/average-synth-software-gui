@@ -2270,7 +2270,7 @@ static void draw_mixer_tab(Synth& s) {
     const float pad = 3.0f, gap = 4.0f;
     const float hdr_h = fh, name_h = lh + 2.0f, db_h = lh + 2.0f, ms_h = fh;
     const float knob_d = std::clamp(strip_w - 22.0f, 24.0f, 38.0f), pan_h = knob_d + 2.0f;
-    const float kd = 34.0f, kcell_h = kd + lh + 3.0f;                                           // a small knob and its label
+    const float kd = std::min(std::floor(34.0f * g_prefs.knob_scale / 100.0f), std::floor(strip_w * 0.5f) - 2.0f), kcell_h = kd + lh + 3.0f;                                           // a small knob and its label
     const float pad_sz = std::min(strip_w - 2.0f * pad, 76.0f), pad_row_h = pad_sz + lh + 3.0f + 3.0f;   // the bend / mod pad: a square row of its own
     const float lock_h = lh + 4.0f + 2.0f;                                                       // the bend lock button under the pad
     static bool bend_lock[16] = {};                                                              // per channel: the bend stays where it was left
@@ -4847,7 +4847,7 @@ static void draw_effects_tab(Synth& s) {
     {
         const float W = ImGui::GetContentRegionAvail().x, gapx = ImGui::GetStyle().ItemSpacing.x;
         const float rev_w = std::floor((W - gapx) * 0.60f), cho_w = W - gapx - rev_w;
-        const float kd = 40.0f;
+        const float kd = std::floor(40.0f * g_prefs.knob_scale / 100.0f);
         char tx[16];
         ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(1.0f, 1.0f, 1.0f, 0.045f));
         if (ImGui::BeginChild("##fxrev", ImVec2(rev_w, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
@@ -5096,7 +5096,7 @@ static int voices_recent_peak() {
     return peak;
 }
 
-static void draw_settings_tab() {
+static void draw_settings_tab(Synth& s) {
     // ---- Recording
     ImGui::SeparatorText("Recording");
     int ms = g_latency_ms.load();
@@ -5248,7 +5248,86 @@ static void draw_settings_tab() {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(180.0f);
     if (ImGui::SliderFloat("##metvol", &mv, 0.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) g_metro_vol = mv / 100.0f;
-    settings_note("The metronome ignores the master volume and Mute, so you can record silently to the click.");
+    {
+        static const char* SOUNDS[] = { "Beep", "Wood block", "Click", "Hi-hat" };
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Metronome sound:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(140.0f);
+        int ms = g_metro_sound.load();
+        if (ImGui::Combo("##metsound", &ms, SOUNDS, 4)) { g_metro_sound = ms;  g_prefs.metro_sound = ms; }
+    }
+    settings_note("The metronome ignores the master volume and Mute, so you can record silently to the click. The first beat of the bar is accented "
+                  "(higher, or louder, depending on the sound). Change the sound while it plays to hear it.");
+
+    // ---- Startup and autosave
+    ImGui::Spacing();
+    ImGui::SeparatorText("Startup and autosave");
+    {
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Octave at start:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(110.0f);
+        ImGui::SliderInt("##octstart", &g_prefs.octave_start, -5, 5, "%+d", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SameLine();
+        if (ImGui::Button("Use current")) g_prefs.octave_start = s.octave_shift;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Take the octave the keyboard is on now (Z / X change it).");
+
+        static const int   SECS[]  = { 0, 10, 30, 60, 300, 600 };
+        static const char* NAMES[] = { "Off", "10 seconds", "30 seconds", "1 minute", "5 minutes", "10 minutes" };
+        int ai = 2;
+        for (int i = 0; i < 6; ++i) if (SECS[i] == g_prefs.autosave_secs) ai = i;
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Autosave every:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(140.0f);
+        if (ImGui::Combo("##autosave", &ai, NAMES, 6)) g_prefs.autosave_secs = SECS[ai];
+        settings_note("Octave at start: the octave the computer keyboard plays when the program starts (0 = the default; each step is one octave). "
+                      "Autosave: how often unsaved work is written to the hidden recovery file, which the next start offers back if the program died. "
+                      "It only writes when something changed, never while playing or recording. Off = no recovery file (Save still works as always).");
+    }
+
+    // ---- Interface
+    ImGui::Spacing();
+    ImGui::SeparatorText("Interface");
+    {
+        static const char* TABS[] = { "Channels", "Mixer", "Effects", "Rack", "Piano Roll", "Control", "Notes", "Pads", "Project", "Settings" };
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Start with tab:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(140.0f);
+        ImGui::Combo("##starttab", &g_prefs.start_tab, TABS, 10);
+        ImGui::SameLine(0.0f, 20.0f);
+        ImGui::Checkbox("Reopen the last project", &g_prefs.reopen_last);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("At start, open the project that was open when the program was closed (if its file is still there).");
+
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Knob size:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(160.0f);
+        ImGui::SliderInt("##knobsz", &g_prefs.knob_scale, 75, 150, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SameLine();
+        if (ImGui::Button("100%##knobsz")) g_prefs.knob_scale = 100;
+
+        ImGui::Checkbox("Seeker", &g_prefs.show_seeker);
+        ImGui::SameLine(0.0f, 20.0f);
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Thickness:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(100.0f);
+        static const char* SIZES[] = { "Thin", "Normal", "Thick" };
+        ImGui::Combo("##seeksize", &g_prefs.seeker_size, SIZES, 3);
+        ImGui::SameLine(0.0f, 20.0f);
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Snaps to:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(120.0f);
+        static const char* SNAPS[] = { "Anywhere", "Beat", "Bar" };
+        ImGui::Combo("##seeksnap", &g_prefs.seeker_snap, SNAPS, 3);
+        settings_note("Start with tab: the tab the program opens on. Reopen the last project: at start the project that was open at the last exit comes back (a leftover autosave is offered first, as always). "
+                      "Knob size: the knobs in the Mixer strips (as far as the strip is wide) and the Effects tab. "
+                      "Seeker: the position bar under the time next to Play; its thickness, and where a click or drag on it lands (anywhere, or the nearest beat or bar).");
+    }
 
     // ---- MIDI keyboard
     ImGui::Spacing();
@@ -5835,7 +5914,8 @@ void draw_ui(Synth& s, const Stats& st) {
                       (int)(cur_beat / ts_beats_per_bar()) + 1, (int)(cur_beat % ts_beats_per_bar()) + 1);
         ImFont* big = ui_font_big();                                   // the readout is as tall as the pill
         if (big) ImGui::PushFont(big);
-        const float seek_h = 6.0f * ImGui::GetIO().FontGlobalScale + 2.0f;      // the seeker sits under the readout, flush with the pill's bottom
+        const bool  show_seek = g_prefs.show_seeker;
+        const float seek_h = show_seek ? (g_prefs.seeker_size == 0 ? 8.0f : g_prefs.seeker_size == 2 ? 14.0f : 11.0f) * ImGui::GetIO().FontGlobalScale : 0.0f;   // the seeker sits under the readout, flush with the pill's bottom
         ImGui::SetCursorPosY(row_y + std::max(0.0f, (ph - seek_h - ImGui::GetTextLineHeight()) * 0.4f));
         ImGui::TextUnformatted(pos);
         // Fixed width so the tempo box doesn't shift, but never narrower than the text itself (bar 1000+, minutes 10+)
@@ -5970,7 +6050,7 @@ void draw_ui(Synth& s, const Stats& st) {
         }
 
         // ---- Seeker: the song position under the readout; click or drag to jump (while playing it jumps, stopped it sets the start position) ----
-        {
+        if (show_seek) {
             static int64_t song_end = 0;  static int song_end_age = 1000000;
             if (++song_end_age > 30) {                                 // the song's length: the last note or controller change, refreshed twice a second
                 song_end_age = 0;  song_end = 0;
@@ -5982,7 +6062,7 @@ void draw_ui(Synth& s, const Stats& st) {
             const int64_t cur = frames_to_ticks(g_song_pos.load());
             const int64_t total = std::max<int64_t>({ song_end, cur, ts_bar_ticks() });
             const float sh = seek_h;
-            ImGui::SetCursorPos(ImVec2(x0, row_y + ph - sh));
+            if (show_seek) ImGui::SetCursorPos(ImVec2(x0, row_y + ph - sh));
             const ImVec2 p0 = ImGui::GetCursorScreenPos();
             const float w = std::max(pos_w - gs.ItemSpacing.x, 40.0f);          // from the pill to the tempo box: does not change with the text
             ImGui::BeginDisabled(rec);
@@ -5991,11 +6071,15 @@ void draw_ui(Synth& s, const Stats& st) {
             ImGui::EndDisabled();
             if (act && !rec) {
                 const float f = std::clamp((ImGui::GetIO().MousePos.x - p0.x) / w, 0.0f, 1.0f);
-                const int64_t tk = (int64_t)std::llround((double)total * f);
+                int64_t tk = (int64_t)std::llround((double)total * f);
+                if (g_prefs.seeker_snap) {                             // Settings > Seeker snaps to: the nearest beat or bar
+                    const int64_t q = g_prefs.seeker_snap == 2 ? ts_bar_ticks() : ts_beat_ticks();
+                    tk = (tk + q / 2) / q * q;
+                }
                 if (tk != s.play_from || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { s.seek(tk);  g_follow_paused = false; }
             }
             ImDrawList* dl = ImGui::GetWindowDrawList();
-            const float ty = p0.y + sh * 0.5f - 2.0f, th = 4.0f;
+            const float th = g_prefs.seeker_size == 0 ? 3.0f : g_prefs.seeker_size == 2 ? 7.0f : 4.0f, ty = p0.y + (sh - th) * 0.5f;
             const float rr = th * 0.5f, a = rec ? 0.45f : 1.0f;
             dl->AddRectFilled(ImVec2(p0.x, ty), ImVec2(p0.x + w, ty + th), IM_COL32(60, 62, 68, (int)(255 * a)), rr);
             if (s.has_loop()) {
@@ -6004,7 +6088,7 @@ void draw_ui(Synth& s, const Stats& st) {
             }
             const float px = p0.x + w * (float)std::min<double>(1.0, (double)cur / total);
             dl->AddRectFilled(ImVec2(p0.x, ty), ImVec2(std::max(px, p0.x + 1.0f), ty + th), running ? IM_COL32(235, 80, 70, 255) : paused ? IM_COL32(230, 160, 40, 255) : IM_COL32(150, 152, 160, (int)(255 * a)), rr);
-            dl->AddCircleFilled(ImVec2(px, ty + th * 0.5f), hov || act ? 5.0f : 4.0f, IM_COL32(245, 245, 248, (int)(255 * a)));
+            dl->AddCircleFilled(ImVec2(px, ty + th * 0.5f), (hov || act ? 1.0f : 0.0f) + std::max(th * 0.5f + 1.5f, 3.5f), IM_COL32(245, 245, 248, (int)(255 * a)));
             if (hov && !rec) {
                 const float f = std::clamp((ImGui::GetIO().MousePos.x - p0.x) / w, 0.0f, 1.0f);
                 const double secs_at = (double)tempo_frames_d((double)(total * f)) / SAMPLE_RATE * audio_play_speed();
@@ -6014,18 +6098,21 @@ void draw_ui(Synth& s, const Stats& st) {
 
         // ---- Tabs ----
         ImGui::Spacing();
+        static bool first_tabs = true;                                 // Settings > Start with tab: selected on the first frame only
+        auto start_flag = [&](int i) { return first_tabs && g_prefs.start_tab == i ? ImGuiTabItemFlags_SetSelected : 0; };
         if (ImGui::BeginTabBar("##tabs")) {
-            if (ImGui::BeginTabItem("Channels")) { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_channel_list(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Mixer"))    { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_mixer_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Effects", nullptr, g_goto_effects ? ImGuiTabItemFlags_SetSelected : 0))  { g_goto_effects = false; if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_effects_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Rack"))     { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_rack_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Piano Roll")) { draw_piano_roll(s); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Control"))  { draw_control_tab(s); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Notes"))    { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_notes_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Pads"))     { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_pads_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Project"))  { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_project_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Settings")) { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_settings_tab(); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Channels", nullptr, start_flag(0))) { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_channel_list(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Mixer", nullptr, start_flag(1)))    { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_mixer_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Effects", nullptr, (g_goto_effects ? ImGuiTabItemFlags_SetSelected : 0) | start_flag(2)))  { g_goto_effects = false; if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_effects_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Rack", nullptr, start_flag(3)))     { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_rack_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Piano Roll", nullptr, start_flag(4))) { draw_piano_roll(s); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Control", nullptr, start_flag(5)))  { draw_control_tab(s); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Notes", nullptr, start_flag(6)))    { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_notes_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Pads", nullptr, start_flag(7)))     { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_pads_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Project", nullptr, start_flag(8)))  { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_project_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Settings", nullptr, start_flag(9))) { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_settings_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             ImGui::EndTabBar();
+            first_tabs = false;
         }
 
     }

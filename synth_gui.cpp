@@ -412,6 +412,15 @@ int main(int argc, char* argv[]) {
 
     project_mark_clean(synth);                // what is loaded now counts as saved
     synth.recover_file = project_find_autosave();   // a leftover autosave: the UI offers to recover it
+    if (g_prefs.reopen_last && synth.recover_file.empty() && !g_prefs.last_project.empty()) {   // Settings > Reopen the last project
+        std::error_code ec;
+        const fs::path lp = g_prefs.last_project;
+        if (fs::is_regular_file(lp, ec)) {
+            const int idx = project_font_index(synth, lp);          // another soundfont is slow to load: the "Loading ..." box first, like Open
+            if (idx >= 0) { synth.pending_project = lp;  synth.pending_font = idx;  synth.pending_font_shown = false; }
+            else { project_open(synth, lp);  project_mark_clean(synth); }
+        }
+    }
 
     bool running = true;
     // Closing the window or pressing Esc: ask first when there are unsaved changes

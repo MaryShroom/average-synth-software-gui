@@ -196,6 +196,7 @@ void audio_set_time_sig(int num, int den) {
     g_ts_num = std::clamp(num, 1, 16);
 }
 std::atomic<float>   g_metro_vol{0.8f};
+std::atomic<int>     g_metro_sound{0};
 static std::atomic<float> g_master{0.63f};           // master gain, applied in the callback (see audio_set_master_volume)
 
 // ---------------------------------------------------------------- tempo map
@@ -697,13 +698,18 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
         static int64_t last_beat = -1;
         static int click_pos = 1 << 30;                 // samples since the click started (huge = silent)
         static float click_hz = 1000.0f;
+        static bool  click_acc = false;                 // the click is the first beat of the bar
+        static int   click_len = SAMPLE_RATE / 25;
+        static uint32_t click_rng = 12345u;
+        static float click_prev = 0.0f;
         if (!running) {
             last_beat = -1;
         } else {
             const bool met = g_metronome.load();
             const float mv = g_metro_vol.load();
             const float amp = 0.30f * mv * mv;
-            constexpr int CLICK_LEN = SAMPLE_RATE / 25;                 // 40 ms
+            const int sound = g_metro_sound.load();
+            static const int LEN_MS[4] = { 40, 70, 15, 60 };
             const int     beat_ticks = ts_beat_ticks();              // a beat of the time signature (a quarter note in x/4)
             const int64_t per_bar    = g_ts_num.load();
             for (ma_uint32 i = 0; i < frameCount; ++i) {
@@ -711,12 +717,33 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 if (beat != last_beat) {
                     last_beat = beat;
                     click_pos = 0;
-                    click_hz = (beat % per_bar == 0) ? 1600.0f : 1000.0f;
+                    click_acc = beat % per_bar == 0;
+                    click_hz = click_acc ? 1600.0f : 1000.0f;
+                    click_len = SAMPLE_RATE * LEN_MS[std::clamp(sound, 0, 3)] / 1000;
                 }
-                if (click_pos < CLICK_LEN) {
+                if (click_pos < click_len) {
                     if (met) {
-                        const float env = 1.0f - (float)click_pos / CLICK_LEN;
-                        const float s = amp * env * env * std::sin(6.2831853f * click_hz * click_pos / SAMPLE_RATE);
+                        const float t = (float)click_pos / SAMPLE_RATE;
+                        const float env = 1.0f - (float)click_pos / click_len;
+                        click_rng = click_rng * 1664525u + 1013904223u;
+                        const float noise = (float)(click_rng >> 8) / 8388608.0f - 1.0f;      // -1..1
+                        const float hp = noise - click_prev;  click_prev = noise;             // crude high-pass: no rumble
+                        float s;
+                        switch (sound) {
+                            case 1: {                                                          // wood block: two quickly dying tones
+                                const float hz = click_acc ? 1000.0f : 700.0f;
+                                s = 1.3f * amp * (std::sin(6.2831853f * hz * t) * std::exp(-t * 70.0f)
+                                                  + 0.4f * std::sin(6.2831853f * hz * 2.4f * t) * std::exp(-t * 110.0f));
+                                break; }
+                            case 2:                                                            // click: a very short burst
+                                s = 0.9f * amp * hp * env * env * env * (click_acc ? 1.0f : 0.6f);
+                                break;
+                            case 3:                                                            // hi-hat: noise, tighter on the off-beats
+                                s = 0.9f * amp * hp * std::exp(-t * (click_acc ? 45.0f : 100.0f)) * (click_acc ? 1.0f : 0.65f);
+                                break;
+                            default:                                                           // beep
+                                s = amp * env * env * std::sin(6.2831853f * click_hz * click_pos / SAMPLE_RATE);
+                        }
                         out[2 * i] += s;  out[2 * i + 1] += s;
                     }
                     ++click_pos;

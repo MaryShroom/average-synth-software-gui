@@ -49,6 +49,14 @@ void prefs_load() {
             }
             continue;
         }
+        if (key == "last_project") {                                 // a path: the rest of the line
+            std::string name;
+            std::getline(in, name);
+            while (!name.empty() && (name.front() == ' ' || name.front() == '\t')) name.erase(name.begin());
+            while (!name.empty() && (name.back() == '\r' || name.back() == ' ')) name.pop_back();
+            if (name.size() <= 1000) g_prefs.last_project = name;
+            continue;
+        }
         if (key == "midi_device") {                                  // the rest of the line (a device name has spaces)
             std::string name;
             std::getline(in, name);
@@ -131,6 +139,15 @@ void prefs_load() {
         else if (key == "smp_copy")   g_prefs.smp_copy = v != 0;
         else if (key == "eq_curve")   g_prefs.eq_curve = (int)std::clamp(v, 0.0, 2.0);
         else if (key == "bm_type")    g_prefs.bm_type = (int)std::clamp(v, 0.0, 3.0);
+        else if (key == "metro_sound") g_prefs.metro_sound = (int)std::clamp(v, 0.0, 3.0);
+        else if (key == "knob_scale")  g_prefs.knob_scale = (int)std::clamp(v, 75.0, 150.0);
+        else if (key == "start_tab")   g_prefs.start_tab = (int)std::clamp(v, 0.0, 9.0);
+        else if (key == "show_seeker") g_prefs.show_seeker = v != 0;
+        else if (key == "seeker_size") g_prefs.seeker_size = (int)std::clamp(v, 0.0, 2.0);
+        else if (key == "seeker_snap") g_prefs.seeker_snap = (int)std::clamp(v, 0.0, 2.0);
+        else if (key == "reopen_last") g_prefs.reopen_last = v != 0;
+        else if (key == "octave_start") g_prefs.octave_start = (int)std::clamp(v, -5.0, 5.0);
+        else if (key == "autosave_secs") g_prefs.autosave_secs = (int)std::clamp(v, 0.0, 3600.0);
         else if (key == "mid_format") g_prefs.mid_format = v == 0 ? 0 : 1;
         else if (key == "proj_font")  g_prefs.project_font = v != 0;
         // unknown keys are skipped, so a newer file still loads in an older build
@@ -146,6 +163,8 @@ void prefs_apply(Synth& s) {
     audio_set_max_voices(g_prefs.max_voices);                        // the first soundfont is already loaded: limit it now, later ones follow g_max_voices
     g_metro_vol     = g_prefs.metro_vol;
     g_metronome     = g_prefs.metronome;
+    g_metro_sound   = g_prefs.metro_sound;
+    s.octave_shift  = g_prefs.octave_start;
     s.keys_enabled  = g_prefs.keys;
     s.pads          = g_prefs.pads;
     for (int b = 0; b < PAD_BANKS; ++b)                                    // load the samples now, so the first press does not wait for a file
@@ -178,6 +197,16 @@ void prefs_save(const Synth& s) {
         f << "wav_rate " << g_prefs.wav_rate << "\n";
         f << "wav_normalize " << (g_prefs.wav_normalize ? 1 : 0) << "\n";
         f << "metro_vol "  << g_metro_vol.load() << "\n";
+        f << "metro_sound " << g_prefs.metro_sound << "\n";
+        f << "octave_start " << g_prefs.octave_start << "\n";
+        f << "knob_scale " << g_prefs.knob_scale << "\n";
+        f << "start_tab " << g_prefs.start_tab << "\n";
+        f << "show_seeker " << (g_prefs.show_seeker ? 1 : 0) << "\n";
+        f << "seeker_size " << g_prefs.seeker_size << "\n";
+        f << "seeker_snap " << g_prefs.seeker_snap << "\n";
+        f << "reopen_last " << (g_prefs.reopen_last ? 1 : 0) << "\n";
+        if (!s.project_path.empty()) f << "last_project " << s.project_path.string() << "\n";
+        f << "autosave_secs " << g_prefs.autosave_secs << "\n";
         f << "metronome "  << (g_metronome.load() ? 1 : 0) << "\n";
         f << "latency_ms " << (lat == g_latency_auto ? -1 : lat) << "\n";   // -1: not changed, keep measuring
         f << "keys "       << (s.keys_enabled ? 1 : 0) << "\n";

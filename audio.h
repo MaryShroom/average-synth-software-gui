@@ -199,4 +199,5 @@ bool audio_open();                           // open the default output device (
 bool audio_start();
 void audio_close();                          // stops the callback, so g_sf can be freed afterwards
 void audio_set_master_volume(float v);       // linear gain, 0..2 (+6 dB); applied to the instruments only, not to the metronome
+extern std::atomic<int>   g_metro_sound;     // 0 = beep, 1 = wood block, 2 = click, 3 = hi-hat (METRO_SOUNDS)
 extern std::atomic<float> g_metro_vol;       // 0..1, metronome loudness (independent of the master volume and mute)

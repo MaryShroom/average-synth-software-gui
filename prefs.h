@@ -46,6 +46,16 @@ struct Prefs {
     int   latency_ms = -1;       // -1 = keep the value measured from the audio device
     std::vector<int> midi_bind;  // MIDI learn: for each function the control that moves it (-1 = none, -2 or missing = the default), see midi_in.h
     std::string midi_device;     // the MIDI keyboard to open at start and when it is plugged in ("" = none), see midi_in.h
+    int   metro_sound = 0;       // metronome sound: 0 beep, 1 wood block, 2 click, 3 hi-hat
+    int   octave_start = 0;      // the keyboard octave at start (-5..5)
+    int   autosave_secs = 30;    // seconds between autosaves of unsaved work (0 = off)
+    int   knob_scale = 100;      // Settings > Interface: size of the knobs in the Mixer and Effects tabs, % (75..150)
+    int   start_tab  = 0;        // the tab shown at start (index in the tab bar: Channels, Mixer, Effects, Rack, Piano Roll, Control, Notes, Pads, Project, Settings)
+    bool  show_seeker = true;    // the song position bar under the time readout
+    int   seeker_size = 1;       // its thickness: 0 thin, 1 normal, 2 thick
+    int   seeker_snap = 0;       // a click on it lands on: 0 anywhere, 1 the nearest beat, 2 the nearest bar
+    bool  reopen_last = false;   // open the project that was open at the last exit
+    std::string last_project;    // that project's file (written at exit; "" = none or never saved)
     bool  keys       = true;     // computer-keyboard piano keys on/off (Tab)
 };
 

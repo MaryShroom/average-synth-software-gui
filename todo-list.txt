@@ -38,8 +38,9 @@
   sends and per-voice effects, and tracing issues in our own code. A lot of work; think about it after the project format   [later]
 * Custom title bar follow-up: make it the default once it is tested on more window managers  [later]
 * Icons drawn but not used yet: up, down
+* Song speed in audio export (like Playback speed, but baked into the file): WAV / FLAC only, not .mid   [later]
 * App preferences: add options together with the feature that needs them        [ongoing]
-    - candidates: default octave, autosave interval, knob size, metronome sound
+    - done so far: default octave, autosave interval, knob size, metronome sound, start tab, reopen last project, seeker options
 
 // Later, samples folder follow-ups
 * Pads still live in the program settings, not in a project. If pads ever move into projects, the samples folder can move next to the project

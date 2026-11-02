@@ -1,6 +1,7 @@
 #include "project.h"
 
 #include "audio.h"
+#include "prefs.h"
 #include "tsf.h"
 
 #include <algorithm>
@@ -583,7 +584,6 @@ int project_font_index(const Synth& s, const fs::path& path) {
 // a background thread. Saving, opening, "New" and a normal exit delete it. If the program dies it stays, and the next
 // start offers to recover it. (The first lines of the file say which project it belongs to.)
 
-static constexpr int AUTOSAVE_SECS = 30;
 static bool     g_autosave_wrote = false;   // this session wrote the autosave file (so it may delete it)
 static uint64_t g_autosave_fp = 0;          // the project state that file holds
 static uint64_t g_job_fp = 0;               // ... the state the running write will hold
@@ -634,7 +634,8 @@ void project_tick(Synth& s, bool force) {
     if (!s.dirty) { project_autosave_discard();  return; }       // saved, or undone back to the saved state
     if (force || g_transport_running.load()) return;
     if (fp == g_autosave_fp || g_job.valid()) return;            // already up to date, or a write is still running
-    if (now - last_write < std::chrono::seconds(AUTOSAVE_SECS)) return;
+    if (g_prefs.autosave_secs <= 0) return;                      // Settings > Autosave: off
+    if (now - last_write < std::chrono::seconds(g_prefs.autosave_secs)) return;
     last_write = now;
 
     ProjectData d = take_snapshot(s);                            // copied here, on the GUI thread; written over there

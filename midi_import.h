@@ -75,9 +75,19 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
     r.i = 8 + hlen;
     if (format > 2) { err = "Unknown MIDI file format"; return false; }
     if (format == 2) { err = "MIDI format 2 (several independent songs) is not supported"; return false; }
-    if (div & 0x8000) { err = "MIDI files with SMPTE timing are not supported"; return false; }
-    if (div == 0) { err = "Damaged MIDI header (no time division)"; return false; }
-    auto scale = [&](int64_t t) { return (t * (int64_t)PPQ + (int64_t)div / 2) / (int64_t)div; };
+    // SMPTE division: the high byte is minus the frames per second (24, 25, 29 = 29.97 drop frame, 30), the low byte the ticks per frame.
+    // Time is then absolute seconds and tempo events mean nothing; the song is laid out at a fixed 120 BPM (PPQ * 2 ticks per second).
+    const bool smpte = (div & 0x8000) != 0;
+    double ticks_per_sec = 0.0;
+    if (smpte) {
+        const int fps = -(int)(int8_t)(div >> 8), tpf = (int)(div & 0xFF);
+        if (!(fps == 24 || fps == 25 || fps == 29 || fps == 30) || tpf == 0) { err = "Damaged MIDI header (unknown SMPTE time division)"; return false; }
+        ticks_per_sec = (fps == 29 ? 29.97 : (double)fps) * tpf;
+    } else if (div == 0) { err = "Damaged MIDI header (no time division)"; return false; }
+    auto scale = [&](int64_t t) {
+        if (smpte) return (int64_t)std::llround((double)t * (double)PPQ * 2.0 / ticks_per_sec);
+        return (t * (int64_t)PPQ + (int64_t)div / 2) / (int64_t)div;
+    };
 
     std::vector<Ev> evs;
     size_t seq = 0;
@@ -110,7 +120,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                 const size_t at = tr.i;
                 if (type == 0x2F) { tr.i = end; break; }
                 if (type == 0x03 && trk_name.empty()) trk_name.assign((const char*)data.data() + at, ml);   // track name
-                else if (type == 0x51 && ml >= 3)
+                else if (type == 0x51 && ml >= 3 && !smpte)
                     evs.push_back({ scale(tick), K_META, seq++, 0, (int)((data[at] << 16) | (data[at + 1] << 8) | data[at + 2]), 0 });
                 else if (type == 0x58 && ml >= 2)
                     evs.push_back({ scale(tick), K_META, seq++, 1, (int)data[at], (int)data[at + 1] });
@@ -344,6 +354,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
     if (odd_ts) out.warnings += ", time signature not supported (using 4/4)";
     if (ts_changes) out.warnings += ", later time signature changes ignored";
     if (clamped_tempo) out.warnings += ", tempo limited to 10-400 BPM";
+    if (smpte) out.warnings += ", SMPTE timing laid out at 120 BPM";
     if (expression) out.warnings += ", expression (CC11) merged into volume";
     if (send_changes) out.warnings += ", reverb / chorus send changes inside the song are not followed (the value at the first note is used)";
     if (tune_changes) out.warnings += ", tuning changes inside the song are not followed (the value at the first note is used)";

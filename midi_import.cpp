@@ -8,8 +8,92 @@
 #include <iterator>
 #include <mutex>
 
+// Adds a parsed file to the song: tempo, time signature, loop and the settings of channels that already have notes stay as they are.
+static bool import_midi_add(Synth& s, const fs::path& path, MidiImport& in, const MidiImportOpts& opt, std::string& msg) {
+    const int64_t shift = opt.at_play_from ? std::max<int64_t>(0, s.play_from) : 0;
+    const int64_t kMaxNotes = 300000;
+    // where each file channel goes
+    int dest[Synth::NUM_CHANNELS];
+    int sources = 0, last_src = -1;
+    for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+        dest[c] = opt.channel >= 0 ? std::clamp(opt.channel, 0, Synth::NUM_CHANNELS - 1) : c;
+        if (!in.ch[c].notes.empty()) { ++sources; last_src = c; }
+    }
+    if (sources == 0) { msg = "There are no notes in " + path.filename().string(); return false; }
+    int64_t total[Synth::NUM_CHANNELS] = {};
+    for (int c = 0; c < Synth::NUM_CHANNELS; ++c) total[dest[c]] += (int64_t)in.ch[c].notes.size();
+    for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
+        if (total[c] > 0 && (int64_t)s.tracks[c].notes.size() + total[c] > kMaxNotes) { msg = "Too many notes on channel " + std::to_string(c + 1); return false; }
+
+    s.all_notes_off();
+    int added = 0, skipped_ctl = 0, kept_settings = 0, to_channels = 0;
+    std::vector<bool> touched(Synth::NUM_CHANNELS, false), existing(Synth::NUM_CHANNELS, false);
+    for (int d = 0; d < Synth::NUM_CHANNELS; ++d) existing[d] = !s.tracks[d].notes.empty();
+    const bool one_target = opt.channel >= 0;
+    for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+        MidiImport::Chan& ic = in.ch[c];
+        if (ic.notes.empty()) continue;
+        const int d = dest[c];
+        const bool had_notes = !s.tracks[d].notes.empty() || touched[d];
+        if (!touched[d]) { s.push_undo(d);  touched[d] = true; ++to_channels; }
+        for (NoteEvent n : ic.notes) {
+            n.start += shift;  n.selected = false;  n.pasted = false;
+            s.tracks[d].notes.push_back(n);
+            ++added;
+        }
+        // a channel with no notes yet takes the file's instrument and knobs; one that has notes keeps its own
+        if (!had_notes) {
+            const int count = std::max(1, s.preset_count);
+            if (ic.preset >= 0) s.ch[d].preset = std::min(ic.preset, count - 1);
+            s.ch[d].want_bank = ic.want_bank;  s.ch[d].want_prog = ic.want_prog;
+            if (!ic.name.empty() && s.ch[d].name.empty() && !one_target) s.ch[d].name = ic.name;
+            g_ch_send[d][FX_REVERB] = ic.send_rev;  g_ch_send[d][FX_CHORUS] = ic.send_cho;
+            s.ch[d].tune = ic.tune;  s.ch[d].transpose = ic.transpose;
+            s.ch[d].volume = std::clamp(ic.volume, 0.0f, 1.0f);
+            s.ch[d].pan = std::clamp(ic.pan, -1.0f, 1.0f);
+            s.ch[d].bend_range = ic.bend_range;
+        } else if (existing[d]) ++kept_settings;
+        // controller data only fills lanes that are empty (two lanes would mix into nonsense)
+        bool any_ctl = false;
+        for (int t = 0; t < CTL_COUNT; ++t) if (!ic.ctl[t].empty()) any_ctl = true;
+        if (any_ctl) {
+            if (one_target && sources > 1 && c != last_src) { ++skipped_ctl; }          // many channels onto one: the last one's controllers would fight; keep none of them
+            else {
+                bool pushed = false;
+                for (int t = 0; t < CTL_COUNT; ++t) {
+                    if (ic.ctl[t].empty()) continue;
+                    if (!s.tracks[d].ctl[t].empty()) { ++skipped_ctl; continue; }
+                    if (!pushed) { s.push_ctl_undo(d);  pushed = true; }
+                    for (CtlEvent e : ic.ctl[t]) { e.tick += shift;  s.tracks[d].ctl[t].push_back(e); }
+                }
+            }
+        }
+    }
+    for (int d = 0; d < Synth::NUM_CHANNELS; ++d) {
+        if (!touched[d]) continue;
+        std::vector<NoteEvent>& v = s.tracks[d].notes;
+        std::stable_sort(v.begin(), v.end(), [](const NoteEvent& a, const NoteEvent& b) { return a.start < b.start; });
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        s.apply_channels_locked();
+    }
+    int first = -1;
+    for (int d = 0; d < Synth::NUM_CHANNELS && first < 0; ++d) if (touched[d]) first = d;
+    if (first >= 0) s.select_channel(first);
+    s.refresh_preset_name();
+    s.scan_missing_instruments();
+    s.dirty = true;
+
+    msg = "Added " + std::to_string(added) + " notes from " + path.filename().string() + " to " + std::to_string(to_channels) + " channel" + (to_channels > 1 ? "s" : "") +
+          (shift > 0 ? " at the play position" : "") + (kept_settings ? " (channels that had notes kept their instrument)" : "") +
+          (skipped_ctl ? ", " + std::to_string(skipped_ctl) + " controller lane" + (skipped_ctl > 1 ? "s" : "") + " skipped" : "") + in.warnings +
+          " (Undo takes it back one channel at a time)";
+    return true;
+}
+
 // Replaces the song with the contents of a Standard MIDI File (like Open does with a project).
-bool import_midi(Synth& s, const fs::path& path, std::string& msg) {
+bool import_midi(Synth& s, const fs::path& path, std::string& msg, const MidiImportOpts& opt) {
     if (g_transport_running.load()) { msg = "Stop playing or recording first"; return false; }
     std::error_code ec;
     const auto size = fs::file_size(path, ec);
@@ -35,6 +119,8 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg) {
     MidiImport in;
     std::string err;
     if (!midi_import_build(data, find_preset, in, err)) { msg = err; return false; }
+
+    if (opt.add) return import_midi_add(s, path, in, opt, msg);
 
     // Apply: the same steps as New, then fill in the song
     s.all_notes_off();

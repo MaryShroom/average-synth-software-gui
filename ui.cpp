@@ -3940,9 +3940,13 @@ static void do_new(Synth& s) {
     s.status = m;
 }
 
+static MidiImportOpts g_imp_opts;          // the last choice in the Import MIDI box
+static fs::path       g_imp_file;          // the file picked, while the box is open
+static bool           g_imp_open = false, g_imp_discard = false;
+
 static void do_import(Synth& s, const fs::path& p) {
     std::string m;
-    const bool ok = import_midi(s, p, m);
+    const bool ok = import_midi(s, p, m, g_imp_opts);
     s.status = m;
     if (!ok) ui_toast(m, true);
 }
@@ -4112,8 +4116,7 @@ static void draw_file_dialogs(Synth& s) {
         const fs::path p = fb_import.GetSelected();
         fb_import.ClearSelected();
         project_tick(s, true);
-        if (s.dirty) { pending_open = p;  pending_new = false;  pending_midi = true;  pending_pkg = false;  ImGui::OpenPopup("Discard changes?"); }
-        else do_import(s, p);
+        g_imp_file = p;  g_imp_open = true;                       // Replace or Add: asked in the box below
     }
     if (want_save) {
         want_save = false;
@@ -4277,6 +4280,51 @@ static void draw_file_dialogs(Synth& s) {
         ImGui::EndPopup();
     }
 
+    // Import .mid: replace the song, or add the file to it
+    if (g_imp_open) { ImGui::OpenPopup("Import MIDI##opts");  g_imp_open = false; }
+    if (g_imp_discard) { ImGui::OpenPopup("Discard changes?");  g_imp_discard = false; }
+    center_next_window();
+    if (ImGui::BeginPopupModal("Import MIDI##opts", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text("%s", g_imp_file.filename().string().c_str());
+        ImGui::Spacing();
+        int mode = g_imp_opts.add ? 1 : 0;
+        ImGui::RadioButton("Replace the song", &mode, 0);
+        ImGui::RadioButton("Add to the song", &mode, 1);
+        g_imp_opts.add = mode == 1;
+        if (g_imp_opts.add) {
+            ImGui::Indent(ImGui::GetFrameHeight() * 1.4f);
+            int tgt = g_imp_opts.channel + 1;                         // 0 = each on its own channel
+            char cur[48];
+            if (tgt == 0) snprintf(cur, sizeof cur, "Their own channels");
+            else          snprintf(cur, sizeof cur, "Channel %d", tgt);
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
+            if (ImGui::BeginCombo("Put notes on", cur)) {
+                if (ImGui::Selectable("Their own channels", tgt == 0)) g_imp_opts.channel = -1;
+                for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+                    char lb[64];
+                    const std::string& nm = s.ch[c].name;
+                    if (nm.empty()) snprintf(lb, sizeof lb, "Channel %d", c + 1);
+                    else            snprintf(lb, sizeof lb, "Channel %d  %s", c + 1, nm.c_str());
+                    if (ImGui::Selectable(lb, tgt == c + 1)) g_imp_opts.channel = c;
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::Checkbox("Start at the play position", &g_imp_opts.at_play_from);
+            ImGui::TextDisabled("Tempo, time signature and loop stay. A channel that already has notes keeps its instrument.");
+            ImGui::Unindent(ImGui::GetFrameHeight() * 1.4f);
+        } else {
+            ImGui::TextDisabled("Everything comes from the file: notes, tempo, time signature, instruments.");
+        }
+        ImGui::Spacing();
+        if (ImGui::Button("Import", ImVec2(110, 0))) {
+            if (!g_imp_opts.add && s.dirty) { pending_open = g_imp_file;  pending_new = false;  pending_midi = true;  pending_pkg = false;  g_imp_discard = true;  ImGui::CloseCurrentPopup(); }
+            else { do_import(s, g_imp_file);  ImGui::CloseCurrentPopup(); }
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(110, 0))) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+
     // Open... while the current project has unsaved changes
     center_next_window();
     if (ImGui::BeginPopupModal("Discard changes?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
@@ -4378,7 +4426,7 @@ static void draw_project_tab(Synth& s) {
         fb_import.SetTypeFilters({ ".mid", ".midi", ".MID", ".MIDI" });
     }
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Replaces the song with a MIDI file: notes, tempo changes, time signature, instruments, volume, pan, bend,\nmodulation, sustain, reverb / chorus send (CC91 / CC93), tuning and loop markers. Drums (MIDI channel 10) go to a drum kit channel.\nThe effect settings stay as they are. Things this synth cannot play (filter, aftertouch, ...) are listed in the message.\nAsks first when there are unsaved changes.");
+        ImGui::SetTooltip("Replaces the song with a MIDI file (or adds it to the song, your choice): notes, tempo changes, time signature, instruments, volume, pan, bend,\nmodulation, sustain, reverb / chorus send (CC91 / CC93), tuning and loop markers. Drums (MIDI channel 10) go to a drum kit channel.\nThe effect settings stay as they are. Things this synth cannot play (filter, aftertouch, ...) are listed in the message.\nAsks first when there are unsaved changes.");
     if (IconLabelButton(IC_MID_FILE, "Export .mid..."))
         open_browser(fb_midi, "Export MIDI", ".mid", dir, stem + ".mid");
     ImGui::Indent(ImGui::GetFrameHeight() * 1.4f);

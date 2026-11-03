@@ -1,4 +1,4 @@
-// Export the song to a .wav or .flac file. The song is rendered offline (faster than real time) on a background thread with its
+// Export the song to a .wav, .flac, .mp3 or .ogg file. The song is rendered offline (faster than real time) on a background thread with its
 // own copies of the 16 instruments, so playing, recording and editing can go on meanwhile. It sounds like playback:
 // the same channel settings (instrument, volume, pan, mono, transpose, tune, bend range, modulation, sustain latch,
 // mute and solo), the recorded notes and controllers, the master volume and the safety limiter. Not included: the
@@ -14,6 +14,8 @@ struct AudioExportOptions {
     WavFormat format = WavFormat::PCM24;
     int  sample_rate = 44100;    // 44100, 48000, 88200 or 96000: the engine renders at 44.1 kHz and the file is resampled (resample.h)
     bool flac = false;           // write a .flac (16 or 24 bit; 32-bit float becomes 24) instead of a .wav
+    int  lossy = 0;              // 1 = .mp3, 2 = .ogg (Vorbis); written through libmp3lame / libvorbis when the system has them (lossy.h). Overrides flac
+    int  kbps = 192;             // lossy: bit rate (MP3 constant, Vorbis nominal)
     double speed = 1.0;          // song speed (0.25 .. 2.0): the file plays slower / faster, the pitch of the notes stays (like Playback speed)
     bool normalize = false;      // scale the whole file so its loudest sample is at -1 dBFS (renders twice)
 };

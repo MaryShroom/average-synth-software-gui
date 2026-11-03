@@ -2,6 +2,7 @@
 
 #include "audio.h"
 #include "flacenc.h"
+#include "lossy.h"
 #include "limiter.h"
 #include "resample.h"
 #include "tsf.h"
@@ -315,6 +316,12 @@ struct FlacSink : Sink {
     bool put(const float* in, int frames) override { return w->write(in, frames, gain); }
 };
 
+struct LossySink : Sink {
+    lossy::Writer* w; float gain;
+    LossySink(lossy::Writer* wr, float g) : w(wr), gain(g) {}
+    bool put(const float* in, int frames) override { return w->write(in, frames, gain); }
+};
+
 struct WavSink : Sink {
     WavWriter* w; float gain;
     WavSink(WavWriter* wr, float g) : w(wr), gain(g) {}
@@ -353,6 +360,7 @@ void worker() {
         }
         WavWriter w;
         flacenc::Writer fw;
+        lossy::Writer lw;
         if (alive && S.opt.flac) {                                                    // tags: the file name as title, this program, today's date
             char date[16] = "";
             const std::time_t now = std::time(nullptr);
@@ -365,7 +373,8 @@ void worker() {
             fw.set_tags(std::move(tags));
         }
         if (alive) {
-            const bool opened = S.opt.flac ? fw.open(part, S.opt.format == WavFormat::PCM16 ? 16 : 24, S.opt.sample_rate)
+            const bool opened = S.opt.lossy ? lw.open(S.opt.lossy, part.string(), S.opt.sample_rate, S.opt.kbps, S.path.stem().string(), std::string(APP_NAME) + " " + APP_VERSION)
+                              : S.opt.flac ? fw.open(part, S.opt.format == WavFormat::PCM16 ? 16 : 24, S.opt.sample_rate)
                                            : w.open(part, S.opt.format, S.opt.sample_rate);
             if (!opened) { msg = "Could not write " + S.path.filename().string(); alive = false; }
         }
@@ -373,10 +382,11 @@ void worker() {
             const int pass = S.passes - 1;
             WavSink ws(&w, gain);
             FlacSink fs_(&fw, gain);
-            ResampleSink rws(S.opt.flac ? static_cast<Sink&>(fs_) : static_cast<Sink&>(ws), S.opt.sample_rate);
+            LossySink ls_(&lw, gain);
+            ResampleSink rws(S.opt.lossy ? static_cast<Sink&>(ls_) : S.opt.flac ? static_cast<Sink&>(fs_) : static_cast<Sink&>(ws), S.opt.sample_rate);
             alive = render_pass(S, S.sf[pass], rws, g_cancel, g_progress, S.opt.normalize ? 0.5f : 0.0f, 1.0f) && rws.finish();
-            if (!alive && !g_cancel.load()) msg = (!S.opt.flac && w.too_big()) ? "The song is too long for a .wav file (4 GB limit)" : "Could not write " + S.path.filename().string() + " (disk full?)";
-            ok = (S.opt.flac ? fw.close(alive) : w.close(alive)) && alive;
+            if (!alive && !g_cancel.load()) msg = (!S.opt.flac && !S.opt.lossy && w.too_big()) ? "The song is too long for a .wav file (4 GB limit)" : "Could not write " + S.path.filename().string() + " (disk full?)";
+            ok = (S.opt.lossy ? lw.close(alive) : S.opt.flac ? fw.close(alive) : w.close(alive)) && alive;
             if (alive && !ok) msg = "Could not write " + S.path.filename().string();
         }
         std::error_code ec;
@@ -408,7 +418,7 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
     RateScope export_rate(EXPORT_ENGINE_RATE);             // frames here are frames of the export engine, whatever the playback rate is
     SpeedScope file_speed(opt.speed);                      // the file follows its own song speed, never the practice speed of the box next to the BPM
     fs::path path = path_in;
-    const char* want_ext = opt.flac ? ".flac" : ".wav";
+    const char* want_ext = opt.lossy == 1 ? ".mp3" : opt.lossy == 2 ? ".ogg" : opt.flac ? ".flac" : ".wav";
     if (path.extension() != want_ext) path += want_ext;
 
     auto snap = std::make_unique<Snapshot>();
@@ -424,6 +434,12 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
     snap->max_voices = g_max_voices.load();
     snap->opt = opt;
     if (opt.sample_rate != 44100 && opt.sample_rate != 48000 && opt.sample_rate != 88200 && opt.sample_rate != 96000) snap->opt.sample_rate = 44100;
+    if (opt.lossy) {
+        std::string why;
+        if (!lossy::available(opt.lossy, &why)) { msg = why; return false; }
+        snap->opt.kbps = std::clamp(opt.kbps, 64, 320);
+        snap->opt.sample_rate = lossy::max_rate(snap->opt.sample_rate);                        // lossy files are at most 48 kHz
+    }
     snap->path = path;
     snap->passes = opt.normalize ? 2 : 1;
     for (int c = 0; c < AUDIO_CHANNELS; ++c) {

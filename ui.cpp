@@ -8,6 +8,7 @@
 #include "imfilebrowser.h"
 #include "project.h"
 #include "export_audio.h"
+#include "lossy.h"
 #include "prefs.h"
 #include "uifont.h"
 #include "version.h"
@@ -3987,6 +3988,10 @@ static void copy_font_after_save(Synth& s, const fs::path& project_file) {
     if (!cm.empty()) ui_toast(cm, !started);
 }
 
+// The file type chosen in the Project tab: 0 .wav, 1 .flac, 2 .mp3, 3 .ogg
+static int audio_type() { return g_prefs.audio_lossy ? 1 + g_prefs.audio_lossy : g_prefs.audio_flac ? 1 : 0; }
+static const char* audio_ext() { static const char* const E[] = { ".wav", ".flac", ".mp3", ".ogg" };  return E[audio_type()]; }
+
 static void do_save(Synth& s, const fs::path& p, SaveKind kind) {
     std::string m;
     if (kind == SAVE_MIDI) {
@@ -3996,6 +4001,8 @@ static void do_save(Synth& s, const fs::path& p, SaveKind kind) {
         AudioExportOptions o;
         o.format = (WavFormat)std::clamp(g_prefs.wav_format, 0, 2);
         o.flac = p.extension() == ".flac";                         // the file name decides (a typed .flac wins over the box)
+        o.lossy = p.extension() == ".mp3" ? 1 : p.extension() == ".ogg" ? 2 : 0;
+        o.kbps = g_prefs.audio_kbps;
         o.sample_rate = g_prefs.wav_rate;
         o.normalize = g_prefs.wav_normalize;
         o.speed = std::clamp(g_prefs.export_speed / 100.0, PLAY_SPEED_MIN, PLAY_SPEED_MAX);
@@ -4067,8 +4074,8 @@ static void open_project(Synth& s, const fs::path& p) {
 
 // Adds the extension if the user left it off, and asks before replacing an existing file.
 static void request_save(Synth& s, fs::path p, SaveKind kind) {
-    const char* ext = kind == SAVE_PADS ? padpreset::EXT : kind == SAVE_PACKAGE ? ".zip" : kind == SAVE_MIDI ? ".mid" : kind == SAVE_WAV ? (g_prefs.audio_flac ? ".flac" : ".wav") : kind == SAVE_EQ ? eqp::EXT : ".asproj";
-    if (kind == SAVE_WAV && (p.extension() == ".wav" || p.extension() == ".flac")) { /* the name decides */ }
+    const char* ext = kind == SAVE_PADS ? padpreset::EXT : kind == SAVE_PACKAGE ? ".zip" : kind == SAVE_MIDI ? ".mid" : kind == SAVE_WAV ? audio_ext() : kind == SAVE_EQ ? eqp::EXT : ".asproj";
+    if (kind == SAVE_WAV && (p.extension() == ".wav" || p.extension() == ".flac" || p.extension() == ".mp3" || p.extension() == ".ogg")) { /* the name decides */ }
     else if (p.extension() != ext) p += ext;
     std::error_code ec;
     if (fs::exists(p, ec)) {
@@ -4493,7 +4500,7 @@ static void draw_project_tab(Synth& s) {
     ImGui::Text("Project: %s%s", s.project_path.empty() ? "(not saved yet)" : s.project_path.filename().string().c_str(),
                 s.dirty ? "  *  unsaved changes" : "");
     ImGui::Spacing();
-
+    ImGui::SeparatorText("Project");
     ImGui::BeginDisabled(locked);
     if (IconLabelButton(IC_PROJECT_FILE, "New")) want_new = true;
     if (IconLabelButton(IC_PROJECT_FILE, "Open..."))
@@ -4524,6 +4531,11 @@ static void draw_project_tab(Synth& s) {
         open_browser(fb_pkg_open, "Import package", ".zip", dir);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Opens a package made by Export package: its samples go into the samples folder (a file that is already there is reused),\nits pads replace your pads, and the project opens from <projects>/packages/<name>/ (with its soundfont, if it has one).");
+    ImGui::EndDisabled();
+
+    ImGui::Spacing();
+    ImGui::SeparatorText("MIDI");
+    ImGui::BeginDisabled(locked);
     if (IconLabelButton(IC_MID_FILE, "Import .mid...")) {
         open_browser(fb_import, "Import MIDI", ".mid", dir);
         fb_import.SetTypeFilters({ ".mid", ".midi", ".MID", ".MIDI" });
@@ -4558,9 +4570,11 @@ static void draw_project_tab(Synth& s) {
     ImGui::EndDisabled();
 
     ImGui::Spacing();
+    ImGui::SeparatorText("Audio");
     ImGui::BeginDisabled(audio_export_running());
-    const char* const aext = g_prefs.audio_flac ? ".flac" : ".wav";
-    if (IconLabelButton(IC_WAV_FILE, g_prefs.audio_flac ? "Export .flac..." : "Export .wav..."))
+    const char* const aext = audio_ext();
+    const bool lossy_on = g_prefs.audio_lossy != 0;
+    if (IconLabelButton(IC_WAV_FILE, (std::string("Export ") + aext + "...").c_str()))
         open_browser(fb_wav, "Export audio", aext, dir, stem + aext);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Renders the whole song to an audio file, faster than playing it.\n"
@@ -4568,34 +4582,56 @@ static void draw_project_tab(Synth& s) {
         "The metronome is not included.");
     ImGui::Indent(ImGui::GetFrameHeight() * 1.4f);
     ImGui::SetNextItemWidth(ImGui::CalcTextSize("32-bit float").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFontSize() * 1.5f);
-    {   // file type: .wav or .flac (lossless, smaller; the box below follows it)
-        static const char* const FILE_TYPES[] = { ".wav", ".flac" };
+    {   // file type: .wav, .flac (lossless, smaller), .mp3 or .ogg (lossy; the encoder comes from the system)
+        static const char* const FILE_TYPES[] = { ".wav", ".flac", ".mp3", ".ogg" };
         ImGui::SetNextItemWidth(ImGui::CalcTextSize("32-bit float").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFontSize() * 1.5f);
-        if (ImGui::BeginCombo("##audtype", FILE_TYPES[g_prefs.audio_flac ? 1 : 0])) {
-            for (int i = 0; i < 2; ++i)
-                if (ImGui::Selectable(FILE_TYPES[i], (i == 1) == g_prefs.audio_flac)) g_prefs.audio_flac = i == 1;
+        if (ImGui::BeginCombo("##audtype", FILE_TYPES[audio_type()])) {
+            for (int i = 0; i < 4; ++i) {
+                std::string why;
+                const bool ok = i < 2 || lossy::available(i - 1, &why);
+                ImGui::BeginDisabled(!ok);
+                if (ImGui::Selectable(FILE_TYPES[i], i == audio_type())) { g_prefs.audio_lossy = i >= 2 ? i - 1 : 0;  g_prefs.audio_flac = i == 1; }
+                ImGui::EndDisabled();
+                if (!ok && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", why.c_str());
+            }
             ImGui::EndCombo();
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("File type of the exported audio.\n.wav: uncompressed, opens everywhere. .flac: lossless, about half the size (16 or 24 bit).\nTyping .wav or .flac at the end of the file name in the save box picks the type too.");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("File type of the exported audio.\n.wav: uncompressed, opens everywhere. .flac: lossless, about half the size (16 or 24 bit).\n.mp3 / .ogg: much smaller, lossy (pick the bit rate); they need libmp3lame / libvorbis on the system.\nTyping .wav, .flac, .mp3 or .ogg at the end of the file name in the save box picks the type too.");
+    }
+    if (lossy_on) {   // lossy: a bit rate instead of a sample format
+        static const int KBPS[] = { 96, 128, 160, 192, 256, 320 };
+        char cur[24];  std::snprintf(cur, sizeof cur, "%d kbps", g_prefs.audio_kbps);
+        ImGui::SetNextItemWidth(ImGui::CalcTextSize("32-bit float").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFontSize() * 1.5f);
+        if (ImGui::BeginCombo("##audkbps", cur)) {
+            for (int v : KBPS) {
+                char b[24];  std::snprintf(b, sizeof b, "%d kbps", v);
+                if (ImGui::Selectable(b, v == g_prefs.audio_kbps)) g_prefs.audio_kbps = v;
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bit rate of the .mp3 / .ogg: higher is closer to the original and bigger.\n192 kbps is good for most music, 320 kbps is the most an .mp3 can have.");
     }
     static const char* const WAV_FORMATS[] = { "16-bit", "24-bit", "32-bit float" };
     g_prefs.wav_format = std::clamp(g_prefs.wav_format, 0, 2);
     if (g_prefs.audio_flac && g_prefs.wav_format == 2) g_prefs.wav_format = 1;       // FLAC has no float format: 24-bit
     ImGui::SetNextItemWidth(ImGui::CalcTextSize("32-bit float").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFontSize() * 1.5f);
-    if (ImGui::BeginCombo("##wavfmt", WAV_FORMATS[g_prefs.wav_format])) {
+    if (lossy_on) {}
+    else if (ImGui::BeginCombo("##wavfmt", WAV_FORMATS[g_prefs.wav_format])) {
         for (int i = 0; i < (g_prefs.audio_flac ? 2 : 3); ++i)
             if (ImGui::Selectable(WAV_FORMATS[i], i == g_prefs.wav_format)) g_prefs.wav_format = i;
         ImGui::EndCombo();
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sample format of the file (stereo).\n16-bit gets a little dither; 32-bit float (.wav only) keeps everything.");
+    if (!lossy_on && ImGui::IsItemHovered()) ImGui::SetTooltip("Sample format of the file (stereo).\n16-bit gets a little dither; 32-bit float (.wav only) keeps everything.");
     {   // sample rate of the file: the song is rendered at 44.1 kHz and converted when it is written
         static const int   RATES[]      = { 44100, 48000, 88200, 96000 };
         static const char* const RATE_NAMES[] = { "44.1 kHz", "48 kHz", "88.2 kHz", "96 kHz" };
         int ri = 0;
+        const int nrates = g_prefs.audio_lossy ? 2 : 4;                             // .mp3 / .ogg: at most 48 kHz
         for (int i = 0; i < 4; ++i) if (g_prefs.wav_rate == RATES[i]) ri = i;
+        if (ri >= nrates) ri = nrates - 1;
         ImGui::SetNextItemWidth(ImGui::CalcTextSize("32-bit float").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFontSize() * 1.5f);   // as wide as the format box above
         if (ImGui::BeginCombo("##wavrate", RATE_NAMES[ri])) {
-            for (int i = 0; i < 4; ++i)
+            for (int i = 0; i < nrates; ++i)
                 if (ImGui::Selectable(RATE_NAMES[i], i == ri)) g_prefs.wav_rate = RATES[i];
             ImGui::EndCombo();
         }
@@ -4621,7 +4657,7 @@ static void draw_project_tab(Synth& s) {
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("song speed");
         if (ImGui::IsItemHovered() || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("Song speed of the exported .wav / .flac: 50%% is twice as long, 200%% half as long. The tempo in the song is not changed,\nthe notes keep their pitch (like Playback speed next to the BPM, which this does not follow). Not used by the .mid export.");
+            ImGui::SetTooltip("Song speed of the exported audio file: 50%% is twice as long, 200%% half as long. The tempo in the song is not changed,\nthe notes keep their pitch (like Playback speed next to the BPM, which this does not follow). Not used by the .mid export.");
     }
     {   // silence the export adds around the song (saved in the project; playing is not affected)
         const float w = ImGui::CalcTextSize("Delay start").x + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::GetFontSize() * 7.0f;

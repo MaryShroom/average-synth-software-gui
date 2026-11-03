@@ -5,6 +5,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Export .mp3 and .ogg (Project tab: file type box next to .wav / .flac, with a bit rate of 96 to 320 kbps). The encoders are the system's libmp3lame (MP3) and libvorbis (Ogg), loaded when needed, so building the program needs nothing new; when a library is missing the type is greyed out and its tooltip names the package (Ubuntu / Debian: libmp3lame0, libvorbisenc2 and libvorbis0a). Lossy files are at most 48 kHz, and carry the title and this program as tags. Normalize, song speed and the delays work as for .wav.
 - Markers and key signature in MIDI import: text markers of a .mid (Verse, Chorus ...) become ruler markers, and its first key signature becomes the song's key (a minor key is told apart from its relative major). Replace brings both in; Add to the song shifts the markers with the file (to the play position when ticked), keeps your own key if you have one and takes the file's if you have none.
 - Song markers: named flags in a second row of the piano roll and Control rulers (double-click an empty spot or right-click to add, click to jump, right-click a flag to rename or delete), with a faint line through the roll. Saved in the project, written to an exported .mid as markers and read back on import (a marker that would read as the loop's `loopStart` / `loopEnd` gets a trailing dot on export).
 - Song key: Key box (note and major / minor) in the Piano Roll toolbar. The notes of the scale are tinted in the roll, the tonic a little more. It never changes a note; saved in the project and exported as the .mid key signature.
@@ -56,6 +57,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 - The status bar counts "stalls" next to "late blocks": callbacks that came much later than the buffer lasts (the system did not run the audio in time, for example while another program starts).
 
 ### Changed
+- Project tab: the buttons are grouped under three headings like the Settings tab: Project (New, Open, Save, Save As, packages), MIDI (import and export) and Audio (export and its options).
 - Settings > Output > Audio buffer: shows "Restart required" (in amber) as soon as you pick a size other than the one in use, and "(restart to apply)" otherwise.
 - The status bar's "stalls" now counts real underruns: a callback only counts when it came later than the audio already queued in the device (new `underrun.h`), so a late callback followed by quick ones that catch up is no longer counted. Expect fewer, more meaningful stalls than before.
 - Mixer: a strip has the same width whether its settings are shown or hidden (only the height changes), and Hide / Show settings no longer changes the master strip's height.

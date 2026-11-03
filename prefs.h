@@ -40,6 +40,8 @@ struct Prefs {
     int   audio_buffer = 256;    // frames per audio period (128 .. 2048): bigger survives CPU spikes, smaller plays with less delay; read at start
     int   max_voices = MAX_VOICES_DEFAULT;   // voice limit per channel
     int   wav_format = 1;        // Export .wav: 0 = 16 bit, 1 = 24 bit, 2 = 32 bit float
+    int   audio_lossy = 0;       // Export audio: 1 = .mp3, 2 = .ogg (needs libmp3lame / libvorbis on the system); 0 = .wav / .flac
+    int   audio_kbps = 192;      // ... its bit rate
     bool  audio_flac = false;    // Export audio: .flac instead of .wav
     int   wav_rate = 44100;      // Export .wav: sample rate (44100, 48000, 88200 or 96000)
     int   export_speed = 100;    // Export audio: song speed in % (25..200)

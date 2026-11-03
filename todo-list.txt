@@ -7,14 +7,14 @@
 // Major
 
 // Minor
-* Export to MP3 / OGG next to .wav and .flac: needs an encoder library (LAME / libmp3lame, libvorbis) or ffmpeg on the system; think about
-  the licences (LAME is LGPL) and how it is built  [later]
 * MIDI import / export gaps:
   - Later time-signature changes: a time-signature map (bar numbers, ruler, metronome follow it), then import / export
     them. Big change to the beat grid                                                                      [0.7.0+]
   - Time signatures the metre cannot represent (now falls back to 4/4): extend the denominators (1..32) with the map  [0.7.0+]
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
     our own soundfont player
+* Custom notes and note naming: your own names for notes (e.g. drum kit notes, or a custom scale / labels in the piano roll and keys)  [later]
+* Deselect all solos button (one click turns every channel's solo off)  [later]
 * App theme (later): colours and font as one selectable theme. Ideas: light / dark, own palettes, a font per theme  [0.7.0+]
 * Aux sends and returns for reverb and chorus (like a mixing desk: the effects become return channels with their own level and
   pan, and the sends feed them). Discuss first how to add it, or whether to add it at all                          [later]

@@ -291,6 +291,8 @@ void draw_help(Synth& s) {
             { "Piano roll, cursor",      "Drag a box to select (Ctrl adds to the selection). Drag a note to move it. Right-click: delete. Shift switches pencil / cursor." },
             { "Drum grid",               "Click to add or remove a hit; drag to paint a row." },
             { "Ruler",                   "Click or drag to set the start position; it also jumps while playing. Right-drag marks the loop region (beat-snapped), right-click clears it." },
+            { "Marker row",              "The purple flags under the bar numbers. Double-click an empty spot (or right-click) to add one, click a flag to jump there, right-click it to rename or delete. They are written to an exported .mid and read back on import." },
+            { "Key",                     "Key in the Piano Roll toolbar: the notes of that scale are tinted in the roll. It never changes a note; it is saved in the project and as the key signature of an exported .mid." },
             { "Piano roll and Control",  "Wheel: scroll up/down. Shift+wheel: scroll sideways. Ctrl+wheel: zoom." },
             { "Control tab",             "Drag to draw (or stamp the chosen shape). Drag a point to move it. Right-drag erases. Sustain: drag draws an On bar." },
             { "Channel previews",        "Click selects a channel. Drag scrolls them while stopped. Shift+wheel scrolls sideways." },

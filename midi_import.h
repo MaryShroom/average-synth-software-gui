@@ -31,6 +31,8 @@ struct MidiImport {
         int   transpose = 0;                      // RPN 2 coarse tune in semitones (-24..24), at the first note
         std::string name;                         // the name of the track that holds only this channel's notes ("" = none)
     } ch[Synth::NUM_CHANNELS];
+    std::vector<SongMarker> markers;       // text markers (not loopStart / loopEnd), sorted
+    int key_root = -1;  bool key_minor = false;   // the first key signature (-1 = none)
     std::vector<TempoPoint> tempo;         // tempo[0].tick == 0
     int ts_num = 4, ts_den = 4;
     int64_t loop_start = -1, loop_end = -1;   // "loopStart" / "loopEnd" markers (ticks), -1 = none
@@ -93,6 +95,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
     size_t seq = 0;
     int truncated = 0, tracks_read = 0;
     std::string chan_name[16];                                                    // track name of each MIDI channel (a track that holds one channel only)
+    std::vector<std::string> marker_txt;                                          // the text of each marker event (Ev.a indexes it)
     int aftertouch = 0, sysex_other = 0;                                          // ignored messages, counted for the warning
     for (int t = 0; t < ntrks && r.i + 8 <= data.size(); ++t) {
         const uint32_t id = r.u32();
@@ -124,12 +127,14 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                     evs.push_back({ scale(tick), K_META, seq++, 0, (int)((data[at] << 16) | (data[at + 1] << 8) | data[at + 2]), 0 });
                 else if (type == 0x58 && ml >= 2)
                     evs.push_back({ scale(tick), K_META, seq++, 1, (int)data[at], (int)data[at + 1] });
-                else if (type == 0x06 && ml >= 7 && ml <= 16) {                          // a marker: only "loopStart" / "loopEnd" mean something here
-                    std::string txt;
-                    for (uint32_t k = 0; k < ml; ++k) txt += (char)std::tolower(data[at + k]);
-                    if (txt == "loopstart") evs.push_back({ scale(tick), K_META, seq++, 2, 0, 0 });
-                    else if (txt == "loopend") evs.push_back({ scale(tick), K_META, seq++, 3, 0, 0 });
+                else if (type == 0x06 && ml >= 1) {                                      // a marker: loopStart / loopEnd mark the loop, any other text is a ruler marker
+                    std::string txt, low;
+                    for (uint32_t k = 0; k < ml && k < 64; ++k) { txt += (char)data[at + k];  low += (char)std::tolower(data[at + k]); }
+                    if (low == "loopstart") evs.push_back({ scale(tick), K_META, seq++, 2, 0, 0 });
+                    else if (low == "loopend") evs.push_back({ scale(tick), K_META, seq++, 3, 0, 0 });
+                    else if (marker_txt.size() < (size_t)MAX_MARKERS) { evs.push_back({ scale(tick), K_META, seq++, 4, (int)marker_txt.size(), 0 });  marker_txt.push_back(txt); }
                 }
+                else if (type == 0x59 && ml >= 2) evs.push_back({ scale(tick), K_META, seq++, 5, (int)(int8_t)data[at], (int)data[at + 1] });   // key signature
                 tr.i = at + ml;
             } else if (st == 0xF0 || st == 0xF7) {
                 const uint32_t ml = tr.vlq();
@@ -207,6 +212,8 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
             case K_META:
                 if (e.ch == 2) { if (out.loop_start < 0) out.loop_start = e.tick; }
                 else if (e.ch == 3) { if (out.loop_end < 0) out.loop_end = e.tick; }
+                else if (e.ch == 4) { out.markers.push_back({ e.tick, clean_marker_name(marker_txt[(size_t)e.a]) }); }
+                else if (e.ch == 5) { if (out.key_root < 0 && e.a >= -7 && e.a <= 7) { out.key_minor = e.b == 1;  key_from_sf(e.a, out.key_minor, out.key_root); } }
                 else if (e.ch == 0) {
                     if (e.a > 0) tempos.push_back({ e.tick, 60000000.0 / (double)e.a });
                 } else {

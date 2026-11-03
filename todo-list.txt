@@ -13,7 +13,6 @@
   - Later time-signature changes: a time-signature map (bar numbers, ruler, metronome follow it), then import / export
     them. Big change to the beat grid                                                                      [0.7.0+]
   - Time signatures the metre cannot represent (now falls back to 4/4): extend the denominators (1..32) with the map  [0.7.0+]
-  - Import: markers and key signature                                                          [later]
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
     our own soundfont player
 * App theme (later): colours and font as one selectable theme. Ideas: light / dark, own palettes, a font per theme  [0.7.0+]

@@ -35,6 +35,8 @@ struct ProjectData {
     std::vector<TempoPoint> tempo;
     int ts_num = 4, ts_den = 4;                        // time signature
     int64_t loop_start = 0, loop_end = 0;  bool loop_on = false;     // loop region (loop_end <= loop_start: none)
+    std::vector<SongMarker> markers;                   // ruler markers
+    int key_root = -1;  bool key_minor = false;        // song key (-1 = none)
     std::string font;                                  // file name of the soundfont, "-" = none
     struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; int bend_range; float mod; int sustain; int want_bank, want_prog; float expression; } ch[Synth::NUM_CHANNELS];
     float send[Synth::NUM_CHANNELS][2] = {};           // reverb / chorus amount of each channel
@@ -51,6 +53,7 @@ static ProjectData take_snapshot(const Synth& s) {
     d.tempo = g_tempo;
     d.ts_num = g_ts_num.load();  d.ts_den = g_ts_den.load();
     d.loop_start = s.loop_start;  d.loop_end = s.loop_end;  d.loop_on = s.loop_on;
+    d.markers = s.markers;  d.key_root = s.key_root;  d.key_minor = s.key_minor;
     d.font  = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("-");
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0, s.ch[c].transpose, s.ch[c].tune, s.ch[c].muted ? 1 : 0, s.ch[c].bend_range, s.ch[c].mod, s.ch[c].sustain ? 1 : 0, s.ch[c].want_bank, s.ch[c].want_prog, s.ch[c].expression };
@@ -109,6 +112,8 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
         f << "tempo " << d.tempo[i].tick << ' ' << d.tempo[i].bpm << "\n";
     f << "timesig " << d.ts_num << ' ' << d.ts_den << "\n";       // older versions skip this line; older files have none (4/4)
     if (d.loop_end > d.loop_start) f << "loop " << (d.loop_on ? 1 : 0) << ' ' << d.loop_start << ' ' << d.loop_end << "\n";   // older versions skip it
+    if (d.key_root >= 0) f << "key " << d.key_root << ' ' << (d.key_minor ? 1 : 0) << "\n";            // older versions skip it
+    for (const SongMarker& m : d.markers) f << "marker " << m.tick << ' ' << m.name << "\n";        // the name is the rest of the line
     f << "delay " << d.delay_start << ' ' << d.delay_end << "\n";   // export lead-in / tail in seconds; older versions skip this line, older files have none (0 0)
     f << "font " << d.font << "\n";
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
@@ -159,6 +164,8 @@ uint64_t project_fingerprint(const Synth& s) {
     for (const TempoPoint& tp : g_tempo) { mix((uint64_t)tp.tick);  mix(bitsd(tp.bpm)); }
     mix(0x300000000ull + ((uint64_t)g_ts_num.load() << 8) + (uint64_t)g_ts_den.load());
     mix(0x400000000ull + (s.loop_on ? 1 : 0));  mix((uint64_t)s.loop_start);  mix((uint64_t)s.loop_end);
+    mix(0x500000000ull + (uint64_t)(s.key_root + 1) * 2 + (s.key_minor ? 1 : 0));
+    for (const SongMarker& m : s.markers) { mix(0x600000000ull + (uint64_t)m.tick);  for (char ch : m.name) mix((unsigned char)ch); }
     if (s.font_index >= 0) for (char ch : s.fonts[s.font_index].filename().string()) mix((unsigned char)ch);
     else mix(0xFFFF);
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
@@ -326,6 +333,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     double bpm = 120.0;
     int ts_num = 4, ts_den = 4;
     int64_t loop_start = 0, loop_end = 0;  bool loop_on = false;
+    std::vector<SongMarker> markers;  int key_root = -1;  bool key_minor = false;   // "marker" / "key" lines (older files have none)
     std::vector<TempoPoint> changes;                                 // "tempo <tick> <bpm>" lines (older files have none)
     std::string font;
     Cfg cfg[Synth::NUM_CHANNELS];
@@ -346,6 +354,12 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         } else if (key == "loop") {
             int on = 0;  int64_t a = 0, b = 0;
             if (in >> on >> a >> b && a >= 0 && b > a && b <= MAX_TICK) { loop_on = on != 0;  loop_start = a;  loop_end = b; }
+        } else if (key == "key") {
+            int r = -1, mi = 0;
+            if (in >> r >> mi && r >= 0 && r < 12) { key_root = r;  key_minor = mi != 0; }
+        } else if (key == "marker") {
+            int64_t tk = 0;  std::string nm;
+            if (in >> tk && tk >= 0 && tk <= MAX_TICK && (int)markers.size() < MAX_MARKERS) { std::getline(in >> std::ws, nm);  markers.push_back({ tk, clean_marker_name(nm) }); }
         } else if (key == "delay") {
             float a = 0.0f, b = 0.0f;
             if (in >> a >> b) { delay_start = std::clamp(a, 0.0f, EXPORT_DELAY_MAX);  delay_end = std::clamp(b, 0.0f, EXPORT_DELAY_MAX); }
@@ -509,6 +523,8 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         audio_set_time_sig(ts_num, ts_den);
     }
     s.loop_start = loop_start;  s.loop_end = loop_end;  s.loop_on = loop_on;  s.sync_loop();
+    std::stable_sort(markers.begin(), markers.end(), [](const SongMarker& a, const SongMarker& b) { return a.tick < b.tick; });
+    s.markers = markers;  s.key_root = key_root;  s.key_minor = key_minor;
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         s.ch[c].preset   = std::clamp(cfg[c].preset, 0, std::max(0, s.preset_count - 1));
         s.ch[c].want_bank = cfg[c].want_bank;  s.ch[c].want_prog = cfg[c].want_prog;
@@ -692,6 +708,7 @@ bool new_project(Synth& s, std::string& msg) {
         audio_set_time_sig(4, 4);
     }
     s.loop_start = s.loop_end = 0;  s.loop_on = false;  s.sync_loop();
+    s.markers.clear();  s.key_root = -1;  s.key_minor = false;
     fx_reset();                                                  // effects: defaults, no sends
     g_export_delay_start = 0.0f;  g_export_delay_end = 0.0f;
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
@@ -841,6 +858,13 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
         if (!font_name.empty()) {                                              // which soundfont the song was made with
             const std::string txt = "SoundFont: " + font_name;
             meta(0, 0x01, std::vector<uint8_t>(txt.begin(), txt.end()));
+        }
+        if (s.key_root >= 0) meta(0, 0x59, { (uint8_t)(int8_t)key_to_sf(s.key_root, s.key_minor), (uint8_t)(s.key_minor ? 1 : 0) });   // key signature
+        for (const SongMarker& m : s.markers) {                                // ruler markers (a name that would read as a loop marker gets a trailing dot)
+            std::string nm = m.name, low;
+            for (char ch : nm) low += (char)std::tolower((unsigned char)ch);
+            if (low == "loopstart" || low == "loopend") nm += '.';
+            meta(m.tick, 0x06, std::vector<uint8_t>(nm.begin(), nm.end()));
         }
         for (size_t i = 1; i < g_tempo.size(); ++i) tempo(g_tempo[i].tick, g_tempo[i].bpm);   // tempo changes
         if (s.loop_on && s.has_loop()) {                                       // the loop region, as the markers many players and editors know

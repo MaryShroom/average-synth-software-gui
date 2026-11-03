@@ -115,6 +115,7 @@ void prefs_load() {
         else if (key == "knob_scale")  g_prefs.knob_scale = (int)std::clamp(v, 75.0, 150.0);
         else if (key == "start_tab")   g_prefs.start_tab = (int)std::clamp(v, 0.0, 9.0);
         else if (key == "show_seeker") g_prefs.show_seeker = v != 0;
+        else if (key == "scale_shade") g_prefs.scale_shade = v != 0;
         else if (key == "seeker_size") g_prefs.seeker_size = (int)std::clamp(v, 0.0, 2.0);
         else if (key == "seeker_snap") g_prefs.seeker_snap = (int)std::clamp(v, 0.0, 2.0);
         else if (key == "reopen_last") g_prefs.reopen_last = v != 0;
@@ -177,6 +178,7 @@ void prefs_save(const Synth& s) {
         f << "knob_scale " << g_prefs.knob_scale << "\n";
         f << "start_tab " << g_prefs.start_tab << "\n";
         f << "show_seeker " << (g_prefs.show_seeker ? 1 : 0) << "\n";
+        f << "scale_shade " << (g_prefs.scale_shade ? 1 : 0) << "\n";
         f << "seeker_size " << g_prefs.seeker_size << "\n";
         f << "seeker_snap " << g_prefs.seeker_snap << "\n";
         f << "reopen_last " << (g_prefs.reopen_last ? 1 : 0) << "\n";

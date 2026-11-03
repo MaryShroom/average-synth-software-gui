@@ -54,6 +54,7 @@ struct Prefs {
     int   autosave_secs = 30;    // seconds between autosaves of unsaved work (0 = off)
     int   knob_scale = 100;      // Settings > Interface: size of the knobs in the Mixer and Effects tabs, % (75..150)
     int   start_tab  = 0;        // the tab shown at start (index in the tab bar: Channels, Mixer, Effects, Rack, Piano Roll, Control, Notes, Pads, Project, Settings)
+    bool  scale_shade = true;    // piano roll: shade the rows of the song key's scale (only when the song has a key)
     bool  show_seeker = true;    // the song position bar under the time readout
     int   seeker_size = 1;       // its thickness: 0 thin, 1 normal, 2 thick
     int   seeker_snap = 0;       // a click on it lands on: 0 anywhere, 1 the nearest beat, 2 the nearest bar

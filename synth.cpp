@@ -1006,6 +1006,15 @@ void Synth::trim_history() {
     }
 }
 
+void Synth::set_marker(int64_t tick, const std::string& name) {
+    tick = std::max<int64_t>(0, tick);
+    const std::string n = clean_marker_name(name);
+    for (SongMarker& m : markers) if (m.tick == tick) { m.name = n;  return; }
+    if ((int)markers.size() >= MAX_MARKERS) return;
+    markers.push_back({ tick, n });
+    std::stable_sort(markers.begin(), markers.end(), [](const SongMarker& a, const SongMarker& b) { return a.tick < b.tick; });
+}
+
 void Synth::push_undo(int c) {
     undo_stack.push_back({ c, tracks[c].notes });
     redo_stack.clear();                                    // a new edit ends the redo chain

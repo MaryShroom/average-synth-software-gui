@@ -832,7 +832,8 @@ static void draw_notes_tab(Synth& s) {
 
 constexpr float ROLL_ROW_H_DEF = 14.0f;   // (the old fixed value: the drum rows scale from it)
 constexpr float ROLL_KEY_W   = 56.0f;     // keyboard column (stays fixed on the left)
-constexpr float ROLL_RULER_H = 20.0f;     // bar ruler (stays fixed on top)
+constexpr float ROLL_RULER_H = 38.0f;     // bar ruler (stays fixed on top): bar numbers and tempo, a row of markers, the loop strip
+constexpr float MARK_Y0 = 17.0f, MARK_Y1 = 31.0f;   // the marker row inside it
 // The keyboard column is at least ROLL_KEY_W wide and wide enough for the lane names of the strip under the roll ("Velocity" is the longest).
 static float roll_key_w() { return std::max(ROLL_KEY_W, ImGui::CalcTextSize("Velocity").x + 18.0f); }
 
@@ -962,6 +963,76 @@ static void draw_loop_band(ImDrawList* dl, const Synth& s, bool ruler, float x_t
     const ImU32 edge = on ? IM_COL32(60, 210, 195, 220) : IM_COL32(140, 140, 150, 160);
     if (xa >= x_l && xa <= x_r) dl->AddLine(ImVec2(xa, y0), ImVec2(xa, y1), edge, 1.0f);
     if (xb >= x_l && xb <= x_r) dl->AddLine(ImVec2(xb, y0), ImVec2(xb, y1), edge, 1.0f);
+}
+
+// ---- song markers (named flags in the second row of the ruler) ----
+// Click a flag to jump there. Double-click an empty spot of the row (or right-click: Add marker here) to add one; right-click a flag to rename or delete it.
+static float marker_tab_w(const std::string& name) { return ImGui::CalcTextSize(name.c_str()).x + 8.0f; }
+
+static bool in_marker_row(ImVec2 mp, float ruler_top, float x_l, bool hovered) {
+    return hovered && mp.x > x_l && mp.y >= ruler_top + MARK_Y0 && mp.y < ruler_top + MARK_Y1;
+}
+
+// The faint line through the canvas, and (in the ruler) the flag with its name.
+static void draw_marker_lines(ImDrawList* dl, const Synth& s, float x_tick0, float tick_px, float x_l, float x_r, float y0, float y1) {
+    for (const SongMarker& m : s.markers) {
+        const float x = std::floor(x_tick0 + m.tick * tick_px);
+        if (x < x_l || x > x_r) continue;
+        dl->AddLine(ImVec2(x, y0), ImVec2(x, y1), IM_COL32(170, 110, 240, 60), 1.0f);
+    }
+}
+static void draw_marker_flags(ImDrawList* dl, const Synth& s, float x_tick0, float tick_px, float x_l, float x_r, float ruler_top) {
+    for (const SongMarker& m : s.markers) {
+        const float x = std::floor(x_tick0 + m.tick * tick_px), w = marker_tab_w(m.name);
+        if (x > x_r || x + w < x_l) continue;
+        dl->AddLine(ImVec2(x, ruler_top), ImVec2(x, ruler_top + ROLL_RULER_H), IM_COL32(170, 110, 240, 255), 1.0f);
+        dl->AddRectFilled(ImVec2(x, ruler_top + MARK_Y0), ImVec2(x + w, ruler_top + MARK_Y1), IM_COL32(120, 70, 190, 235), 2.0f);
+        dl->AddText(ImVec2(x + 4.0f, ruler_top + MARK_Y0 + (MARK_Y1 - MARK_Y0 - ImGui::GetFontSize()) * 0.5f), IM_COL32(245, 238, 255, 255), m.name.c_str());
+    }
+}
+
+// Mouse handling for the marker row; call once per frame where the ruler is (the popup lives in the caller's window).
+static void marker_ruler_ui(Synth& s, bool in_mrow, ImVec2 mp, float x_tick0, float tick_px, int64_t m_tick) {
+    static int  edit_idx = -1;                       // marker being renamed (-1 = a new one)
+    static int64_t edit_tick = 0;
+    static char buf[40] = "";
+    static bool open_it = false, focus = false;
+    int hit = -1;
+    if (in_mrow) {
+        for (int i = (int)s.markers.size() - 1; i >= 0; --i) {
+            const float x = std::floor(x_tick0 + s.markers[i].tick * tick_px);
+            if (mp.x >= x && mp.x < x + marker_tab_w(s.markers[i].name)) { hit = i;  break; }
+        }
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && hit >= 0 && !s.recording) { s.seek(s.markers[hit].tick);  g_follow_paused = false; }
+        const int bt = ts_beat_ticks();
+        const int64_t at = std::max<int64_t>(0, (m_tick + bt / 2) / bt * bt);
+        const bool dbl = ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && hit < 0;
+        const bool rc  = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
+        if (dbl || rc) {
+            edit_idx = hit;  edit_tick = at;
+            std::snprintf(buf, sizeof buf, "%s", hit >= 0 ? s.markers[hit].name.c_str() : "");
+            open_it = true;  focus = true;
+        }
+        ui_hint(hit >= 0 ? "Marker: click = jump there | right-click = rename or delete" : "Marker row: double-click or right-click = add a marker here");
+    }
+    if (open_it) { ImGui::OpenPopup("##markeredit");  open_it = false; }
+    if (ImGui::BeginPopup("##markeredit")) {
+        ImGui::TextUnformatted(edit_idx >= 0 ? "Marker" : "New marker");
+        if (focus) { ImGui::SetKeyboardFocusHere();  focus = false; }
+        const bool enter = ImGui::InputText("##mname", buf, sizeof buf, ImGuiInputTextFlags_EnterReturnsTrue);
+        const bool ok = ImGui::Button(edit_idx >= 0 ? "Rename" : "Add");
+        if (enter || ok) {
+            if (edit_idx >= 0 && edit_idx < (int)s.markers.size()) s.markers[edit_idx].name = clean_marker_name(buf);
+            else s.set_marker(edit_tick, buf);
+            ImGui::CloseCurrentPopup();
+        }
+        if (edit_idx >= 0) {
+            ImGui::SameLine();
+            if (ImGui::Button("Delete") && edit_idx < (int)s.markers.size()) { s.markers.erase(s.markers.begin() + edit_idx);  ImGui::CloseCurrentPopup(); }
+        }
+        ImGui::EndPopup();
+    }
 }
 
 // Dialogs sit in the middle of the window, and stay there when the window is resized or the UI scale changes.
@@ -1223,6 +1294,28 @@ static void draw_piano_roll(Synth& s) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(70.0f);
     ImGui::Combo("##snap", &snap_idx, SNAP_NAMES, IM_ARRAYSIZE(SNAP_NAMES));
+    {   // the song's key: shades the notes of the scale in the roll, and is written to a .mid as its key signature
+        const float kw = ImGui::CalcTextSize("Key:").x + ImGui::GetStyle().ItemSpacing.x * 3.0f + 54.0f + 84.0f;
+        tb_sep(kw);
+        ImGui::TextUnformatted("Key:");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The song's key. It never changes a note: the notes of its scale are tinted in the roll,\nand it is saved in the project and in an exported .mid (key signature).");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(54.0f);
+        if (ImGui::BeginCombo("##keyroot", s.key_root < 0 ? "None" : key_root_name(s.key_root))) {
+            if (ImGui::Selectable("None", s.key_root < 0)) s.key_root = -1;
+            for (int k = 0; k < 12; ++k) if (ImGui::Selectable(key_root_name(k), s.key_root == k)) s.key_root = k;
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(84.0f);
+        ImGui::BeginDisabled(s.key_root < 0);
+        if (ImGui::BeginCombo("##keymode", s.key_minor ? "minor" : "major")) {
+            if (ImGui::Selectable("major", !s.key_minor)) s.key_minor = false;
+            if (ImGui::Selectable("minor", s.key_minor)) s.key_minor = true;
+            ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+    }
     tb_sep(label_icon_w(IC_ZOOM, "Zoom:") + ImGui::GetStyle().ItemSpacing.x + 120.0f);
     LabelIcon(IC_ZOOM, "Zoom:", "Zoom: pixels per beat (Ctrl+wheel over the roll does the same).");
     ImGui::SameLine();
@@ -1432,7 +1525,8 @@ static void draw_piano_roll(Synth& s) {
     const int m_note = std::clamp(top_note - (int)std::floor((mp.y - row0_y) / row_h), bot_note, top_note);
     const float m_pitch = (top_note + 1.0f) - (mp.y - row0_y) / row_h;    // note n spans n .. n+1
     const bool in_area  = hovered && mp.x > x_l && mp.y > view_min.y + ROLL_RULER_H;
-    const bool in_ruler = hovered && mp.x > x_l && mp.y >= view_min.y && mp.y < view_min.y + ROLL_RULER_H;
+    const bool in_mrow  = in_marker_row(mp, view_min.y, x_l, hovered);
+    const bool in_ruler = hovered && mp.x > x_l && mp.y >= view_min.y && mp.y < view_min.y + ROLL_RULER_H && !in_mrow;
     if (in_ruler) ui_hint("Ruler: click or drag = start position (jumps while playing) | right-drag = loop region, right-click clears it | Ctrl+wheel zooms");
     else if (in_area) ui_hint(drum && !cursor_mode ? "Drum grid: click to add or remove a hit, drag to paint | Shift = cursor mode | Ctrl+wheel zooms"
                             : !cursor_mode ? "Pencil: click to add a note (drag = length) | drag a note to move it, its end to resize | right-click deletes | Ctrl+click selects | Shift = cursor"
@@ -1478,6 +1572,7 @@ static void draw_piano_roll(Synth& s) {
         } else seek_drag = false;
     }
     loop_ruler_mouse(s, in_ruler, m_tick);
+    marker_ruler_ui(s, in_mrow, mp, x_tick0, tick_px, m_tick);
 
     // ---- editing ----
     if (can_edit && in_area) {
@@ -1597,6 +1692,8 @@ static void draw_piano_roll(Synth& s) {
         const bool dark = drum ? (n & 1) != 0 : is_black_key(n);              // drum rows simply alternate
         const bool missing = drum && ki.any && !ki.avail[n];                  // no sound on this key: a flat, darker row
         dl->AddRectFilled(ImVec2(x_l, y), ImVec2(x_r, y + row_h), missing ? IM_COL32(16, 16, 18, 255) : dark ? IM_COL32(26, 26, 30, 255) : IM_COL32(38, 38, 44, 255));
+        if (!drum && s.key_root >= 0 && key_scale_has(s.key_root, s.key_minor, n % 12))      // the song's key: the notes of its scale are tinted, the tonic more
+            dl->AddRectFilled(ImVec2(x_l, y), ImVec2(x_r, y + row_h), n % 12 == s.key_root ? IM_COL32(80, 170, 130, 52) : IM_COL32(80, 170, 130, 20));
         if (drum || n % 12 == 0) dl->AddLine(ImVec2(x_l, y + row_h), ImVec2(x_r, y + row_h), IM_COL32(70, 70, 80, 255));
     }
 
@@ -1714,6 +1811,7 @@ static void draw_piano_roll(Synth& s) {
         dl->AddRect(ImVec2(xa, ya), mp, IM_COL32(120, 200, 255, 220));
     }
 
+    draw_marker_lines(dl, s, x_tick0, tick_px, x_l, x_r, row0_y, row0_y + nrows * row_h);
     draw_loop_band(dl, s, false, x_tick0, tick_px, x_l, x_r, row0_y, row0_y + nrows * row_h);
 
     // ---- draw: start position (blue) and playhead (red, and keep it in view) ----
@@ -1731,6 +1829,7 @@ static void draw_piano_roll(Synth& s) {
     dl->PushClipRect(ImVec2(x_l, view_min.y), ImVec2(view_max.x, view_min.y + ROLL_RULER_H), true);
     dl->AddRectFilled(ImVec2(x_l, view_min.y), ImVec2(view_max.x, view_min.y + ROLL_RULER_H), IM_COL32(30, 30, 36, 255));
     draw_loop_band(dl, s, true, x_tick0, tick_px, x_l, x_r, view_min.y, view_min.y + ROLL_RULER_H);
+    draw_marker_flags(dl, s, x_tick0, tick_px, x_l, x_r, view_min.y);
     for (int64_t k = t_first / bar_ticks * bar_ticks; k <= t_last; k += bar_ticks) {
         const float x = std::floor(x_tick0 + k * tick_px);
         char b[16];  std::snprintf(b, sizeof b, "%d", (int)(k / bar_ticks) + 1);
@@ -3194,7 +3293,8 @@ static void draw_control_tab(Synth& s) {
     const ImVec2 mp = ImGui::GetMousePos();
     const int64_t m_tick = (int64_t)std::floor((mp.x - x_tick0) / tick_px);
     const bool in_area  = hovered && mp.x > x_l && mp.y > origin.y + ROLL_RULER_H;
-    const bool in_ruler = hovered && mp.x > x_l && mp.y >= origin.y && mp.y < origin.y + ROLL_RULER_H;
+    const bool in_mrow  = in_marker_row(mp, origin.y, x_l, hovered);
+    const bool in_ruler = hovered && mp.x > x_l && mp.y >= origin.y && mp.y < origin.y + ROLL_RULER_H && !in_mrow;
     if (in_ruler) ui_hint("Ruler: click or drag = start position (jumps while playing) | right-drag = loop region, right-click clears it | Ctrl+wheel zooms");
     else if (in_area && is_vel) ui_hint("Velocity: drag a bar to set that note (selected notes move together) | Pencil: drag over empty space to set the notes you pass | a shape stamps its curve over the notes it covers");
     else if (in_area) ui_hint(lane == CTL_SUSTAIN ? "Sustain: drag to draw an On bar | right-drag removes it | Ctrl+wheel zooms"
@@ -3241,6 +3341,7 @@ static void draw_control_tab(Synth& s) {
         } else seek_drag = false;
     }
     loop_ruler_mouse(s, in_ruler, m_tick);
+    marker_ruler_ui(s, in_mrow, mp, x_tick0, tick_px, m_tick);
 
     // ---- editing ----
     auto commit = [&](std::vector<CtlEvent>&& nl) {                        // store a new lane; the first real change saves the undo step
@@ -3545,6 +3646,7 @@ static void draw_control_tab(Synth& s) {
         ImGui::SetTooltip("%s", bb);
     }
 
+    draw_marker_lines(dl, s, x_tick0, tick_px, x_l, x_r, origin.y + ROLL_RULER_H, origin.y + canvas_h);
     draw_loop_band(dl, s, false, x_tick0, tick_px, x_l, x_r, origin.y + ROLL_RULER_H, origin.y + canvas_h);
 
     // ---- start position and playhead ----
@@ -3562,6 +3664,7 @@ static void draw_control_tab(Synth& s) {
     dl->PushClipRect(ImVec2(x_l, view_min.y), ImVec2(view_max.x, view_min.y + ROLL_RULER_H), true);
     dl->AddRectFilled(ImVec2(x_l, view_min.y), ImVec2(view_max.x, view_min.y + ROLL_RULER_H), IM_COL32(30, 30, 36, 255));
     draw_loop_band(dl, s, true, x_tick0, tick_px, x_l, x_r, view_min.y, view_min.y + ROLL_RULER_H);
+    draw_marker_flags(dl, s, x_tick0, tick_px, x_l, x_r, view_min.y);
     for (int64_t k = t_first / bar_ticks * bar_ticks; k <= t_last; k += bar_ticks) {
         const float x = std::floor(x_tick0 + k * tick_px);
         char b[16];  std::snprintf(b, sizeof b, "%d", (int)(k / bar_ticks) + 1);

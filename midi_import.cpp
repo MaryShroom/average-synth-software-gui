@@ -26,6 +26,14 @@ static bool import_midi_add(Synth& s, const fs::path& path, MidiImport& in, cons
         if (total[c] > 0 && (int64_t)s.tracks[c].notes.size() + total[c] > kMaxNotes) { msg = "Too many notes on channel " + std::to_string(c + 1); return false; }
 
     s.all_notes_off();
+    size_t markers_added = 0;
+    for (const SongMarker& m : in.markers) {
+        const size_t before = s.markers.size();
+        s.set_marker(m.tick + shift, m.name);
+        if (s.markers.size() > before) ++markers_added;
+    }
+    bool key_taken = false;
+    if (in.key_root >= 0 && s.key_root < 0) { s.key_root = in.key_root;  s.key_minor = in.key_minor;  key_taken = true; }
     int added = 0, skipped_ctl = 0, kept_settings = 0, to_channels = 0;
     std::vector<bool> touched(Synth::NUM_CHANNELS, false), existing(Synth::NUM_CHANNELS, false);
     for (int d = 0; d < Synth::NUM_CHANNELS; ++d) existing[d] = !s.tracks[d].notes.empty();
@@ -86,7 +94,8 @@ static bool import_midi_add(Synth& s, const fs::path& path, MidiImport& in, cons
     s.dirty = true;
 
     msg = "Added " + std::to_string(added) + " notes from " + path.filename().string() + " to " + std::to_string(to_channels) + " channel" + (to_channels > 1 ? "s" : "") +
-          (shift > 0 ? " at the play position" : "") + (kept_settings ? " (channels that had notes kept their instrument)" : "") +
+          (shift > 0 ? " at the play position" : "") + (markers_added ? ", " + std::to_string(markers_added) + " marker" + (markers_added > 1 ? "s" : "") : std::string()) +
+          (key_taken ? std::string(", key ") + key_root_name(s.key_root) + (s.key_minor ? " minor" : " major") : std::string()) + (kept_settings ? " (channels that had notes kept their instrument)" : "") +
           (skipped_ctl ? ", " + std::to_string(skipped_ctl) + " controller lane" + (skipped_ctl > 1 ? "s" : "") + " skipped" : "") + in.warnings +
           " (Undo takes it back one channel at a time)";
     return true;
@@ -134,6 +143,7 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg, const MidiImp
     }
     s.loop_start = s.loop_end = 0;  s.loop_on = false;  s.sync_loop();
     if (in.loop_start >= 0 && in.loop_end > in.loop_start) s.set_loop(in.loop_start, in.loop_end, false);   // the file's loop markers: the region is marked, the loop stays off
+    s.markers = in.markers;  s.key_root = in.key_root;  s.key_minor = in.key_minor;          // the file's ruler markers and key
     g_export_delay_start = 0.0f;  g_export_delay_end = 0.0f;                                // like New: the delays belong to a song
     const int count = std::max(1, s.preset_count);
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
@@ -172,7 +182,8 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg, const MidiImp
 
     msg = "Imported " + path.filename().string() + " (" + std::to_string(in.notes) + " notes on " + std::to_string(in.channels_used) + " channels, " +
           std::to_string(in.ts_num) + "/" + std::to_string(in.ts_den) + ", " + std::to_string(in.tempo.size() > 1 ? in.tempo.size() - 1 : 0) +
-          " tempo changes)" + in.warnings +
+          " tempo changes" + (in.markers.empty() ? std::string() : ", " + std::to_string(in.markers.size()) + " marker" + (in.markers.size() > 1 ? "s" : "")) +
+          (in.key_root >= 0 ? std::string(", ") + key_root_name(in.key_root) + (in.key_minor ? " minor" : " major") : std::string()) + ")" + in.warnings +
           (s.font_missing.empty() ? std::string() : ", " + std::to_string(s.font_missing.size()) + " instrument" + (s.font_missing.size() > 1 ? "s" : "") + " not in the soundfont") +
           " - save it to keep it";
     return true;

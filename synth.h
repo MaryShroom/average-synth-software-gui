@@ -36,6 +36,43 @@ struct Track {
     std::vector<CtlEvent>  ctl[CTL_COUNT];   // bend, modulation, sustain
 };
 
+// A named flag on the song's ruler (Verse, Chorus ...). Saved in the project, written to / read from a .mid as a marker.
+struct SongMarker { int64_t tick; std::string name; };
+constexpr int MAX_MARKERS = 1000;
+
+// The song's key: a tonic (0 = C ... 11 = B) and major or minor; root -1 = no key. It is information (and the scale shading of the piano roll),
+// it never changes a note. MIDI key signatures count sharps / flats (-7..7) of the major key (the relative major for a minor key).
+inline bool key_scale_has(int root, bool minor, int pc) {
+    static const bool MAJ[12] = { 1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1 };
+    static const bool MIN[12] = { 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0 };
+    if (root < 0) return false;
+    const int k = ((pc - root) % 12 + 12) % 12;
+    return minor ? MIN[k] : MAJ[k];
+}
+inline int key_to_sf(int root, bool minor) {                        // sharps (+) / flats (-) of the key signature
+    const int major_pc = minor ? (root + 3) % 12 : root;
+    int sf = (major_pc * 7) % 12;
+    if (sf > 6) sf -= 12;
+    return sf;
+}
+inline void key_from_sf(int sf, bool minor, int& root) {
+    sf = sf < -7 ? -7 : sf > 7 ? 7 : sf;
+    const int major_pc = ((sf * 7) % 12 + 12) % 12;
+    root = minor ? (major_pc + 9) % 12 : major_pc;
+}
+inline const char* key_root_name(int pc) {
+    static const char* N[12] = { "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B" };
+    return N[((pc % 12) + 12) % 12];
+}
+inline std::string clean_marker_name(const std::string& in) {
+    std::string t;
+    for (unsigned char ch : in) t += (ch < 32 || ch == 127) ? ' ' : (char)ch;
+    const size_t a = t.find_first_not_of(' '), b = t.find_last_not_of(' ');
+    t = a == std::string::npos ? std::string() : t.substr(a, b - a + 1);
+    if (t.size() > 32) { size_t n = 32; while (n > 0 && ((unsigned char)t[n] & 0xC0) == 0x80) --n; t.resize(n); }
+    return t.empty() ? std::string("Marker") : t;
+}
+
 struct Sf2Preset { std::string name; int bank, prog; };
 // The preset list of a SoundFont 2 file, read from its header chunk without loading the samples. False when the file is not a readable .sf2.
 bool sf2_preset_table(const fs::path& file, std::vector<Sf2Preset>& out);
@@ -118,6 +155,9 @@ struct Synth {
     bool    loop_on = false;
     int64_t loop_start = 0, loop_end = 0;      // loop_end <= loop_start: no region marked
     bool    has_loop() const { return loop_end > loop_start; }
+    std::vector<SongMarker> markers;           // sorted by tick (saved in the project)
+    int     key_root = -1;  bool key_minor = false;   // the song's key (-1 = none; saved in the project)
+    void    set_marker(int64_t tick, const std::string& name);   // adds one (a marker already at that tick is renamed); keeps the list sorted
     void    set_loop(int64_t start, int64_t end, bool on);   // marks a region (at least one beat long), and turns the loop on or off
     void    set_play_speed(double s);          // practice speed 0.25..2.0 (not saved, not exported); keeps the song position while playing
     void    set_loop_on(bool on);              // turning it on without a region marks 4 bars at the start position

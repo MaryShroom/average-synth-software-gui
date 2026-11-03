@@ -771,7 +771,7 @@ static void draw_channel_list(Synth& s) {
 static const char* NOTE_NAMES[12] = { "C","C#","D","D#","E","F","F#","G","G#","A","A#","B" };
 
 static void fmt_time(char* buf, size_t n, int64_t ticks) {            // ticks -> m:ss.mmm, following the tempo map
-    const double secs = ticks_to_frames(ticks) / (double)SAMPLE_RATE * audio_play_speed();   // song time at the real tempo
+    const double secs = ticks_to_frames(ticks) / (double)g_sample_rate * audio_play_speed();   // song time at the real tempo
     std::snprintf(buf, n, "%d:%06.3f", (int)(secs / 60.0), std::fmod(secs, 60.0));
 }
 
@@ -4933,7 +4933,7 @@ static ImU32 eq_band_color(int i, int alpha = 255) {
 static void draw_eq_graph(fx::EqParams& eq, float width, float height, int spectrum_src, int& sel) {      // spectrum_src: -2 none, -1 final output, 0..15 one channel
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float sr = (float)SAMPLE_RATE;
+    const float sr = (float)g_sample_rate;
     const float lh = ImGui::GetTextLineHeight();
     const float left = ImGui::CalcTextSize("+18").x + 8.0f, bottom = lh + 6.0f;
     const ImVec2 o = ImGui::GetCursorScreenPos();
@@ -5782,6 +5782,22 @@ static void draw_settings_tab(Synth& s) {
             ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.25f, 1.0f), "Restart required");
         else
             ImGui::TextDisabled("(restart to apply)");
+        {   // playback sample rate (the engine renders at it; exports always render at 44.1 kHz and convert)
+            static const int   RATES[] = { 44100, 48000 };
+            static const char* NAMES[] = { "44.1 kHz (default)", "48 kHz" };
+            int ri = g_prefs.sample_rate == 48000 ? 1 : 0;
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("Sample rate:");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(230.0f);
+            if (ImGui::Combo("##srate", &ri, NAMES, 2)) g_prefs.sample_rate = RATES[ri];
+            ImGui::SameLine();
+            if (g_prefs.sample_rate != g_sample_rate) ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.25f, 1.0f), "Restart required");
+            else                                      ImGui::TextDisabled("(restart to apply)");
+            settings_note("The rate the program plays at. PipeWire and many sound cards run at 48 kHz: choosing it avoids a conversion in the sound system. "
+                          "Everything follows it (soundfont notes, effects, pad samples, metronome). Takes effect the next time the program starts. "
+                          "Exported .wav / .flac files do not depend on it: they are always rendered at 44.1 kHz and converted to the rate chosen in the Project tab.");
+        }
         if (!audio_device_info().empty()) {
             ImGui::TextDisabled("Device: %s.  Since Play: longest burst of callbacks %.1f ms, longest gap %.1f ms, last stall %.1f ms", audio_device_info().c_str(),
                                 g_cb_burst_ms.load(), g_cb_gap_ms.load(), g_cb_stall_ms.load());
@@ -6241,7 +6257,7 @@ void draw_ui(Synth& s, const Stats& st) {
 
         ImGui::SameLine();
         const float ph = pills || rec_pill ? pill_h() : ImGui::GetFrameHeight();
-        const double secs = g_song_pos.load() / (double)SAMPLE_RATE * audio_play_speed();   // song time, not wall time
+        const double secs = g_song_pos.load() / (double)g_sample_rate * audio_play_speed();   // song time, not wall time
         const int64_t cur_beat = frames_to_ticks(g_song_pos.load()) / ts_beat_ticks();
         const float x0 = ImGui::GetCursorPosX();
         char pos[48];
@@ -6426,7 +6442,7 @@ void draw_ui(Synth& s, const Stats& st) {
             dl->AddCircleFilled(ImVec2(px, ty + th * 0.5f), (hov || act ? 1.0f : 0.0f) + std::max(th * 0.5f + 1.5f, 3.5f), IM_COL32(245, 245, 248, (int)(255 * a)));
             if (hov && !rec) {
                 const float f = std::clamp((ImGui::GetIO().MousePos.x - p0.x) / w, 0.0f, 1.0f);
-                const double secs_at = (double)tempo_frames_d((double)(total * f)) / SAMPLE_RATE * audio_play_speed();
+                const double secs_at = (double)tempo_frames_d((double)(total * f)) / g_sample_rate * audio_play_speed();
                 ImGui::SetTooltip("Seek: %d:%05.2f\nClick or drag to jump there", (int)(secs_at / 60.0), std::fmod(secs_at, 60.0));
             }
         }

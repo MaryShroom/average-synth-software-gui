@@ -9,9 +9,6 @@
 // Minor
 * Export to MP3 / OGG next to .wav and .flac: needs an encoder library (LAME / libmp3lame, libvorbis) or ffmpeg on the system; think about
   the licences (LAME is LGPL) and how it is built  [later]
-* Sample rate, playback: a choice in Settings > Output (44.1 / 48 kHz), applied at start. Today the rate is a compile-time constant
-  (SAMPLE_RATE, 44.1 kHz) used by the effects, tails and exporter, so this means making it a run-time value; PipeWire / the
-  sound card often run at 48 kHz, so matching it avoids a resample                                                    [0.8.0]
 * MIDI import / export gaps:
   - Later time-signature changes: a time-signature map (bar numbers, ruler, metronome follow it), then import / export
     them. Big change to the beat grid                                                                      [0.7.0+]
@@ -52,6 +49,7 @@
 * FLAC export: a small own encoder (flacenc.h, no library): Project tab > file type .wav / .flac, 16 or 24 bit, all four rates, normalize;
   LPC prediction (as small as ffmpeg's `flac -8`), the MD5 of the audio in the header, and tags (TITLE = file name, ENCODER, DATE); checked against ffmpeg
 * Export / Import package (Project tab): project + pads + their samples (+ soundfont) in one .zip
+* Playback sample rate: Settings > Audio buffer area, 44.1 / 48 kHz (engine, effects and metronome follow; exports always render at 44.1 kHz)
 * Pads presets: Pads tab > Presets... (files in ~/AverageSynthSoftware/pads); a package import saves its pads there
 * Collect samples: Pads tab > Collect samples copies every sample pad's file that is outside the samples folder into it (reusing identical files)
 * Stalls counter at buffer 128: burst-aware (false alarms on PipeWire gone), Settings shows the audio device and the longest burst / gap

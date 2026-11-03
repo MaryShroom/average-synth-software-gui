@@ -41,13 +41,21 @@ inline float reverb_tail_seconds(const ReverbParams& p) {
 
 class Reverb {
 public:
-    Reverb() {
-        static const int comb_len[NC] = { 1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617 };     // Freeverb's tunings at 44.1 kHz
+    Reverb() { set_rate(44100.0f);  set(ReverbParams{}); }
+    // The delay lengths are Freeverb's tunings at 44.1 kHz, scaled to the engine's rate so the room sounds the same. Allocates: call before the audio runs.
+    void set_rate(float sr) {
+        static const int comb_len[NC] = { 1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617 };
         static const int ap_len[NA]   = { 556, 441, 341, 225 };
-        for (int i = 0; i < NC; ++i) { comb_[0][i].init(comb_len[i]);  comb_[1][i].init(comb_len[i] + SPREAD); }
-        for (int i = 0; i < NA; ++i) { ap_[0][i].init(ap_len[i]);      ap_[1][i].init(ap_len[i] + SPREAD); }
-        pre_.assign(MAX_PRE + 1, 0.0f);
-        set(ReverbParams{});
+        rate_ = std::clamp(sr, 8000.0f, 192000.0f);
+        const float k = rate_ / 44100.0f;
+        auto sc = [&](int n) { return std::max(1, (int)std::lround((float)n * k)); };
+        const int spread = sc(SPREAD);
+        for (int i = 0; i < NC; ++i) { comb_[0][i].init(sc(comb_len[i]));  comb_[1][i].init(sc(comb_len[i]) + spread); }
+        for (int i = 0; i < NA; ++i) { ap_[0][i].init(sc(ap_len[i]));      ap_[1][i].init(sc(ap_len[i]) + spread); }
+        max_pre_ = (int)std::lround(0.1f * rate_) + 1;                         // pre-delay up to 100 ms
+        pre_.assign((size_t)max_pre_ + 1, 0.0f);
+        pre_i_ = 0;
+        set(p_);
     }
     void set(const ReverbParams& p) {
         p_ = p;
@@ -55,7 +63,7 @@ public:
         damp1_ = 0.4f * std::clamp(p.damp, 0.0f, 1.0f);
         const float w = std::clamp(p.width, 0.0f, 1.0f);
         wet1_ = 0.5f * w + 0.5f;  wet2_ = 0.5f * (1.0f - w);
-        pre_n_ = std::clamp((int)std::lround(p.predelay_ms * 0.001f * 44100.0f), 0, MAX_PRE);
+        pre_n_ = std::clamp((int)std::lround(p.predelay_ms * 0.001f * rate_), 0, max_pre_);
         mix_ = std::clamp(p.mix, 0.0f, 1.0f);
     }
     void clear() {
@@ -83,7 +91,7 @@ public:
     const ReverbParams& params() const { return p_; }
 
 private:
-    static constexpr int NC = 8, NA = 4, SPREAD = 23, MAX_PRE = 4410;       // pre-delay up to 100 ms
+    static constexpr int NC = 8, NA = 4, SPREAD = 23;
     static constexpr float IN_GAIN = 0.015f, WET_GAIN = 3.0f;
     struct Comb {
         std::vector<float> b;  int i = 0;  float store = 0.0f;
@@ -112,7 +120,8 @@ private:
     };
     Comb comb_[2][NC];
     Allpass ap_[2][NA];
-    std::vector<float> pre_;  int pre_i_ = 0, pre_n_ = 0;
+    std::vector<float> pre_;  int pre_i_ = 0, pre_n_ = 0, max_pre_ = 4411;
+    float rate_ = 44100.0f;
     ReverbParams p_;
     float feedback_ = 0.84f, damp1_ = 0.2f, wet1_ = 1.0f, wet2_ = 0.0f, mix_ = 0.3f;
 };
@@ -129,9 +138,10 @@ struct ChorusParams {
 class Chorus {
 public:
     Chorus() { clear();  set(ChorusParams{}); }
+    void set_rate(float sr) { rate_ = std::clamp(sr, 8000.0f, 96000.0f);  set(p_); }      // the delay line holds 2048 frames: enough up to 96 kHz
     void set(const ChorusParams& p) {
         p_ = p;
-        inc_ = std::clamp(p.rate, 0.05f, 10.0f) / 44100.0f;
+        inc_ = std::clamp(p.rate, 0.05f, 10.0f) / rate_;
         depth_ = std::clamp(p.depth, 0.0f, 1.0f);
         mix_ = std::clamp(p.mix, 0.0f, 1.0f);
     }
@@ -144,7 +154,7 @@ public:
                 for (int v = 0; v < VOICES; ++v) {
                     float ph = phase_ + (float)v / (float)VOICES + 0.25f * (float)side;       // the sides are a quarter turn apart: wide
                     ph -= std::floor(ph);
-                    const float d = (BASE_MS + depth_ * DEPTH_MS * std::sin(2.0f * PI * ph)) * 0.001f * 44100.0f;
+                    const float d = (BASE_MS + depth_ * DEPTH_MS * std::sin(2.0f * PI * ph)) * 0.001f * rate_;
                     float rp = (float)w_ - d;
                     if (rp < 0.0f) rp += (float)N;
                     const int i0 = (int)rp;  const float fr = rp - (float)i0;
@@ -164,7 +174,7 @@ private:
     static constexpr float BASE_MS = 14.0f, DEPTH_MS = 8.0f;
     float buf_[2][N];
     int w_ = 0;
-    float phase_ = 0.0f, inc_ = 0.0f, depth_ = 0.5f, mix_ = 0.5f;
+    float phase_ = 0.0f, inc_ = 0.0f, depth_ = 0.5f, mix_ = 0.5f, rate_ = 44100.0f;
     ChorusParams p_;
 };
 

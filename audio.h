@@ -16,7 +16,11 @@
 
 struct tsf;                                  // TinySoundFont's opaque type
 
-constexpr int SAMPLE_RATE = 44100;
+// The playback engine's sample rate: 44100 or 48000, set once at start from the settings (before the audio opens) and never changed while the
+// program runs. Files are always rendered at EXPORT_ENGINE_RATE (and converted when the file asks for another rate), so they do not depend on it.
+constexpr int EXPORT_ENGINE_RATE = 44100;
+extern int g_sample_rate;
+void audio_set_sample_rate(int rate);          // 44100 or 48000; call before the audio opens (rebuilds the tempo map's frame positions)
 constexpr int PPQ = 960;                       // ticks per quarter note: notes are stored in ticks
 
 // ---- time signature ----
@@ -58,6 +62,15 @@ double  tempo_ticks_d(double frames);             // frames -> ticks, fractional
 constexpr double PLAY_SPEED_MIN = 0.25, PLAY_SPEED_MAX = 2.0;
 double  audio_play_speed();
 void    audio_set_play_speed(double s);           // clamps; the caller holds g_mutex while the transport runs
+// The export puts a RateScope(EXPORT_ENGINE_RATE) on its thread: tick <-> frame conversions there count frames of that rate.
+struct RateScope {
+    explicit RateScope(int rate);
+    ~RateScope();
+    RateScope(const RateScope&) = delete;
+    RateScope& operator=(const RateScope&) = delete;
+private:
+    int prev_;
+};
 struct SpeedScope {                               // this thread sees the speed given (default 1.0) until the scope ends
     explicit SpeedScope(double s = 1.0);
     ~SpeedScope();

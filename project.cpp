@@ -858,7 +858,7 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
                 for (const NoteEvent& n : s.tracks[c].notes) if (n.length > 0) song_end = std::max(song_end, n.start + n.length);
                 for (const auto& l : s.tracks[c].ctl) if (!l.empty()) song_end = std::max(song_end, l.back().tick);
             }
-            const int64_t frames = ticks_to_frames(song_end) + (int64_t)std::llround((double)g_export_delay_end.load() * SAMPLE_RATE);
+            const int64_t frames = ticks_to_frames(song_end) + (int64_t)std::llround((double)g_export_delay_end.load() * g_sample_rate);
             end_tick = std::max(end_tick, frames_to_ticks(frames));
         }
         put_vlq(t, (uint32_t)(end_tick - last));  t.push_back(0xFF);  t.push_back(0x2F);  t.push_back(0);

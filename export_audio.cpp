@@ -26,7 +26,7 @@
 namespace {
 
 constexpr int BLOCK = 256;                                  // frames per step, like the audio buffer: the vibrato is refreshed once per block
-constexpr int64_t MAX_TAIL = 10 * (int64_t)SAMPLE_RATE;     // render at most this long after the last event (a latched pedal can ring forever)
+constexpr int64_t MAX_TAIL = 10 * (int64_t)EXPORT_ENGINE_RATE;     // render at most this long after the last event (a latched pedal can ring forever)
 constexpr int   RENDER_CHUNK = 8;                           // frames per call of tsf_render_float (the live engine uses tsf's own block of 16)
 constexpr float SILENCE = 1.0e-5f;                          // about -100 dBFS
 constexpr float VIB_HZ_E = 5.5f, VIB_DEPTH_E = 0.5f;        // must match audio.cpp
@@ -112,7 +112,7 @@ private:
     }
     std::FILE* f_ = nullptr;
     WavFormat fmt_ = WavFormat::PCM24;
-    int rate_ = SAMPLE_RATE;
+    int rate_ = EXPORT_ENGINE_RATE;
     std::vector<unsigned char> buf_;
     uint64_t data_ = 0;
     uint32_t seed_ = 2463534242u;
@@ -141,7 +141,7 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
 
     for (int c = 0; c < AUDIO_CHANNELS; ++c) {
         const Snapshot::Ch& k = S.ch[c];
-        tsf_set_output(sf[c], TSF_STEREO_INTERLEAVED, SAMPLE_RATE, 0.0f);
+        tsf_set_output(sf[c], TSF_STEREO_INTERLEAVED, EXPORT_ENGINE_RATE, 0.0f);
         if (!tsf_set_max_voices(sf[c], S.max_voices)) return false;
         tsf_channel_set_presetindex(sf[c], c, k.preset);
         vol[c] = k.vol;  pan[c] = k.pan;  bend[c] = 0.0f;  mod[c] = k.mod;  play_sustain[c] = false;      // as a stopped song has them
@@ -151,7 +151,7 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
         apply_sustain(c);
         any_solo = any_solo || k.solo;
     }
-    constexpr float MUTE_STEP = 1.0f / (0.005f * (float)SAMPLE_RATE);
+    constexpr float MUTE_STEP = 1.0f / (0.005f * (float)EXPORT_ENGINE_RATE);
 
     const std::vector<PlayEvent>& ev = S.events;
     const int64_t last_event = ev.empty() ? 0 : ev.back().frame;
@@ -160,10 +160,10 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
     float vib_phase = 0.0f;
     Limiter limiter;
     fx::Reverb reverb;  fx::Chorus chorus;  fx::Eq eq;      // the same effects as the live engine, with the settings the song has now
-    reverb.set(S.fx.reverb);  chorus.set(S.fx.chorus);  eq.set(S.fx.eq, (float)SAMPLE_RATE);
+    reverb.set(S.fx.reverb);  chorus.set(S.fx.chorus);  eq.set(S.fx.eq, (float)EXPORT_ENGINE_RATE);
     fx::Eq ch_eq[AUDIO_CHANNELS];
     bool ch_eq_dirty[AUDIO_CHANNELS] = {};
-    for (int c = 0; c < AUDIO_CHANNELS; ++c) ch_eq[c].set(S.fx.ch_eq[c], (float)SAMPLE_RATE);
+    for (int c = 0; c < AUDIO_CHANNELS; ++c) ch_eq[c].set(S.fx.ch_eq[c], (float)EXPORT_ENGINE_RATE);
     bool reverb_used = false, chorus_used = false;          // some channel sends to it (so its tail has to be waited for)
     for (int c = 0; c < AUDIO_CHANNELS; ++c) {
         reverb_used = reverb_used || (S.fx.reverb_on && S.send[c][FX_REVERB] > 0.0f);
@@ -186,7 +186,7 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
     for (int64_t pos0 = 0; ; pos0 += BLOCK) {
         if (cancel.load()) return false;
 
-        vib_phase = std::fmod(vib_phase + 6.2831853f * VIB_HZ_E * (float)BLOCK / (float)SAMPLE_RATE, 6.2831853f);
+        vib_phase = std::fmod(vib_phase + 6.2831853f * VIB_HZ_E * (float)BLOCK / (float)EXPORT_ENGINE_RATE, 6.2831853f);
         const float vib = std::sin(vib_phase);
         for (int c = 0; c < AUDIO_CHANNELS; ++c) {
             int wheel = 8192;
@@ -259,7 +259,7 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
 
         float peak = 0.0f;
         for (int i = 0; i < 2 * BLOCK; ++i) { block[i] *= S.master_gain; peak = std::max(peak, std::fabs(block[i])); }
-        limiter.process(block, BLOCK, S.limiter, SAMPLE_RATE);
+        limiter.process(block, BLOCK, S.limiter, EXPORT_ENGINE_RATE);
         {
             const int drop = std::min(skip, BLOCK);
             skip -= drop;
@@ -267,14 +267,14 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
         }
 
         const int64_t end = pos0 + BLOCK;
-        progress = p0 + (p1 - p0) * (float)std::min(0.99, (double)end / (double)(last_event + SAMPLE_RATE));
+        progress = p0 + (p1 - p0) * (float)std::min(0.99, (double)end / (double)(last_event + EXPORT_ENGINE_RATE));
         silent_run = peak < SILENCE ? silent_run + BLOCK : 0;
         if (wind_down) { if (++wind_blocks >= 3) break; continue; }
         if (next >= ev.size()) {
             int voices = 0;
             for (int c = 0; c < AUDIO_CHANNELS; ++c) voices += tsf_active_voice_count(sf[c]);
             const bool tails = reverb_used;                  // a reverb rings on after the last note: wait until it is quiet (the chorus' tail is shorter than the silence below)
-            if ((voices == 0 && !tails) || silent_run >= SAMPLE_RATE / 4) break;
+            if ((voices == 0 && !tails) || silent_run >= EXPORT_ENGINE_RATE / 4) break;
             if (end >= cap_end) {                           // still ringing (a latched pedal): end every sound with a short fade
                 for (int c = 0; c < AUDIO_CHANNELS; ++c) tsf_channel_sounds_off_all(sf[c], c);
                 wind_down = true;
@@ -283,7 +283,7 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
     }
     // let the limiter's delayed frames out
     std::fill(block, block + 2 * BLOCK, 0.0f);
-    limiter.process(block, Limiter::LOOKAHEAD, S.limiter, SAMPLE_RATE);
+    limiter.process(block, Limiter::LOOKAHEAD, S.limiter, EXPORT_ENGINE_RATE);
     if (!sink.put(block, Limiter::LOOKAHEAD)) return false;
     std::fill(block, block + 2 * BLOCK, 0.0f);                          // (the flush above wrote the limiter's last frames into it)
     for (int64_t left = S.tail_frames; left > 0; ) {                    // delay end: silence after the last sound (and its reverb tail)
@@ -296,10 +296,10 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
     return true;
 }
 
-// Sits in front of another sink and converts the sample rate (the engine always renders at SAMPLE_RATE).
+// Sits in front of another sink and converts the sample rate (the engine always renders at EXPORT_ENGINE_RATE).
 struct ResampleSink : Sink {
     Sink& next;  Resampler rs;
-    ResampleSink(Sink& n, int out_rate) : next(n) { rs.init(SAMPLE_RATE, out_rate); }
+    ResampleSink(Sink& n, int out_rate) : next(n) { rs.init(EXPORT_ENGINE_RATE, out_rate); }
     bool put(const float* in, int frames) override { return rs.push(in, frames, [this](const float* o, int n) { return next.put(o, n); }); }
     bool finish() { return rs.finish([this](const float* o, int n) { return next.put(o, n); }); }
 };
@@ -405,6 +405,7 @@ void release_job() {
 
 bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOptions& opt, std::string& msg) {
     if (g_snap) { msg = "An export is already running"; return false; }
+    RateScope export_rate(EXPORT_ENGINE_RATE);             // frames here are frames of the export engine, whatever the playback rate is
     SpeedScope file_speed(opt.speed);                      // the file follows its own song speed, never the practice speed of the box next to the BPM
     fs::path path = path_in;
     const char* want_ext = opt.flac ? ".flac" : ".wav";
@@ -416,8 +417,8 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
     if (s.master_db <= Synth::MASTER_DB_MIN) { msg = "The master volume is -inf dB: the file would be silent"; return false; }
     snap->master_gain = std::pow(10.0f, s.master_db / 20.0f);
     snap->limiter = g_limiter_on.load();
-    snap->lead_frames = (int64_t)std::lround(std::clamp(g_export_delay_start.load(), 0.0f, EXPORT_DELAY_MAX) * (float)SAMPLE_RATE);
-    snap->tail_frames = (int64_t)std::lround(std::clamp(g_export_delay_end.load(), 0.0f, EXPORT_DELAY_MAX) * (float)SAMPLE_RATE);
+    snap->lead_frames = (int64_t)std::lround(std::clamp(g_export_delay_start.load(), 0.0f, EXPORT_DELAY_MAX) * (float)EXPORT_ENGINE_RATE);
+    snap->tail_frames = (int64_t)std::lround(std::clamp(g_export_delay_end.load(), 0.0f, EXPORT_DELAY_MAX) * (float)EXPORT_ENGINE_RATE);
     fx_get(snap->fx);
     for (int c = 0; c < AUDIO_CHANNELS; ++c) { snap->send[c][FX_REVERB] = g_ch_send[c][FX_REVERB].load();  snap->send[c][FX_CHORUS] = g_ch_send[c][FX_CHORUS].load(); }
     snap->max_voices = g_max_voices.load();

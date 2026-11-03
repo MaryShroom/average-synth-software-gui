@@ -31,11 +31,11 @@ static SampleSlotInfo g_sinfo[smp::SLOTS];              // GUI thread only
 constexpr int SAMPLE_MAX_SECONDS = 120;                 // longer files are cut here (a minute of stereo float audio is about 21 MB)
 
 static bool decode_sample(const std::string& path, std::shared_ptr<smp::Data>& out, std::string& err, double& seconds) {
-    ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 2, SAMPLE_RATE);          // any format and rate comes out as stereo float at ours
+    ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 2, g_sample_rate);          // any format and rate comes out as stereo float at ours
     ma_decoder dec;
     if (ma_decoder_init_file(path.c_str(), &cfg, &dec) != MA_SUCCESS) { err = "Could not open this file (WAV, FLAC and MP3 work)"; return false; }
     auto d = std::make_shared<smp::Data>();
-    const ma_uint64 cap = (ma_uint64)SAMPLE_RATE * SAMPLE_MAX_SECONDS;
+    const ma_uint64 cap = (ma_uint64)g_sample_rate * SAMPLE_MAX_SECONDS;
     std::vector<float> chunk(2 * 8192);
     ma_uint64 total = 0;
     bool cut = false;
@@ -51,7 +51,7 @@ static bool decode_sample(const std::string& path, std::shared_ptr<smp::Data>& o
     }
     ma_decoder_uninit(&dec);
     if (total == 0) { err = "This file has no audio in it";  return false; }
-    seconds = (double)total / SAMPLE_RATE;
+    seconds = (double)total / g_sample_rate;
     err = cut ? "Only the first 120 seconds were loaded" : "";
     out = d;
     return true;
@@ -203,7 +203,10 @@ static std::atomic<float> g_master{0.63f};           // master gain, applied in 
 std::vector<TempoPoint> g_tempo = { { 0, 120.0 } };
 static std::vector<double> g_tempo_frames = { 0.0 };   // frame at which each point starts (cumulative)
 
-static double frames_per_tick(double bpm) { return 60.0 * SAMPLE_RATE / (bpm * PPQ); }
+static double frames_per_tick(double bpm) { return 60.0 * g_sample_rate / (bpm * PPQ); }
+
+static void tempo_rebuild();
+void audio_set_sample_rate(int rate) { g_sample_rate = rate == 48000 ? 48000 : 44100;  tempo_rebuild(); }
 
 static void tempo_rebuild() {
     g_tempo_frames.assign(g_tempo.size(), 0.0);
@@ -264,6 +267,11 @@ static size_t tempo_index_ticks(double ticks) {
 
 double tempo_at(int64_t tick) { return g_tempo[tempo_index_ticks((double)tick)].bpm; }
 
+static thread_local int t_rate_override = 0;                   // > 0: this thread (export) counts frames of this rate
+static double rate_ratio() { return t_rate_override > 0 ? (double)t_rate_override / (double)g_sample_rate : 1.0; }
+RateScope::RateScope(int rate) : prev_(t_rate_override) { t_rate_override = rate; }
+RateScope::~RateScope() { t_rate_override = prev_; }
+
 static std::atomic<double> g_play_speed{1.0};
 static thread_local double t_speed_override = 0.0;            // > 0: this thread (export) ignores the global speed
 static double speed_now() { return t_speed_override > 0.0 ? t_speed_override : g_play_speed.load(std::memory_order_relaxed); }
@@ -274,11 +282,11 @@ SpeedScope::~SpeedScope() { t_speed_override = prev_; }
 
 double tempo_frames_d(double ticks) {
     const size_t i = tempo_index_ticks(ticks);
-    return (g_tempo_frames[i] + (ticks - (double)g_tempo[i].tick) * frames_per_tick(g_tempo[i].bpm)) / speed_now();
+    return (g_tempo_frames[i] + (ticks - (double)g_tempo[i].tick) * frames_per_tick(g_tempo[i].bpm)) * rate_ratio() / speed_now();
 }
 
 double tempo_ticks_d(double frames) {
-    frames *= speed_now();
+    frames *= speed_now() / rate_ratio();
     size_t lo = 0, hi = g_tempo_frames.size();
     while (hi - lo > 1) {
         const size_t mid = (lo + hi) / 2;
@@ -298,6 +306,7 @@ std::atomic<float> g_dsp_peak{0.0f};
 std::atomic<int>   g_late_blocks{0};
 std::atomic<int>   g_stalls{0};
 std::atomic<int>   g_audio_buffer{256};
+int g_sample_rate = 44100;                                // see audio.h
 std::atomic<float> g_cb_burst_ms{0.0f}, g_cb_gap_ms{0.0f}, g_cb_stall_ms{0.0f};   // diagnostics: the longest burst of back-to-back callbacks / longest gap between callbacks since Play
 std::atomic<bool>  g_cb_stats_clear{false};
 static std::string g_device_info;
@@ -360,7 +369,7 @@ int64_t song_pos_now_locked() {
     const int64_t base = g_song_pos.load();
     if (!g_transport_running.load()) return base;
     const double since = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_stamp).count();
-    return base + std::clamp<int64_t>((int64_t)(since * SAMPLE_RATE), 0, 2 * g_stamp_period);
+    return base + std::clamp<int64_t>((int64_t)(since * g_sample_rate), 0, 2 * g_stamp_period);
 }
 
 // ---- sample names: TinySoundFont drops them after loading, so read the sample headers (shdr) from the .sf2 ourselves ----
@@ -460,7 +469,7 @@ bool switch_soundfont(const std::string& path, const std::function<void()>& unde
     fresh[0] = base;
     for (int c = 1; c < AUDIO_CHANNELS; ++c) fresh[c] = tsf_copy(base);   // shares the sample data
     for (int c = 0; c < AUDIO_CHANNELS; ++c) {
-        tsf_set_output(fresh[c], TSF_STEREO_INTERLEAVED, SAMPLE_RATE, 0.0f);
+        tsf_set_output(fresh[c], TSF_STEREO_INTERLEAVED, g_sample_rate, 0.0f);
         limit_voices(fresh[c], g_max_voices.load());
     }
 
@@ -504,7 +513,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
         } else {
             const double gap_ms = std::chrono::duration<double, std::milli>(t0 - last).count();
             if (g_cb_stats_clear.exchange(false)) meter.clear_stats();
-            if (meter.tick(gap_ms, 1000.0 * frameCount / (double)SAMPLE_RATE)) ++g_stalls;
+            if (meter.tick(gap_ms, 1000.0 * frameCount / (double)g_sample_rate)) ++g_stalls;
             g_cb_burst_ms = (float)meter.burst_max_ms();  g_cb_gap_ms = (float)meter.gap_max_ms();  g_cb_stall_ms = (float)meter.last_stall_gap_ms();
         }
         last = t0;  have_last = true;
@@ -520,7 +529,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
     static float mute_gain[AUDIO_CHANNELS] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };   // 1 = heard, 0 = muted; fades between
     bool any_solo = false;                              // a soloed channel silences all the others
     for (int c = 0; c < AUDIO_CHANNELS; ++c) any_solo = any_solo || g_ch_solo[c].load(std::memory_order_relaxed);
-    constexpr float MUTE_STEP = 1.0f / (0.005f * (float)SAMPLE_RATE);                              // per sample: a 5 ms fade
+    const float MUTE_STEP = 1.0f / (0.005f * (float)g_sample_rate);                              // per sample: a 5 ms fade
     bool running = false;
     int64_t base = 0;
     int64_t cur_pos = 0;                                // the song clock as the chunks below move it (a loop jump changes it)
@@ -538,8 +547,8 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             const uint32_t v = g_fx_ver.load();
             if (v != fx_seen && g_fx_mutex.try_lock()) {
                 fxc = g_fx_cfg;  g_fx_mutex.unlock();  fx_seen = v;
-                g_reverb.set(fxc.reverb);  g_chorus.set(fxc.chorus);  g_eq.set(fxc.eq, (float)SAMPLE_RATE);
-                for (int c = 0; c < AUDIO_CHANNELS; ++c) g_ch_eq[c].set(fxc.ch_eq[c], (float)SAMPLE_RATE);
+                g_reverb.set(fxc.reverb);  g_chorus.set(fxc.chorus);  g_eq.set(fxc.eq, (float)g_sample_rate);
+                for (int c = 0; c < AUDIO_CHANNELS; ++c) g_ch_eq[c].set(fxc.ch_eq[c], (float)g_sample_rate);
             }
         }
         std::fill(rev_bus.begin(), rev_bus.begin() + 2 * (size_t)frameCount, 0.0f);
@@ -554,7 +563,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
         // Pitch bend and modulation: both end up as one pitch-wheel value per channel. Modulation is a slow sine added to
         // the wheel, refreshed once per callback (about 170 times a second), which is smooth enough for vibrato.
         static float vib_phase = 0.0f;
-        vib_phase = std::fmod(vib_phase + 6.2831853f * VIB_HZ * (float)frameCount / (float)SAMPLE_RATE, 6.2831853f);
+        vib_phase = std::fmod(vib_phase + 6.2831853f * VIB_HZ * (float)frameCount / (float)g_sample_rate, 6.2831853f);
         const float vib = std::sin(vib_phase);
         for (int c = 0; c < AUDIO_CHANNELS; ++c) {
             int wheel = 8192;                           // the middle: no bend
@@ -668,8 +677,8 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
 
         // Effects: the sends' wet sound is added, then the equalizer shapes the whole mix (the metronome is added later, so it stays dry).
         // A reverb keeps ringing after its input stops, so it keeps running for a while (its tail), then is emptied.
-        if (rev_fed) rev_tail = 10 * SAMPLE_RATE;
-        if (cho_fed) cho_tail = SAMPLE_RATE / 4;
+        if (rev_fed) rev_tail = 10 * g_sample_rate;
+        if (cho_fed) cho_tail = g_sample_rate / 4;
         if (rev_tail > 0) { g_reverb.process(rev_bus.data(), out, (int)frameCount);  rev_tail -= (int)frameCount;  if (rev_tail <= 0) g_reverb.clear(); }
         if (cho_tail > 0) { g_chorus.process(cho_bus.data(), out, (int)frameCount);  cho_tail -= (int)frameCount;  if (cho_tail <= 0) g_chorus.clear(); }
         g_eq.process(out, (int)frameCount);
@@ -688,7 +697,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
 
         // Safety limiter: after the master gain, so turning the master up never clips. Before the metronome, which stays untouched.
         static Limiter limiter;
-        const float lowest = limiter.process(out, (int)frameCount, g_limiter_on.load(), SAMPLE_RATE);
+        const float lowest = limiter.process(out, (int)frameCount, g_limiter_on.load(), g_sample_rate);
 
         if (g_spec_idle.load(std::memory_order_relaxed) < 400) {          // the spectrum display is open: record the output (mono)
             g_spec_idle.fetch_add(1, std::memory_order_relaxed);
@@ -704,7 +713,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
         static int click_pos = 1 << 30;                 // samples since the click started (huge = silent)
         static float click_hz = 1000.0f;
         static bool  click_acc = false;                 // the click is the first beat of the bar
-        static int   click_len = SAMPLE_RATE / 25;
+        static int   click_len = 44100 / 25;           // set from the sound before it is used (below)
         static uint32_t click_rng = 12345u;
         static float click_prev = 0.0f;
         if (!running) {
@@ -724,11 +733,11 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                     click_pos = 0;
                     click_acc = beat % per_bar == 0;
                     click_hz = click_acc ? 1600.0f : 1000.0f;
-                    click_len = SAMPLE_RATE * LEN_MS[std::clamp(sound, 0, 3)] / 1000;
+                    click_len = g_sample_rate * LEN_MS[std::clamp(sound, 0, 3)] / 1000;
                 }
                 if (click_pos < click_len) {
                     if (met) {
-                        const float t = (float)click_pos / SAMPLE_RATE;
+                        const float t = (float)click_pos / g_sample_rate;
                         const float env = 1.0f - (float)click_pos / click_len;
                         click_rng = click_rng * 1664525u + 1013904223u;
                         const float noise = (float)(click_rng >> 8) / 8388608.0f - 1.0f;      // -1..1
@@ -747,7 +756,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                                 s = 0.9f * amp * hp * std::exp(-t * (click_acc ? 45.0f : 100.0f)) * (click_acc ? 1.0f : 0.65f);
                                 break;
                             default:                                                           // beep
-                                s = amp * env * env * std::sin(6.2831853f * click_hz * click_pos / SAMPLE_RATE);
+                                s = amp * env * env * std::sin(6.2831853f * click_hz * click_pos / g_sample_rate);
                         }
                         out[2 * i] += s;  out[2 * i + 1] += s;
                     }
@@ -790,7 +799,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
     }
 
     double used   = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    double budget = frameCount / (double)SAMPLE_RATE;
+    double budget = frameCount / (double)g_sample_rate;
     g_dsp_load = 0.9f * g_dsp_load.load() + 0.1f * (float)(used / budget);
     const float load = (float)(used / budget);
     g_dsp_peak = std::max(load, g_dsp_peak.load() * 0.995f);      // falls about 40% per second
@@ -800,10 +809,12 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
 std::string audio_device_info() { return g_device_info; }
 
 bool audio_open() {
+    if (g_sample_rate != 44100 && g_sample_rate != 48000) g_sample_rate = 44100;
+    g_reverb.set_rate((float)g_sample_rate);  g_chorus.set_rate((float)g_sample_rate);     // before the audio runs: the delay lines are made here
     ma_device_config config = ma_device_config_init(ma_device_type_playback);
     config.playback.format    = ma_format_f32;
     config.playback.channels  = 2;
-    config.sampleRate         = SAMPLE_RATE;
+    config.sampleRate         = g_sample_rate;
     config.dataCallback       = data_callback;
     config.periodSizeInFrames = (ma_uint32)std::clamp(g_audio_buffer.load(), 128, 2048);   // small = low latency, big = safer against CPU spikes (Settings)
     if (ma_device_init(nullptr, &config, &g_device) != MA_SUCCESS) return false;

@@ -464,7 +464,7 @@ void Synth::select_soundfont(int next) {
 // What you hear (and so what you play along to) is that much later than the clock.
 static int64_t record_pos_frames() {
     int64_t now = song_pos_now_locked();
-    const int64_t lat = (int64_t)g_latency_ms.load() * SAMPLE_RATE / 1000;
+    const int64_t lat = (int64_t)g_latency_ms.load() * g_sample_rate / 1000;
     if (g_loop_on.load() && g_transport_running.load()) {              // inside a loop the clock wraps: keep the position inside it
         const int64_t S = g_loop_start_f.load(), E = g_loop_end_f.load();
         if (E > S) {

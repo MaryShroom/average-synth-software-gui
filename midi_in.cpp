@@ -2,6 +2,7 @@
 
 #include "prefs.h"
 #include "synth.h"
+#include "notenames.h"
 
 #include <SDL.h>
 
@@ -58,10 +59,6 @@ std::string base_name(std::string n) {
 
 std::string hex2(int v) { char b[4]; std::snprintf(b, sizeof b, "%02X", v & 0xFF); return b; }
 
-const char* note_name(int n) {
-    static const char* N[12] = { "C","C#","D","D#","E","F","F#","G","G#","A","A#","B" };
-    return N[((n % 12) + 12) % 12];
-}
 
 }  // namespace
 
@@ -254,12 +251,12 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
         if (s.held.count(MIDI_NOTE_ID + a)) ++g_dup_on;                        // pressed again without a release in between
         s.start_note(MIDI_NOTE_ID + a, a, b);                                   // a key pressed: recorded like a computer-keyboard note
         ++g_on_count;
-        std::snprintf(t, sizeof t, "Note on %s%d, velocity %d", note_name(a), a / 12 - 1, b);
+        std::snprintf(t, sizeof t, "Note on %s, velocity %d", notenames::name(a), b);
     } else if ((cmd == 0x80 && n >= 3) || (cmd == 0x90 && n >= 3)) {            // note off, or a note on with velocity 0
         if (!s.held.count(MIDI_NOTE_ID + a)) ++g_stray_off;                    // a release for a key that was not down
         s.note_off(MIDI_NOTE_ID + a);
         ++g_off_count;
-        std::snprintf(t, sizeof t, "Note off %s%d", note_name(a), a / 12 - 1);
+        std::snprintf(t, sizeof t, "Note off %s", notenames::name(a));
     } else if (cmd == 0xE0 && n >= 3) {                                         // pitch bend, 14 bit, 8192 = centre
         val = (a | (b << 7)) / 16383.0f;
         src = SRC_PITCHBEND;

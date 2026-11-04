@@ -3,6 +3,7 @@
 #include "imgui.h"
 #include "hint.h"
 #include "synth.h"
+#include "notenames.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -12,7 +13,6 @@
 // Clickable piano covering every note TinySoundFont can play: MIDI 0..127 (C-1 .. G9), in a scrollable strip.
 // The 17 notes the computer keyboard plays right now are tinted and carry their key letter.
 void draw_piano(Synth& s, float keys_h) {
-    static const char* note_name[12] = {"C","Db","D","Eb","E","F","Gb","G","Ab","A","Bb","B"};
     static const char* comp_key[17]  = {"A","W","S","E","D","F","T","G","Y","H","U","J","K","O","L","P",";"};
                                        // ^ same order as key_to_semitone
     auto is_black = [](int n) { const int pc = n % 12; return pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10; };
@@ -131,8 +131,7 @@ void draw_piano(Synth& s, float keys_h) {
                 dl->AddRect(a, b, IM_COL32(15, 15, 18, 255), 3.0f, ImDrawFlags_RoundCornersBottom);
 
                 // Note name at the bottom of every key: Db5, D5, ...
-                char name[8];
-                std::snprintf(name, sizeof(name), "%s%d", note_name[n % 12], n / 12 - 1);
+                const char* name = notenames::name(n);
                 const ImVec2 ns = font->CalcTextSizeA(small, FLT_MAX, 0.0f, name);
                 const float  ny = b.y - ns.y - 3.0f;
                 dl->AddText(font, small, ImVec2((a.x + b.x - ns.x) * 0.5f, ny),

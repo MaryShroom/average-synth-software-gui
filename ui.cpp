@@ -9,6 +9,7 @@
 #include "project.h"
 #include "export_audio.h"
 #include "lossy.h"
+#include "notenames.h"
 #include "prefs.h"
 #include "uifont.h"
 #include "version.h"
@@ -769,7 +770,6 @@ static void draw_channel_list(Synth& s) {
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) pv_dragging = false;
 }
 
-static const char* NOTE_NAMES[12] = { "C","C#","D","D#","E","F","F#","G","G#","A","A#","B" };
 
 static void fmt_time(char* buf, size_t n, int64_t ticks) {            // ticks -> m:ss.mmm, following the tempo map
     const double secs = ticks_to_frames(ticks) / (double)g_sample_rate * audio_play_speed();   // song time at the real tempo
@@ -818,7 +818,7 @@ static void draw_notes_tab(Synth& s) {
             ImGui::TableNextRow();
             ImGui::TableNextColumn(); fmt_pos(buf, sizeof buf, n.start);  ImGui::TextUnformatted(buf);
             ImGui::TableNextColumn(); fmt_time(buf, sizeof buf, n.start); ImGui::TextUnformatted(buf);
-            ImGui::TableNextColumn(); ImGui::Text("%s%d", NOTE_NAMES[n.note % 12], n.note / 12 - 1);   // 60 = C4
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(notenames::name(n.note));
             ImGui::TableNextColumn();
             if (n.length < 0) ImGui::TextDisabled("held...");
             else ImGui::Text("%.2f", n.length / (double)PPQ);
@@ -856,17 +856,8 @@ static const char* drum_name(int n) {
     return buf;
 }
 
-// "C4", "C#4" ... for MIDI notes 0..127 (60 = C4, the same numbering as the key labels on the left)
-static const char* note_name(int n) {
-    static char names[128][5];
-    static bool ready = false;
-    if (!ready) {
-        static const char* const PC[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-        for (int i = 0; i < 128; ++i) std::snprintf(names[i], sizeof names[i], "%s%d", PC[i % 12], i / 12 - 1);
-        ready = true;
-    }
-    return names[std::clamp(n, 0, 127)];
-}
+// A note as the program writes it ("C4", "Db5", "Do4", "60", or the user's own name): see notenames.h
+static const char* note_name(int n) { return notenames::name(n); }   // custom name, else the pitch the setting writes
 
 static bool is_black_key(int n) { const int k = n % 12; return k == 1 || k == 3 || k == 6 || k == 8 || k == 10; }
 
@@ -1871,7 +1862,7 @@ static void draw_piano_roll(Synth& s) {
             dl->AddLine(ImVec2(view_min.x, y + row_h), ImVec2(x_l, y + row_h), IM_COL32(90, 90, 100, 255));
             const float ty = y + (row_h - ImGui::GetTextLineHeight()) * 0.5f;
             const bool none = ki.any && !ki.avail[n];
-            const char* lab = !ki.any ? drum_name(n) : none ? "-" : ki.label[n].c_str();
+            const char* lab = notenames::has_custom(n) ? notenames::name(n) : !ki.any ? drum_name(n) : none ? "-" : ki.label[n].c_str();
             char b[16];  std::snprintf(b, sizeof b, "%d", n);
             const float num_w = ImGui::CalcTextSize("127").x;                 // the note number has a column of its own: a long name is cut before it
             dl->PushClipRect(ImVec2(view_min.x, y), ImVec2(x_l - num_w - 12.0f, y + row_h), true);
@@ -1884,8 +1875,8 @@ static void draw_piano_roll(Synth& s) {
         if (is_black_key(n))
             dl->AddRectFilled(ImVec2(view_min.x, y), ImVec2(x_l - 16.0f, y + row_h), lit[n] ? (ImU32)ImColor::HSV(key_hue, 0.60f, 0.80f) : IM_COL32(20, 20, 22, 255));
         dl->AddLine(ImVec2(view_min.x, y + row_h), ImVec2(x_l, y + row_h), IM_COL32(90, 90, 100, 255));
-        if (n % 12 == 0) {
-            char b[16];  std::snprintf(b, sizeof b, "C%d", n / 12 - 1);
+        if (n % 12 == 0 || notenames::has_custom(n)) {
+            const char* b = notenames::name(n);
             dl->AddText(ImVec2(view_min.x + 4.0f, y + (row_h - ImGui::GetTextLineHeight()) * 0.5f),
                         IM_COL32(20, 20, 22, 255), b);
         }
@@ -2699,7 +2690,7 @@ static void draw_mixer_tab(Synth& s) {
 // and gesture. A step that holds only notes of other pitches shows a small dot. Editing is for a stopped, not recording, transport.
 static void rack_note_name(int n, char* b, size_t sz) {
     n = std::clamp(n, 0, 127);
-    std::snprintf(b, sz, "%s%d", NOTE_NAMES[n % 12], n / 12 - 1);
+    std::snprintf(b, sz, "%s", notenames::name(n));
 }
 
 static void draw_rack_tab(Synth& s) {
@@ -2957,7 +2948,7 @@ static void draw_rack_tab(Synth& s) {
                 if (p != before) { row_pitch[c] = p;  if (act || hov) { s.select_channel(c); s.audition_on(p, s.ch[c].velocity); } }
                 if (ImGui::IsItemDeactivated()) s.audition_off();
                 dl->AddRectFilled(ImVec2(px, y + 2.0f), ImVec2(px + pitch_w, y + rh - 4.0f), (hov || act) ? IM_COL32(60, 64, 80, 255) : IM_COL32(8, 8, 12, 150), 3.0f);
-                char nn[8];  rack_note_name(row_pitch[c], nn, sizeof nn);
+                char nn[24];  rack_note_name(row_pitch[c], nn, sizeof nn);
                 dl->AddText(ImVec2(std::floor(px + (pitch_w - ImGui::CalcTextSize(nn).x) * 0.5f), ty), IM_COL32(230, 230, 240, 255), nn);
                 if (hov) {
                     if (drum_ch) ImGui::SetTooltip("Row pitch %s (%s).\nThe steps of this row are notes of this pitch. Drag up / down or use the wheel (Shift = octave),\ndouble-click to reset.", nn, drum_name(row_pitch[c]));
@@ -2994,12 +2985,12 @@ static void draw_rack_tab(Synth& s) {
             if (ImGui::IsItemDeactivated()) s.audition_off();
             const bool hv = ImGui::IsItemHovered();
             if (hv) dl->AddRectFilled(ImVec2(org.x + 6.0f, y + 2.0f), ImVec2(org.x + 6.0f + lw, y + rh - 4.0f), IM_COL32(255, 255, 255, 16), 3.0f);
-            const char* nm = !ki.any ? drum_name(k) : (ki.avail[k] ? ki.label[k].c_str() : "-");
+            const char* nm = notenames::has_custom(k) ? notenames::name(k) : !ki.any ? drum_name(k) : (ki.avail[k] ? ki.label[k].c_str() : "-");
             char lab[96];  std::snprintf(lab, sizeof lab, "%s", nm);
             dl->PushClipRect(ImVec2(org.x + 36.0f, y), ImVec2(org.x + 6.0f + lw, y + rh), true);
             dl->AddText(ImVec2(org.x + 50.0f, ty), missing ? IM_COL32(150, 150, 160, 255) : IM_COL32(200, 200, 212, 255), lab);
             dl->PopClipRect();
-            { char nn[8];  rack_note_name(k, nn, sizeof nn);
+            { char nn[24];  rack_note_name(k, nn, sizeof nn);
               dl->AddText(ImVec2(org.x + 6.0f + lw - ImGui::CalcTextSize(nn).x - 4.0f, ty), IM_COL32(130, 130, 145, 255), nn); }
             // remove this row (only an empty one: a drum that has notes keeps its row)
             {
@@ -3031,7 +3022,7 @@ static void draw_rack_tab(Synth& s) {
                 for (int k = ki.any ? ki.lo : DRUM_LO; k <= (ki.any ? ki.hi : DRUM_HI); ++k) {
                     if (ki.any && !ki.avail[k]) continue;
                     if (std::find(shown[c].begin(), shown[c].end(), k) != shown[c].end()) continue;
-                    char it[128];  std::snprintf(it, sizeof it, "%d  %s", k, ki.any ? ki.label[k].c_str() : drum_name(k));
+                    char it[128];  std::snprintf(it, sizeof it, "%d  %s", k, notenames::has_custom(k) ? notenames::name(k) : ki.any ? ki.label[k].c_str() : drum_name(k));
                     if (ImGui::Selectable(it)) shown[c].push_back(k);
                 }
                 ImGui::EndCombo();
@@ -5846,6 +5837,105 @@ static void draw_settings_tab(Synth& s) {
                       "Seeker: the position bar under the time next to Play; its thickness, and where a click or drag on it lands (anywhere, or the nearest beat or bar).");
     }
 
+    // ---- Note names
+    ImGui::Spacing();
+    ImGui::SeparatorText("Note names");
+    {
+        notenames::Naming& nm = notenames::g_naming;
+        static const char* STYLES[] = { "Letters (C4)", "Solfege (Do4)", "MIDI number (60)" };
+        static const char* MIDDLE[] = { "C3", "C4", "C5" };
+        static const char* ACCS[]   = { "Sharps (C#)", "Flats (Db)", "By the song's key" };
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Style:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(150.0f);
+        if (ImGui::Combo("##nnstyle", &nm.style, STYLES, 3)) notenames::touch();
+        ImGui::BeginDisabled(nm.style == notenames::NUMBER);
+        ImGui::SameLine(0.0f, 20.0f);
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Middle C is:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(70.0f);
+        int mi = nm.middle_c - 3;
+        if (ImGui::Combo("##nnmid", &mi, MIDDLE, 3)) { nm.middle_c = mi + 3;  notenames::touch(); }
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Black keys:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(170.0f);
+        if (ImGui::Combo("##nnacc", &nm.acc, ACCS, 3)) notenames::touch();
+        ImGui::EndDisabled();
+        ImGui::SameLine(0.0f, 20.0f);
+        ImGui::TextDisabled("e.g. %s  %s  %s", notenames::pitch(60).c_str(), notenames::pitch(61).c_str(), notenames::pitch(70).c_str());
+
+        // custom names: one list kept in the project, one default list in the app that a project without its own list uses
+        static int target = 0;                                           // 0 = this project, 1 = app default
+        notenames::CustomMap& map = target == 0 ? notenames::g_proj : notenames::g_app;
+        ImGui::Spacing();
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Own names for:");
+        ImGui::SameLine();
+        ImGui::RadioButton("This project", &target, 0);
+        ImGui::SameLine();
+        ImGui::RadioButton("App default", &target, 1);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The default list is used by every project that has no names of its own.");
+
+        static char bufs[128][notenames::MAX_CUSTOM_LEN + 1];
+        static unsigned buf_gen = 0;  static int buf_target = -1;
+        if (buf_gen != notenames::g_gen || buf_target != target) {
+            for (int i = 0; i < 128; ++i) { auto it = map.find(i);  std::snprintf(bufs[i], sizeof bufs[i], "%s", it == map.end() ? "" : it->second.c_str()); }
+            buf_gen = notenames::g_gen;  buf_target = target;
+        }
+        if (target == 0 && map.empty() && !notenames::g_app.empty()) {
+            ImGui::TextDisabled("This project has no names of its own: the %d default name%s apply.", (int)notenames::g_app.size(), notenames::g_app.size() == 1 ? "" : "s");
+            if (ImGui::Button("Start this project's list from the default")) { map = notenames::g_app;  notenames::touch(); }
+        }
+        const float row_h = ImGui::GetFrameHeightWithSpacing();
+        const int shown = std::min<int>((int)map.size(), 7);
+        if (!map.empty() && ImGui::BeginChild("##cnames", ImVec2(0, row_h * (float)shown + ImGui::GetStyle().WindowPadding.y * 2.0f), ImGuiChildFlags_Borders)) {
+            int remove = -1;
+            for (const auto& kv : map) {
+                const int n = kv.first;
+                ImGui::PushID(n);
+                ImGui::AlignTextToFramePadding();
+                ImGui::Text("%3d  %-5s", n, notenames::pitch(n).c_str());
+                ImGui::SameLine(ImGui::GetFontSize() * 6.5f);
+                ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
+                if (ImGui::InputText("##nm", bufs[n], sizeof bufs[n])) {
+                    const std::string c = notenames::clean(bufs[n]);
+                    if (!c.empty() && c != kv.second) { map[n] = c;  buf_gen = notenames::g_gen + 1; notenames::touch(); buf_gen = notenames::g_gen; }   // the text field keeps what is typed
+                }
+                if (ImGui::IsItemDeactivated()) { if (notenames::clean(bufs[n]).empty()) remove = n;  else std::snprintf(bufs[n], sizeof bufs[n], "%s", map[n].c_str()); }
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Remove")) remove = n;
+                ImGui::PopID();
+            }
+            if (remove >= 0) { notenames::set_custom(map, remove, "");  }
+        }
+        if (!map.empty()) ImGui::EndChild();
+        {   // add a name for one more note
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("Name another note:");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(120.0f);
+            if (ImGui::BeginCombo("##nnadd", "choose a note", ImGuiComboFlags_HeightLarge)) {
+                for (int n = 127; n >= 0; --n) {
+                    if (map.count(n)) continue;
+                    char lb[48];  std::snprintf(lb, sizeof lb, "%d  %s", n, notenames::pitch(n).c_str());
+                    if (ImGui::Selectable(lb)) notenames::set_custom(map, n, notenames::pitch(n));
+                }
+                ImGui::EndCombo();
+            }
+            if (!map.empty()) {
+                ImGui::SameLine();
+                if (ImGui::Button("Remove all##nn")) { map.clear();  notenames::touch(); }
+            }
+        }
+        settings_note("Style, middle C and black keys: how every note is written (piano keys, piano roll, drum grid, Rack, Notes, MIDI log). "
+                      "Own names replace the pitch of single notes everywhere, for example 36 = Kick (up to 16 characters); they are saved in the project, "
+                      "or in the app as the default list that projects without names of their own use. "
+                      "Pick a note under Name another note, then type its name; clear the box or press Remove to go back to the pitch.");
+    }
+
     // ---- MIDI keyboard
     ImGui::Spacing();
     ImGui::SeparatorText("MIDI keyboard");
@@ -6190,6 +6280,7 @@ static void draw_title_bar(Synth& s, const Stats& st) {
 }
 
 void draw_ui(Synth& s, const Stats& st) {
+    notenames::g_key_sf = s.key_root < 0 ? 0 : key_to_sf(s.key_root, s.key_minor);          // for "sharps or flats by the song's key"
     ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(io.DisplaySize);

@@ -3,6 +3,7 @@
 #include "input.h"
 #include "frame.h"
 #include "synth.h"
+#include "notenames.h"
 
 #include <SDL.h>
 #include <imgui.h>
@@ -73,9 +74,8 @@ static bool binding(const Synth& s, int sc, bool ctrl, bool shift, Bind& b) {
     }
     const int semi = key_piano_semitone(sc);
     if (semi >= 0) {
-        static const char* NAMES[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-        const int note = 60 + 12 * s.octave_shift + semi;                       // base note 60 is C4
-        std::snprintf(b.label, sizeof(b.label), "%s%d", NAMES[note % 12], note / 12 - 1);
+        const int note = 60 + 12 * s.octave_shift + semi;                       // base note 60 is C4 (middle C)
+        std::snprintf(b.label, sizeof(b.label), "%s", notenames::name(note));
         const int pc = note % 12;
         b.cat  = (pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10) ? C_PIANO_B : C_PIANO_W;
         b.desc = s.keys_enabled ? "Piano key" : "Piano key (switched off: press Tab to turn the piano keys on)";

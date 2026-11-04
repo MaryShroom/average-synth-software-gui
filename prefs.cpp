@@ -1,5 +1,6 @@
 #include "prefs.h"
 #include "padsio.h"
+#include "notenames.h"
 
 #include "audio.h"
 
@@ -66,6 +67,12 @@ void prefs_load() {
             if (name.size() <= 200) g_prefs.midi_device = name;
             continue;
         }
+        if (key == "notename") {                                      // a default custom note name: the pitch, then the name (rest of the line)
+            int n = -1;  std::string name;
+            if (in >> n) { std::getline(in >> std::ws, name);  while (!name.empty() && (name.back() == '\r' || name.back() == ' ')) name.pop_back(); }
+            if (n >= 0 && n <= 127) notenames::set_custom(notenames::g_app, n, name);
+            continue;
+        }
         if (padsio::read_line(key, in, g_prefs.pads)) continue;      // pad / padsample / padfx
         double v = 0;
         if (!(in >> v) || !std::isfinite(v)) continue;
@@ -126,6 +133,9 @@ void prefs_load() {
         else if (key == "mid_format") g_prefs.mid_format = v == 0 ? 0 : 1;
         else if (key == "pkg_font")   g_prefs.pkg_font = v != 0;
         else if (key == "proj_font")  g_prefs.project_font = v != 0;
+        else if (key == "note_style") { notenames::g_naming.style    = (int)std::clamp(v, 0.0, 2.0);  notenames::touch(); }
+        else if (key == "note_acc")   { notenames::g_naming.acc      = (int)std::clamp(v, 0.0, 2.0);  notenames::touch(); }
+        else if (key == "note_c4")    { notenames::g_naming.middle_c = (int)std::clamp(v, 3.0, 5.0);  notenames::touch(); }
         // unknown keys are skipped, so a newer file still loads in an older build
     }
 }
@@ -186,6 +196,10 @@ void prefs_save(const Synth& s) {
         f << "seeker_size " << g_prefs.seeker_size << "\n";
         f << "seeker_snap " << g_prefs.seeker_snap << "\n";
         f << "reopen_last " << (g_prefs.reopen_last ? 1 : 0) << "\n";
+        f << "note_style " << notenames::g_naming.style << "\n";
+        f << "note_acc " << notenames::g_naming.acc << "\n";
+        f << "note_c4 " << notenames::g_naming.middle_c << "\n";
+        for (const auto& kv : notenames::g_app) f << "notename " << kv.first << ' ' << kv.second << "\n";
         if (!s.project_path.empty()) f << "last_project " << s.project_path.string() << "\n";
         f << "autosave_secs " << g_prefs.autosave_secs << "\n";
         f << "metronome "  << (g_metronome.load() ? 1 : 0) << "\n";

@@ -1,4 +1,5 @@
 #include "project.h"
+#include "notenames.h"
 
 #include "audio.h"
 #include "prefs.h"
@@ -37,6 +38,7 @@ struct ProjectData {
     int64_t loop_start = 0, loop_end = 0;  bool loop_on = false;     // loop region (loop_end <= loop_start: none)
     std::vector<SongMarker> markers;                   // ruler markers
     int key_root = -1;  bool key_minor = false;        // song key (-1 = none)
+    notenames::CustomMap notenames;                    // the project's own note names (empty = the defaults of the app settings)
     std::string font;                                  // file name of the soundfont, "-" = none
     struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; int bend_range; float mod; int sustain; int want_bank, want_prog; float expression; } ch[Synth::NUM_CHANNELS];
     float send[Synth::NUM_CHANNELS][2] = {};           // reverb / chorus amount of each channel
@@ -64,6 +66,7 @@ static ProjectData take_snapshot(const Synth& s) {
     }
     fx_get(d.fx);
     d.delay_start = g_export_delay_start.load();  d.delay_end = g_export_delay_end.load();
+    d.notenames = notenames::g_proj;
     return d;
 }
 
@@ -113,6 +116,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
     f << "timesig " << d.ts_num << ' ' << d.ts_den << "\n";       // older versions skip this line; older files have none (4/4)
     if (d.loop_end > d.loop_start) f << "loop " << (d.loop_on ? 1 : 0) << ' ' << d.loop_start << ' ' << d.loop_end << "\n";   // older versions skip it
     if (d.key_root >= 0) f << "key " << d.key_root << ' ' << (d.key_minor ? 1 : 0) << "\n";            // older versions skip it
+    for (const auto& kv : d.notenames) f << "notename " << kv.first << ' ' << kv.second << "\n";   // custom note names; the name is the rest of the line; older versions skip it
     for (const SongMarker& m : d.markers) f << "marker " << m.tick << ' ' << m.name << "\n";        // the name is the rest of the line
     f << "delay " << d.delay_start << ' ' << d.delay_end << "\n";   // export lead-in / tail in seconds; older versions skip this line, older files have none (0 0)
     f << "font " << d.font << "\n";
@@ -189,6 +193,7 @@ uint64_t project_fingerprint(const Synth& s) {
         mix(0x700000000ull + s.ch[c].name.size());  for (unsigned char ch : s.ch[c].name) mix(ch);
     }
     mix(0x600000000ull);  mix(bits(g_export_delay_start.load()));  mix(bits(g_export_delay_end.load()));
+    for (const auto& kv : notenames::g_proj) { mix(0x800000000ull + (uint64_t)kv.first);  for (unsigned char ch : kv.second) mix(ch); }
     {
         FxSettings f;  fx_get(f);
         mix(0x500000000ull + (f.reverb_on ? 1 : 0) + (f.chorus_on ? 2 : 0) + (f.eq.on ? 4 : 0) + ((uint64_t)f.eq.bands << 8));
@@ -334,6 +339,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     int ts_num = 4, ts_den = 4;
     int64_t loop_start = 0, loop_end = 0;  bool loop_on = false;
     std::vector<SongMarker> markers;  int key_root = -1;  bool key_minor = false;   // "marker" / "key" lines (older files have none)
+    notenames::CustomMap note_names;                                 // "notename" lines (older files have none)
     std::vector<TempoPoint> changes;                                 // "tempo <tick> <bpm>" lines (older files have none)
     std::string font;
     Cfg cfg[Synth::NUM_CHANNELS];
@@ -357,6 +363,9 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         } else if (key == "key") {
             int r = -1, mi = 0;
             if (in >> r >> mi && r >= 0 && r < 12) { key_root = r;  key_minor = mi != 0; }
+        } else if (key == "notename") {
+            int n = -1;  std::string nm;
+            if (in >> n && n >= 0 && n <= 127) { std::getline(in >> std::ws, nm);  nm = notenames::clean(nm);  if (!nm.empty()) note_names[n] = nm; }
         } else if (key == "marker") {
             int64_t tk = 0;  std::string nm;
             if (in >> tk && tk >= 0 && tk <= MAX_TICK && (int)markers.size() < MAX_MARKERS) { std::getline(in >> std::ws, nm);  markers.push_back({ tk, clean_marker_name(nm) }); }
@@ -551,6 +560,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     }
     fx_set(fxs);
     g_export_delay_start = delay_start;  g_export_delay_end = delay_end;
+    notenames::g_proj = note_names;  notenames::touch();
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         s.apply_channels_locked();
@@ -711,6 +721,7 @@ bool new_project(Synth& s, std::string& msg) {
     s.markers.clear();  s.key_root = -1;  s.key_minor = false;
     fx_reset();                                                  // effects: defaults, no sends
     g_export_delay_start = 0.0f;  g_export_delay_end = 0.0f;
+    notenames::g_proj.clear();  notenames::touch();
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         s.ch[c] = Synth::ChannelCfg{};
         s.ch[c].preset = def;

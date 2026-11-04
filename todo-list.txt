@@ -13,7 +13,6 @@
   - Time signatures the metre cannot represent (now falls back to 4/4): extend the denominators (1..32) with the map  [0.7.0+]
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
     our own soundfont player
-* Custom notes and note naming: your own names for notes (e.g. drum kit notes, or a custom scale / labels in the piano roll and keys)  [later]
 * Deselect all solos button (one click turns every channel's solo off)  [later]
 * App theme (later): colours and font as one selectable theme. Ideas: light / dark, own palettes, a font per theme  [0.7.0+]
 * Aux sends and returns for reverb and chorus (like a mixing desk: the effects become return channels with their own level and

@@ -286,6 +286,7 @@ struct Synth {
     bool sustain_active(int c) const { return ch[c].sustain || (pedal_down && pedal_ch == c); }
     void apply_sustain_locked(int c);            // caller holds g_mutex
     void set_muted(int c, bool m);               // any channel
+    void clear_mutes();                          // every channel unmuted at once
     void clear_solos();                          // every channel's solo off at once
     void set_solo(int c, bool on);               // any channel
     void set_channel_bend(float b);              // selected channel, -1..+1 (live only; the pad springs it back to 0)

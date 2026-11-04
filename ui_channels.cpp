@@ -107,6 +107,16 @@ void instrument_popup(Synth& s, int c) {
     ImGui::EndPopup();
 }
 
+// One click unmutes every channel (greyed out while nothing is muted).
+void mutes_off_button(Synth& s) {
+    bool any = false;
+    for (int c = 0; c < Synth::NUM_CHANNELS; ++c) any = any || s.ch[c].muted;
+    ImGui::BeginDisabled(!any);
+    if (ImGui::Button("Mutes off")) s.clear_mutes();
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip(any ? "Unmute every channel." : "No channel is muted.");
+}
+
 // One click turns every solo off (greyed out while nothing is soloed).
 void solos_off_button(Synth& s) {
     bool any = false;
@@ -147,8 +157,6 @@ void draw_channel_list(Synth& s) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Height of a channel row (the notes in it get thicker too).");
     ImGui::SameLine();
     follow_button("##pvfollow");
-    ImGui::SameLine();
-    solos_off_button(s);
     ImGui::SameLine();
     ImGui::Text("View:");
     ImGui::SameLine();
@@ -202,6 +210,19 @@ void draw_channel_list(Synth& s) {
         ImGui::TableNextRow(ImGuiTableRowFlags_None, ROLL_RULER_H);
         ImGui::TableNextColumn();
         ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, IM_COL32(30, 30, 36, 255));
+        {                                                                  // above the channel labels: Solos off, Mutes off, Ruler snap
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 1.0f));
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 2.0f));
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 6.0f);
+            solos_off_button(s);
+            ImGui::SameLine();
+            mutes_off_button(s);
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 6.0f);
+            ImGui::Checkbox("Ruler snap", &g_prefs.ruler_snap);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Ruler snap: a click on a ruler (Channels, Piano Roll, Control tab) sets the start position on the Piano Roll's snap step (the Snap box there).\nOff: it sets the exact position. With the Piano Roll's Snap on Off, the ruler does not snap either.");
+            ImGui::PopStyleVar(2);
+        }
         ImGui::TableNextColumn();
         const ImVec2 p0 = ImGui::GetCursorScreenPos();
         const float  w  = ImGui::GetContentRegionAvail().x;
@@ -213,12 +234,12 @@ void draw_channel_list(Synth& s) {
         const bool in_mrow  = in_marker_row(mp, p0.y, p0.x, hovered);
         const bool in_ruler = hovered && !in_mrow;
         if (in_ruler) ui_hint("Ruler: click or drag = start position (jumps while playing) | double-click = time signature from that bar | right-drag = loop region, right-click clears it");
-        if (hovered && !ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) ruler_hover_tip(m_tick, PPQ / 4);
+        if (hovered && !ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) ruler_hover_tip(m_tick, ruler_step(roll_snap_step()));
         if (in_ruler) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         if (in_ruler && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !s.recording) seek_drag = true;
         if (seek_drag) {
             if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && !s.recording) {
-                const int64_t tk = std::max<int64_t>(0, g_tsmap.snap_round(m_tick, PPQ / 4));
+                const int64_t tk = std::max<int64_t>(0, g_tsmap.snap_round(m_tick, ruler_step(roll_snap_step())));
                 if (tk != s.play_from || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { s.seek(tk);  g_follow_paused = false; }
             } else seek_drag = false;
         }

@@ -123,6 +123,8 @@ void draw_mixer_tab(Synth& s) {
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("%s selected: click a strip's number to select another.", ch_text(s, s.channel).c_str());
     ImGui::SameLine(0.0f, 20.0f);
+    mutes_off_button(s);
+    ImGui::SameLine();
     solos_off_button(s);
 
     const float master_w = std::max(88.0f, ImGui::CalcTextSize("Limit -00.0 dB").x + 14.0f);

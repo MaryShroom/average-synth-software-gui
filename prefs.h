@@ -40,6 +40,7 @@ struct Prefs {
     int   audio_buffer = 256;    // frames per audio period (128 .. 2048): bigger survives CPU spikes, smaller plays with less delay; read at start
     int   max_voices = MAX_VOICES_DEFAULT;   // voice limit per channel
     int   wav_format = 1;        // Export .wav: 0 = 16 bit, 1 = 24 bit, 2 = 32 bit float
+    bool  ruler_snap = true;     // a click on a ruler (and its time tooltip) snaps to the Piano Roll's snap step (off: exact position)
     int   roll_labels = 0;       // Piano Roll keyboard: names on 0 = only C, 1 = every key, 2 = white keys, 3 = black keys
     int   audio_lossy = 0;       // Export audio: 1 = .mp3, 2 = .ogg (needs libmp3lame / libvorbis on the system); 0 = .wav / .flac
     int   audio_kbps = 192;      // ... its bit rate

@@ -528,12 +528,12 @@ void draw_piano_roll(Synth& s) {
     }
 
     // ---- seeking: click or drag on the ruler sets the start position (and jumps, while playing) ----
-    if (hovered && mp.x > x_l && mp.y >= view_min.y && mp.y < view_min.y + ROLL_RULER_H && !ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) ruler_hover_tip(m_tick, step);
+    if (hovered && mp.x > x_l && mp.y >= view_min.y && mp.y < view_min.y + ROLL_RULER_H && !ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) ruler_hover_tip(m_tick, ruler_step(step));
     if (in_ruler) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     if (in_ruler && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !s.recording) seek_drag = true;
     if (seek_drag) {
         if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && !s.recording) {
-            const int64_t tk = snap_round(m_tick, step);
+            const int64_t tk = snap_round(m_tick, ruler_step(step));
             if (tk != s.play_from || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { s.seek(tk);  g_follow_paused = false; }
         } else seek_drag = false;
     }

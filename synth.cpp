@@ -121,6 +121,12 @@ void Synth::set_muted(int c, bool m) {
     status = "Channel " + std::to_string(c + 1) + (m ? ": muted" : ": unmuted");
 }
 
+void Synth::clear_mutes() {
+    int n = 0;
+    for (int c = 0; c < NUM_CHANNELS; ++c) { if (ch[c].muted) ++n;  ch[c].muted = false;  g_ch_muted[c] = false; }
+    status = n ? "All channels unmuted" : "No channel is muted";
+}
+
 void Synth::clear_solos() {
     int n = 0;
     for (int c = 0; c < NUM_CHANNELS; ++c) { if (ch[c].solo) ++n;  ch[c].solo = false;  g_ch_solo[c] = false; }

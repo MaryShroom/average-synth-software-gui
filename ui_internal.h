@@ -186,6 +186,9 @@ bool view_bar(const char* id, const ViewBarInfo& v, int64_t& out_start, int64_t&
 void ruler_hover_tip(int64_t tick, int step);
 void instrument_popup(Synth& s, int c);
 void solos_off_button(Synth& s);
+void mutes_off_button(Synth& s);
+int  ruler_step(int tab_step);         // the step a click on a ruler snaps to: the tab's snap step, or 1 (exact) when Ruler snap is off
+int  roll_snap_step();                 // the Piano Roll's snap step (the Snap box), 1 when it is Off
 void draw_channel_list(Synth& s);
 void fmt_time(char* buf, size_t n, int64_t ticks);;
 void fmt_pos(char* buf, size_t n, int64_t ticks);;

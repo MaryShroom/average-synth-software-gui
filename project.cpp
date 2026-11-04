@@ -34,7 +34,8 @@ fs::path project_dir() {
 // can keep editing while it runs (the live data must never be read from two threads at once).
 struct ProjectData {
     std::vector<TempoPoint> tempo;
-    int ts_num = 4, ts_den = 4;                        // time signature
+    int ts_num = 4, ts_den = 4;                        // time signature at the start
+    std::vector<tsig::Point> ts_changes;               // later changes (the first point of the map is the start)
     int64_t loop_start = 0, loop_end = 0;  bool loop_on = false;     // loop region (loop_end <= loop_start: none)
     std::vector<SongMarker> markers;                   // ruler markers
     int key_root = -1;  bool key_minor = false;        // song key (-1 = none)
@@ -54,6 +55,7 @@ static ProjectData take_snapshot(const Synth& s) {
     ProjectData d;
     d.tempo = g_tempo;
     d.ts_num = g_ts_num.load();  d.ts_den = g_ts_den.load();
+    for (int i = 1; i < g_tsmap.size(); ++i) d.ts_changes.push_back(g_tsmap.at(i));
     d.loop_start = s.loop_start;  d.loop_end = s.loop_end;  d.loop_on = s.loop_on;
     d.markers = s.markers;  d.key_root = s.key_root;  d.key_minor = s.key_minor;
     d.font  = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("-");
@@ -114,6 +116,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
     for (size_t i = 1; i < d.tempo.size(); ++i)                    // tempo changes inside the song
         f << "tempo " << d.tempo[i].tick << ' ' << d.tempo[i].bpm << "\n";
     f << "timesig " << d.ts_num << ' ' << d.ts_den << "\n";       // older versions skip this line; older files have none (4/4)
+    for (const tsig::Point& p : d.ts_changes) f << "tschange " << p.tick << ' ' << p.num << ' ' << p.den << "\n";   // later signatures (older versions skip them)
     if (d.loop_end > d.loop_start) f << "loop " << (d.loop_on ? 1 : 0) << ' ' << d.loop_start << ' ' << d.loop_end << "\n";   // older versions skip it
     if (d.key_root >= 0) f << "key " << d.key_root << ' ' << (d.key_minor ? 1 : 0) << "\n";            // older versions skip it
     for (const auto& kv : d.notenames) f << "notename " << kv.first << ' ' << kv.second << "\n";   // custom note names; the name is the rest of the line; older versions skip it
@@ -167,6 +170,7 @@ uint64_t project_fingerprint(const Synth& s) {
     auto bitsd = [](double v) { uint64_t u;  std::memcpy(&u, &v, 8);  return u; };
     for (const TempoPoint& tp : g_tempo) { mix((uint64_t)tp.tick);  mix(bitsd(tp.bpm)); }
     mix(0x300000000ull + ((uint64_t)g_ts_num.load() << 8) + (uint64_t)g_ts_den.load());
+    for (int i = 1; i < g_tsmap.size(); ++i) { mix(0x700000000ull + (uint64_t)g_tsmap.at(i).tick);  mix(((uint64_t)g_tsmap.at(i).num << 8) + (uint64_t)g_tsmap.at(i).den); }
     mix(0x400000000ull + (s.loop_on ? 1 : 0));  mix((uint64_t)s.loop_start);  mix((uint64_t)s.loop_end);
     mix(0x500000000ull + (uint64_t)(s.key_root + 1) * 2 + (s.key_minor ? 1 : 0));
     for (const SongMarker& m : s.markers) { mix(0x600000000ull + (uint64_t)m.tick);  for (char ch : m.name) mix((unsigned char)ch); }
@@ -337,6 +341,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                  int want_bank = -1, want_prog = -1; float send_rev = 0.0f, send_cho = 0.0f; };
     double bpm = 120.0;
     int ts_num = 4, ts_den = 4;
+    std::vector<tsig::Point> ts_changes;                             // "tschange" lines (older files have none)
     int64_t loop_start = 0, loop_end = 0;  bool loop_on = false;
     std::vector<SongMarker> markers;  int key_root = -1;  bool key_minor = false;   // "marker" / "key" lines (older files have none)
     notenames::CustomMap note_names;                                 // "notename" lines (older files have none)
@@ -375,6 +380,9 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         } else if (key == "timesig") {
             int n = 4, d = 4;
             if (in >> n >> d) { ts_num = tsig::clamp_num(n);  ts_den = tsig::clamp_den(d); }
+        } else if (key == "tschange") {
+            int64_t tk = 0;  int n = 4, d = 4;
+            if (in >> tk >> n >> d && tk > 0 && tk <= MAX_TICK && (int)ts_changes.size() < tsig::MAX_POINTS) ts_changes.push_back({ tk, n, d });
         } else if (key == "tempo") {
             TempoPoint tp{};
             if (in >> tp.tick >> tp.bpm && tp.tick > 0 && tp.tick <= MAX_TICK) changes.push_back(tp);
@@ -529,7 +537,10 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         std::lock_guard<std::mutex> lock(g_mutex);                   // the audio thread reads the tempo map
         tempo_reset(bpm);
         for (const TempoPoint& tp : changes) tempo_set(tp.tick, tp.bpm);
-        audio_reset_time_sig(ts_num, ts_den);
+        std::vector<tsig::Point> pts{ { 0, ts_num, ts_den } };
+        pts.insert(pts.end(), ts_changes.begin(), ts_changes.end());
+        tsig::Map m;  m.assign(pts);
+        audio_set_time_sig_map(m);
     }
     s.loop_start = loop_start;  s.loop_end = loop_end;  s.loop_on = loop_on;  s.sync_loop();
     std::stable_sort(markers.begin(), markers.end(), [](const SongMarker& a, const SongMarker& b) { return a.tick < b.tick; });
@@ -863,8 +874,10 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
         };
         tempo(0, g_tempo[0].bpm);
         {                                                                          // time signature: numerator, denominator as a power of two,
-            const int den = g_ts_den.load();                                       // MIDI clocks per metronome click, 32nds per quarter
-            meta(0, 0x58, { (uint8_t)g_ts_num.load(), (uint8_t)tsig::den_exponent(den), (uint8_t)(24 * 4 / den), 8 });
+            for (int i = 0; i < g_tsmap.size(); ++i) {                             // every signature of the song, at its bar line
+                const tsig::Point& p = g_tsmap.at(i);                              // MIDI clocks per metronome click, 32nds per quarter
+                meta(p.tick, 0x58, { (uint8_t)p.num, (uint8_t)tsig::den_exponent(p.den), (uint8_t)(24 * 4 / p.den), 8 });
+            }
         }
         if (!font_name.empty()) {                                              // which soundfont the song was made with
             const std::string txt = "SoundFont: " + font_name;

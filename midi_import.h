@@ -34,7 +34,9 @@ struct MidiImport {
     std::vector<SongMarker> markers;       // text markers (not loopStart / loopEnd), sorted
     int key_root = -1;  bool key_minor = false;   // the first key signature (-1 = none)
     std::vector<TempoPoint> tempo;         // tempo[0].tick == 0
-    int ts_num = 4, ts_den = 4;
+    int ts_num = 4, ts_den = 4;            // the signature at the start of the file
+    tsig::Map tsmap;                       // all of the file's signatures (the first is the start)
+    int ts_moved = 0;                      // changes that were not on a bar line and were moved to one
     int64_t loop_start = -1, loop_end = -1;   // "loopStart" / "loopEnd" markers (ticks), -1 = none
     size_t notes = 0;
     int channels_used = 0;
@@ -217,12 +219,13 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                 else if (e.ch == 0) {
                     if (e.a > 0) tempos.push_back({ e.tick, 60000000.0 / (double)e.a });
                 } else {
-                    if (!have_ts) {
+                    if (e.a >= tsig::NUM_MIN && e.a <= tsig::NUM_MAX && e.b >= 0 && e.b <= 5) {      // events come in tick order
+                        const int den = 1 << e.b;
+                        if (!have_ts && e.tick <= 0) out.tsmap.reset(e.a, den);
+                        else if (!out.tsmap.set_at(e.tick, e.a, den)) ++ts_changes;                  // (the map is full)
+                        else if (out.tsmap.bar_start(e.tick) != e.tick) ++out.ts_moved;
                         have_ts = true;
-                        const int den = 1 << std::min(e.b, 6);
-                        if (e.a >= tsig::NUM_MIN && e.a <= tsig::NUM_MAX && e.b >= 0 && e.b <= 5) { out.ts_num = e.a;  out.ts_den = den; }
-                        else ++odd_ts;
-                    } else ++ts_changes;
+                    } else ++odd_ts;
                 }
                 break;
             case K_PROG:  st[mc].program = e.a;  break;
@@ -358,8 +361,10 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
     if (full) out.warnings += ", stopped at " + std::to_string(MAX_NOTES) + " notes";
     if (ignored_progs) out.warnings += ", " + std::to_string(ignored_progs) + " instrument change(s) ignored (no free channel)";
     if (no_kit) out.warnings += ", the soundfont has no drum kit";
-    if (odd_ts) out.warnings += ", time signature not supported (using 4/4)";
-    if (ts_changes) out.warnings += ", later time signature changes ignored";
+    out.ts_num = out.tsmap.at(0).num;  out.ts_den = out.tsmap.at(0).den;
+    if (odd_ts) out.warnings += ", a time signature was not supported and is ignored";
+    if (ts_changes) out.warnings += ", too many time signature changes: the rest ignored";
+    if (out.ts_moved) out.warnings += ", " + std::to_string(out.ts_moved) + " time signature change" + (out.ts_moved > 1 ? "s" : "") + " moved to a bar line";
     if (clamped_tempo) out.warnings += ", tempo limited to 10-400 BPM";
     if (smpte) out.warnings += ", SMPTE timing laid out at 120 BPM";
     if (expression) out.warnings += ", expression (CC11) merged into volume";

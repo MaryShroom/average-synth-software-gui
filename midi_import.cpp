@@ -140,7 +140,7 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg, const MidiImp
         std::lock_guard<std::mutex> lock(g_mutex);
         tempo_reset(in.tempo[0].bpm);
         for (size_t i = 1; i < in.tempo.size(); ++i) tempo_set(in.tempo[i].tick, in.tempo[i].bpm);
-        audio_reset_time_sig(in.ts_num, in.ts_den);
+        audio_set_time_sig_map(in.tsmap);
     }
     s.loop_start = s.loop_end = 0;  s.loop_on = false;  s.sync_loop();
     if (in.loop_start >= 0 && in.loop_end > in.loop_start) s.set_loop(in.loop_start, in.loop_end, false);   // the file's loop markers: the region is marked, the loop stays off
@@ -183,7 +183,7 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg, const MidiImp
     s.saved_fp = 0;  s.dirty = true;                                               // imported, not saved: closing asks first
 
     msg = "Imported " + path.filename().string() + " (" + std::to_string(in.notes) + " notes on " + std::to_string(in.channels_used) + " channels, " +
-          std::to_string(in.ts_num) + "/" + std::to_string(in.ts_den) + ", " + std::to_string(in.tempo.size() > 1 ? in.tempo.size() - 1 : 0) +
+          std::to_string(in.ts_num) + "/" + std::to_string(in.ts_den) + (in.tsmap.size() > 1 ? " and " + std::to_string(in.tsmap.size() - 1) + " signature change" + (in.tsmap.size() > 2 ? "s" : "") : std::string()) + ", " + std::to_string(in.tempo.size() > 1 ? in.tempo.size() - 1 : 0) +
           " tempo changes" + (in.markers.empty() ? std::string() : ", " + std::to_string(in.markers.size()) + " marker" + (in.markers.size() > 1 ? "s" : "")) +
           (in.key_root >= 0 ? std::string(", ") + key_root_name(in.key_root) + (in.key_minor ? " minor" : " major") : std::string()) + ")" + in.warnings +
           (s.font_missing.empty() ? std::string() : ", " + std::to_string(s.font_missing.size()) + " instrument" + (s.font_missing.size() > 1 ? "s" : "") + " not in the soundfont") +

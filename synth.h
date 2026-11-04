@@ -180,6 +180,11 @@ struct Synth {
     void tempo_undo();
     void tempo_redo();
     void tempo_apply(const std::vector<TempoPoint>& pts);   // replace the map (stopped only)
+    // The time-signature map has its own undo too (the time-signature menu): whole-map snapshots.
+    std::deque<std::vector<tsig::Point>> sig_undo_stack, sig_redo_stack;
+    void sig_edited(const std::vector<tsig::Point>& before);   // call AFTER an edit with the points from BEFORE it: stores an undo step when the map really changed
+    void sig_undo();
+    void sig_redo();
     CtlSnapshot rec_ctl_before[16];            // each channel's lanes when recording began (one undo step per channel that changes)
     std::vector<CtlEvent> rec_ctl[16][CTL_COUNT];   // what was played on the pad / pedal during this recording
     int  rec_ctl_last[16][CTL_COUNT];          // the last value recorded per lane (-1 = none yet), so repeats are not stored

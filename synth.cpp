@@ -986,6 +986,37 @@ void Synth::tempo_redo() {
     status = "Redo (tempo)";
 }
 
+static bool same_sigs(const std::vector<tsig::Point>& a, const std::vector<tsig::Point>& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) if (a[i].tick != b[i].tick || a[i].num != b[i].num || a[i].den != b[i].den) return false;
+    return true;
+}
+
+void Synth::sig_edited(const std::vector<tsig::Point>& before) {
+    if (same_sigs(before, g_tsmap.points())) return;
+    sig_undo_stack.push_back(before);
+    sig_redo_stack.clear();
+    while (sig_undo_stack.size() > 100) sig_undo_stack.pop_front();
+}
+
+void Synth::sig_undo() {
+    if (sig_undo_stack.empty() || g_transport_running.load()) return;
+    tsig::Map m;  m.assign(sig_undo_stack.back());
+    sig_undo_stack.pop_back();
+    sig_redo_stack.push_back(g_tsmap.points());
+    audio_set_time_sig_map(m);
+    status = "Undo (time signature)";
+}
+
+void Synth::sig_redo() {
+    if (sig_redo_stack.empty() || g_transport_running.load()) return;
+    tsig::Map m;  m.assign(sig_redo_stack.back());
+    sig_redo_stack.pop_back();
+    sig_undo_stack.push_back(g_tsmap.points());
+    audio_set_time_sig_map(m);
+    status = "Redo (time signature)";
+}
+
 void Synth::remove_tempo_at(int64_t tick) {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_transport_running.load()) return;
@@ -1031,6 +1062,8 @@ void Synth::clear_history() {
     ctl_redo_stack.clear();
     tempo_undo_stack.clear();
     tempo_redo_stack.clear();
+    sig_undo_stack.clear();
+    sig_redo_stack.clear();
 }
 
 // ---- controller data: recording, playback state, undo ----

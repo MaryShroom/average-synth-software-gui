@@ -203,6 +203,10 @@ void audio_remove_time_sig(int64_t tick) {
     g_tsmap.remove_at(tick);
     sync_ts_start();
 }
+void audio_set_time_sig_map(const tsig::Map& m) {
+    g_tsmap = m;
+    sync_ts_start();
+}
 void audio_reset_time_sig(int num, int den) {
     g_tsmap.reset(num, den);
     sync_ts_start();

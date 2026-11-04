@@ -45,6 +45,7 @@ extern std::atomic<float> g_export_delay_end;
 void audio_set_time_sig(int num, int den);               // the signature at the start of the song; clamps (den is rounded to 1, 2, 4, 8, 16 or 32); later changes stay
 void audio_set_time_sig_at_bar(int64_t bar, int num, int den);   // from this bar (counted from 0) on, until the next change
 void audio_remove_time_sig(int64_t tick);                // takes away the change that starts at this tick (not the first)
+void audio_set_time_sig_map(const tsig::Map& m);          // replaces the whole map (Open, Import)
 void audio_reset_time_sig(int num, int den);             // the map is just this one signature (New, Open, Import)
 inline int ts_beat_ticks()     { return PPQ * 4 / g_ts_den.load(); }          // ticks in one beat of the signature
 inline int ts_beats_per_bar()  { return g_ts_num.load(); }

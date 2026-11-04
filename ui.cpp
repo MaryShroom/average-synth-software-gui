@@ -882,6 +882,8 @@ static void draw_beat_lines(ImDrawList* dl, int64_t t_first, int64_t t_last, flo
     });
 }
 
+static int64_t g_ts_edit_bar = -1;      // a double-click on a ruler asks the time-signature menu to open at this bar (0-based; -1 = no request)
+
 // The bar lines of a ruler with their numbers; a bar where the signature changes also shows the new one ("3/4").
 static void draw_bar_numbers(ImDrawList* dl, int64_t t_first, int64_t t_last, float tick_px, float x_tick0, float y_top) {
     g_tsmap.for_each_beat(g_tsmap.bar_start(t_first), t_last, [&](int64_t k, bool bar) {
@@ -1559,7 +1561,7 @@ static void draw_piano_roll(Synth& s) {
     const bool in_area  = hovered && mp.x > x_l && mp.y > view_min.y + ROLL_RULER_H;
     const bool in_mrow  = in_marker_row(mp, view_min.y, x_l, hovered);
     const bool in_ruler = hovered && mp.x > x_l && mp.y >= view_min.y && mp.y < view_min.y + ROLL_RULER_H && !in_mrow;
-    if (in_ruler) ui_hint("Ruler: click or drag = start position (jumps while playing) | right-drag = loop region, right-click clears it | Ctrl+wheel zooms");
+    if (in_ruler) ui_hint("Ruler: click or drag = start position (jumps while playing) | double-click = time signature from that bar | right-drag = loop region, right-click clears it | Ctrl+wheel zooms");
     else if (in_area) ui_hint(drum && !cursor_mode ? "Drum grid: click to add or remove a hit, drag to paint | Shift = cursor mode | Ctrl+wheel zooms"
                             : !cursor_mode ? "Pencil: click to add a note (drag = length) | drag a note to move it, its end to resize | right-click deletes | Ctrl+click selects | Shift = cursor"
                                            : "Cursor: drag a box to select (Ctrl adds) | drag a note to move it | right-click deletes | Shift = pencil | Ctrl+wheel zooms");
@@ -1603,6 +1605,7 @@ static void draw_piano_roll(Synth& s) {
             if (tk != s.play_from || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { s.seek(tk);  g_follow_paused = false; }
         } else seek_drag = false;
     }
+    if (in_ruler && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !s.recording && !g_transport_running.load()) g_ts_edit_bar = g_tsmap.pos(g_tsmap.bar_start(std::max<int64_t>(0, m_tick))).bar;   // double-click: time signature from this bar
     loop_ruler_mouse(s, in_ruler, m_tick);
     marker_ruler_ui(s, in_mrow, mp, x_tick0, tick_px, m_tick);
 
@@ -3350,7 +3353,7 @@ static void draw_control_tab(Synth& s) {
     const bool in_area  = hovered && mp.x > x_l && mp.y > origin.y + ROLL_RULER_H;
     const bool in_mrow  = in_marker_row(mp, origin.y, x_l, hovered);
     const bool in_ruler = hovered && mp.x > x_l && mp.y >= origin.y && mp.y < origin.y + ROLL_RULER_H && !in_mrow;
-    if (in_ruler) ui_hint("Ruler: click or drag = start position (jumps while playing) | right-drag = loop region, right-click clears it | Ctrl+wheel zooms");
+    if (in_ruler) ui_hint("Ruler: click or drag = start position (jumps while playing) | double-click = time signature from that bar | right-drag = loop region, right-click clears it | Ctrl+wheel zooms");
     else if (in_area && is_vel) ui_hint("Velocity: drag a bar to set that note (selected notes move together) | Pencil: drag over empty space to set the notes you pass | a shape stamps its curve over the notes it covers");
     else if (in_area) ui_hint(lane == CTL_SUSTAIN ? "Sustain: drag to draw an On bar | right-drag removes it | Ctrl+wheel zooms"
                                                   : "Drag to draw (or stamp the shape) | drag a point to move it | right-drag erases | Alt = no snap to centre | Ctrl+wheel zooms");
@@ -3395,6 +3398,7 @@ static void draw_control_tab(Synth& s) {
             if (tk != s.play_from || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { s.seek(tk);  g_follow_paused = false; }
         } else seek_drag = false;
     }
+    if (in_ruler && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !s.recording && !g_transport_running.load()) g_ts_edit_bar = g_tsmap.pos(g_tsmap.bar_start(std::max<int64_t>(0, m_tick))).bar;   // double-click: time signature from this bar
     loop_ruler_mouse(s, in_ruler, m_tick);
     marker_ruler_ui(s, in_mrow, mp, x_tick0, tick_px, m_tick);
 
@@ -6677,14 +6681,26 @@ void draw_ui(Synth& s, const Stats& st) {
             const tsig::Point& here = g_tsmap.sig_at(running ? frames_to_ticks(g_song_pos.load()) : s.play_from);
             std::snprintf(ts, sizeof ts, "%d/%d##ts", here.num, here.den);
             ImGui::BeginDisabled(running);
+            static int64_t open_bar = -1;                                       // a bar picked by double-clicking a ruler
             if (IconLabelButton(IC_TIME_SIG, ts)) ImGui::OpenPopup("##tspopup");
             ImGui::EndDisabled();
+            if (g_ts_edit_bar >= 0) { if (!running) { open_bar = g_ts_edit_bar;  ImGui::OpenPopup("##tspopup"); }  g_ts_edit_bar = -1; }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("Time signature at the play position: beats per bar and the note that gets one beat.\nIt moves the metronome accent, the bar lines and numbers, and the MIDI file's label.\nClick to change it from a bar on (the song can change signature). Locked while playing or recording.");
+                ImGui::SetTooltip("Time signature at the play position: beats per bar and the note that gets one beat.\nIt moves the metronome accent, the bar lines and numbers, and the MIDI file's label.\nClick to change it from a bar on (the song can change signature); a double-click on a ruler does the same for that bar. Locked while playing or recording.");
             static int from_bar = 1;
             if (ImGui::BeginPopup("##tspopup")) {
                 if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();   // Esc closes it (the program takes the key from ImGui otherwise)
-                if (ImGui::IsWindowAppearing()) from_bar = (int)g_tsmap.pos(s.play_from).bar + 1;
+                if (ImGui::IsWindowAppearing()) { from_bar = open_bar >= 0 ? (int)open_bar + 1 : (int)g_tsmap.pos(s.play_from).bar + 1;  open_bar = -1; }
+                const std::vector<tsig::Point> before = g_tsmap.points();            // an edit below that changes the map becomes one undo step
+                ImGui::BeginDisabled(s.sig_undo_stack.empty());
+                if (ImGui::SmallButton("Undo")) s.sig_undo();
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                ImGui::BeginDisabled(s.sig_redo_stack.empty());
+                if (ImGui::SmallButton("Redo")) s.sig_redo();
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                ImGui::TextDisabled("(time signature changes only)");
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextUnformatted("From bar");
                 ImGui::SameLine();
@@ -6730,6 +6746,7 @@ void draw_ui(Synth& s, const Stats& st) {
                     }
                     if (remove >= 0) audio_remove_time_sig(g_tsmap.at(remove).tick);
                 }
+                s.sig_edited(before);
                 ImGui::EndPopup();
             }
         }

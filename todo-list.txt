@@ -7,9 +7,9 @@
 // Major
 
 // Minor
+* Ruler in the Channels tab: the bar ruler (bar numbers, signature and tempo labels, markers, loop strip, click to set the start position) above the
+  channel previews, like the Piano Roll and Control tab have  [0.7.0]
 * MIDI import / export gaps:
-  - Later time-signature changes: a time-signature map (bar numbers, ruler, metronome follow it), then import / export
-    them. Big change to the beat grid. Step by step: 1 map + denominators 1-32 (done), 2 use it for bar numbers / rulers / grid / metronome / snapping (done), 3 edit it (done: menu with From bar; undo for it still missing), 4 save it in projects and in .mid files  [0.7.0+]
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
     our own soundfont player
 * App theme (later): colours and font as one selectable theme. Ideas: light / dark, own palettes, a font per theme  [0.7.0+]
@@ -37,6 +37,8 @@
 // Features
 
 // Done in 0.7.0 so far
+* Time-signature map: several signatures in one song (denominators 1-32, up to 32 beats), edited from a menu (From bar) or by double-clicking the ruler, with
+  its own undo / redo; bar numbers, grid, metronome, snapping and sample sync follow it; saved in projects and read / written in .mid files
 * F11 fullscreen on / off (the whole screen, the custom title bar hidden meanwhile)
 * Double-click on the custom title bar maximizes / restores the window (spotted in the window-manager hit test, as the click never reaches the program)
 * Sample pads: drag and drop a file onto a pad works on Ubuntu and on CachyOS (KDE, Wayland)

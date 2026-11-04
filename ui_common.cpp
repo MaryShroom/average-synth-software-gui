@@ -387,7 +387,11 @@ int roll_snap_step() {
     static const int TICKS[] = { PPQ, PPQ / 2, PPQ / 4, PPQ / 8, 1 };       // the same list as the Snap box of the Piano Roll
     return TICKS[std::clamp(g_prefs.snap_idx, 0, 4)];
 }
-int ruler_step(int tab_step) { return g_prefs.ruler_snap ? std::max(tab_step, 1) : 1; }
+int ruler_step(int tab_step) {
+    static const int TICKS[] = { PPQ, PPQ / 2, PPQ / 4, PPQ / 8, 1 };       // 1/4, 1/8, 1/16, 1/32, Off
+    const int m = std::clamp(g_prefs.ruler_snap, 0, 5);
+    return m == 0 ? std::max(tab_step, 1) : TICKS[m - 1];
+}
 
 void ruler_hover_tip(int64_t tick, int step) {
     tick = g_tsmap.snap_round(std::max<int64_t>(0, tick), step);          // where a click would put the start position
@@ -497,7 +501,7 @@ void roll_view_bar(const Synth& s, float& ppb, int64_t total_ticks, int64_t cur_
 void loop_ruler_mouse(Synth& s, bool in_ruler, int64_t m_tick) {
     static bool drag = false, moved = false;
     static int64_t anchor = 0;
-    auto snap = [&](int64_t t) { return g_tsmap.snap_beat(t); };
+    auto snap = [&](int64_t t) { return g_tsmap.snap_round(std::max<int64_t>(0, t), ruler_step(roll_snap_step())); };
     if (in_ruler && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) { drag = true;  moved = false;  anchor = snap(m_tick); }
     if (!drag) return;
     if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
@@ -571,7 +575,7 @@ void marker_ruler_ui(Synth& s, bool in_mrow, ImVec2 mp, float x_tick0, float tic
         }
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && hit >= 0 && !s.recording) { s.seek(s.markers[hit].tick);  g_follow_paused = false; }
-        const int64_t at = g_tsmap.snap_beat(m_tick);
+        const int64_t at = g_tsmap.snap_round(std::max<int64_t>(0, m_tick), ruler_step(roll_snap_step()));
         const bool dbl = ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && hit < 0;
         const bool rc  = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
         if (dbl || rc) {

@@ -218,9 +218,14 @@ void draw_channel_list(Synth& s) {
             ImGui::SameLine();
             mutes_off_button(s);
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 6.0f);
-            ImGui::Checkbox("Ruler snap", &g_prefs.ruler_snap);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Ruler snap");
+            ImGui::SameLine();
+            static const char* RS_NAMES[] = { "As roll", "1/4", "1/8", "1/16", "1/32", "Off" };
+            ImGui::SetNextItemWidth(70.0f);
+            ImGui::Combo("##rulersnap", &g_prefs.ruler_snap, RS_NAMES, IM_ARRAYSIZE(RS_NAMES));
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Ruler snap: a click on a ruler (Channels, Piano Roll, Control tab) sets the start position on the Piano Roll's snap step (the Snap box there).\nOff: it sets the exact position. With the Piano Roll's Snap on Off, the ruler does not snap either.");
+                ImGui::SetTooltip("Ruler snap: what the rulers (Channels, Piano Roll, Control tab) snap to: a click for the start position, the loop drag, new markers, and the time shown on hover.\nAs roll: the Piano Roll's Snap box. Off: the exact position.");
             ImGui::PopStyleVar(2);
         }
         ImGui::TableNextColumn();

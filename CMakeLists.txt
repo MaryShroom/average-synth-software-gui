@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.14)
-project(AverageSynthSoftware VERSION 0.7.0 LANGUAGES CXX C)
+project(AverageSynthSoftware VERSION 0.6.0 LANGUAGES CXX C)
 
 # Without a build type CMake compiles with no optimisation at all, which makes ImGui and the synth several times
 # slower. Default to Release unless -DCMAKE_BUILD_TYPE=... was given.
@@ -122,6 +122,16 @@ add_executable(AverageSynthSoftwareGUI
     help.cpp
     piano.cpp
     ui.cpp
+    ui_common.cpp
+    ui_channels.cpp
+    ui_roll.cpp
+    ui_control.cpp
+    ui_mixer.cpp
+    ui_rack.cpp
+    ui_project.cpp
+    ui_pads.cpp
+    ui_effects.cpp
+    ui_settings.cpp
     project.cpp
     midi_import.cpp
     prefs.cpp

@@ -1,0 +1,460 @@
+#include "ui_internal.h"
+
+// ---- Mixer tab ----
+static const char* const FADER_DB_LABELS[5] = { "0", "-6", "-12", "-20", "-40" };   // for the five ticks of the faders (0, -6, -12, -20, -40 dB)
+
+// A vertical fader with a slot, tick lines and a two-bar level meter on its right. p = top-left, w x h = the whole thing. *v01 is 0 (bottom) .. 1 (top).
+// Drag the handle (it keeps the spot you grabbed it at) or click the slot to jump there; wheel = small steps (Shift = finer); double-click = def01.
+// ticks are positions (0..1) of the marks. Returns true when *v01 changed. Moves the cursor (it ends up inside the fader).
+static bool mixer_fader(const char* id, ImVec2 p, float w, float h, float* v01, float def01, const float* ticks, int nticks, float lv, float rv, const char* const* tick_labels = nullptr) {
+    ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImGuiStorage* st = ImGui::GetStateStorage();
+    const float handle_h = 12.0f, half = handle_h * 0.5f;
+    const float reg_w = std::max(16.0f, w - BARS_W - 8.0f);                       // the fader part; the meter takes the rest
+    const float top = p.y + half, usable = std::max(1.0f, h - handle_h);
+    ImGui::SetCursorScreenPos(p);
+    ImGui::InvisibleButton(id, ImVec2(reg_w, h));
+    ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);                                  // the wheel moves the fader, it must not scroll the tab
+    const bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
+    const ImGuiID uid = ImGui::GetID(id), k_off = uid + 1, k_skip = uid + 2;       // per-fader memory: where on the handle it was grabbed, "ignore the drag until release"
+
+    float v = *v01;
+    const float before = v;
+    if (ImGui::IsItemActivated()) {
+        float off = io.MousePos.y - (top + (1.0f - v) * usable);
+        if (std::fabs(off) > half) off = 0.0f;                                     // clicked on the slot: the handle jumps to the mouse
+        st->SetFloat(k_off, off);
+    }
+    if (hov && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) { v = def01; st->SetInt(k_skip, 1); }
+    if (st->GetInt(k_skip, 0) && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) st->SetInt(k_skip, 0);
+    if (act && !st->GetInt(k_skip, 0))
+        v = std::clamp(1.0f - (io.MousePos.y - st->GetFloat(k_off, 0.0f) - top) / usable, 0.0f, 1.0f);
+    if (hov && io.MouseWheel != 0.0f)
+        v = std::clamp(v + (io.MouseWheel > 0 ? 1.0f : -1.0f) * (io.KeyShift ? 0.005f : 0.03f), 0.0f, 1.0f);
+    *v01 = v;
+
+    const float cx = std::floor(p.x + reg_w * 0.5f);
+    dl->AddRectFilled(ImVec2(cx - 2.0f, top), ImVec2(cx + 2.0f, top + usable), IM_COL32(12, 12, 15, 255), 2.0f);
+    for (int i = 0; i < nticks; ++i) {
+        const float y = std::floor(top + (1.0f - ticks[i]) * usable) + 0.5f;
+        if (tick_labels) {                                                         // a small dB number left of the slot, a tick line on the right
+            ImFont* fnt = ImGui::GetFont();
+            const float fs = std::max(9.0f, ImGui::GetFontSize() * 0.72f);
+            const ImVec2 ts = fnt->CalcTextSizeA(fs, FLT_MAX, 0.0f, tick_labels[i]);
+            dl->AddText(fnt, fs, ImVec2(std::floor(cx - 6.0f - ts.x), std::floor(y - ts.y * 0.5f)), IM_COL32(150, 150, 165, 200), tick_labels[i]);
+        } else {
+            dl->AddLine(ImVec2(p.x + 1.0f, y), ImVec2(cx - 5.0f, y), IM_COL32(150, 150, 160, 110));
+        }
+        dl->AddLine(ImVec2(cx + 5.0f, y), ImVec2(p.x + reg_w - 1.0f, y), IM_COL32(150, 150, 160, 110));
+    }
+    const float hy = std::floor(top + (1.0f - v) * usable);
+    const float hw = std::min(reg_w - 2.0f, 26.0f);
+    dl->AddRectFilled(ImVec2(cx - hw * 0.5f, hy - half), ImVec2(cx + hw * 0.5f, hy + half),
+                      (hov || act) ? IM_COL32(215, 215, 222, 255) : IM_COL32(172, 172, 180, 255), 3.0f);
+    dl->AddRectFilled(ImVec2(cx - hw * 0.5f + 3.0f, hy), ImVec2(cx + hw * 0.5f - 3.0f, hy + 1.0f), IM_COL32(30, 30, 36, 255));
+
+    draw_level_bars(ImVec2(p.x + reg_w + 8.0f, p.y), lv, rv, h);
+    return v != before;
+}
+
+bool send_bar(const char* id, ImVec2 p, float w, float h, float* v, const char* name, ImU32 col, bool enabled) {
+    ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImGui::SetCursorScreenPos(p);
+    ImGui::InvisibleButton(id, ImVec2(w, h));
+    ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);                                  // the wheel changes the amount, it must not scroll the window under it
+    const bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
+    const float before = *v;
+    if (act) *v = std::round(std::clamp((io.MousePos.x - p.x) / w, 0.0f, 1.0f) * 100.0f) / 100.0f;
+    if (hov && ImGui::IsMouseDoubleClicked(0)) *v = 0.0f;
+    if (hov && io.MouseWheel != 0.0f) { *v = std::clamp(std::round((*v + (io.KeyShift ? 0.01f : 0.05f) * (io.MouseWheel > 0 ? 1.0f : -1.0f)) * 100.0f) / 100.0f, 0.0f, 1.0f); io.MouseWheel = 0.0f; }
+    const float a = enabled ? 1.0f : 0.45f;
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), IM_COL32(0, 0, 0, 90), 3.0f);
+    if (*v > 0.0f) dl->AddRectFilled(p, ImVec2(p.x + std::max(3.0f, w * *v), p.y + h), (col & 0x00FFFFFFu) | ((ImU32)(190 * a) << 24), 3.0f);
+    dl->AddRect(p, ImVec2(p.x + w, p.y + h), hov || act ? IM_COL32(255, 255, 255, 120) : IM_COL32(255, 255, 255, 40), 3.0f);
+    char txt[24];
+    if (*v > 0.0f) std::snprintf(txt, sizeof txt, "%s %d", name, (int)std::lround(*v * 100.0f)); else std::snprintf(txt, sizeof txt, "%s", name);
+    const ImVec2 ts = ImGui::CalcTextSize(txt);
+    dl->PushClipRect(p, ImVec2(p.x + w, p.y + h), true);
+    dl->AddText(ImVec2(std::floor(p.x + (w - ts.x) * 0.5f), std::floor(p.y + (h - ts.y) * 0.5f)), *v > 0.0f ? IM_COL32(255, 255, 255, (int)(255 * a)) : IM_COL32(170, 175, 190, (int)(255 * a)), txt);
+    dl->PopClipRect();
+    return *v != before;
+}
+
+// A thin bar for a whole number between lo and hi (like send_bar): the label and value on a bar that fills with the position.
+// Drag or click = set, wheel = 1 step, double-click = def. Returns true when *v changed.
+static bool step_bar(const char* id, ImVec2 p, float w, float h, int* v, int lo, int hi, int def, const char* name, ImU32 col) {
+    ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImGui::SetCursorScreenPos(p);
+    ImGui::InvisibleButton(id, ImVec2(w, h));
+    ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);                                  // the wheel changes the value, it must not scroll the window under it
+    const bool hov = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled), act = ImGui::IsItemActive();
+    const int before = *v;
+    if (act) *v = lo + (int)std::lround(std::clamp((io.MousePos.x - p.x) / w, 0.0f, 1.0f) * (float)(hi - lo));
+    if (hov && ImGui::IsMouseDoubleClicked(0)) *v = def;
+    if (hov && io.MouseWheel != 0.0f) { *v = std::clamp(*v + (io.MouseWheel > 0 ? 1 : -1), lo, hi); io.MouseWheel = 0.0f; }
+    const float a = ImGui::GetStyle().Alpha;                                      // BeginDisabled dims it
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), IM_COL32(0, 0, 0, 90), 3.0f);
+    dl->AddRectFilled(p, ImVec2(p.x + std::max(3.0f, w * (float)(*v - lo) / (float)(hi - lo)), p.y + h), (col & 0x00FFFFFFu) | ((ImU32)(170 * a) << 24), 3.0f);
+    dl->AddRect(p, ImVec2(p.x + w, p.y + h), hov || act ? IM_COL32(255, 255, 255, (int)(120 * a)) : IM_COL32(255, 255, 255, (int)(40 * a)), 3.0f);
+    char txt[24];  std::snprintf(txt, sizeof txt, "%s %d", name, *v);
+    const ImVec2 ts = ImGui::CalcTextSize(txt);
+    dl->PushClipRect(p, ImVec2(p.x + w, p.y + h), true);
+    dl->AddText(ImVec2(std::floor(p.x + (w - ts.x) * 0.5f), std::floor(p.y + (h - ts.y) * 0.5f)), IM_COL32(255, 255, 255, (int)(255 * a)), txt);
+    dl->PopClipRect();
+    return *v != before;
+}
+
+// The master strip (left) and 16 channel strips side by side (they scroll sideways when the window is narrow).
+// Every channel strip: header (click = select the channel), instrument, pan knob, Rev / Cho sends, [the channel's settings: velocity, transpose, tune,
+// expression, Sustain and Mono, the bend / mod pad and the bend range bar], fader + meter, dB, Mute / Solo. "Hide knobs" folds the knob rows away (narrower strips).
+void draw_mixer_tab(Synth& s) {
+    const ImGuiStyle& gs = ImGui::GetStyle();
+    const float fh = ImGui::GetFrameHeight(), lh = ImGui::GetTextLineHeight();
+    const bool  kn = s.show_mix;
+
+    ImGui::AlignTextToFramePadding();
+    if (IconButton("cs", kn ? IC_HIDE_SETTINGS : IC_SHOW_SETTINGS, kn ? "Hide knobs" : "Show knobs")) s.show_mix = !s.show_mix;
+    if (icon_available(kn ? IC_HIDE_SETTINGS : IC_SHOW_SETTINGS) && ImGui::IsItemHovered()) ImGui::SetTooltip(kn ? "Hide knobs" : "Show knobs");
+    if (ImGui::IsItemHovered()) ui_hint("Every strip has its own knobs: velocity, transpose, tune, bend range, expression, bend / mod pad, Sustain and Mono");
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("%s selected: click a strip's number to select another.", ch_text(s, s.channel).c_str());
+    ImGui::SameLine(0.0f, 20.0f);
+    solos_off_button(s);
+
+    const float master_w = std::max(88.0f, ImGui::CalcTextSize("Limit -00.0 dB").x + 14.0f);
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float chans_w = std::max(100.0f, avail.x - master_w - gs.ItemSpacing.x);
+    const int   N = Synth::NUM_CHANNELS;
+    const float strip_w = std::clamp(std::floor(chans_w / N), 84.0f, 96.0f);                    // the same width with the knobs shown or hidden (a strip holds two columns of knobs)
+    const bool  need_scroll = strip_w * N > chans_w + 0.5f;
+    const float sb_h = need_scroll ? gs.ScrollbarSize : 0.0f;
+    const float vh = std::max(120.0f, avail.y - gs.ItemSpacing.y);                               // the two viewports (master, channels) fill the tab; the tab itself never scrolls
+    const float H = std::max(150.0f, vh - sb_h - 3.0f);                                          // height of one strip
+
+    const float pad = 3.0f, gap = 4.0f;
+    const float hdr_h = fh, name_h = lh + 2.0f, db_h = lh + 2.0f, ms_h = fh;
+    const float knob_d = std::clamp(strip_w - 22.0f, 24.0f, 38.0f), pan_h = knob_d + 2.0f;
+    const float kd = std::min(std::floor(34.0f * g_prefs.knob_scale / 100.0f), std::floor(strip_w * 0.5f) - 2.0f), kcell_h = kd + lh + 3.0f;                                           // a small knob and its label
+    const float pad_sz = std::min(strip_w - 2.0f * pad, 76.0f), pad_row_h = pad_sz + lh + 3.0f + 3.0f;   // the bend / mod pad: a square row of its own
+    const float lock_h = lh + 4.0f + 2.0f;                                                       // the bend lock button under the pad
+    static bool bend_lock[16] = {};                                                              // per channel: the bend stays where it was left
+    const float knobs_h = kn ? 2.0f * (kcell_h + 3.0f) + (fh + 3.0f) + 4.0f + pad_row_h + lock_h + (lh + 4.0f) + gap : 0.0f;   // 2 rows of knobs, a row of Sustain / Mono, the pad, then the bend range bar
+    const float send_h = lh + 4.0f, sends_h = 3.0f * send_h + 4.0f;                              // the reverb and chorus send bars and the EQ bar
+    const float fixed_h = 2.0f * pad + hdr_h + name_h + pan_h + sends_h + db_h + ms_h + 6.0f * gap + (kn ? knobs_h + gap : 0.0f);   // everything but the fader, margins included
+    const float fader_h = std::max(80.0f, H - fixed_h);
+    const float SH = fixed_h + fader_h;                                                        // the strip's real height (H, or more in a very short window)
+    const float fixed_h0 = fixed_h - (kn ? knobs_h + gap : 0.0f);                              // what a strip needs with its settings hidden
+    const float SHm = fixed_h0 + std::max(80.0f, H - fixed_h0);                                // the master strip's height: the same whether the settings are shown or not
+    // a window too short for a strip scrolls the channels viewport up and down (its sideways scrollbar stays at the bottom of the viewport)
+    const float fader_pos[] = { 1.0f, std::pow(10.0f, -6.0f / 40.0f), 0.5f, std::pow(10.0f, -20.0f / 40.0f), 0.1f };   // 0, -6, -12, -20, -40 dB (volume is 40 * log10)
+    const float master_pos[] = { (0.0f - Synth::MASTER_DB_MIN) / (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN),
+                                 (-6.0f - Synth::MASTER_DB_MIN) / (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN),
+                                 (-12.0f - Synth::MASTER_DB_MIN) / (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN),
+                                 (-20.0f - Synth::MASTER_DB_MIN) / (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN),
+                                 (-40.0f - Synth::MASTER_DB_MIN) / (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN) };
+
+    auto centred = [&](float x0, float w, float y, const char* t, ImU32 col) {       // text centred in [x0, x0 + w), clipped to it
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->PushClipRect(ImVec2(x0, y), ImVec2(x0 + w, y + lh + 2.0f), true);
+        const float tw = ImGui::CalcTextSize(t).x;
+        dl->AddText(ImVec2(std::floor(x0 + std::max(0.0f, (w - tw) * 0.5f)), y), col, t);
+        dl->PopClipRect();
+    };
+
+    // ---- master (on the left, always visible) ----
+    if (begin_fixed_child("##mixmaster", ImVec2(master_w, vh), ImGuiChildFlags_None, ImGuiWindowFlags_None)) {
+        const ImVec2 org = ImGui::GetCursorScreenPos();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const float x0 = org.x, ix = x0 + pad, iw = master_w - 2.0f * pad;
+        float y = org.y;
+        dl->AddRectFilled(ImVec2(x0 + 1.0f, y), ImVec2(x0 + master_w - 1.0f, y + SHm), IM_COL32(255, 255, 255, 18), 4.0f);
+        dl->AddRect(ImVec2(x0 + 1.0f, y), ImVec2(x0 + master_w - 1.0f, y + SHm), IM_COL32(255, 255, 255, 60), 4.0f);
+        dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), IM_COL32(95, 95, 105, 255), 3.0f);
+        centred(ix, iw, y + pad + (hdr_h - lh) * 0.5f, "Master", IM_COL32(255, 255, 255, 255));
+        y += pad + hdr_h + gap;
+
+        // peak hold (1.5 s), or how much the limiter takes off
+        {
+            static float hold = 0.0f;
+            static double hold_t = 0.0;
+            const float ml = g_master_level[0].load(), mr = g_master_level[1].load(), now_v = std::max(ml, mr);
+            const double now_t = ImGui::GetTime();
+            if (now_v <= 0.0f || now_v >= hold || now_t - hold_t > 1.5) { hold = now_v; hold_t = now_t; }
+            char pk[24];
+            const float lim = g_limiter_gr.load();
+            if (lim > 0.0f) std::snprintf(pk, sizeof pk, "Limit -%.1f dB", lim);
+            else if (hold <= 0.0f) std::snprintf(pk, sizeof pk, "Peak -inf");
+            else std::snprintf(pk, sizeof pk, "Peak %.1f dB", 20.0f * std::log10(hold));
+            centred(ix, iw, y, pk, lim > 0.0f ? IM_COL32(240, 170, 40, 255) : hold >= 0.89f ? IM_COL32(230, 70, 60, 255) : IM_COL32(150, 150, 160, 255));
+        }
+        y += name_h + gap;
+
+        const float mfader_h = SHm - (2.0f * pad + hdr_h + name_h + db_h + ms_h + 4.0f * gap);      // no instrument, pan or knobs here: the fader takes their room
+        {
+            const float range = Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN;
+            float v = (s.master_db - Synth::MASTER_DB_MIN) / range;
+            if (mixer_fader("##mvol", ImVec2(ix, y), iw, mfader_h, &v, (Synth::MASTER_DB_DEFAULT - Synth::MASTER_DB_MIN) / range, master_pos, 5,
+                            g_master_level[0].load(), g_master_level[1].load(), FADER_DB_LABELS)) {
+                s.master_db = std::round(Synth::MASTER_DB_MIN + v * range);
+                s.apply_volume();
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Master volume in dB (0 dB = full level).\nDrag, wheel (Shift = fine), double-click = %.0f dB.", Synth::MASTER_DB_DEFAULT);
+        }
+        y += mfader_h + gap;
+
+        {
+            char t[16];
+            if (s.master_db <= Synth::MASTER_DB_MIN + 0.5f) std::snprintf(t, sizeof t, "-inf"); else std::snprintf(t, sizeof t, "%.0f", s.master_db);
+            centred(ix, iw, y, t, IM_COL32(200, 200, 210, 255));
+        }
+        y += db_h + gap;
+
+        {
+            const bool m = s.muted;
+            ImGui::SetCursorScreenPos(ImVec2(ix, y));
+            const bool mi = icon_available(IC_MUTE) && icon_available(IC_UNMUTE);
+            if (m && !mi) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.22f, 0.22f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.32f, 0.30f, 1)); }
+            if (mi ? IconSized("##mm", m ? IC_MUTE : IC_UNMUTE, ImVec2(iw, ms_h), m, IM_COL32(255, 80, 80, 255)) : ImGui::Button(m ? "Unmute###mm" : "Mute###mm", ImVec2(iw, ms_h))) s.toggle_mute();
+            if (m && !mi) ImGui::PopStyleColor(2);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Master mute: silences all instruments (the metronome keeps going).");
+        }
+    }
+    ImGui::EndChild();
+
+    // ---- the 16 channels ----
+    ImGui::SameLine();
+    if (ImGui::BeginChild("##mixchans", ImVec2(chans_w, vh), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {   // plain child: scrolls sideways, and up / down when a strip does not fit
+        const ImVec2 org = ImGui::GetCursorScreenPos();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        for (int c = 0; c < N; ++c) {
+            ImGui::PushID(c);
+            const float x0 = org.x + c * strip_w, ix = x0 + pad, iw = strip_w - 2.0f * pad;
+            const bool sel = c == s.channel;
+            float y = org.y;
+            dl->AddRectFilled(ImVec2(x0 + 1.0f, y), ImVec2(x0 + strip_w - 1.0f, y + SH), IM_COL32(255, 255, 255, sel ? 22 : 10), 4.0f);
+            if (sel) dl->AddRect(ImVec2(x0 + 1.0f, y), ImVec2(x0 + strip_w - 1.0f, y + SH), IM_COL32(120, 200, 255, 255), 4.0f, 0, 2.0f);
+
+            // header
+            ImGui::SetCursorScreenPos(ImVec2(ix, y + pad));
+            if (ImGui::InvisibleButton("##sel", ImVec2(iw, hdr_h))) s.select_channel(c);
+            const bool hdr_hov = ImGui::IsItemHovered();
+            if (hdr_hov) {
+                if (s.ch[c].name.empty()) ImGui::SetTooltip("Select channel %d. Double-click or right-click to rename it.", c + 1);
+                else ImGui::SetTooltip("Channel %d: %s\nClick to select, double-click or right-click to rename.", c + 1, s.ch[c].name.c_str());
+            }
+            channel_rename_popup(s, c, hdr_hov && (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right)));
+            dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), ImColor::HSV(c / 16.0f, 0.75f, ImGui::IsItemHovered() ? 0.72f : 0.62f), 3.0f);
+            { char t[8]; std::snprintf(t, sizeof t, "%d", c + 1); centred(ix, iw, y + pad + (hdr_h - lh) * 0.5f, t, IM_COL32(255, 255, 255, 255)); }
+            y += pad + hdr_h + gap;
+
+            // instrument
+            const int pr = s.ch[c].preset;
+            {
+                const char* nm = pr < (int)s.preset_names.size() ? s.preset_names[pr].c_str() : "?";
+                if (std::isdigit((unsigned char)nm[0])) { while (*nm && *nm != ' ') ++nm; while (*nm == ' ') ++nm; }   // "000 Piano 1": drop the program number, the strip is narrow
+                ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                if (ImGui::InvisibleButton("##inst", ImVec2(iw, name_h))) ImGui::OpenPopup("##instp");
+                const bool ih = ImGui::IsItemHovered();
+                if (ih) ImGui::SetTooltip("Instrument of channel %d: click to change it (%s).", c + 1, s.preset_names.size() > (size_t)pr ? s.preset_names[pr].c_str() : "?");
+                const float arrow_w = 10.0f;                                      // a small arrow on the right: this is a dropdown
+                dl->PushClipRect(ImVec2(ix, y), ImVec2(ix + iw - arrow_w, y + name_h), true);
+                const float tw = ImGui::CalcTextSize(nm).x, avail = iw - arrow_w;
+                dl->AddText(ImVec2(tw < avail ? ix + (avail - tw) * 0.5f : ix, y + (name_h - lh) * 0.5f), ih ? IM_COL32(255, 255, 255, 255) : IM_COL32(190, 190, 200, 170), nm);
+                dl->PopClipRect();
+                const float ay = y + name_h * 0.5f, ax = ix + iw - 5.0f;
+                dl->AddTriangleFilled(ImVec2(ax - 3.0f, ay - 1.5f), ImVec2(ax + 3.0f, ay - 1.5f), ImVec2(ax, ay + 2.0f), ih ? IM_COL32(255, 255, 255, 255) : IM_COL32(150, 150, 165, 200));
+                instrument_popup(s, c);
+            }
+            y += name_h + gap;
+
+            // pan
+            {
+                const bool mono = g_ch_mono[c].load();
+                float pan = g_ch_pan[c].load() * 100.0f;
+                char txt[16];
+                if (std::fabs(pan) < 0.5f) std::snprintf(txt, sizeof txt, "C"); else std::snprintf(txt, sizeof txt, "%c%.0f", pan < 0 ? 'L' : 'R', std::fabs(pan));
+                ImGui::SetCursorScreenPos(ImVec2(std::floor(x0 + (strip_w - knob_d) * 0.5f), y));
+                ImGui::BeginDisabled(mono);
+                if (Knob("##pan", "", &pan, -100.0f, 100.0f, 0.0f, txt, knob_d, true, 1.0f)) s.set_pan(c, pan / 100.0f);
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip(mono ? "Pan is ignored while Mono is on (channel %d)." : "Pan of channel %d: L = left, C = centre, R = right.\nDouble-click to centre.", c + 1);
+                ImGui::EndDisabled();
+            }
+            y += pan_h + gap;
+
+            // reverb / chorus sends (the effects themselves are in the Effects tab)
+            {
+                FxSettings fxs;  fx_get(fxs);
+                struct { const char* id; const char* name; int k; ImU32 col; bool on; const char* what; } sb[2] = {
+                    { "##rev", "Rev", FX_REVERB, IM_COL32(90, 150, 240, 255), fxs.reverb_on, "reverb" },
+                    { "##cho", "Cho", FX_CHORUS, IM_COL32(170, 120, 240, 255), fxs.chorus_on, "chorus" } };
+                for (int k = 0; k < 2; ++k) {
+                    float v = g_ch_send[c][sb[k].k].load();
+                    if (send_bar(sb[k].id, ImVec2(ix, y), iw, send_h, &v, sb[k].name, sb[k].col, sb[k].on)) g_ch_send[c][sb[k].k] = v;
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("%s send of channel %d: how much of it goes into the %s.\nDrag or click to set, wheel = 5 %% (Shift 1 %%), double-click = 0.\nThe %s itself is set in the Effects tab%s.",
+                                          k == 0 ? "Reverb" : "Chorus", c + 1, sb[k].what, sb[k].what, sb[k].on ? "" : " (it is off there now)");
+                    y += send_h + 2.0f;
+                }
+                {   // the channel's own equalizer: lit while it is on; click = edit it in the Effects tab, right-click = on / off
+                    const bool on = fxs.ch_eq[c].on;
+                    ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                    ImGui::PushID("cheq");
+                    ImGui::InvisibleButton("##eqbar", ImVec2(iw, send_h));
+                    ImGui::PopID();
+                    const bool hov = ImGui::IsItemHovered();
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) { g_eq_target = c; g_goto_effects = true; }
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { fxs.ch_eq[c].on = !on; fx_set(fxs); }
+                    ImDrawList* edl = ImGui::GetWindowDrawList();
+                    const ImVec2 p0(ix, y), p1(ix + iw, y + send_h);
+                    edl->AddRectFilled(p0, p1, on ? IM_COL32(60, 170, 110, 190) : IM_COL32(0, 0, 0, 90), 3.0f);
+                    edl->AddRect(p0, p1, hov ? IM_COL32(255, 255, 255, 120) : IM_COL32(255, 255, 255, 40), 3.0f);
+                    const ImVec2 ts = ImGui::CalcTextSize("EQ");
+                    edl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), on ? IM_COL32(255, 255, 255, 255) : IM_COL32(170, 175, 190, 255), "EQ");
+                    if (hov) ImGui::SetTooltip("Equalizer of channel %d (%s).\nClick: edit it in the Effects tab. Right-click: switch it on / off.\nIt works on this channel alone, before its Rev / Cho sends.", c + 1, on ? "on" : "off");
+                    y += send_h;
+                }
+            }
+            y += gap;
+
+            // the channel's knobs: two columns, three rows, then Sustain / Mono
+            if (kn) {
+                const Synth::ChannelCfg def{};
+                const bool drum = s.is_drum_channel(c);
+                char txt[16];
+                const float cx0 = x0 + strip_w * 0.25f, cx1 = x0 + strip_w * 0.75f;
+                auto place = [&](float cx, float row_y, const char* label) {            // put the cursor so a knob (or pad) with this label is centred on cx
+                    const float w = std::max(kd, ImGui::CalcTextSize(label).x);
+                    ImGui::SetCursorScreenPos(ImVec2(std::floor(cx - w * 0.5f), row_y));
+                };
+                const float r0 = y, r1 = y + kcell_h + 3.0f, r2 = y + 2.0f * (kcell_h + 3.0f);        // r2: the row of Sustain / Mono buttons
+
+                place(cx0, r0, "VEL");
+                float vel = (float)s.ch[c].velocity;
+                std::snprintf(txt, sizeof txt, "%d", s.ch[c].velocity);
+                if (Knob("##vel", "VEL", &vel, 1.0f, 127.0f, (float)def.velocity, txt, kd, false, 1.0f)) s.ch[c].velocity = (int)std::lround(vel);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Channel %d velocity: for the notes you play on it.\nDouble-click to reset to %d.", c + 1, def.velocity);
+
+                place(cx1, r0, "TRN");
+                ImGui::BeginDisabled(drum);
+                float trn = (float)s.ch[c].transpose;
+                if (drum || s.ch[c].transpose == 0) std::snprintf(txt, sizeof txt, "0"); else std::snprintf(txt, sizeof txt, "%+d", s.ch[c].transpose);
+                if (Knob("##trn", "TRN", &trn, -24.0f, 24.0f, 0.0f, txt, kd, true, 1.0f)) s.set_transpose(c, (int)std::lround(trn));
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip(drum ? "Drum kits are not transposed (each key is a different drum)." : "Transpose in semitones (-24..+24): changes what you hear,\nthe notes you recorded stay as played.\nDouble-click to reset to 0.");
+                ImGui::EndDisabled();
+
+                place(cx0, r1, "TUNE");
+                float tune = (float)s.ch[c].tune;
+                if (s.ch[c].tune == 0) std::snprintf(txt, sizeof txt, "0"); else std::snprintf(txt, sizeof txt, "%+d", s.ch[c].tune);
+                if (Knob("##tune", "TUNE", &tune, -100.0f, 100.0f, 0.0f, txt, kd, true, 1.0f)) s.set_tune(c, (int)std::lround(tune));
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Fine tuning in cents (100 cents = 1 semitone), -100..+100.\nDouble-click to reset to 0.");
+
+                place(cx1, r1, "EXP");
+                float ex = std::round(s.ch[c].expression * 127.0f);
+                std::snprintf(txt, sizeof txt, "%d", (int)ex);
+                if (Knob("##exp", "EXP", &ex, 0.0f, 127.0f, 127.0f, txt, kd, false, 1.0f)) s.set_expression(c, ex / 127.0f);
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Expression (like MIDI CC 11): a second volume that multiplies the channel volume,\nfor balancing a channel without touching its fader (127 = full).\nSaved in the project and written to .mid and .wav. Double-click to reset to 127.");
+
+                // Sustain and Mono: side by side in a row of their own
+                {
+                    const float bw = std::floor((iw - 2.0f) * 0.5f);
+                    bool sus = s.sustain_active(c), mono = g_ch_mono[c].load();
+                    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f, gs.FramePadding.y));
+                    ImGui::SetCursorScreenPos(ImVec2(ix, r2));
+                    const bool sus_ico = icon_available(IC_SUSTAIN), mono_ico = icon_available(IC_MONO);
+                    if (sus && !sus_ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.38f, 0.85f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.48f, 0.92f, 1)); }
+                    if (sus_ico ? IconSized("##sus", IC_SUSTAIN, ImVec2(bw, fh), sus, IM_COL32(170, 125, 240, 255)) : ImGui::Button("Sus##sus", ImVec2(bw, fh))) s.set_sustain(c, !s.ch[c].sustain);
+                    if (sus && !sus_ico) ImGui::PopStyleColor(2);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sustain: pedal of channel %d: released keys keep ringing until it goes off.\nClick to latch it on / off (the Space key is the pedal for the selected channel).", c + 1);
+                    ImGui::SetCursorScreenPos(ImVec2(ix + bw + 2.0f, r2));
+                    if (mono && !mono_ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.55f, 0.75f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.65f, 0.85f, 1)); }
+                    if (mono_ico ? IconSized("##mono", IC_MONO, ImVec2(bw, fh), mono, IM_COL32(80, 185, 245, 255)) : ImGui::Button("Mono##mono", ImVec2(bw, fh))) s.set_mono(c, !mono);
+                    if (mono && !mono_ico) ImGui::PopStyleColor(2);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mono: both speakers get the same signal from channel %d (pan is ignored).\nOff = stereo: pan places it between left and right.", c + 1);
+                    ImGui::PopStyleVar();
+                }
+
+                // the bend / mod pad: a row of its own, as wide as the strip allows
+                y += 2.0f * (kcell_h + 3.0f) + fh + 3.0f + 4.0f;
+                ImGui::SetCursorScreenPos(ImVec2(ix + std::floor((iw - pad_sz) * 0.5f), y));
+                ImGui::BeginDisabled(drum);
+                float bend = g_ch_bend[c].load(), mod = g_ch_mod[c].load();           // live values: the pad follows the song while it plays
+                if (BendModControl("##bm", "BEND / MOD", g_prefs.bm_type, &bend, &mod, pad_sz, bend_lock[c])) { s.set_bend(c, bend);  s.set_mod(c, mod); }
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip(drum ? "Drum kits have no pitch bend or modulation."
+                                           : "Pitch bend (springs back to the middle when released, unless Lock is on) and modulation = vibrato (stays where you leave it).\nBend %+.2f of the range, modulation %.0f%%.\nDouble-click: reset. The layout can be changed in Settings > Mixer.",
+                                      bend, mod * 100.0f);
+                ImGui::EndDisabled();
+                y += pad_row_h;
+
+                // bend lock: hold the bend without holding the mouse (it can still be moved while locked)
+                ImGui::BeginDisabled(drum);
+                ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                const bool lk = bend_lock[c];
+                if (lk) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.50f, 0.15f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.60f, 0.25f, 1)); }
+                if (ImGui::Button("Bend lock##bl", ImVec2(iw, lh + 4.0f))) {
+                    bend_lock[c] = !lk;
+                    if (lk) s.set_bend(c, 0.0f);                                  // unlocked: the bend springs back now
+                }
+                if (lk) ImGui::PopStyleColor(2);
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip(drum ? "Drum kits have no pitch bend." : "Bend lock of channel %d: on = the pitch bend stays where you leave it, so you can play with both hands.\nIt can still be moved while locked (drag, or double-click to centre). Switching it off lets the bend spring back.", c + 1);
+                ImGui::EndDisabled();
+                y += lock_h;
+
+                // pitch bend range of the pad: a thin bar, 1 to 12 semitones
+                ImGui::BeginDisabled(drum);
+                int rng = s.ch[c].bend_range;
+                if (step_bar("##rng", ImVec2(ix, y), iw, lh + 4.0f, &rng, 1, 12, def.bend_range, "RNG", IM_COL32(230, 170, 70, 255))) s.set_bend_range(c, rng);
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip(drum ? "Drum kits have no pitch bend." : "Pitch bend range in semitones (1..12) for the pad's full left / right.\nDrag, wheel = 1, double-click to reset to %d.", def.bend_range);
+                ImGui::EndDisabled();
+                y += lh + 4.0f + gap;
+            }
+
+            // fader + meter
+            {
+                float vol = g_ch_vol[c].load();                                       // what sounds now: it follows the song while it plays
+                if (mixer_fader("##vol", ImVec2(ix, y), iw, fader_h, &vol, Synth::ChannelCfg().volume, fader_pos, 5, g_level[c][0].load(), g_level[c][1].load(), FADER_DB_LABELS))
+                    s.set_volume(c, vol);
+                if (ImGui::IsItemHovered()) {
+                    char t[16]; vol_db_text(vol, t, sizeof t, 1);
+                    ImGui::SetTooltip("Channel %d volume: %s dB (0 dB = full, the same scale as the master).\nDrag, wheel (Shift = fine), double-click = 0 dB.", c + 1, t);
+                }
+            }
+            y += fader_h + gap;
+
+            // dB
+            { char t[16]; vol_db_text(g_ch_vol[c].load(), t, sizeof t, 1); centred(ix, iw, y, t, IM_COL32(200, 200, 210, 255)); }
+            y += db_h + gap;
+
+            // Mute / Solo
+            {
+                const float bw = std::floor((iw - 2.0f) * 0.5f);
+                bool m = s.ch[c].muted, so = s.ch[c].solo;
+                ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                const bool ico = icon_available(IC_CH_MUTE) && icon_available(IC_CH_SOLO);
+                if (m && !ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.22f, 0.22f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.32f, 0.30f, 1)); }
+                if (ico ? IconSized("##m", IC_CH_MUTE, ImVec2(bw, ms_h), m, IM_COL32(255, 80, 80, 255)) : ImGui::Button("M##m", ImVec2(bw, ms_h))) s.set_muted(c, !m);
+                if (m && !ico) ImGui::PopStyleColor(2);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mute channel %d: silent, but it still plays along.", c + 1);
+                ImGui::SetCursorScreenPos(ImVec2(ix + bw + 2.0f, y));
+                if (so && !ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.80f, 0.64f, 0.10f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.90f, 0.74f, 0.20f, 1)); ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1)); }
+                if (ico ? IconSized("##s", IC_CH_SOLO, ImVec2(bw, ms_h), so, IM_COL32(255, 210, 50, 255)) : ImGui::Button("S##s", ImVec2(bw, ms_h))) s.set_solo(c, !so);
+                if (so && !ico) ImGui::PopStyleColor(3);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Solo channel %d: while any channel is soloed, only the soloed ones are heard.", c + 1);
+            }
+            ImGui::PopID();
+        }
+        ImGui::SetCursorScreenPos(ImVec2(org.x, org.y + SH));
+        ImGui::Dummy(ImVec2(strip_w * N, 0.0f));                                      // the scrollable width
+    }
+    ImGui::EndChild();
+}

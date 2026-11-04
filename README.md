@@ -115,7 +115,15 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | `audio.h` / `audio.cpp` | TinySoundFont instances, miniaudio device, audio callback, soundfont key and sample names |
 | `soundfonts.h` / `soundfonts.cpp` | Finding and loading `.sf2` files |
 | `input.h` / `input.cpp` | Computer keyboard to notes and shortcuts |
-| `ui.h` / `ui.cpp` | All tabs: Channels, Mixer, Effects, Rack, Piano Roll, Control, Notes, Pads, Project, Settings |
+| `ui.h` / `ui.cpp` | The window's frame: `draw_ui`, start-up screen, loading box, custom title bar |
+| `ui_internal.h` | What the `ui_*.cpp` files share (types, shared state, function declarations) |
+| `ui_common.cpp` | Shared drawing: level bars, playhead follow, icon buttons, view bar, ruler, loop band, markers |
+| `ui_channels.cpp` | Channels tab and Notes tab |
+| `ui_roll.cpp` | Piano Roll, velocity lane |
+| `ui_control.cpp` | Control tab, controller lanes, tempo points |
+| `ui_mixer.cpp` / `ui_rack.cpp` / `ui_pads.cpp` | Mixer, Rack and Pads tabs |
+| `ui_effects.cpp` / `ui_settings.cpp` | Effects (equalizer, reverb, chorus) and Settings tabs |
+| `ui_project.cpp` | Project tab, file dialogs, export and import boxes, toast |
 | `ctl_edit.h` | Editing a controller lane: erase, put, replace, on/off bars and the shape generators |
 | `export_audio.h` / `export_audio.cpp` | Export .wav / .flac / .mp3 / .ogg: offline renderer on a background thread, WAV writer |
 | `lossy.h` | MP3 and Ogg Vorbis writers: loads libmp3lame / libvorbisenc from the system when first used (no build dependency; header-only) |

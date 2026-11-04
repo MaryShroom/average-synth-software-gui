@@ -1,0 +1,506 @@
+#include "ui_internal.h"
+
+// ---- Effects tab: the equalizer (graph + live spectrum) ----
+static ImU32 eq_band_color(int i, int alpha = 255) {
+    static const ImU32 c[fx::EQ_MAX_BANDS] = {
+        IM_COL32(255, 110, 110, 255), IM_COL32(255, 175, 80, 255), IM_COL32(240, 220, 90, 255), IM_COL32(130, 220, 110, 255),
+        IM_COL32(90, 210, 200, 255),  IM_COL32(100, 160, 255, 255), IM_COL32(170, 130, 255, 255), IM_COL32(240, 130, 220, 255) };
+    ImU32 v = c[std::clamp(i, 0, (int)fx::EQ_MAX_BANDS - 1)];
+    return (v & 0x00FFFFFFu) | ((ImU32)alpha << 24);
+}
+
+static void draw_eq_graph(fx::EqParams& eq, float width, float height, int spectrum_src, int& sel) {      // spectrum_src: -2 none, -1 final output, 0..15 one channel
+    ImGuiIO& io = ImGui::GetIO();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float sr = (float)g_sample_rate;
+    const float lh = ImGui::GetTextLineHeight();
+    const float left = ImGui::CalcTextSize("+18").x + 8.0f, bottom = lh + 6.0f;
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    const ImVec2 p0(o.x + left, o.y + 4.0f), p1(o.x + width - 6.0f, o.y + height - bottom);
+    const float W = std::max(1.0f, p1.x - p0.x), H = std::max(1.0f, p1.y - p0.y), mid = p0.y + H * 0.5f;
+    const float alpha = eq.on ? 1.0f : 0.45f;
+    auto fx_to_x = [&](float f) { return p0.x + W * std::log10(std::max(f, 1.0f) / fx::EQ_FMIN) / 3.0f; };            // 20 Hz .. 20 kHz = 3 decades
+    auto x_to_f  = [&](float x) { return fx::EQ_FMIN * std::pow(10.0f, 3.0f * std::clamp((x - p0.x) / W, 0.0f, 1.0f)); };
+    auto g_to_y  = [&](float g) { return mid - g / fx::EQ_GAIN_MAX * (H * 0.5f); };
+    auto y_to_g  = [&](float y) { return std::clamp((mid - y) / (H * 0.5f) * fx::EQ_GAIN_MAX, -fx::EQ_GAIN_MAX, fx::EQ_GAIN_MAX); };
+
+    dl->AddRectFilled(p0, p1, IM_COL32(18, 20, 26, 255), 3.0f);
+    dl->PushClipRect(p0, p1, true);
+
+    // spectrum of the final output (or of the chosen channel, after its equalizer), behind everything (floor -80 dB, a full-scale sine reaches the top)
+    if (spectrum_src >= -1) {
+        static float raw[fx::SPECTRUM_N], db[fx::SPECTRUM_N / 2], sm[fx::SPECTRUM_N / 2];
+        static bool first = true;
+        static int last_src = -2;
+        if (spectrum_src != last_src) { first = true;  last_src = spectrum_src; }          // another source: start the bars afresh
+        spectrum_get(raw, spectrum_src);
+        fx::spectrum_db(raw, db);
+        const float fall = 45.0f * io.DeltaTime;                                  // dB per frame the bars fall
+        for (int k = 0; k < fx::SPECTRUM_N / 2; ++k) { sm[k] = first ? db[k] : std::max(db[k], sm[k] - fall);  }
+        first = false;
+        const int cols = (int)W;
+        const float bin_hz = sr / (float)fx::SPECTRUM_N;
+        for (int i = 0; i < cols; ++i) {
+            const float f0 = fx::EQ_FMIN * std::pow(10.0f, 3.0f * (float)i / (float)cols);
+            const float f1 = fx::EQ_FMIN * std::pow(10.0f, 3.0f * (float)(i + 1) / (float)cols);
+            const float k0 = f0 / bin_hz, k1 = f1 / bin_hz;
+            float v;
+            if (k1 - k0 < 1.0f) {                                                    // narrower than a bin: interpolate
+                const float kc = 0.5f * (k0 + k1);
+                const int a = std::clamp((int)kc, 0, fx::SPECTRUM_N / 2 - 2);
+                const float t = kc - (float)a;
+                v = sm[a] * (1.0f - t) + sm[a + 1] * t;
+            } else {
+                v = -200.0f;
+                for (int k = std::max(0, (int)k0); k <= std::min(fx::SPECTRUM_N / 2 - 1, (int)k1); ++k) v = std::max(v, sm[k]);
+            }
+            const float h = std::clamp((v + 80.0f) / 80.0f, 0.0f, 1.0f) * H;
+            if (h > 0.5f) dl->AddRectFilled(ImVec2(p0.x + (float)i, p1.y - h), ImVec2(p0.x + (float)i + 1.0f, p1.y), IM_COL32(90, 150, 230, 70));
+        }
+    }
+
+    // grid
+    static const float fgrid[] = { 50, 100, 200, 500, 1000, 2000, 5000, 10000 };
+    for (float f : fgrid) dl->AddLine(ImVec2(fx_to_x(f), p0.y), ImVec2(fx_to_x(f), p1.y), IM_COL32(255, 255, 255, 18));
+    for (int g = -18; g <= 18; g += 6) dl->AddLine(ImVec2(p0.x, g_to_y((float)g)), ImVec2(p1.x, g_to_y((float)g)), g == 0 ? IM_COL32(255, 255, 255, 70) : IM_COL32(255, 255, 255, 18));
+
+    // the curve (sum of all bands), filled towards 0 dB
+    constexpr int NPTS = 256;
+    ImVec2 pts[NPTS];
+    for (int i = 0; i < NPTS; ++i) {
+        const float f = fx::EQ_FMIN * std::pow(10.0f, 3.0f * (float)i / (float)(NPTS - 1));
+        float g = 0.0f;
+        for (int b = 0; b < eq.bands; ++b) g += fx::eq_band_db(eq.b[b], f, sr);
+        pts[i] = ImVec2(p0.x + W * (float)i / (float)(NPTS - 1), g_to_y(std::clamp(g, -fx::EQ_GAIN_MAX * 1.5f, fx::EQ_GAIN_MAX * 1.5f)));
+    }
+    const int curve_mode = std::clamp(g_prefs.eq_curve, 0, 2);                      // 0 total, 1 each band, 2 both
+    if (curve_mode != 0) {                                                          // every band's own curve, in the band's colour
+        for (int b = 0; b < eq.bands; ++b) {
+            ImVec2 bp[NPTS];
+            for (int i = 0; i < NPTS; ++i) {
+                const float f = fx::EQ_FMIN * std::pow(10.0f, 3.0f * (float)i / (float)(NPTS - 1));
+                const float g = fx::eq_band_db(eq.b[b], f, sr);
+                bp[i] = ImVec2(p0.x + W * (float)i / (float)(NPTS - 1), g_to_y(std::clamp(g, -fx::EQ_GAIN_MAX * 1.5f, fx::EQ_GAIN_MAX * 1.5f)));
+            }
+            const bool is_sel = b == sel;
+            if (curve_mode == 1)
+                for (int i = 0; i + 1 < NPTS; ++i)
+                    dl->AddQuadFilled(ImVec2(bp[i].x, mid), bp[i], bp[i + 1], ImVec2(bp[i + 1].x, mid), eq_band_color(b, (int)((is_sel ? 55 : 28) * alpha)));
+            dl->AddPolyline(bp, NPTS, eq_band_color(b, (int)((is_sel ? 255 : 190) * alpha)), ImDrawFlags_None, is_sel ? 2.2f : 1.4f);
+        }
+    }
+    if (curve_mode != 1) {                                                          // the sum of all bands, filled towards 0 dB
+        for (int i = 0; i + 1 < NPTS; ++i) {
+            const ImVec2 a = pts[i], b = pts[i + 1];
+            dl->AddQuadFilled(ImVec2(a.x, mid), a, b, ImVec2(b.x, mid), IM_COL32(120, 200, 255, (int)(40 * alpha)));
+        }
+        dl->AddPolyline(pts, NPTS, IM_COL32(150, 215, 255, (int)(255 * alpha)), ImDrawFlags_None, 2.0f);
+    }
+    dl->PopClipRect();
+    dl->AddRect(p0, p1, IM_COL32(255, 255, 255, 40), 3.0f);
+
+    // labels
+    static const struct { float f; const char* t; } fl[] = { {50,"50"}, {100,"100"}, {200,"200"}, {500,"500"}, {1000,"1k"}, {2000,"2k"}, {5000,"5k"}, {10000,"10k"} };
+    for (auto& e : fl) {
+        const float tw = ImGui::CalcTextSize(e.t).x, x = fx_to_x(e.f) - tw * 0.5f;
+        if (x > p0.x && x + tw < p1.x) dl->AddText(ImVec2(x, p1.y + 3.0f), IM_COL32(150, 155, 170, 255), e.t);
+    }
+    for (int g = -18; g <= 18; g += 6) {
+        char t[8];  std::snprintf(t, sizeof t, g == 0 ? "0" : "%+d", g);
+        dl->AddText(ImVec2(p0.x - 4.0f - ImGui::CalcTextSize(t).x, g_to_y((float)g) - lh * 0.5f), IM_COL32(150, 155, 170, 255), t);
+    }
+
+    // interaction: drag a dot (frequency + gain), wheel over a dot = Q, double-click a dot = gain back to 0
+    ImGui::InvisibleButton("##eqplot", ImVec2(width, height));
+    const bool hovered = ImGui::IsItemHovered();
+    static int drag = -1;
+    int hot = -1;
+    if (hovered || drag >= 0) {
+        float best = 14.0f * 14.0f;
+        for (int b = 0; b < eq.bands; ++b) {
+            const float bx = fx_to_x(eq.b[b].freq), by = fx::eq_type_has_gain(eq.b[b].type) ? g_to_y(eq.b[b].gain) : mid;
+            const float d = (io.MousePos.x - bx) * (io.MousePos.x - bx) + (io.MousePos.y - by) * (io.MousePos.y - by);
+            if (d < best) { best = d;  hot = b; }
+        }
+    }
+    if (hot >= 0) ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);                   // the wheel over a dot changes its Q, it must not scroll the tab
+    if (ImGui::IsItemActivated() && hot >= 0) { drag = hot;  sel = hot; }
+    if (!ImGui::IsItemActive()) drag = -1;
+    if (drag >= 0) {
+        fx::EqBand& k = eq.b[drag];
+        k.freq = x_to_f(io.MousePos.x);
+        if (fx::eq_type_has_gain(k.type)) k.gain = y_to_g(io.MousePos.y);
+        eq.on = true;
+        hot = drag;
+    } else if (hot >= 0 && hovered) {
+        fx::EqBand& k = eq.b[hot];
+        if (ImGui::IsMouseDoubleClicked(0) && fx::eq_type_has_gain(k.type)) { k.gain = 0.0f; eq.on = true; }
+        if (io.MouseWheel != 0.0f) {                                              // keeps the wheel from also scrolling the page
+            if (fx::eq_type_has_q(k.type)) k.q = std::clamp(k.q * std::pow(io.KeyShift ? 1.03f : 1.12f, io.MouseWheel), fx::EQ_Q_MIN, fx::EQ_Q_MAX);
+            io.MouseWheel = 0.0f;  sel = hot;  eq.on = true;
+        }
+    }
+    if (hovered || drag >= 0) ui_hint("Equalizer: drag a dot = frequency and gain | wheel over a dot = Q (Shift = finer) | double-click a dot = gain back to 0 dB");
+    if (hot >= 0) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+
+    // dots, drawn above the curve
+    for (int b = 0; b < eq.bands; ++b) {
+        const fx::EqBand& k = eq.b[b];
+        const float bx = fx_to_x(k.freq), by = fx::eq_type_has_gain(k.type) ? g_to_y(k.gain) : mid;
+        const bool on = b == hot || b == sel;
+        dl->AddCircleFilled(ImVec2(bx, by), on ? 7.5f : 6.0f, eq_band_color(b, (int)(255 * alpha)));
+        dl->AddCircle(ImVec2(bx, by), on ? 7.5f : 6.0f, b == sel ? IM_COL32(255, 255, 255, 255) : IM_COL32(0, 0, 0, 160), 0, b == sel ? 2.0f : 1.0f);
+        char n[16];  std::snprintf(n, sizeof n, "%d", b + 1);
+        const ImVec2 ts = ImGui::CalcTextSize(n);
+        dl->AddText(ImVec2(bx - ts.x * 0.5f, by - ts.y * 0.5f), IM_COL32(20, 20, 24, 255), n);
+    }
+    if (hot >= 0) {
+        const fx::EqBand& k = eq.b[hot];
+        if (fx::eq_type_has_q(k.type)) ImGui::SetTooltip("Band %d: %s\n%.0f Hz   %+.1f dB   Q %.2f", hot + 1, fx::eq_type_name(k.type), k.freq, fx::eq_type_has_gain(k.type) ? k.gain : 0.0f, k.q);
+        else ImGui::SetTooltip("Band %d: %s\n%.0f Hz", hot + 1, fx::eq_type_name(k.type), k.freq);
+    }
+}
+
+// "Presets..." next to the equalizer's Reset button: a popup with the saved presets (click = load, x = delete), a name box to save the
+// current bands, and Import / Export of a preset file. Loading a preset switches the equalizer on.
+static void eq_presets_button(fx::EqParams& eq, int& sel) {
+    static std::vector<std::string> names;
+    static char nm[64];
+    static std::string del_pending;                                               // the preset whose x was clicked once
+    if (ImGui::Button("Presets...##eq")) { names = eqp::list();  del_pending.clear();  ImGui::OpenPopup("##eqpresets"); }
+    if (ImGui::IsItemHovered()) ui_hint("Save the bands as a preset, load a saved one, or import / export a preset file");
+    if (!ImGui::BeginPopup("##eqpresets")) return;
+    const float w = 300.0f;
+    ImGui::TextDisabled("Built-in presets");
+    if (ImGui::BeginChild("##eqbuiltin", ImVec2(w, 6.0f * ImGui::GetFrameHeightWithSpacing() + 4.0f), ImGuiChildFlags_Borders)) {
+        const auto& bl = eqp::builtins();
+        for (size_t i = 0; i < bl.size(); ++i) {
+            ImGui::PushID(1000 + (int)i);
+            if (ImGui::Selectable(bl[i].name)) {
+                eq = bl[i].p;  eq.on = true;  sel = 0;
+                ui_toast(std::string("Equalizer preset: ") + bl[i].name, false);
+                ImGui::CloseCurrentPopup();
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Load \"%s\" into the equalizer (%d bands). Change it and use Save to keep your own version.", bl[i].name, bl[i].p.bands);
+            ImGui::PopID();
+        }
+    }
+    ImGui::EndChild();
+    ImGui::TextDisabled("Saved presets");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Kept as plain text files in\n%s", eqp::dir().string().c_str());
+    bool began = false;                                                           // BeginChild was called: EndChild is due, even if the list became empty by a delete
+    if (names.empty()) ImGui::TextDisabled("(none yet)");
+    else if (began = true, ImGui::BeginChild("##eqplist", ImVec2(w, std::min((float)names.size(), 8.0f) * ImGui::GetFrameHeightWithSpacing() + 4.0f), ImGuiChildFlags_Borders)) {
+        for (size_t i = 0; i < names.size(); ++i) {
+            ImGui::PushID((int)i);
+            const std::string name = names[i];
+            const float bw = ImGui::CalcTextSize("Delete?").x + 12.0f;
+            if (ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_None, ImVec2(w - bw - 24.0f, 0))) {
+                fx::EqParams q = eq;  std::string m;
+                if (eqp::load(name, q, m)) { eq = q;  eq.on = true;  sel = 0;  std::snprintf(nm, sizeof nm, "%s", name.c_str());  ui_toast("Equalizer preset: " + name, false);  ImGui::CloseCurrentPopup(); }
+                else ui_toast(m, true);
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Load \"%s\" into the equalizer.", name.c_str());
+            ImGui::SameLine();
+            const bool ask = del_pending == name;
+            if (ImGui::SmallButton(ask ? "Delete?" : "x")) {
+                if (ask) { eqp::remove(name);  names = eqp::list();  del_pending.clear(); }
+                else del_pending = name;
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip(ask ? "Click again to delete the preset file." : "Delete this preset (asks once more).");
+            ImGui::PopID();
+            if (i < names.size() && names[i] != name) break;                      // the list changed under us
+        }
+    }
+    if (began) ImGui::EndChild();
+    ImGui::Separator();
+    ImGui::TextUnformatted("Save the current bands as:");
+    ImGui::SetNextItemWidth(w - 60.0f);
+    bool save = ImGui::InputTextWithHint("##eqpname", "name", nm, sizeof nm, ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    if (ImGui::Button("Save##eqp")) save = true;
+    const std::string clean = eqp::clean_name(nm);
+    if (!clean.empty() && eqp::exists(clean)) ImGui::TextDisabled("A preset with this name is replaced.");
+    if (save) {
+        std::string m;
+        if (clean.empty()) ui_toast("Type a name for the preset", true);
+        else if (eqp::save(clean, eq, m)) { names = eqp::list();  ui_toast("Saved equalizer preset \"" + clean + "\"", false);  std::snprintf(nm, sizeof nm, "%s", clean.c_str()); }
+        else ui_toast(m, true);
+    }
+    ImGui::Separator();
+    auto io_dir = []() { if (g_eq_io_dir.empty()) { const char* h = std::getenv("HOME");  g_eq_io_dir = h && *h ? fs::path(h) : fs::path("."); }  return g_eq_io_dir; };
+    if (ImGui::Button("Import...##eqp")) { open_browser(fb_eq_import, "Import equalizer preset", ".*", io_dir());  ImGui::CloseCurrentPopup(); }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Read a preset file: its bands go into the equalizer, and a copy is kept in the saved presets.");
+    ImGui::SameLine();
+    if (ImGui::Button("Export...##eqp")) {
+        const std::string stem = clean.empty() ? std::string("equalizer") : clean;
+        open_browser(fb_eq_export, "Export equalizer preset", eqp::EXT, io_dir(), stem + eqp::EXT);
+        ImGui::CloseCurrentPopup();
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Write the current bands to a preset file you can share.");
+    ImGui::EndPopup();
+}
+
+void draw_effects_tab(Synth& s) {
+    static bool show_spectrum = true;
+    static int sel = 0;
+    static int last_target = -1;
+    FxSettings f;  fx_get(f);
+    const FxSettings before = f;
+    g_eq_target = std::clamp(g_eq_target, -1, AUDIO_CHANNELS - 1);
+    if (g_eq_target != last_target) { sel = 0;  last_target = g_eq_target; }
+    fx::EqParams& eq = g_eq_target < 0 ? f.eq : f.ch_eq[g_eq_target];
+    sel = std::clamp(sel, 0, eq.bands - 1);
+
+    // ---- Reverb and Chorus: send effects. Each channel decides how much it sends (the Rev / Cho bars on its Mixer strip). ----
+    {
+        const float W = ImGui::GetContentRegionAvail().x, gapx = ImGui::GetStyle().ItemSpacing.x;
+        const float rev_w = std::floor((W - gapx) * 0.60f), cho_w = W - gapx - rev_w;
+        const float kd = std::floor(40.0f * g_prefs.knob_scale / 100.0f);
+        char tx[16];
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(1.0f, 1.0f, 1.0f, 0.045f));
+        if (ImGui::BeginChild("##fxrev", ImVec2(rev_w, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+            ImGui::Checkbox("Reverb", &f.reverb_on);
+            if (ImGui::IsItemHovered()) ui_hint("Reverb: the sound of a room. Each channel sends some of itself to it (the Rev bar on its Mixer strip); nothing is heard until a channel sends");
+            fx::ReverbParams& r = f.reverb;
+            {   // how long the tail rings (it falls by 60 dB in this time; with DAMP up the highs die sooner)
+                char tl[32];  std::snprintf(tl, sizeof tl, "Tail: about %.1f s", fx::reverb_tail_seconds(r));
+                ImGui::SameLine();
+                ImGui::TextDisabled("%s", tl);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("How long the reverb rings on after the sound stops: the time it takes to fall by 60 dB\n(the lows; with DAMP up the highs die sooner). Set by SIZE and PRE.");
+            }
+            const fx::ReverbParams d;
+            ImGui::BeginDisabled(!f.reverb_on);
+            std::snprintf(tx, sizeof tx, "%.0f", r.size * 100.0f);
+            Knob("##rsize", "SIZE", &r.size, 0.0f, 1.0f, d.size, tx, kd);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Room size: how long the tail rings (0 = a small booth, 100 = a hall).\nDouble-click to reset.");
+            ImGui::SameLine();
+            std::snprintf(tx, sizeof tx, "%.0f", r.damp * 100.0f);
+            Knob("##rdamp", "DAMP", &r.damp, 0.0f, 1.0f, d.damp, tx, kd);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Damping: how fast the highs die away in the tail (more = darker, softer).\nDouble-click to reset.");
+            ImGui::SameLine();
+            std::snprintf(tx, sizeof tx, "%.0f", r.width * 100.0f);
+            Knob("##rwidth", "WIDTH", &r.width, 0.0f, 1.0f, d.width, tx, kd);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Stereo width of the tail (0 = mono, 100 = full stereo).\nDouble-click to reset.");
+            ImGui::SameLine();
+            std::snprintf(tx, sizeof tx, "%.0f", r.predelay_ms);
+            Knob("##rpre", "PRE", &r.predelay_ms, 0.0f, 100.0f, d.predelay_ms, tx, kd, false, 1.0f);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Pre-delay in milliseconds: a gap before the reverb starts, which keeps the dry sound clear.\nDouble-click to reset.");
+            ImGui::SameLine();
+            std::snprintf(tx, sizeof tx, "%.0f", r.mix * 100.0f);
+            Knob("##rmix", "MIX", &r.mix, 0.0f, 1.0f, d.mix, tx, kd);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How loud the reverb is in the output (on top of each channel's send).\nDouble-click to reset.");
+            ImGui::EndDisabled();
+        }
+        ImGui::EndChild();
+        ImGui::SameLine();
+        if (ImGui::BeginChild("##fxcho", ImVec2(cho_w, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+            ImGui::Checkbox("Chorus", &f.chorus_on);
+            if (ImGui::IsItemHovered()) ui_hint("Chorus: a slow, wide shimmer that thickens a sound. Each channel sends some of itself to it (the Cho bar on its Mixer strip)");
+            fx::ChorusParams& ch = f.chorus;
+            const fx::ChorusParams d;
+            ImGui::BeginDisabled(!f.chorus_on);
+            std::snprintf(tx, sizeof tx, "%.1f", ch.rate);
+            Knob("##crate", "RATE", &ch.rate, 0.1f, 5.0f, d.rate, tx, kd);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Speed of the wobble in Hz (0.1 - 5).\nDouble-click to reset.");
+            ImGui::SameLine();
+            std::snprintf(tx, sizeof tx, "%.0f", ch.depth * 100.0f);
+            Knob("##cdepth", "DEPTH", &ch.depth, 0.0f, 1.0f, d.depth, tx, kd);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How much the pitch wobbles (more = stronger, more seasick).\nDouble-click to reset.");
+            ImGui::SameLine();
+            std::snprintf(tx, sizeof tx, "%.0f", ch.mix * 100.0f);
+            Knob("##cmix", "MIX", &ch.mix, 0.0f, 1.0f, d.mix, tx, kd);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How loud the chorus is in the output (on top of each channel's send).\nDouble-click to reset.");
+            ImGui::EndDisabled();
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+    }
+
+    ImGui::SeparatorText("Equalizer");
+    {   // which equalizer: the master (the whole output) or one channel's own
+        std::string cur = g_eq_target < 0 ? std::string("Master (whole output)") : ch_item(s, g_eq_target, "");
+        if (g_eq_target >= 0 && f.ch_eq[g_eq_target].on) cur += "  [on]";
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Equalizer for");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(260.0f);
+        if (ImGui::BeginCombo("##eqtarget", cur.c_str())) {
+            if (ImGui::Selectable("Master (whole output)", g_eq_target < 0)) g_eq_target = -1;
+            for (int c = 0; c < AUDIO_CHANNELS; ++c) {
+                std::string t = ch_item(s, c, "");
+                if (f.ch_eq[c].on) t += "  [on]";
+                ImGui::PushID(c);
+                if (ImGui::Selectable(t.c_str(), g_eq_target == c)) g_eq_target = c;
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The master equalizer works on the whole output. A channel's own equalizer works on that channel alone,\nbefore its Rev / Cho sends (use it to fix one instrument). Channel equalizers are off until you switch them on.");
+    }
+    ImGui::Checkbox("On##eq", &eq.on);
+    if (ImGui::IsItemHovered()) ui_hint(g_eq_target < 0 ? "Equalizer on the whole output, before the master volume. Off = the sound goes through untouched"
+                                                       : "This channel's own equalizer (off = the channel goes through untouched)");
+    ImGui::SameLine(0.0f, 16.0f);
+    ImGui::Checkbox("Spectrum", &show_spectrum);
+    ImGui::SameLine();
+    {
+        static const char* CURVES[] = { "Total curve", "Each band", "Total + bands" };
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::Combo("##eqcurve", &g_prefs.eq_curve, CURVES, 3);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("What the graph draws: the total response of all bands, the curve of each band on its own (in the band's colour), or both.");
+    }
+    if (ImGui::IsItemHovered()) ui_hint("Live spectrum behind the curve (20 Hz - 20 kHz, floor -80 dB): the final output for the master, the channel's own sound (after its equalizer) for a channel");
+    ImGui::SameLine(0.0f, 16.0f);
+    if (ImGui::Button("Reset##eq")) { const bool was = eq.on; eq.reset(); eq.on = was; }
+    if (ImGui::IsItemHovered()) ui_hint("Put all bands back to flat (0 dB) at their default frequencies");
+    ImGui::SameLine(0.0f, 16.0f);
+    eq_presets_button(eq, sel);
+    ImGui::SameLine();
+    {   // copy the shown equalizer (the master's or a channel's) onto other channels
+        static bool pick[AUDIO_CHANNELS];
+        if (ImGui::Button("Copy to...##eq")) {
+            for (int c = 0; c < AUDIO_CHANNELS; ++c) pick[c] = false;
+            ImGui::OpenPopup("##eqcopy");
+        }
+        if (ImGui::IsItemHovered()) ui_hint("Copy this equalizer (bands and on / off) onto other channels, replacing theirs");
+        if (ImGui::BeginPopup("##eqcopy")) {
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+            ImGui::TextDisabled("Copy %s to:", g_eq_target < 0 ? "the master equalizer" : ch_text(s, g_eq_target).c_str());
+            const float cw = ImGui::CalcTextSize("00  A long channel name").x + ImGui::GetFrameHeight() + 8.0f;
+            int picked = 0;
+            for (int c = 0; c < AUDIO_CHANNELS; ++c) {
+                if (c % 2) ImGui::SameLine(cw + 8.0f);
+                ImGui::BeginDisabled(c == g_eq_target);                                 // not onto itself
+                ImGui::PushID(c);
+                std::string t = ch_item(s, c, "");
+                if (f.ch_eq[c].on) t += " [on]";
+                ImGui::Checkbox(t.c_str(), &pick[c]);
+                ImGui::PopID();
+                ImGui::EndDisabled();
+                if (pick[c] && c != g_eq_target) ++picked;
+            }
+            if (ImGui::SmallButton("All")) for (int c = 0; c < AUDIO_CHANNELS; ++c) pick[c] = c != g_eq_target;
+            ImGui::SameLine();
+            if (ImGui::SmallButton("None")) for (int c = 0; c < AUDIO_CHANNELS; ++c) pick[c] = false;
+            ImGui::Separator();
+            ImGui::BeginDisabled(picked == 0);
+            char lab[48];  std::snprintf(lab, sizeof lab, picked == 1 ? "Copy to 1 channel" : "Copy to %d channels", picked);
+            if (ImGui::Button(lab)) {
+                for (int c = 0; c < AUDIO_CHANNELS; ++c) if (pick[c] && c != g_eq_target) f.ch_eq[c] = eq;
+                ui_toast(std::string("Copied the equalizer to ") + std::to_string(picked) + (picked == 1 ? " channel" : " channels"), false);
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+    }
+    ImGui::SameLine(0.0f, 16.0f);
+    ImGui::BeginDisabled(eq.bands >= fx::EQ_MAX_BANDS);
+    if (IconButton("eqadd", IC_ADD, "Add band")) { eq.b[eq.bands] = fx::EqParams::default_band(eq.bands);  sel = eq.bands;  ++eq.bands;  eq.on = true; }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui_hint("Add a band (up to 8): a flat peak you then drag where you want it");
+        if (icon_available(IC_ADD)) ImGui::SetTooltip("Add a band (up to %d).", (int)fx::EQ_MAX_BANDS);
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(eq.bands <= fx::EQ_MIN_BANDS);
+    if (IconButton("eqrem", IC_REMOVE, "Remove band")) {                            // the selected band goes, the ones above it move down
+        for (int i = sel; i + 1 < eq.bands; ++i) eq.b[i] = eq.b[i + 1];
+        --eq.bands;  eq.b[eq.bands] = fx::EqParams::default_band(eq.bands);
+        sel = std::clamp(sel, 0, eq.bands - 1);
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ui_hint("Remove the selected band (click a dot or a row to select one); at least 3 stay");
+        if (icon_available(IC_REMOVE)) ImGui::SetTooltip("Remove the selected band (at least %d stay).", (int)fx::EQ_MIN_BANDS);
+    }
+    ImGui::EndDisabled();
+
+    const float row_h = ImGui::GetFrameHeightWithSpacing();
+    const float table_h = row_h * (float)(eq.bands + 1) + 8.0f;
+    const float gh = std::clamp(ImGui::GetContentRegionAvail().y - table_h - 12.0f, 160.0f, 460.0f);
+    draw_eq_graph(eq, ImGui::GetContentRegionAvail().x, gh, show_spectrum ? g_eq_target : -2, sel);
+
+    if (ImGui::BeginTable("##eqbands", 5, ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+        ImGui::TableSetupColumn("Band", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Band 8").x + 20.0f);
+        ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthStretch, 1.3f);
+        ImGui::TableSetupColumn("Frequency", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+        ImGui::TableSetupColumn("Gain", ImGuiTableColumnFlags_WidthStretch, 1.5f);
+        ImGui::TableSetupColumn("Q", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        ImGui::TableHeadersRow();
+        for (int b = 0; b < eq.bands; ++b) {
+            fx::EqBand& k = eq.b[b];
+            ImGui::PushID(b);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            {
+                const ImVec2 c = ImGui::GetCursorScreenPos();
+                ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(c.x + 6.0f, c.y + ImGui::GetFrameHeight() * 0.5f), 5.0f, eq_band_color(b));
+                ImGui::Dummy(ImVec2(16.0f, 0.0f));  ImGui::SameLine(0.0f, 0.0f);
+                char lab[16];  std::snprintf(lab, sizeof lab, "Band %d", b + 1);
+                if (ImGui::Selectable(lab, sel == b, ImGuiSelectableFlags_None, ImVec2(0, 0))) sel = b;
+            }
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::BeginCombo("##type", fx::eq_type_name(k.type))) {
+                for (int t = 0; t < fx::EQ_TYPE_COUNT; ++t)
+                {
+                    if (ImGui::Selectable(fx::eq_type_name(t), k.type == t)) { k.type = t; if (!fx::eq_type_has_gain(t)) k.gain = 0.0f; eq.on = true; sel = b; }
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", fx::eq_type_help(t));
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::DragFloat("##freq", &k.freq, k.freq * 0.004f + 0.1f, fx::EQ_FMIN, fx::EQ_FMAX, "%.0f Hz", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp)) { eq.on = true; sel = b; }
+            ImGui::TableNextColumn();
+            ImGui::BeginDisabled(!fx::eq_type_has_gain(k.type));
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::DragFloat("##gain", &k.gain, 0.1f, -fx::EQ_GAIN_MAX, fx::EQ_GAIN_MAX, "%+.1f dB", ImGuiSliderFlags_AlwaysClamp)) { eq.on = true; sel = b; }
+            ImGui::EndDisabled();
+            ImGui::TableNextColumn();
+            ImGui::BeginDisabled(!fx::eq_type_has_q(k.type));
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            if (ImGui::DragFloat("##q", &k.q, 0.01f, fx::EQ_Q_MIN, fx::EQ_Q_MAX, "%.2f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp)) { eq.on = true; sel = b; }
+            ImGui::EndDisabled();
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    if (ImGui::IsItemHovered()) ui_hint("Drag a value to change it | double-click or Ctrl+click to type one");
+
+    if (!(f == before)) { f.eq.clamp();  for (auto& e : f.ch_eq) e.clamp();  fx_set(f); }
+}
+
+// A slider with a - and a + button after it (one step each; held down they repeat), so a value can be set exactly.
+// Ctrl+click on the slider types a number. True when the value changed.
+bool slider_int_steps(const char* id, int* v, int lo, int hi, const char* fmt, float slider_w) {
+    bool changed = false;
+    ImGui::PushID(id);
+    ImGui::SetNextItemWidth(slider_w);
+    if (ImGui::SliderInt("##s", v, lo, hi, fmt, ImGuiSliderFlags_AlwaysClamp)) changed = true;
+    ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
+    ImGui::SameLine();
+    if (IconButton("minus", IC_REMOVE, "-")) { *v = std::max(lo, *v - 1);  changed = true; }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("One less (hold to repeat)");
+    ImGui::SameLine();
+    if (IconButton("plus", IC_ADD, "+")) { *v = std::min(hi, *v + 1);  changed = true; }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("One more (hold to repeat)");
+    ImGui::PopItemFlag();
+    ImGui::PopID();
+    return changed;
+}
+
+// The highest voice count lately; it falls by one per frame. Both the Settings tab and the footer show it, so it is updated once per frame.
+int voices_recent_peak() {
+    static int peak = 0, frame = -1;
+    const int now_v = g_voices.load();
+    if (frame != ImGui::GetFrameCount()) {
+        frame = ImGui::GetFrameCount();
+        peak = std::max(now_v, peak - (peak > now_v ? 1 : 0));
+    } else peak = std::max(peak, now_v);
+    return peak;
+}

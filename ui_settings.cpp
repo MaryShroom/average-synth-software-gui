@@ -1,0 +1,522 @@
+#include "ui_internal.h"
+
+void draw_settings_tab(Synth& s) {
+    // ---- Recording
+    ImGui::SeparatorText("Recording");
+    int ms = g_latency_ms.load();
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("Latency compensation:");
+    ImGui::SameLine();
+    if (slider_int_steps("latency", &ms, 0, 250, "%d ms", 180.0f)) g_latency_ms = ms;
+    settings_note("What you hear is a little later than the song clock, so notes you play along to the metronome or "
+    "to earlier takes are recorded a bit late. This moves recorded notes earlier by that amount.\n\n"
+    "To tune it: record a part, then record a second part on the same notes while the first plays back. "
+    "In the Piano Roll the two should start together. If the new notes sit late, raise the value; "
+    "if they sit early, lower it. The starting value is the audio buffer size, but PipeWire or "
+    "PulseAudio often add more.\n\nThe - and + buttons change it by one (hold to repeat); Ctrl+click on the slider types a number.");
+
+    // ---- Graphics
+    ImGui::Spacing();
+    ImGui::SeparatorText("Graphics");
+    {
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Render driver:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(220.0f);
+        const bool is_auto = g_prefs.render_driver == "auto";
+        if (ImGui::BeginCombo("##renderdrv", is_auto ? "Auto (GPU first)" : g_prefs.render_driver.c_str())) {
+            if (ImGui::Selectable("Auto (GPU first)", is_auto)) g_prefs.render_driver = "auto";
+            for (const std::string& d : g_render_drivers) {
+                const bool sel = g_prefs.render_driver == d;
+                const std::string label = d == "software" ? "software (CPU)" : d;
+                if (ImGui::Selectable(label.c_str(), sel)) g_prefs.render_driver = d;
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("in use: %s", g_render_active.empty() ? "?" : g_render_active.c_str());
+        if (g_prefs.render_driver != "auto" && g_prefs.render_driver != g_render_active) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.78f, 0.35f, 1.0f));
+            ImGui::TextUnformatted("Restart the program to use the new driver.");
+            ImGui::PopStyleColor();
+        } else if (g_prefs.render_driver == "auto" && g_render_active == "software") {
+            ImGui::TextDisabled("Auto ended up on the software renderer: no GPU driver could start.");
+        }
+        {
+            bool nat = g_prefs.native_frame;
+            if (ImGui::Checkbox("Native window frame", &nat)) g_prefs.native_frame = nat;
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f), "(own title bar: experimental)");
+            settings_note("Experimental. On: the window manager's own title bar. Off: the program draws its own title bar (with the render driver, FPS, help and the "
+                          "Minimize / Maximize / Close buttons) in a window without a frame. Drag the bar to move the window, the outer edges to resize it. "
+                          "It takes effect at once. Some window managers (and Wayland) don't move or resize a frameless window, and there are no snap or shadow effects: "
+                          "switch back here if that happens (Esc, or the Close button, still close the program). "
+                          "If the window can't be reached at all, set native_frame 1 in settings.conf.");
+        }
+        {
+            static const int   SCALES[]      = { 0, 75, 90, 100, 110, 125, 150, 175, 200 };
+            static const char* SCALE_NAMES[] = { "Auto (display DPI)", "75%", "90%", "100%", "110%", "125%", "150%", "175%", "200%" };
+            int si = 3;
+            for (int i = 0; i < 9; ++i) if (SCALES[i] == g_prefs.ui_scale) si = i;
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("UI scale:");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(220.0f);
+            if (ImGui::Combo("##uiscale", &si, SCALE_NAMES, 9)) g_prefs.ui_scale = SCALES[si];
+            settings_note("Makes the whole window larger or smaller (for a high-resolution or a small screen). It takes effect at once; "
+                          "Auto follows the display's DPI. The smallest window size grows with it.");
+        }
+        {
+            const bool have = ui_font_available();
+            bool sm = g_prefs.smooth_text && have;
+            ImGui::BeginDisabled(!have);
+            if (ImGui::Checkbox("Smooth text", &sm)) g_prefs.smooth_text = sm;
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (!have)                                  ImGui::TextDisabled("(no system font found: the built-in font is used)");
+            else if (!ui_font_in_use_name().empty())    ImGui::TextDisabled("(using %s)", ui_font_in_use_name().c_str());
+            else                                        ImGui::TextDisabled("(off: the built-in font; %s is available)", ui_font_found_name().c_str());
+            settings_note("Draws the text with a smooth system font (DejaVu Sans, Noto Sans, Liberation Sans or Ubuntu, whichever is found first) instead of the "
+                          "built-in pixel font. It takes effect at once and costs nothing while the program runs. If no such font is installed, "
+                          "or one fails to load, the built-in font is used.");
+        }
+        settings_note("How the window is drawn. Auto uses a GPU driver and only falls back to the software (CPU) renderer when none starts. "
+                      "A different choice is used the next time the program starts; if it can't start, the program falls back to Auto and says so. "
+                      "Software drawing uses more CPU, which can matter while a lot of notes are playing.");
+    }
+
+    // ---- Refresh rate
+    ImGui::Spacing();
+    ImGui::SeparatorText("Refresh rate");
+    {
+        static const char* RATES[] = { "30 fps", "60 fps", "Unlimited" };
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Frame rate limit:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::Combo("##fpscap", &g_prefs.fps_mode, RATES, 3);
+        ImGui::SameLine(0.0f, 20.0f);
+        ImGui::Checkbox("V-sync", &g_prefs.vsync);
+        ImGui::SameLine(0.0f, 20.0f);
+        ImGui::Checkbox("Power save", &g_prefs.power_save);
+        settings_note("How often the window is redrawn while something is happening (playing, moving a control, the meters moving). Unlimited has no cap: it draws as fast as the "
+                      "computer allows, which keeps one CPU core busy and is only useful for measuring. V-sync makes each frame wait for the display's refresh, which avoids tearing; "
+                      "with it on, the display's rate (for example 144 Hz) is the highest you get, and the limit above still applies. Power save (on by default): when nothing "
+                      "is happening the window is redrawn only 10 times a second; off = it keeps drawing at the frame rate limit all the time, which uses more CPU. "
+                      "The audio is not affected by any of these.");
+    }
+
+    // ---- Playback view
+    ImGui::Spacing();
+    ImGui::SeparatorText("Playback view");
+    {
+        static const char* NAMES[] = { "Page", "Smooth", "Off" };
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Playhead follow:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(110.0f);
+        ImGui::Combo("##follow", &g_prefs.follow_mode, NAMES, 3);
+        ImGui::SameLine();
+        ImGui::BeginDisabled(g_prefs.follow_mode == 2);
+        ImGui::SetNextItemWidth(180.0f);
+        ImGui::SliderInt("##followpos", &g_prefs.follow_pos, 0, 100, "playhead at %d%%", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::EndDisabled();
+        settings_note("What the Channels previews, the Piano Roll and the Control tab do while the song plays. Page: the view jumps when the "
+                      "playhead reaches the right edge, and the playhead then sits at the chosen position (a low value shows more of what is ahead). "
+                      "In the Piano Roll and the Control tab the percentage is measured over the whole width including the keys, so 50% is the middle of the window. "
+                      "Smooth: the view scrolls steadily once the playhead passes that position. Off: the view stays where it is. "
+                      "The Follow button next to each Zoom slider changes the mode quickly.");
+    }
+
+    // ---- Mixer
+    ImGui::Spacing();
+    ImGui::SeparatorText("Mixer");
+    {
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Bend / mod control:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(190.0f);
+        ImGui::Combo("##bmtype", &g_prefs.bm_type, bm_type_names(), BM_TYPES);
+        settings_note("How the pitch bend and modulation are controlled on the Mixer strips. Pad: bend sideways: a pad, bend left / right, modulation up. "
+                      "Pad: bend up/down: bend up / down, modulation left / right. Sliders: upright: two upright bars, B = bend (the middle line is 0) and M = modulation. "
+                      "Sliders: flat: the same two bars lying down. The bend springs back when you let go; the Bend lock button under the control keeps it where it is "
+                      "(it can still be moved). Modulation always stays.");
+    }
+
+    // ---- Metronome
+    ImGui::Spacing();
+    ImGui::SeparatorText("Metronome");
+    float mv = g_metro_vol.load() * 100.0f;
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("Metronome volume:");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(180.0f);
+    if (ImGui::SliderFloat("##metvol", &mv, 0.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) g_metro_vol = mv / 100.0f;
+    {
+        static const char* SOUNDS[] = { "Beep", "Wood block", "Click", "Hi-hat" };
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Metronome sound:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(140.0f);
+        int ms = g_metro_sound.load();
+        if (ImGui::Combo("##metsound", &ms, SOUNDS, 4)) { g_metro_sound = ms;  g_prefs.metro_sound = ms; }
+    }
+    settings_note("The metronome ignores the master volume and Mute, so you can record silently to the click. The first beat of the bar is accented "
+                  "(higher, or louder, depending on the sound). Change the sound while it plays to hear it.");
+
+    // ---- Startup and autosave
+    ImGui::Spacing();
+    ImGui::SeparatorText("Startup and autosave");
+    {
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Octave at start:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(110.0f);
+        ImGui::SliderInt("##octstart", &g_prefs.octave_start, -5, 5, "%+d", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SameLine();
+        if (ImGui::Button("Use current")) g_prefs.octave_start = s.octave_shift;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Take the octave the keyboard is on now (Z / X change it).");
+
+        static const int   SECS[]  = { 0, 10, 30, 60, 300, 600 };
+        static const char* NAMES[] = { "Off", "10 seconds", "30 seconds", "1 minute", "5 minutes", "10 minutes" };
+        int ai = 2;
+        for (int i = 0; i < 6; ++i) if (SECS[i] == g_prefs.autosave_secs) ai = i;
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Autosave every:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(140.0f);
+        if (ImGui::Combo("##autosave", &ai, NAMES, 6)) g_prefs.autosave_secs = SECS[ai];
+        settings_note("Octave at start: the octave the computer keyboard plays when the program starts (0 = the default; each step is one octave). "
+                      "Autosave: how often unsaved work is written to the hidden recovery file, which the next start offers back if the program died. "
+                      "It only writes when something changed, never while playing or recording. Off = no recovery file (Save still works as always).");
+    }
+
+    // ---- Interface
+    ImGui::Spacing();
+    ImGui::SeparatorText("Interface");
+    {
+        static const char* TABS[] = { "Channels", "Mixer", "Effects", "Rack", "Piano Roll", "Control", "Notes", "Pads", "Project", "Settings" };
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Start with tab:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(140.0f);
+        ImGui::Combo("##starttab", &g_prefs.start_tab, TABS, 10);
+        ImGui::SameLine(0.0f, 20.0f);
+        ImGui::Checkbox("Reopen the last project", &g_prefs.reopen_last);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("At start, open the project that was open when the program was closed (if its file is still there).");
+
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Knob size:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(160.0f);
+        ImGui::SliderInt("##knobsz", &g_prefs.knob_scale, 75, 150, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SameLine();
+        if (ImGui::Button("100%##knobsz")) g_prefs.knob_scale = 100;
+
+        ImGui::Checkbox("Seeker", &g_prefs.show_seeker);
+        ImGui::SameLine(0.0f, 20.0f);
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Thickness:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(100.0f);
+        static const char* SIZES[] = { "Thin", "Normal", "Thick" };
+        ImGui::Combo("##seeksize", &g_prefs.seeker_size, SIZES, 3);
+        ImGui::SameLine(0.0f, 20.0f);
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Snaps to:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(120.0f);
+        static const char* SNAPS[] = { "Anywhere", "Beat", "Bar" };
+        ImGui::Combo("##seeksnap", &g_prefs.seeker_snap, SNAPS, 3);
+        settings_note("Start with tab: the tab the program opens on. Reopen the last project: at start the project that was open at the last exit comes back (a leftover autosave is offered first, as always). "
+                      "Knob size: the knobs in the Mixer strips (as far as the strip is wide) and the Effects tab. "
+                      "Seeker: the position bar under the time next to Play; its thickness, and where a click or drag on it lands (anywhere, or the nearest beat or bar).");
+    }
+
+    // ---- Note names
+    ImGui::Spacing();
+    ImGui::SeparatorText("Note names");
+    {
+        notenames::Naming& nm = notenames::g_naming;
+        static const char* STYLES[] = { "Letters (C4)", "Solfege (Do4)", "MIDI number (60)" };
+        static const char* MIDDLE[] = { "C3", "C4", "C5" };
+        static const char* ACCS[]   = { "Sharps (C#)", "Flats (Db)", "By the song's key" };
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Style:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(150.0f);
+        if (ImGui::Combo("##nnstyle", &nm.style, STYLES, 3)) notenames::touch();
+        ImGui::BeginDisabled(nm.style == notenames::NUMBER);
+        ImGui::SameLine(0.0f, 20.0f);
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Middle C is:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(70.0f);
+        int mi = nm.middle_c - 3;
+        if (ImGui::Combo("##nnmid", &mi, MIDDLE, 3)) { nm.middle_c = mi + 3;  notenames::touch(); }
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Black keys:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(170.0f);
+        if (ImGui::Combo("##nnacc", &nm.acc, ACCS, 3)) notenames::touch();
+        ImGui::EndDisabled();
+        ImGui::SameLine(0.0f, 20.0f);
+        ImGui::TextDisabled("e.g. %s  %s  %s", notenames::pitch(60).c_str(), notenames::pitch(61).c_str(), notenames::pitch(70).c_str());
+        {
+            static const char* LABELS[] = { "Only C", "All notes", "White keys", "Black keys" };
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("Piano roll shows names of:");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(130.0f);
+            ImGui::Combo("##rolllabels", &g_prefs.roll_labels, LABELS, 4);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Which keys of the Piano Roll's keyboard (left edge) carry their note name.\nA note with your own name always shows it. Rows too thin for text show only the C.");
+        }
+
+        // custom names: one list kept in the project, one default list in the app that a project without its own list uses
+        static int target = 0;                                           // 0 = this project, 1 = app default
+        notenames::CustomMap& map = target == 0 ? notenames::g_proj : notenames::g_app;
+        ImGui::Spacing();
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Own names for:");
+        ImGui::SameLine();
+        ImGui::RadioButton("This project", &target, 0);
+        ImGui::SameLine();
+        ImGui::RadioButton("App default", &target, 1);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The default list is used by every project that has no names of its own.");
+
+        static char bufs[128][notenames::MAX_CUSTOM_LEN + 1];
+        static unsigned buf_gen = 0;  static int buf_target = -1;
+        if (buf_gen != notenames::g_gen || buf_target != target) {
+            for (int i = 0; i < 128; ++i) { auto it = map.find(i);  std::snprintf(bufs[i], sizeof bufs[i], "%s", it == map.end() ? "" : it->second.c_str()); }
+            buf_gen = notenames::g_gen;  buf_target = target;
+        }
+        if (target == 0 && map.empty() && !notenames::g_app.empty()) {
+            ImGui::TextDisabled("This project has no names of its own: the %d default name%s apply.", (int)notenames::g_app.size(), notenames::g_app.size() == 1 ? "" : "s");
+            if (ImGui::Button("Start this project's list from the default")) { map = notenames::g_app;  notenames::touch(); }
+        }
+        const float row_h = ImGui::GetFrameHeightWithSpacing();
+        const int shown = std::min<int>((int)map.size(), 7);
+        if (!map.empty() && ImGui::BeginChild("##cnames", ImVec2(0, row_h * (float)shown + ImGui::GetStyle().WindowPadding.y * 2.0f), ImGuiChildFlags_Borders)) {
+            int remove = -1;
+            for (const auto& kv : map) {
+                const int n = kv.first;
+                ImGui::PushID(n);
+                ImGui::AlignTextToFramePadding();
+                ImGui::Text("%3d  %-5s", n, notenames::pitch(n).c_str());
+                ImGui::SameLine(ImGui::GetFontSize() * 6.5f);
+                ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.0f);
+                if (ImGui::InputText("##nm", bufs[n], sizeof bufs[n])) {
+                    const std::string c = notenames::clean(bufs[n]);
+                    if (!c.empty() && c != kv.second) { map[n] = c;  buf_gen = notenames::g_gen + 1; notenames::touch(); buf_gen = notenames::g_gen; }   // the text field keeps what is typed
+                }
+                if (ImGui::IsItemDeactivated()) { if (notenames::clean(bufs[n]).empty()) remove = n;  else std::snprintf(bufs[n], sizeof bufs[n], "%s", map[n].c_str()); }
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Remove")) remove = n;
+                ImGui::PopID();
+            }
+            if (remove >= 0) { notenames::set_custom(map, remove, "");  }
+        }
+        if (!map.empty()) ImGui::EndChild();
+        {   // add a name for one more note
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("Name another note:");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(120.0f);
+            if (ImGui::BeginCombo("##nnadd", "choose a note", ImGuiComboFlags_HeightLarge)) {
+                for (int n = 127; n >= 0; --n) {
+                    if (map.count(n)) continue;
+                    char lb[48];  std::snprintf(lb, sizeof lb, "%d  %s", n, notenames::pitch(n).c_str());
+                    if (ImGui::Selectable(lb)) notenames::set_custom(map, n, notenames::pitch(n));
+                }
+                ImGui::EndCombo();
+            }
+            if (!map.empty()) {
+                ImGui::SameLine();
+                if (ImGui::Button("Remove all##nn")) { map.clear();  notenames::touch(); }
+            }
+        }
+        settings_note("Style, middle C and black keys: how every note is written (piano keys, piano roll, drum grid, Rack, Notes, MIDI log). "
+                      "Own names replace the pitch of single notes everywhere, for example 36 = Kick (up to 16 characters); they are saved in the project, "
+                      "or in the app as the default list that projects without names of their own use. "
+                      "Pick a note under Name another note, then type its name; clear the box or press Remove to go back to the pitch.");
+    }
+
+    // ---- MIDI keyboard
+    ImGui::Spacing();
+    ImGui::SeparatorText("MIDI keyboard");
+    if (!midi_compiled()) {
+        ImGui::TextWrapped("This build has no MIDI input. Install the ALSA development files (Debian / Ubuntu: libasound2-dev, Fedora: alsa-lib-devel, Arch: alsa-lib) and run cmake again.");
+    } else {
+        static std::vector<std::string> ports;
+        static double last_scan = -10.0;
+        const double now = ImGui::GetTime();
+        if (now - last_scan > 1.0) { ports = midi_ports();  last_scan = now; }         // look again every second while this tab is open
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Device:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(std::min(360.0f, std::max(120.0f, ImGui::GetContentRegionAvail().x - 100.0f)));
+        if (ImGui::BeginCombo("##mididev", midi_connected() ? midi_device_name().c_str() : "(none)")) {
+            if (ImGui::Selectable("(none)", !midi_connected())) { midi_close();  g_prefs.midi_device.clear(); }
+            for (const std::string& p : ports)
+                if (ImGui::Selectable(p.c_str(), p == midi_device_name())) { if (midi_open(p)) g_prefs.midi_device = p; }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Refresh")) { ports = midi_ports();  last_scan = now; }
+        if (midi_connected()) {
+            int n_on = 0, n_off = 0;  midi_counts(n_on, n_off);
+            ImGui::TextDisabled("Connected. Last message: %s", midi_last_message().empty() ? "none yet" : midi_last_message().c_str());
+            int twice = 0, stray = 0;  midi_counts_odd(twice, stray);
+            ImGui::TextDisabled("Keys pressed: %d, released: %d (pressed again without a release: %d, release without a press: %d)", n_on, n_off, twice, stray);
+            static bool show_log = false;
+            ImGui::Checkbox("Message log", &show_log);
+            if (show_log) {
+                ImGui::SameLine();
+                if (ImGui::Button("Clear##midilog")) midi_log_clear();
+                if (ImGui::BeginChild("##midilog", ImVec2(0, 150), ImGuiChildFlags_Borders)) {
+                    const std::vector<std::string> lines = midi_log();
+                    for (const std::string& l : lines) ImGui::TextUnformatted(l.c_str());
+                    if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 2.0f) ImGui::SetScrollHereY(1.0f);          // follow the newest line
+                }
+                ImGui::EndChild();
+            }
+        } else if (!g_prefs.midi_device.empty()) {
+            ImGui::TextDisabled("Waiting for %s ... (it connects by itself when it is plugged in)", g_prefs.midi_device.c_str());
+        } else if (ports.empty()) {
+            ImGui::TextDisabled("No MIDI device found. Plug the keyboard in; it shows up here.");
+        }
+        if (!midi_error().empty()) ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "%s", midi_error().c_str());
+
+        // MIDI learn: which control of the keyboard moves which function
+        ImGui::Spacing();
+        ImGui::TextUnformatted("Controls (MIDI learn)");
+        if (ImGui::BeginTable("##midimap", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+            ImGui::TableSetupColumn("fn", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Channel volume (selected)").x + 12.0f);
+            ImGui::TableSetupColumn("src", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("SysEx master volume").x + 12.0f);
+            ImGui::TableSetupColumn("learn", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Move a control ...").x + 20.0f);
+            ImGui::TableSetupColumn("reset", ImGuiTableColumnFlags_WidthStretch);
+            for (int t = 0; t < MT_COUNT; ++t) {
+                ImGui::PushID(t);
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted(t == MT_CHANNEL_VOLUME || t == MT_CHANNEL_PAN || t == MT_MODULATION || t == MT_PITCH_BEND || t == MT_SUSTAIN
+                                           ? (std::string(midi_target_name(t)) + (t == MT_CHANNEL_VOLUME ? " (selected)" : "")).c_str() : midi_target_name(t));
+                ImGui::TableNextColumn();
+                const bool waiting = midi_learning() == t;
+                ImGui::TextDisabled("%s", midi_source_name(midi_target_source(t)).c_str());
+                ImGui::TableNextColumn();
+                if (waiting) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.55f, 0.10f, 1.0f));
+                if (ImGui::Button(waiting ? "Move a control ..." : "Learn", ImVec2(ImGui::CalcTextSize("Move a control ...").x + 14.0f, 0.0f))) {
+                    if (waiting) midi_learn_cancel(); else midi_learn_start(t);
+                }
+                if (waiting) ImGui::PopStyleColor();
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip(waiting ? "Click to cancel." : "Click, then move the knob, slider or wheel (or press the button) you want for this.");
+                ImGui::TableNextColumn();
+                if (ImGui::SmallButton("Default")) midi_bind_default(t);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("The usual control for this function.");
+                ImGui::SameLine();
+                if (ImGui::SmallButton("None")) midi_bind_clear(t);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("No control moves this function.");
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
+        settings_note("Keys play the selected channel, with the velocity of your keys, and are recorded like the computer keyboard. "
+                      "Pitch bend and modulation move the Bend / Mod pad of the selected channel (and are recorded in the Control tab), "
+                      "CC 7 (volume) the channel volume, and a sustain pedal the Sustain. A volume slider that sends the universal \"master volume\" message moves the master volume. A keyboard's slider sends one of these, depending on its mode; with Learn you choose which control moves which function (a control moves one function). "
+                      "The last message above shows what it sends. The device is remembered and connected again when it is plugged in.");
+    }
+
+    // ---- Output
+    ImGui::Spacing();
+    ImGui::SeparatorText("Output");
+    {
+        bool lim = g_limiter_on.load();
+        if (ImGui::Checkbox("Safety limiter on the master output", &lim)) g_limiter_on = lim;
+        settings_note("Smoothly holds the master output just under full scale, so many notes or a high master volume don't clip. "
+                      "While it works, the readout under the master volume shows how many dB it takes off. It adds about 1.5 ms of delay.");
+        static const char* VEL_NAMES[] = { "Linear", "GM (like fluidsynth)" };
+        int vc = g_vel_curve.load();
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Velocity response:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(190.0f);
+        if (ImGui::Combo("##velcurve", &vc, VEL_NAMES, 2)) g_vel_curve = vc;
+        settings_note("How a note's velocity sets its loudness. GM: the amplitude follows the velocity squared, as the General MIDI / SoundFont standard "
+                      "says (what fluidsynth and most players do): soft notes are clearly softer, and a velocity of 100 is about 2 dB below 127. "
+                      "Linear: the amplitude follows the velocity directly (louder soft notes, as in earlier versions). It applies to playing, recording and the .wav export.");
+    }
+
+    // ---- Audio buffer (dropouts)
+    {
+        static const int SIZES[] = { 128, 256, 512, 1024, 2048 };
+        static const char* NAMES[] = { "128 (about 3 ms)", "256 (about 6 ms, default)", "512 (about 12 ms)", "1024 (about 23 ms)", "2048 (about 46 ms)" };
+        int idx = 1;
+        for (int i = 0; i < 5; ++i) if (g_prefs.audio_buffer == SIZES[i]) idx = i;
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Audio buffer:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(230.0f);
+        if (ImGui::Combo("##audiobuf", &idx, NAMES, 5)) g_prefs.audio_buffer = SIZES[idx];
+        ImGui::SameLine();
+        if (g_prefs.audio_buffer != g_audio_buffer.load())                                    // chosen, but the running audio still has the old size
+            ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.25f, 1.0f), "Restart required");
+        else
+            ImGui::TextDisabled("(restart to apply)");
+        {   // playback sample rate (the engine renders at it; exports always render at 44.1 kHz and convert)
+            static const int   RATES[] = { 44100, 48000 };
+            static const char* NAMES[] = { "44.1 kHz (default)", "48 kHz" };
+            int ri = g_prefs.sample_rate == 48000 ? 1 : 0;
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("Sample rate:");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(230.0f);
+            if (ImGui::Combo("##srate", &ri, NAMES, 2)) g_prefs.sample_rate = RATES[ri];
+            ImGui::SameLine();
+            if (g_prefs.sample_rate != g_sample_rate) ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.25f, 1.0f), "Restart required");
+            else                                      ImGui::TextDisabled("(restart to apply)");
+            settings_note("The rate the program plays at. PipeWire and many sound cards run at 48 kHz: choosing it avoids a conversion in the sound system. "
+                          "Everything follows it (soundfont notes, effects, pad samples, metronome). Takes effect the next time the program starts. "
+                          "Exported .wav / .flac files do not depend on it: they are always rendered at 44.1 kHz and converted to the rate chosen in the Project tab.");
+        }
+        if (!audio_device_info().empty()) {
+            ImGui::TextDisabled("Device: %s.  Since Play: longest burst of callbacks %.1f ms, longest gap %.1f ms, last stall %.1f ms", audio_device_info().c_str(),
+                                g_cb_burst_ms.load(), g_cb_gap_ms.load(), g_cb_stall_ms.load());
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("What the sound system really gave the program. Some systems (PipeWire's PulseAudio layer) call the program several times in a row\nand then wait: a burst. A gap longer than the burst plus the device buffer is a real dropout (counted as a stall).");
+        }
+        settings_note("Frames per audio period. A small buffer plays with less delay; a bigger one survives CPU spikes (another program starting or closing) "
+                      "without crackle. If you hear dropouts, try the next size. The status bar counts \"late blocks\" (the program was too slow) and \"stalls\" "
+                      "(the system did not run the audio in time). Takes effect the next time the program starts. The .wav export does not use it.");
+    }
+
+    // ---- Sample pads
+    ImGui::Spacing();
+    ImGui::SeparatorText("Sample pads");
+    {
+        ImGui::Checkbox("Copy a sample into the samples folder", &g_prefs.smp_copy);
+        const fs::path sd = smpdir::dir();
+        settings_note(("When a file is put on a pad (the file browser or drag and drop), a copy goes into " + (sd.empty() ? std::string("the samples folder (no home folder found)") : sd.string()) +
+                       " and the pad uses the copy, so the sound stays even if the original is moved or deleted. A file with the same name is kept: the new one becomes \"name (2)\". "
+                       "Big files show a progress box with Cancel. Off = the pad uses the file where it is. Pads you set up before keep the path they have.").c_str());
+    }
+
+    // ---- Performance
+    ImGui::Spacing();
+    ImGui::SeparatorText("Performance");
+    {
+        int mv_n = g_max_voices.load();
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Max voices per channel:");
+        ImGui::SameLine();
+        if (slider_int_steps("maxvoices", &mv_n, MAX_VOICES_MIN, MAX_VOICES_MAX, "%d", 180.0f)) audio_set_max_voices(mv_n);
+        const int now_v = g_voices.load();
+        const int peak_v = voices_recent_peak();
+        ImGui::SameLine();
+        ImGui::Text("Sounding now: %d (recent peak %d)", now_v, peak_v);
+        settings_note("One note can use several voices (a soundfont layers its samples). When a channel is full, a new note takes over "
+                      "the voice that has been fading the longest; if every voice is still held, that note does not sound. "
+                      "A lower limit keeps the CPU load in check when you play very fast or hold the pedal. Lowering it cuts notes that are sounding. "
+                      "The - and + buttons change it by one (hold to repeat); Ctrl+click on the slider types a number. The footer shows the same count as Voices: now (recent peak).");
+    }
+}

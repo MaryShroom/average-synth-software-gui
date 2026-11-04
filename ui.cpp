@@ -591,6 +591,16 @@ static void instrument_popup(Synth& s, int c) {
     ImGui::EndPopup();
 }
 
+// One click turns every solo off (greyed out while nothing is soloed).
+static void solos_off_button(Synth& s) {
+    bool any = false;
+    for (int c = 0; c < Synth::NUM_CHANNELS; ++c) any = any || s.ch[c].solo;
+    ImGui::BeginDisabled(!any);
+    if (ImGui::Button("Solos off")) s.clear_solos();
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip(any ? "Turn the solo off on every channel." : "No channel is soloed.");
+}
+
 static void draw_channel_list(Synth& s) {
     static float   pv_ppb   = 24.0f;       // preview zoom: pixels per beat
     static int64_t pv_start = 0;           // first tick shown in every preview
@@ -622,6 +632,8 @@ static void draw_channel_list(Synth& s) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Height of a channel row (the notes in it get thicker too).");
     ImGui::SameLine();
     follow_button("##pvfollow");
+    ImGui::SameLine();
+    solos_off_button(s);
     ImGui::SameLine();
     ImGui::Text("View:");
     ImGui::SameLine();
@@ -1875,10 +1887,47 @@ static void draw_piano_roll(Synth& s) {
         if (is_black_key(n))
             dl->AddRectFilled(ImVec2(view_min.x, y), ImVec2(x_l - 16.0f, y + row_h), lit[n] ? (ImU32)ImColor::HSV(key_hue, 0.60f, 0.80f) : IM_COL32(20, 20, 22, 255));
         dl->AddLine(ImVec2(view_min.x, y + row_h), ImVec2(x_l, y + row_h), IM_COL32(90, 90, 100, 255));
-        if (n % 12 == 0 || notenames::has_custom(n)) {
+        const int lm = g_prefs.roll_labels;                                  // 0 = only C, 1 = every note, 2 = white keys, 3 = black keys
+        const bool blk = is_black_key(n);
+        const bool want = lm == 0 ? n % 12 == 0 : lm == 1 ? true : lm == 2 ? !blk : blk;
+        if (notenames::has_custom(n) || (want && (n % 12 == 0 || row_h >= ImGui::GetTextLineHeight() - 1.0f))) {   // rows too thin for text keep only the C
             const char* b = notenames::name(n);
             dl->AddText(ImVec2(view_min.x + 4.0f, y + (row_h - ImGui::GetTextLineHeight()) * 0.5f),
-                        IM_COL32(20, 20, 22, 255), b);
+                        lit[n] || !blk ? IM_COL32(20, 20, 22, 255) : IM_COL32(225, 225, 232, 255), b);
+        }
+    }
+
+    // right-click a key: give that note its own name (it shows everywhere the note is written)
+    {
+        static int  rn_note = -1;
+        static char rn_buf[notenames::MAX_CUSTOM_LEN + 1] = "";
+        static bool rn_open = false, rn_focus = false;
+        if (hovered && mp.x < x_l && mp.y > view_min.y + ROLL_RULER_H) {
+            const int kn = top_note - (int)std::floor((mp.y - row0_y) / row_h);
+            if (kn >= bot_note && kn <= top_note) {
+                ui_hint("Key: right-click = rename this note (your own name, shown everywhere the note is written)");
+                if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+                    rn_note = kn;
+                    std::snprintf(rn_buf, sizeof rn_buf, "%s", notenames::has_custom(kn) ? notenames::name(kn) : "");
+                    rn_open = true;  rn_focus = true;
+                }
+            }
+        }
+        if (rn_open) { ImGui::OpenPopup("##keyrename");  rn_open = false; }
+        if (ImGui::BeginPopup("##keyrename")) {
+            ImGui::Text("Note %d (%s)", rn_note, notenames::pitch(rn_note).c_str());
+            if (rn_focus) { ImGui::SetKeyboardFocusHere();  rn_focus = false; }
+            const bool enter = ImGui::InputTextWithHint("##rnname", notenames::pitch(rn_note).c_str(), rn_buf, sizeof rn_buf, ImGuiInputTextFlags_EnterReturnsTrue);
+            const bool ok = ImGui::Button("Rename");
+            bool reset = false;
+            if (notenames::has_custom(rn_note)) { ImGui::SameLine();  reset = ImGui::Button("Reset"); }
+            if (enter || ok || reset) {
+                if (notenames::g_proj.empty() && !notenames::g_app.empty()) notenames::g_proj = notenames::g_app;   // the project starts from the default names
+                notenames::set_custom(notenames::g_proj, rn_note, reset ? std::string() : std::string(rn_buf));
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::TextDisabled("Saved in the project. Empty = the pitch.");
+            ImGui::EndPopup();
         }
     }
     dl->PopClipRect();
@@ -2349,6 +2398,8 @@ static void draw_mixer_tab(Synth& s) {
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("%s selected: click a strip's number to select another.", ch_text(s, s.channel).c_str());
+    ImGui::SameLine(0.0f, 20.0f);
+    solos_off_button(s);
 
     const float master_w = std::max(88.0f, ImGui::CalcTextSize("Limit -00.0 dB").x + 14.0f);
     const ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -5866,6 +5917,15 @@ static void draw_settings_tab(Synth& s) {
         ImGui::EndDisabled();
         ImGui::SameLine(0.0f, 20.0f);
         ImGui::TextDisabled("e.g. %s  %s  %s", notenames::pitch(60).c_str(), notenames::pitch(61).c_str(), notenames::pitch(70).c_str());
+        {
+            static const char* LABELS[] = { "Only C", "All notes", "White keys", "Black keys" };
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("Piano roll shows names of:");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(130.0f);
+            ImGui::Combo("##rolllabels", &g_prefs.roll_labels, LABELS, 4);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Which keys of the Piano Roll's keyboard (left edge) carry their note name.\nA note with your own name always shows it. Rows too thin for text show only the C.");
+        }
 
         // custom names: one list kept in the project, one default list in the app that a project without its own list uses
         static int target = 0;                                           // 0 = this project, 1 = app default

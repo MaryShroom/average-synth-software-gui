@@ -99,6 +99,7 @@ void prefs_load() {
         else if (key == "sample_rate") { g_prefs.sample_rate = v == 48000 ? 48000 : 44100;  audio_set_sample_rate(g_prefs.sample_rate); }
         else if (key == "audio_buffer") { g_prefs.audio_buffer = (int)std::clamp(v, 128.0, 2048.0);  g_audio_buffer = g_prefs.audio_buffer; }
         else if (key == "wav_format")    g_prefs.wav_format    = (int)std::clamp(v, 0.0, 2.0);
+        else if (key == "roll_labels")   g_prefs.roll_labels   = (int)std::clamp(v, 0.0, 3.0);
         else if (key == "aud_lossy")     g_prefs.audio_lossy   = (int)std::clamp(v, 0.0, 2.0);
         else if (key == "aud_kbps")      g_prefs.audio_kbps    = (int)std::clamp(v, 64.0, 320.0);
         else if (key == "aud_flac")      g_prefs.audio_flac    = v != 0;
@@ -180,6 +181,7 @@ void prefs_save(const Synth& s) {
         f << "audio_buffer " << g_prefs.audio_buffer << "\n";
         f << "max_voices " << g_max_voices.load() << "\n";
         f << "wav_format " << g_prefs.wav_format << "\n";
+        f << "roll_labels " << g_prefs.roll_labels << "\n";
         f << "aud_lossy " << g_prefs.audio_lossy << "\n";
         f << "aud_kbps " << g_prefs.audio_kbps << "\n";
         f << "aud_flac " << (g_prefs.audio_flac ? 1 : 0) << "\n";

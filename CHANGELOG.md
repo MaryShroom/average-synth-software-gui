@@ -5,6 +5,9 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Solos off button (Channels tab toolbar and the top of the Mixer tab): turns the solo off on every channel at once; greyed out while nothing is soloed.
+- Right-click a key of the Piano Roll's keyboard to give that note your own name (saved in the project, shown everywhere the note is written; Reset goes back to the pitch).
+- Settings > Note names > Piano roll shows names of: only C (as before), all notes, white keys or black keys, for the keyboard at the left edge of the Piano Roll. Black keys now get light text, and rows too thin for text keep just the C.
 - Note names (Settings > Note names): choose how every note is written, in the piano keys, piano roll, drum grid, Rack, Notes tab, MIDI log and key map: letters (C4), solfege (Do4) or the MIDI number (60); whether middle C is C3, C4 or C5; and sharps, flats or by the song's key.
 - Own note names: give single notes your own name (36 = Kick, up to 16 characters) that replaces the pitch everywhere. They are kept per project (saved in the .asproj; a new project or an imported .mid starts with none) or as an app default list that projects without names of their own use. Edited in Settings > Note names.
 - Export .mp3 and .ogg (Project tab: file type box next to .wav / .flac, with a bit rate of 96 to 320 kbps). The encoders are the system's libmp3lame (MP3) and libvorbis (Ogg), loaded when needed, so building the program needs nothing new; when a library is missing the type is greyed out and its tooltip names the package (Ubuntu / Debian: libmp3lame0, libvorbisenc2 and libvorbis0a). Lossy files are at most 48 kHz, and carry the title and this program as tags. Normalize, song speed and the delays work as for .wav.

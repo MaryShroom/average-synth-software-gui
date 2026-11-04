@@ -13,6 +13,7 @@
 
 #include "fx.h"
 #include "sampler.h"
+#include "timesig.h"
 
 struct tsf;                                  // TinySoundFont's opaque type
 
@@ -22,13 +23,18 @@ constexpr int EXPORT_ENGINE_RATE = 44100;
 extern int g_sample_rate;
 void audio_set_sample_rate(int rate);          // 44100 or 48000; call before the audio opens (rebuilds the tempo map's frame positions)
 constexpr int PPQ = 960;                       // ticks per quarter note: notes are stored in ticks
+static_assert(PPQ == tsig::PPQ_T, "timesig.h counts the same ticks");
 
 // ---- time signature ----
-// g_ts_num beats per bar (1..16) of g_ts_den-th notes (2, 4, 8 or 16): 4/4, 3/4, 6/8, ... It only decides where the metronome
-// accents, where bar lines and bar numbers fall and how the MIDI file is labelled. The tempo (BPM) always counts quarter notes.
-// Change it with audio_set_time_sig() and only while the transport is stopped.
+// g_tsmap holds the signatures of the song (timesig.h): beats per bar (1..32) of g_tsmap's denominators (1, 2, 4, 8, 16, 32): 4/4, 3/4, 6/8, ...
+// It decides where the metronome accents, where bar lines and bar numbers fall and how the MIDI file is labelled. The tempo (BPM)
+// always counts quarter notes. Edit it only while the transport is stopped (like the tempo map); the audio thread reads it under g_mutex.
+// g_ts_num / g_ts_den are the signature at the start of the song (the first point of the map), kept for code that only needs that one.
+extern tsig::Map g_tsmap;
 extern std::atomic<int> g_ts_num;
 extern std::atomic<int> g_ts_den;
+// Positions for display: bar and beat counted from 1 ("5.3"), from the map
+inline std::string ts_pos_name(int64_t tick) { const tsig::Pos p = g_tsmap.pos(tick);  return std::to_string(p.bar + 1) + "." + std::to_string(p.beat + 1); }
 // ---- export delays (seconds, saved in the project) ----
 // The .wav export starts with g_export_delay_start seconds of silence and ends with g_export_delay_end seconds of silence
 // (after the last note and its reverb tail). Playing is not affected.
@@ -36,10 +42,32 @@ constexpr float EXPORT_DELAY_MAX = 30.0f;
 extern std::atomic<float> g_export_delay_start;
 extern std::atomic<float> g_export_delay_end;
 
-void audio_set_time_sig(int num, int den);               // clamps; den is rounded to 2, 4, 8 or 16
+void audio_set_time_sig(int num, int den);               // the signature at the start of the song; clamps (den is rounded to 1, 2, 4, 8, 16 or 32); later changes stay
+void audio_set_time_sig_at_bar(int64_t bar, int num, int den);   // from this bar (counted from 0) on, until the next change
+void audio_remove_time_sig(int64_t tick);                // takes away the change that starts at this tick (not the first)
+void audio_reset_time_sig(int num, int den);             // the map is just this one signature (New, Open, Import)
 inline int ts_beat_ticks()     { return PPQ * 4 / g_ts_den.load(); }          // ticks in one beat of the signature
 inline int ts_beats_per_bar()  { return g_ts_num.load(); }
 inline int ts_bar_ticks()      { return ts_beat_ticks() * g_ts_num.load(); }
+
+// The same questions at a position in the song (the map decides; the three above only know the signature at the start).
+inline int     ts_beat_ticks_at(int64_t tick)    { return g_tsmap.beat_ticks_at(tick); }
+inline int     ts_bar_ticks_at(int64_t tick)     { return g_tsmap.bar_ticks_at(tick); }
+inline int     ts_beats_per_bar_at(int64_t tick) { return g_tsmap.beats_per_bar_at(tick); }
+inline int64_t ts_floor_bar(int64_t tick)        { return g_tsmap.bar_start(tick); }
+inline int64_t ts_floor_beat(int64_t tick)       { return g_tsmap.beat_start(tick); }
+inline int64_t ts_ceil_bar(int64_t tick)         { const tsig::Pos p = g_tsmap.pos(tick);  return p.bar_start == tick ? tick : p.bar_start + p.bar_len; }
+inline int64_t ts_ceil_beat(int64_t tick) {
+    const tsig::Pos p = g_tsmap.pos(tick);
+    const int64_t b = p.bar_start + (int64_t)p.beat * tsig::beat_ticks(p.den);
+    return b == tick ? tick : std::min<int64_t>(b + tsig::beat_ticks(p.den), p.bar_start + p.bar_len);
+}
+inline int64_t ts_round_beat(int64_t tick) { const int64_t a = ts_floor_beat(tick), b = ts_ceil_beat(tick);  return tick - a <= b - tick ? a : b; }
+inline int64_t ts_round_bar(int64_t tick)  { const int64_t a = ts_floor_bar(tick),  b = ts_ceil_bar(tick);   return tick - a <= b - tick ? a : b; }
+inline std::string ts_label(int64_t tick) {      // "bar.beat" (counted from 1), as the status line and the loop button write positions
+    const tsig::Pos p = g_tsmap.pos(tick);
+    return std::to_string(p.bar + 1) + "." + std::to_string(p.beat + 1);
+}
 
 // ---- tempo map ----
 // Notes are stored in ticks; the tempo map turns ticks into audio frames and back. It is piecewise constant:

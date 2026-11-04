@@ -374,7 +374,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
             if (in >> a >> b) { delay_start = std::clamp(a, 0.0f, EXPORT_DELAY_MAX);  delay_end = std::clamp(b, 0.0f, EXPORT_DELAY_MAX); }
         } else if (key == "timesig") {
             int n = 4, d = 4;
-            if (in >> n >> d) { ts_num = std::clamp(n, 1, 16);  ts_den = d; }
+            if (in >> n >> d) { ts_num = tsig::clamp_num(n);  ts_den = tsig::clamp_den(d); }
         } else if (key == "tempo") {
             TempoPoint tp{};
             if (in >> tp.tick >> tp.bpm && tp.tick > 0 && tp.tick <= MAX_TICK) changes.push_back(tp);
@@ -529,7 +529,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         std::lock_guard<std::mutex> lock(g_mutex);                   // the audio thread reads the tempo map
         tempo_reset(bpm);
         for (const TempoPoint& tp : changes) tempo_set(tp.tick, tp.bpm);
-        audio_set_time_sig(ts_num, ts_den);
+        audio_reset_time_sig(ts_num, ts_den);
     }
     s.loop_start = loop_start;  s.loop_end = loop_end;  s.loop_on = loop_on;  s.sync_loop();
     std::stable_sort(markers.begin(), markers.end(), [](const SongMarker& a, const SongMarker& b) { return a.tick < b.tick; });
@@ -715,7 +715,7 @@ bool new_project(Synth& s, std::string& msg) {
         def = tsf_get_presetindex(g_sf[0], 0, 0);                // GM piano, if the font has one
         if (def < 0) def = 0;
         tempo_reset(120.0);
-        audio_set_time_sig(4, 4);
+        audio_reset_time_sig(4, 4);
     }
     s.loop_start = s.loop_end = 0;  s.loop_on = false;  s.sync_loop();
     s.markers.clear();  s.key_root = -1;  s.key_minor = false;
@@ -864,7 +864,7 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
         tempo(0, g_tempo[0].bpm);
         {                                                                          // time signature: numerator, denominator as a power of two,
             const int den = g_ts_den.load();                                       // MIDI clocks per metronome click, 32nds per quarter
-            meta(0, 0x58, { (uint8_t)g_ts_num.load(), (uint8_t)(den == 2 ? 1 : den == 4 ? 2 : den == 8 ? 3 : 4), (uint8_t)(24 * 4 / den), 8 });
+            meta(0, 0x58, { (uint8_t)g_ts_num.load(), (uint8_t)tsig::den_exponent(den), (uint8_t)(24 * 4 / den), 8 });
         }
         if (!font_name.empty()) {                                              // which soundfont the song was made with
             const std::string txt = "SoundFont: " + font_name;

@@ -140,7 +140,7 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg, const MidiImp
         std::lock_guard<std::mutex> lock(g_mutex);
         tempo_reset(in.tempo[0].bpm);
         for (size_t i = 1; i < in.tempo.size(); ++i) tempo_set(in.tempo[i].tick, in.tempo[i].bpm);
-        audio_set_time_sig(in.ts_num, in.ts_den);
+        audio_reset_time_sig(in.ts_num, in.ts_den);
     }
     s.loop_start = s.loop_end = 0;  s.loop_on = false;  s.sync_loop();
     if (in.loop_start >= 0 && in.loop_end > in.loop_start) s.set_loop(in.loop_start, in.loop_end, false);   // the file's loop markers: the region is marked, the loop stays off

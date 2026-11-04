@@ -220,7 +220,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                     if (!have_ts) {
                         have_ts = true;
                         const int den = 1 << std::min(e.b, 6);
-                        if (e.a >= 1 && e.a <= 16 && (den == 2 || den == 4 || den == 8 || den == 16)) { out.ts_num = e.a;  out.ts_den = den; }
+                        if (e.a >= tsig::NUM_MIN && e.a <= tsig::NUM_MAX && e.b >= 0 && e.b <= 5) { out.ts_num = e.a;  out.ts_den = den; }
                         else ++odd_ts;
                     } else ++ts_changes;
                 }

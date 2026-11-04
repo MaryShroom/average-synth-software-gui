@@ -628,9 +628,8 @@ void Synth::run_action(int action) {
 // Mark loop: the first press marks the start at the nearest beat of the playhead (4.1.400 becomes 4.1), the second marks the end and
 // starts the loop, a third press (or a right-click on the ruler) clears it.
 void Synth::mark_loop() {
-    const int64_t beat = ts_beat_ticks();
-    auto nearest = [&]() { return (frames_to_ticks(g_song_pos.load()) + beat / 2) / beat * beat; };
-    auto name = [&](int64_t t) { return std::to_string(t / ts_bar_ticks() + 1) + "." + std::to_string(t % ts_bar_ticks() / beat + 1); };
+    auto nearest = [&]() { return g_tsmap.snap_beat(frames_to_ticks(g_song_pos.load())); };
+    auto name = [&](int64_t t) { return ts_pos_name(t); };
     if (has_loop()) {
         loop_start = loop_end = 0;  loop_on = false;  loop_mark_start = -1;  sync_loop();
         status = "Loop cleared";
@@ -855,11 +854,10 @@ void Synth::sync_loop() {
 void Synth::set_loop(int64_t start, int64_t end, bool on) {
     start = std::max<int64_t>(0, start);
     loop_mark_start = -1;
-    if (end - start < ts_beat_ticks()) end = start + ts_beat_ticks();               // at least one beat
+    if (end - start < g_tsmap.beat_ticks_at(start)) end = start + g_tsmap.beat_ticks_at(start);   // at least one beat
     loop_start = start;  loop_end = end;  loop_on = on;
     sync_loop();
-    status = std::string("Loop ") + (on ? "on" : "off") + ": " + std::to_string(start / ts_bar_ticks() + 1) + "." + std::to_string(start % ts_bar_ticks() / ts_beat_ticks() + 1)
-           + " to " + std::to_string(end / ts_bar_ticks() + 1) + "." + std::to_string(end % ts_bar_ticks() / ts_beat_ticks() + 1);
+    status = std::string("Loop ") + (on ? "on" : "off") + ": " + ts_pos_name(start) + " to " + ts_pos_name(end);
 }
 
 // Practice speed. Stopped: only the mapping changes (and the start position's frame). Playing: the events are built with the new speed on
@@ -891,9 +889,8 @@ void Synth::set_play_speed(double sp) {
 
 void Synth::set_loop_on(bool on) {
     if (on && !has_loop()) {                                                         // nothing marked yet: 4 bars from the start position
-        const int64_t bar = ts_bar_ticks();
-        const int64_t s = play_from / bar * bar;
-        set_loop(s, s + 4 * bar, true);
+        const int64_t s = g_tsmap.bar_start(play_from);
+        set_loop(s, g_tsmap.bar_to_tick(g_tsmap.pos(s).bar + 4), true);
         return;
     }
     loop_on = on;
@@ -1206,7 +1203,7 @@ void Synth::repeat_selection(int times, int unit) {
     int64_t first = got[0].start, last = 0;
     for (const NoteEvent& n : got) { first = std::min(first, n.start);  last = std::max(last, n.start + n.length); }
     const int64_t span = last - first;
-    const int64_t unit_ticks = unit == 0 ? ts_bar_ticks() : unit == 1 ? ts_beat_ticks() : 1;
+    const int64_t unit_ticks = unit == 0 ? g_tsmap.bar_ticks_at(first) : unit == 1 ? g_tsmap.beat_ticks_at(first) : 1;
     const int64_t period = std::max<int64_t>(1, (span + unit_ticks - 1) / unit_ticks * unit_ticks);
     if ((int64_t)v.size() + (int64_t)got.size() * times > 300000) { status = "Too many notes: repeat fewer times"; return; }
     if (first + period * times > 1'000'000'000'000) { status = "That is too far into the song"; return; }

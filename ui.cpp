@@ -506,13 +506,11 @@ static void draw_channel_preview(const Synth& s, int c, ImVec2 p0, float w, floa
     dl->AddRectFilled(p0, p1, IM_COL32(22, 22, 27, 255));
 
     // beat and bar lines
-    const int bar_ticks = ts_bar_ticks();
     const int64_t t_end = pv_start + (int64_t)std::ceil(w / tick_px);
-    const int beat_ticks = ts_beat_ticks();
-    for (int64_t k = (pv_start + beat_ticks - 1) / beat_ticks * beat_ticks; k <= t_end; k += beat_ticks) {
+    g_tsmap.for_each_beat(pv_start, t_end, [&](int64_t k, bool bar) {
         const float x = std::floor(p0.x + (k - pv_start) * tick_px);
-        dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), (k % bar_ticks == 0) ? IM_COL32(95, 95, 110, 255) : IM_COL32(45, 45, 54, 255));
-    }
+        dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), bar ? IM_COL32(95, 95, 110, 255) : IM_COL32(45, 45, 54, 255));
+    });
 
     // vertical range: this channel's lowest..highest note. The note height is this channel's own: as thick as the range allows (up to 40 px),
     // so only a channel with a wide pitch range gets thin notes.
@@ -611,7 +609,6 @@ static void draw_channel_list(Synth& s) {
     static float   pv_w        = 0.0f;     // width of a preview in pixels (last frame): how much of the song is on screen
 
     const bool running = g_transport_running.load();
-    const int bar_ticks = ts_bar_ticks();
     const int64_t cur_tick = running ? frames_to_ticks(g_song_pos.load()) : -1;
     if (was_running && !running) pv_start = 0;                             // stopped: back to the start
     was_running = running;
@@ -639,8 +636,8 @@ static void draw_channel_list(Synth& s) {
     ImGui::SameLine();
     {
         ViewBarInfo vb;
-        vb.total   = end_tick + 2 * bar_ticks;
-        vb.visible = pv_w > 1.0f ? (int64_t)(pv_w / tick_px) : 8 * bar_ticks;
+        vb.total   = g_tsmap.bar_to_tick(g_tsmap.pos(end_tick).bar + 2);
+        vb.visible = pv_w > 1.0f ? (int64_t)(pv_w / tick_px) : g_tsmap.bar_to_tick(8);
         vb.start   = pv_start;
         vb.vmin    = (int64_t)(std::max(pv_w, 100.0f) * PPQ / PV_PPB_MAX);   // the zoom limits of the slider
         vb.vmax    = (int64_t)(std::max(pv_w, 100.0f) * PPQ / PV_PPB_MIN);
@@ -789,9 +786,8 @@ static void fmt_time(char* buf, size_t n, int64_t ticks) {            // ticks -
 }
 
 static void fmt_pos(char* buf, size_t n, int64_t ticks) {             // bar.beat.tick (bar and beat start at 1)
-    const int     bt   = ts_beat_ticks();
-    const int64_t beat = ticks / bt;
-    std::snprintf(buf, n, "%d.%d.%03d", (int)(beat / ts_beats_per_bar()) + 1, (int)(beat % ts_beats_per_bar()) + 1, (int)(ticks % bt));
+    const tsig::Pos p = g_tsmap.pos(ticks);
+    std::snprintf(buf, n, "%d.%d.%03d", (int)p.bar + 1, p.beat + 1, (int)p.sub);
 }
 
 static void draw_notes_tab(Synth& s) {
@@ -873,8 +869,52 @@ static const char* note_name(int n) { return notenames::name(n); }   // custom n
 
 static bool is_black_key(int n) { const int k = n % 12; return k == 1 || k == 3 || k == 6 || k == 8 || k == 10; }
 
-static int64_t snap_floor(int64_t v, int step) { return v < 0 ? 0 : v / step * step; }
-static int64_t snap_round(int64_t v, int step) { return v < 0 ? 0 : (v + step / 2) / step * step; }
+static int64_t snap_floor(int64_t v, int step) { return g_tsmap.snap_floor(v, step); }      // a position: the grid starts at each bar line (time-signature map)
+static int64_t snap_round(int64_t v, int step) { return g_tsmap.snap_round(v, step); }
+static int64_t round_len(int64_t v, int step) { return v < 0 ? 0 : (v + step / 2) / step * step; }   // a length: no bar involved
+
+// Vertical lines of the time-signature map for a view: bar lines and (when there is room) beat lines.
+static void draw_beat_lines(ImDrawList* dl, int64_t t_first, int64_t t_last, float tick_px, float x_tick0, float y0, float y1) {
+    g_tsmap.for_each_beat(t_first, t_last, [&](int64_t k, bool bar) {
+        if (!bar && g_tsmap.beat_ticks_at(k) * tick_px < 14.0f) return;
+        const float x = std::floor(x_tick0 + k * tick_px);
+        dl->AddLine(ImVec2(x, y0), ImVec2(x, y1), bar ? IM_COL32(90, 90, 105, 255) : IM_COL32(48, 48, 56, 255));
+    });
+}
+
+// The bar lines of a ruler with their numbers; a bar where the signature changes also shows the new one ("3/4").
+static void draw_bar_numbers(ImDrawList* dl, int64_t t_first, int64_t t_last, float tick_px, float x_tick0, float y_top) {
+    g_tsmap.for_each_beat(g_tsmap.bar_start(t_first), t_last, [&](int64_t k, bool bar) {
+        if (!bar) return;
+        const float x = std::floor(x_tick0 + k * tick_px);
+        char b[16];  std::snprintf(b, sizeof b, "%d", (int)g_tsmap.pos(k).bar + 1);
+        dl->AddLine(ImVec2(x, y_top), ImVec2(x, y_top + ROLL_RULER_H), IM_COL32(120, 120, 135, 255));
+        dl->AddText(ImVec2(x + 4.0f, y_top + 2.0f), IM_COL32(200, 200, 210, 255), b);
+        const int pi = g_tsmap.index_at(k);
+        if (g_tsmap.at(pi).tick == k && pi > 0) {
+            char sg[16];  std::snprintf(sg, sizeof sg, "%d/%d", g_tsmap.at(pi).num, g_tsmap.at(pi).den);
+            dl->AddText(ImVec2(x + 4.0f + ImGui::CalcTextSize(b).x + 5.0f, y_top + 2.0f), IM_COL32(130, 200, 255, 255), sg);
+        }
+    });
+}
+// Where the tempo's number starts, right of its line: past the bar number (and the signature) when it sits on a bar line
+static float tempo_label_dx(int64_t tick) {
+    if (g_tsmap.bar_start(tick) != tick) return 6.0f;
+    float dx = 30.0f;
+    const int pi = g_tsmap.index_at(tick);
+    if (pi > 0 && g_tsmap.at(pi).tick == tick) dx += ImGui::CalcTextSize("00/00").x + 4.0f;
+    return dx;
+}
+
+// The grid of the roll and the Control tab: a line every `grid` ticks from each bar line (only beats and bars when that would be too dense).
+static void draw_grid_lines(ImDrawList* dl, int64_t t_first, int64_t t_last, int grid, float tick_px, float x_tick0, float y0, float y1) {
+    auto line = [&](int64_t k, int level) {
+        const float x = std::floor(x_tick0 + k * tick_px);
+        dl->AddLine(ImVec2(x, y0), ImVec2(x, y1), level == 2 ? IM_COL32(120, 120, 135, 255) : level == 1 ? IM_COL32(80, 80, 92, 255) : IM_COL32(52, 52, 60, 255));
+    };
+    if (grid * tick_px < 6.0f) g_tsmap.for_each_beat(t_first, t_last, [&](int64_t k, bool bar) { line(k, bar ? 2 : 1); });
+    else                       g_tsmap.for_each_grid(t_first, t_last, grid, line);
+}
 
 static void sort_track(Track& t) {
     std::stable_sort(t.notes.begin(), t.notes.end(),
@@ -885,7 +925,7 @@ static void quantize_track(Track& t, int step) {
     for (NoteEvent& n : t.notes) {
         if (n.length < 0) continue;
         n.start  = snap_round(n.start, step);
-        n.length = std::max<int64_t>(step, snap_round(n.length, step));
+        n.length = std::max<int64_t>(step, round_len(n.length, step));
     }
     sort_track(t);
 }
@@ -899,11 +939,10 @@ static float g_view_req_x  = -1.0f;        // the view bar asks the roll / Contr
 // While playing or recording it always reaches a whole view past the playhead: Follow scrolls to (playhead - lead), and a canvas that ends sooner
 // would clamp that scroll (the playhead ran out of the window until the canvas grew by the next bar).
 static int64_t canvas_ticks(const Track& t, bool running, int64_t cur_tick, float tick_px) {
-    const int bar_ticks = ts_bar_ticks();
     int64_t end_tick = running ? cur_tick + (int64_t)(std::max(g_roll_view_w, 100.0f) / tick_px) : 0;
     for (const NoteEvent& n : t.notes) end_tick = std::max(end_tick, n.start + std::max<int64_t>(n.length, 0));
     for (const auto& l : t.ctl) if (!l.empty()) end_tick = std::max(end_tick, l.back().tick);
-    return std::max<int64_t>(8 * bar_ticks, (end_tick / bar_ticks + 3) * bar_ticks);                 // 8+ bars
+    return std::max<int64_t>(g_tsmap.bar_to_tick(8), g_tsmap.bar_to_tick(g_tsmap.pos(end_tick).bar + 3));      // 8+ bars
 }
 
 // The view bar of the piano roll and the Control tab (they share the scroll and the zoom): `total_ticks` is the canvas length.
@@ -934,8 +973,7 @@ static void roll_view_bar(const Synth& s, float& ppb, int64_t total_ticks, int64
 static void loop_ruler_mouse(Synth& s, bool in_ruler, int64_t m_tick) {
     static bool drag = false, moved = false;
     static int64_t anchor = 0;
-    const int bt = ts_beat_ticks();
-    auto snap = [&](int64_t t) { return std::max<int64_t>(0, (t + bt / 2) / bt * bt); };
+    auto snap = [&](int64_t t) { return g_tsmap.snap_beat(t); };
     if (in_ruler && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) { drag = true;  moved = false;  anchor = snap(m_tick); }
     if (!drag) return;
     if (ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
@@ -1009,8 +1047,7 @@ static void marker_ruler_ui(Synth& s, bool in_mrow, ImVec2 mp, float x_tick0, fl
         }
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && hit >= 0 && !s.recording) { s.seek(s.markers[hit].tick);  g_follow_paused = false; }
-        const int bt = ts_beat_ticks();
-        const int64_t at = std::max<int64_t>(0, (m_tick + bt / 2) / bt * bt);
+        const int64_t at = g_tsmap.snap_beat(m_tick);
         const bool dbl = ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && hit < 0;
         const bool rc  = ImGui::IsMouseClicked(ImGuiMouseButton_Right);
         if (dbl || rc) {
@@ -1152,16 +1189,9 @@ static void draw_velocity_lane(Synth& s, Track& t, bool can_edit, float key_w, f
     // ---- draw ----
     dl->PushClipRect(view_min, view_max, true);
     dl->AddRectFilled(view_min, view_max, IM_COL32(24, 24, 28, 255));
-    const int beat_ticks = ts_beat_ticks(), bar_ticks = ts_bar_ticks();
     const int64_t t_first = std::max<int64_t>(0, (int64_t)std::floor((x_l - x_tick0) / tick_px));
     const int64_t t_last  = (int64_t)std::ceil((view_max.x - x_tick0) / tick_px);
-    const bool show_beats = beat_ticks * tick_px >= 14.0f;
-    for (int64_t k = t_first / beat_ticks * beat_ticks; k <= t_last; k += beat_ticks) {
-        const bool bar = k % bar_ticks == 0;
-        if (!bar && !show_beats) continue;
-        const float x = std::floor(x_tick0 + k * tick_px);
-        dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_max.y), bar ? IM_COL32(90, 90, 105, 255) : IM_COL32(48, 48, 56, 255));
-    }
+    draw_beat_lines(dl, t_first, t_last, tick_px, x_tick0, view_min.y, view_max.y);
     for (int v : { 32, 64, 96, 127 })
         dl->AddLine(ImVec2(x_l, std::floor(val_y(v))), ImVec2(view_max.x, std::floor(val_y(v))), IM_COL32(255, 255, 255, v == 127 ? 34 : 18));
 
@@ -1423,8 +1453,7 @@ static void draw_piano_roll(Synth& s) {
         int64_t first = INT64_MAX, last = 0;
         for (const NoteEvent& n : t.notes) if (n.selected && n.length > 0) { first = std::min(first, n.start);  last = std::max(last, n.start + n.length); }
         if (first != INT64_MAX) {                                          // whole bars around the selection
-            const int64_t bar = ts_bar_ticks();
-            s.set_loop(first / bar * bar, (last + bar - 1) / bar * bar, true);
+            s.set_loop(g_tsmap.bar_start(first), g_tsmap.ceil_bar(last), true);
         }
     }
     ImGui::EndDisabled();
@@ -1479,7 +1508,6 @@ static void draw_piano_roll(Synth& s) {
 
     // ---- canvas size ----
     const int64_t cur_tick = frames_to_ticks(g_song_pos.load());
-    const int bar_ticks = ts_bar_ticks();
     const int64_t total_ticks = canvas_ticks(t, running, cur_tick, ppb / PPQ);
     roll_view_bar(s, ppb, total_ticks, cur_tick, key_w);                   // before tick_px: a zoom from the bar counts this frame
     const float tick_px  = ppb / PPQ;
@@ -1703,18 +1731,12 @@ static void draw_piano_roll(Synth& s) {
 
     // ---- draw: vertical grid ----
     int grid = step;
-    if (grid * tick_px < 6.0f) grid = ts_beat_ticks();                                // too dense: beats only
     const int64_t t_first = std::max<int64_t>(0, (int64_t)std::floor((x_l - x_tick0) / tick_px));
     const int64_t t_last  = std::min<int64_t>(total_ticks, (int64_t)std::ceil((x_r - x_tick0) / tick_px));
     view_l = t_first;  view_r = t_last;
     view_hi = std::clamp(top_note - (int)std::floor((view_min.y + ROLL_RULER_H - row0_y) / row_h), bot_note, top_note);
     view_lo = std::clamp(top_note - (int)std::floor((view_max.y - row0_y) / row_h), bot_note, top_note);
-    for (int64_t k = t_first / grid * grid; k <= t_last; k += grid) {
-        const float x = std::floor(x_tick0 + k * tick_px);
-        const ImU32 col = (k % bar_ticks == 0) ? IM_COL32(120, 120, 135, 255)
-        : (k % ts_beat_ticks() == 0) ? IM_COL32(80, 80, 92, 255) : IM_COL32(52, 52, 60, 255);
-        dl->AddLine(ImVec2(x, row0_y), ImVec2(x, row0_y + nrows * row_h), col);
-    }
+    draw_grid_lines(dl, t_first, t_last, grid, tick_px, x_tick0, row0_y, row0_y + nrows * row_h);          // too dense: beats only
 
     // ---- draw: ghost notes (other channels, behind the selected one) ----
     // Kept cheap on purpose, since it can be hundreds of thousands of notes: tracks are sorted by start, so a binary search
@@ -1722,7 +1744,7 @@ static void draw_piano_roll(Synth& s) {
     // outside the view are skipped; notes that touch on the same pitch are drawn as one bar; no rounded corners; and
     // there is a limit on the number of bars per frame.
     if (ghost && !drum) {
-        const int64_t left_tick  = (int64_t)std::floor((x_l - x_tick0) / tick_px) - 32 * bar_ticks;
+        const int64_t left_tick  = (int64_t)std::floor((x_l - x_tick0) / tick_px) - 32 * g_tsmap.bar_ticks_at(t_first);
         const int64_t right_tick = (int64_t)std::ceil((x_r - x_tick0) / tick_px);
         int budget = 6000;
         for (int c = 0; c < Synth::NUM_CHANNELS && budget > 0; ++c) {
@@ -1834,18 +1856,13 @@ static void draw_piano_roll(Synth& s) {
     dl->AddRectFilled(ImVec2(x_l, view_min.y), ImVec2(view_max.x, view_min.y + ROLL_RULER_H), IM_COL32(30, 30, 36, 255));
     draw_loop_band(dl, s, true, x_tick0, tick_px, x_l, x_r, view_min.y, view_min.y + ROLL_RULER_H);
     draw_marker_flags(dl, s, x_tick0, tick_px, x_l, x_r, view_min.y);
-    for (int64_t k = t_first / bar_ticks * bar_ticks; k <= t_last; k += bar_ticks) {
-        const float x = std::floor(x_tick0 + k * tick_px);
-        char b[16];  std::snprintf(b, sizeof b, "%d", (int)(k / bar_ticks) + 1);
-        dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_min.y + ROLL_RULER_H), IM_COL32(120, 120, 135, 255));
-        dl->AddText(ImVec2(x + 4.0f, view_min.y + 2.0f), IM_COL32(200, 200, 210, 255), b);
-    }
+    draw_bar_numbers(dl, t_first, t_last, tick_px, x_tick0, view_min.y);
     for (const TempoPoint& tp : g_tempo) {                                // tempo changes: orange tick and the new BPM
         const float x = std::floor(x_tick0 + tp.tick * tick_px);
         if (x < x_l - 60.0f || x > x_r) continue;
         char b[16];  std::snprintf(b, sizeof b, "%.4g", tp.bpm);
         dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_min.y + ROLL_RULER_H), IM_COL32(255, 160, 60, 255), 2.0f);
-        dl->AddText(ImVec2(x + (tp.tick % bar_ticks == 0 ? 30.0f : 6.0f), view_min.y + 2.0f), IM_COL32(255, 170, 70, 255), b);
+        dl->AddText(ImVec2(x + tempo_label_dx(tp.tick), view_min.y + 2.0f), IM_COL32(255, 170, 70, 255), b);
     }
     {                                                                     // start position marker
         const float x = x_tick0 + s.play_from * tick_px, y = view_min.y + ROLL_RULER_H;
@@ -2172,16 +2189,9 @@ static void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, f
     const std::vector<CtlEvent>& L = lane_data;
     dl->PushClipRect(view_min, view_max, true);
     dl->AddRectFilled(view_min, view_max, IM_COL32(24, 24, 28, 255));
-    const int beat_ticks = ts_beat_ticks(), bar_ticks = ts_bar_ticks();
     const int64_t t_first = std::max<int64_t>(0, (int64_t)std::floor((x_l - x_tick0) / tick_px));
     const int64_t t_last  = (int64_t)std::ceil((view_max.x - x_tick0) / tick_px);
-    const bool show_beats = beat_ticks * tick_px >= 14.0f;
-    for (int64_t k = t_first / beat_ticks * beat_ticks; k <= t_last; k += beat_ticks) {
-        const bool bar = k % bar_ticks == 0;
-        if (!bar && !show_beats) continue;
-        const float x = std::floor(x_tick0 + k * tick_px);
-        dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_max.y), bar ? IM_COL32(90, 90, 105, 255) : IM_COL32(48, 48, 56, 255));
-    }
+    draw_beat_lines(dl, t_first, t_last, tick_px, x_tick0, view_min.y, view_max.y);
     for (int q = 0; q <= 4; ++q) {
         const float y = std::floor(val_y(info.vmax * q / 4));
         dl->AddLine(ImVec2(x_l, y), ImVec2(view_max.x, y), IM_COL32(255, 255, 255, q == 0 || q == 4 ? 34 : 18));
@@ -2250,7 +2260,7 @@ static void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, f
         const int shown = lane == CTL_SUSTAIN ? ctl_value_at(L, m_tick, init) : m_val;
         ctl_format(lane, shown, s.cur().bend_range, vb, sizeof vb);
         const int64_t tk = std::max<int64_t>(0, m_tick);
-        std::snprintf(bb, sizeof bb, "%s  bar %d.%d", vb, (int)(tk / bar_ticks) + 1, (int)(tk % bar_ticks / beat_ticks) + 1);
+        std::snprintf(bb, sizeof bb, "%s  bar %s", vb, ts_pos_name(tk).c_str());
         ImGui::SetTooltip("%s", bb);
     } else if (drag == 1 && lane != CTL_SUSTAIN) {
         char vb[24];
@@ -2762,19 +2772,21 @@ static void draw_rack_tab(Synth& s) {
     const int   res_div[3]  = { 8, 16, 32 };
     const char* res_name[3] = { "1/8", "1/16", "1/32" };
     const int   res   = PPQ * 4 / res_div[res_idx];                    // ticks per step
-    const int   bar_t = ts_bar_ticks();
-    const int   steps = std::max(1, bar_t / res);
-    const int   group = std::max(1, ts_beat_ticks() / res);            // steps per beat: the buttons are grouped by it
     const bool  running = g_transport_running.load();
     const bool  can_edit = !running && !s.recording;
     const int64_t cur_tick = running ? frames_to_ticks(g_song_pos.load()) : -1;
 
     int64_t end_tick = 0;
     for (const Track& t : s.tracks) for (const NoteEvent& n : t.notes) end_tick = std::max(end_tick, n.start);
-    const int pages = (int)(end_tick / bar_t) + 2;                     // the song's bars plus one empty bar to add to
-    if (running && cur_tick >= 0 && !g_follow_paused && g_prefs.follow_mode != 2) page = (int)(cur_tick / bar_t);   // while playing the grid follows the song (until you scroll)
+    const int pages = (int)g_tsmap.pos(end_tick).bar + 2;              // the song's bars plus one empty bar to add to (a page is one bar of the time-signature map)
+    if (running && cur_tick >= 0 && !g_follow_paused && g_prefs.follow_mode != 2) page = (int)g_tsmap.pos(cur_tick).bar;   // while playing the grid follows the song (until you scroll)
     page = std::clamp(page, 0, std::max(pages, page + 1) - 1);
-    const int64_t page_t0 = (int64_t)page * bar_t;
+    const int64_t page_t0 = g_tsmap.bar_to_tick(page);
+    int64_t bar_span_s, bar_span_l;  int beat_len;
+    g_tsmap.bar_span(page_t0, bar_span_s, bar_span_l, beat_len);
+    const int   bar_t = (int)bar_span_l;                               // this bar's length (shorter than its signature when the next change cuts it)
+    const int   steps = std::max(1, bar_t / res);
+    const int   group = std::max(1, beat_len / res);                   // steps per beat: the buttons are grouped by it
 
     auto pitch_of = [&](int c) {                                       // the row's pitch; the first time: the first note of the channel, else C4 / a kick
         if (row_pitch[c] < 0) row_pitch[c] = !s.tracks[c].notes.empty() ? s.tracks[c].notes.front().note : (s.is_drum_channel(c) ? 36 : 60);
@@ -2807,7 +2819,7 @@ static void draw_rack_tab(Synth& s) {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(ImGui::CalcTextSize("1/32").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFrameHeight());
         if (ImGui::BeginCombo("##rackres", res_name[res_idx])) {
-            for (int i = 0; i < 3; ++i) if (ImGui::Selectable(res_name[i], i == res_idx)) { res_idx = i; page = (int)(page_t0 / bar_t); }
+            for (int i = 0; i < 3; ++i) if (ImGui::Selectable(res_name[i], i == res_idx)) { res_idx = i; }
             ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Length of one step: 1/16 = a sixteenth note.\nA step button covers that many ticks, notes start at its left edge.");
@@ -2845,12 +2857,13 @@ static void draw_rack_tab(Synth& s) {
         follow_button("##rackfollow", true);
         ImGui::SameLine();
         ViewBarInfo vb;
-        vb.total = (int64_t)pages * bar_t;  vb.visible = bar_t;  vb.start = page_t0;  vb.vmin = vb.vmax = bar_t;
+        vb.total = g_tsmap.bar_to_tick(pages);  vb.visible = bar_t;  vb.start = page_t0;  vb.vmin = vb.vmax = bar_t;
         vb.cur = frames_to_ticks(g_song_pos.load());                      // also when stopped (grey line)
         if (s.loop_on && s.has_loop()) { vb.loop_s = s.loop_start;  vb.loop_e = s.loop_end; }
         int64_t ns, nv;
         if (view_bar("##rackviewbar", vb, ns, nv)) {
-            const int np = (int)std::max<int64_t>(0, (ns + bar_t / 2) / bar_t);
+            const tsig::Pos np_pos = g_tsmap.pos(std::max<int64_t>(0, ns));
+            const int np = (int)np_pos.bar + (ns - np_pos.bar_start > np_pos.bar_len / 2 ? 1 : 0);      // the nearest bar
             if (np != page) { page = np;  if (running) g_follow_paused = true; }
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("The whole song; the box is the bar on show.\nDrag the box or click to jump to a bar. While playing, scrolling pauses following (click Follow to resume).");
@@ -3297,7 +3310,6 @@ static void draw_control_tab(Synth& s) {
 
     // ---- canvas ----
     const int64_t cur_tick = frames_to_ticks(g_song_pos.load());
-    const int bar_ticks = ts_bar_ticks();
     const int64_t total_ticks = canvas_ticks(t, running, cur_tick, ppb / PPQ);
     const float key_w = roll_key_w();
     roll_view_bar(s, ppb, total_ticks, cur_tick, key_w);
@@ -3586,14 +3598,9 @@ static void draw_control_tab(Synth& s) {
         dl->AddLine(ImVec2(x_l, y), ImVec2(x_r, y), IM_COL32(100, 100, 115, 255));
     }
     int grid = std::max(SNAP_TICKS[snap_idx], 1);
-    if (grid * tick_px < 6.0f) grid = ts_beat_ticks();
     const int64_t t_first = std::max<int64_t>(0, (int64_t)std::floor((x_l - x_tick0) / tick_px));
     const int64_t t_last  = std::min<int64_t>(total_ticks, (int64_t)std::ceil((x_r - x_tick0) / tick_px));
-    for (int64_t k = t_first / grid * grid; k <= t_last; k += grid) {
-        const float x = std::floor(x_tick0 + k * tick_px);
-        const ImU32 col = (k % bar_ticks == 0) ? IM_COL32(120, 120, 135, 255) : (k % ts_beat_ticks() == 0) ? IM_COL32(80, 80, 92, 255) : IM_COL32(52, 52, 60, 255);
-        dl->AddLine(ImVec2(x, origin.y + ROLL_RULER_H), ImVec2(x, origin.y + canvas_h), col);
-    }
+    draw_grid_lines(dl, t_first, t_last, grid, tick_px, x_tick0, origin.y + ROLL_RULER_H, origin.y + canvas_h);
 
     // ---- draw: the lane ----
     dl->PushClipRect(ImVec2(x_l, origin.y + ROLL_RULER_H), ImVec2(x_r, origin.y + canvas_h), true);
@@ -3685,7 +3692,7 @@ static void draw_control_tab(Synth& s) {
                         : hit >= 0 ? L[hit].value : lane == CTL_SUSTAIN ? ctl_value_at(L, m_tick, ctl_initial(s, s.channel, lane)) : m_val;
         ctl_format(lane, shown, s.cur().bend_range, vb, sizeof vb);
         const int64_t tk = std::max<int64_t>(0, is_vel ? (vhit >= 0 ? t.notes[vhit].start : m_tick) : hit >= 0 ? L[hit].tick : m_tick);
-        std::snprintf(bb, sizeof bb, "%s  bar %d.%d", vb, (int)(tk / bar_ticks) + 1, (int)(tk % bar_ticks / ts_beat_ticks()) + 1);
+        std::snprintf(bb, sizeof bb, "%s  bar %s", vb, ts_pos_name(tk).c_str());
         ImGui::SetTooltip("%s", bb);
     }
 
@@ -3708,18 +3715,13 @@ static void draw_control_tab(Synth& s) {
     dl->AddRectFilled(ImVec2(x_l, view_min.y), ImVec2(view_max.x, view_min.y + ROLL_RULER_H), IM_COL32(30, 30, 36, 255));
     draw_loop_band(dl, s, true, x_tick0, tick_px, x_l, x_r, view_min.y, view_min.y + ROLL_RULER_H);
     draw_marker_flags(dl, s, x_tick0, tick_px, x_l, x_r, view_min.y);
-    for (int64_t k = t_first / bar_ticks * bar_ticks; k <= t_last; k += bar_ticks) {
-        const float x = std::floor(x_tick0 + k * tick_px);
-        char b[16];  std::snprintf(b, sizeof b, "%d", (int)(k / bar_ticks) + 1);
-        dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_min.y + ROLL_RULER_H), IM_COL32(120, 120, 135, 255));
-        dl->AddText(ImVec2(x + 4.0f, view_min.y + 2.0f), IM_COL32(200, 200, 210, 255), b);
-    }
+    draw_bar_numbers(dl, t_first, t_last, tick_px, x_tick0, view_min.y);
     for (const TempoPoint& tp : g_tempo) {
         const float x = std::floor(x_tick0 + tp.tick * tick_px);
         if (x < x_l - 60.0f || x > x_r) continue;
         char b[16];  std::snprintf(b, sizeof b, "%.4g", tp.bpm);
         dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_min.y + ROLL_RULER_H), IM_COL32(255, 160, 60, 255), 2.0f);
-        dl->AddText(ImVec2(x + (tp.tick % bar_ticks == 0 ? 30.0f : 6.0f), view_min.y + 2.0f), IM_COL32(255, 170, 70, 255), b);
+        dl->AddText(ImVec2(x + tempo_label_dx(tp.tick), view_min.y + 2.0f), IM_COL32(255, 170, 70, 255), b);
     }
     {
         const float x = x_tick0 + s.play_from * tick_px, y = view_min.y + ROLL_RULER_H;
@@ -4780,12 +4782,12 @@ static void draw_tempo_panel(Synth& s, float h) {
     ImGui::SetNextItemWidth(90.0f);
     ImGui::InputInt("##addbeat", &add_beat, 1, 1);
     add_bar  = std::max(1, add_bar);
-    add_beat = std::clamp(add_beat, 1, ts_beats_per_bar());
+    add_beat = std::clamp(add_beat, 1, g_tsmap.beats_per_bar_at(g_tsmap.bar_to_tick(add_bar - 1)));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(110.0f);
     ImGui::DragFloat("##addbpm", &add_bpm, 0.5f, (float)BPM_MIN, (float)BPM_MAX, "%.1f BPM", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SameLine();
-    if (IconButton("addtempo", IC_ADD, "Add")) s.push_tempo_undo(), s.set_tempo_at((int64_t)((add_bar - 1) * ts_beats_per_bar() + (add_beat - 1)) * ts_beat_ticks(), add_bpm);
+    if (IconButton("addtempo", IC_ADD, "Add")) s.push_tempo_undo(), s.set_tempo_at(g_tsmap.bar_to_tick(add_bar - 1) + (int64_t)(add_beat - 1) * g_tsmap.beat_ticks_at(g_tsmap.bar_to_tick(add_bar - 1)), add_bpm);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Bar 1 beat 1 changes the starting tempo. An existing change at that spot is replaced.");
     ImGui::EndDisabled();
     ImGui::EndChild();
@@ -6596,11 +6598,11 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::SameLine();
         const float ph = pills || rec_pill ? pill_h() : ImGui::GetFrameHeight();
         const double secs = g_song_pos.load() / (double)g_sample_rate * audio_play_speed();   // song time, not wall time
-        const int64_t cur_beat = frames_to_ticks(g_song_pos.load()) / ts_beat_ticks();
+        const tsig::Pos cur_pos = g_tsmap.pos(frames_to_ticks(g_song_pos.load()));
         const float x0 = ImGui::GetCursorPosX();
         char pos[48];
         std::snprintf(pos, sizeof pos, "%d:%06.3f  %d.%d", (int)(secs / 60.0), std::fmod(secs, 60.0),
-                      (int)(cur_beat / ts_beats_per_bar()) + 1, (int)(cur_beat % ts_beats_per_bar()) + 1);
+                      (int)cur_pos.bar + 1, cur_pos.beat + 1);
         ImFont* big = ui_font_big();                                   // the readout is as tall as the pill
         if (big) ImGui::PushFont(big);
         const bool  show_seek = g_prefs.show_seeker;
@@ -6667,38 +6669,67 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Metronome: %s", met ? "on (click to turn off)" : "off (click to turn on)");
         } else if (ImGui::Checkbox("Metronome", &met)) g_metronome = met;
 
-        // time signature: a button that opens a small menu (locked while playing or recording)
+        // time signature: a button that opens a small menu (locked while playing or recording). It shows the signature at the play position;
+        // the menu sets a signature from a bar on (bar 1 = the start of the song) and lists the changes
         ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
         {
             char ts[16];
-            std::snprintf(ts, sizeof ts, "%d/%d##ts", g_ts_num.load(), g_ts_den.load());
+            const tsig::Point& here = g_tsmap.sig_at(running ? frames_to_ticks(g_song_pos.load()) : s.play_from);
+            std::snprintf(ts, sizeof ts, "%d/%d##ts", here.num, here.den);
             ImGui::BeginDisabled(running);
             if (IconLabelButton(IC_TIME_SIG, ts)) ImGui::OpenPopup("##tspopup");
             ImGui::EndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("Time signature: beats per bar and the note that gets one beat.\nIt moves the metronome accent, the bar lines and numbers, and the MIDI file's label.\nLocked while playing or recording.");
+                ImGui::SetTooltip("Time signature at the play position: beats per bar and the note that gets one beat.\nIt moves the metronome accent, the bar lines and numbers, and the MIDI file's label.\nClick to change it from a bar on (the song can change signature). Locked while playing or recording.");
+            static int from_bar = 1;
             if (ImGui::BeginPopup("##tspopup")) {
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();   // Esc closes it (the program takes the key from ImGui otherwise)
+                if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();   // Esc closes it (the program takes the key from ImGui otherwise)
+                if (ImGui::IsWindowAppearing()) from_bar = (int)g_tsmap.pos(s.play_from).bar + 1;
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted("From bar");
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(110.0f);
+                ImGui::InputInt("##tsbar", &from_bar, 1, 1);
+                from_bar = std::clamp(from_bar, 1, 100000);
+                ImGui::SameLine();
+                ImGui::TextDisabled(from_bar == 1 ? "(the start)" : "(to the end, or the next change)");
+                const tsig::Point& at_bar = g_tsmap.sig_at(g_tsmap.bar_to_tick(from_bar - 1));
                 static const int PRESETS[][2] = { {2,4}, {3,4}, {4,4}, {5,4}, {6,8}, {7,8}, {9,8}, {12,8} };
                 ImGui::TextDisabled("Common");
                 for (int i = 0; i < 8; ++i) {
                     char b[16];  std::snprintf(b, sizeof b, "%d/%d", PRESETS[i][0], PRESETS[i][1]);
                     if (i % 4) ImGui::SameLine();
-                    if (ImGui::Button(b, ImVec2(46.0f, 0))) { audio_set_time_sig(PRESETS[i][0], PRESETS[i][1]); ImGui::CloseCurrentPopup(); }
+                    if (ImGui::Button(b, ImVec2(46.0f, 0))) { audio_set_time_sig_at_bar(from_bar - 1, PRESETS[i][0], PRESETS[i][1]); ImGui::CloseCurrentPopup(); }
                 }
                 ImGui::Separator();
                 ImGui::TextDisabled("Custom");
-                int n = g_ts_num.load(), d = g_ts_den.load();
+                int n = at_bar.num, d = at_bar.den;
                 ImGui::SetNextItemWidth(110.0f);
-                if (ImGui::InputInt("##tsn", &n, 1, 1)) audio_set_time_sig(n, d);
+                if (ImGui::InputInt("##tsn", &n, 1, 1)) audio_set_time_sig_at_bar(from_bar - 1, n, d);
                 ImGui::SameLine();
                 ImGui::TextUnformatted("/");
                 ImGui::SameLine();
-                static const char* DEN_NAMES[] = { "2", "4", "8", "16" };
-                static const int   DENS[]      = { 2, 4, 8, 16 };
-                int di = d == 2 ? 0 : d == 4 ? 1 : d == 8 ? 2 : 3;
+                static const char* DEN_NAMES[] = { "1", "2", "4", "8", "16", "32" };
+                int di = tsig::den_exponent(d);
                 ImGui::SetNextItemWidth(70.0f);
-                if (ImGui::Combo("##tsd", &di, DEN_NAMES, 4)) audio_set_time_sig(n, DENS[di]);
+                if (ImGui::Combo("##tsd", &di, DEN_NAMES, 6)) audio_set_time_sig_at_bar(from_bar - 1, n, 1 << di);
+                if (g_tsmap.size() > 1) {                                       // the changes after the start
+                    ImGui::Separator();
+                    ImGui::TextDisabled("Changes");
+                    int remove = -1;
+                    for (int i = 1; i < g_tsmap.size(); ++i) {
+                        const tsig::Point& p = g_tsmap.at(i);
+                        ImGui::PushID(i);
+                        ImGui::AlignTextToFramePadding();
+                        ImGui::Text("Bar %d: %d/%d", (int)g_tsmap.pos(p.tick).bar + 1, p.num, p.den);
+                        ImGui::SameLine(150.0f);
+                        if (ImGui::SmallButton("Go")) { s.seek(p.tick);  g_follow_paused = false; }
+                        ImGui::SameLine();
+                        if (ImGui::SmallButton("Remove")) remove = i;
+                        ImGui::PopID();
+                    }
+                    if (remove >= 0) audio_remove_time_sig(g_tsmap.at(remove).tick);
+                }
                 ImGui::EndPopup();
             }
         }
@@ -6717,8 +6748,7 @@ void draw_ui(Synth& s, const Stats& st) {
         // ---- Mark loop: press for the start, again for the end (the loop starts), a third time clears it ----
         ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
         {
-            const int beat = ts_beat_ticks();
-            auto pos_name = [&](int64_t t) { return std::to_string(t / ts_bar_ticks() + 1) + "." + std::to_string(t % ts_bar_ticks() / beat + 1); };
+            auto pos_name = [&](int64_t t) { return ts_pos_name(t); };
             const int state = s.loop_mark_state();
             static const char* LABELS[3] = { "Mark loop###markloop", "Mark end###markloop", "Clear loop###markloop" };
             const float mw = std::max({ ImGui::CalcTextSize("Mark loop").x, ImGui::CalcTextSize("Mark end").x, ImGui::CalcTextSize("Clear loop").x }) + pad;
@@ -6726,7 +6756,7 @@ void draw_ui(Synth& s, const Stats& st) {
             const bool mk_icon = icon_available(MARK_ICONS[state]);
             if (state == 1 && !mk_icon) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
             if (mk_icon ? IconButton("markloop", MARK_ICONS[state], LABELS[state], state == 1, IM_COL32(255, 190, 50, 255)) : ImGui::Button(LABELS[state], ImVec2(mw, 0))) {
-                const bool same_beat = state == 1 && (frames_to_ticks(g_song_pos.load()) + beat / 2) / beat * beat == s.loop_mark_start;
+                const bool same_beat = state == 1 && g_tsmap.snap_beat(frames_to_ticks(g_song_pos.load())) == s.loop_mark_start;
                 s.mark_loop();
                 if (same_beat) ui_toast("Move the playhead to the end of the loop first");
             }
@@ -6749,7 +6779,7 @@ void draw_ui(Synth& s, const Stats& st) {
                 }
             }
             const int64_t cur = frames_to_ticks(g_song_pos.load());
-            const int64_t total = std::max<int64_t>({ song_end, cur, ts_bar_ticks() });
+            const int64_t total = std::max<int64_t>({ song_end, cur, (int64_t)g_tsmap.bar_ticks_at(0) });
             const float sh = seek_h;
             if (show_seek) ImGui::SetCursorPos(ImVec2(x0, row_y + ph - sh));
             const ImVec2 p0 = ImGui::GetCursorScreenPos();
@@ -6762,8 +6792,7 @@ void draw_ui(Synth& s, const Stats& st) {
                 const float f = std::clamp((ImGui::GetIO().MousePos.x - p0.x) / w, 0.0f, 1.0f);
                 int64_t tk = (int64_t)std::llround((double)total * f);
                 if (g_prefs.seeker_snap) {                             // Settings > Seeker snaps to: the nearest beat or bar
-                    const int64_t q = g_prefs.seeker_snap == 2 ? ts_bar_ticks() : ts_beat_ticks();
-                    tk = (tk + q / 2) / q * q;
+                    tk = g_prefs.seeker_snap == 2 ? g_tsmap.snap_bar(tk) : g_tsmap.snap_beat(tk);
                 }
                 if (tk != s.play_from || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { s.seek(tk);  g_follow_paused = false; }
             }

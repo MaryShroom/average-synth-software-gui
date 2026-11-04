@@ -120,6 +120,7 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | `export_audio.h` / `export_audio.cpp` | Export .wav / .flac / .mp3 / .ogg: offline renderer on a background thread, WAV writer |
 | `lossy.h` | MP3 and Ogg Vorbis writers: loads libmp3lame / libvorbisenc from the system when first used (no build dependency; header-only) |
 | `notenames.h` | How a note is written everywhere (C4 / Do4 / 60, middle C, sharps or flats) and the custom note names; header-only |
+| `timesig.h` | The time-signature map (which signature is in force where; bars, beats and ticks); header-only |
 | `flacenc.h` | A small FLAC encoder (16 / 24 bit stereo, LPC and Rice coding, MD5, tags; header-only) |
 | `limiter.h` | The master safety limiter (look-ahead, header-only) |
 | `resample.h` | Sample-rate conversion for the .wav export (header-only) |

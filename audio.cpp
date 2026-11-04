@@ -106,9 +106,9 @@ void audio_sample_press(int slot, int mode, int sync, float gain) {
     int64_t start = -1;
     const bool stopping_loop = mode == smp::LOOP && g_sampler.state(slot) != smp::IDLE;
     if (sync > 0 && g_transport_running.load() && !stopping_loop) {              // wait for the next beat / bar of the song
-        const double unit = sync == 2 ? (double)ts_bar_ticks() : (double)ts_beat_ticks();
         const double now_t = tempo_ticks_d((double)song_pos_now_locked());
-        start = ticks_to_frames((int64_t)std::llround(std::ceil(now_t / unit - 1.0e-4) * unit));
+        const int64_t t = (int64_t)std::ceil(now_t - 1.0e-4);                        // the next beat / bar line of the song (it follows the time-signature map)
+        start = ticks_to_frames(sync == 2 ? g_tsmap.ceil_bar(t) : g_tsmap.ceil_beat(t));
     }
     g_sampler.press(slot, mode, gain, start);
 }
@@ -189,11 +189,23 @@ std::atomic<int>     g_ts_den{4};
 std::atomic<float>   g_export_delay_start{0.0f};
 std::atomic<float>   g_export_delay_end{0.0f};
 
+tsig::Map            g_tsmap;
+static void sync_ts_start() { g_ts_num = g_tsmap.at(0).num;  g_ts_den = g_tsmap.at(0).den; }
 void audio_set_time_sig(int num, int den) {
-    int d = 2;
-    for (int cand : { 2, 4, 8, 16 }) if (std::abs(cand - den) < std::abs(d - den)) d = cand;
-    g_ts_den = d;
-    g_ts_num = std::clamp(num, 1, 16);
+    g_tsmap.set_at(0, num, den);
+    sync_ts_start();
+}
+void audio_set_time_sig_at_bar(int64_t bar, int num, int den) {
+    g_tsmap.set_at_bar(bar, num, den);
+    sync_ts_start();
+}
+void audio_remove_time_sig(int64_t tick) {
+    g_tsmap.remove_at(tick);
+    sync_ts_start();
+}
+void audio_reset_time_sig(int num, int den) {
+    g_tsmap.reset(num, den);
+    sync_ts_start();
 }
 std::atomic<float>   g_metro_vol{0.8f};
 std::atomic<int>     g_metro_sound{0};
@@ -709,7 +721,9 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
         // Metronome: a short click on every beat, accented on beat 1 of the bar. Mixed after the master gain, so the
         // master volume and mute don't touch it (it has its own volume), and it isn't in the level meters.
         // Beats follow the tempo map. Inside the lock because the map may be edited as soon as the transport stops.
-        static int64_t last_beat = -1;
+        static int64_t last_beat = -1;                  // the tick where the beat that last clicked started
+        static int64_t beat_lo = -1, beat_hi = -1;       // the beat the song is in (ticks), and whether it is the first of its bar
+        static bool    beat_first = false;
         static int click_pos = 1 << 30;                 // samples since the click started (huge = silent)
         static float click_hz = 1000.0f;
         static bool  click_acc = false;                 // the click is the first beat of the bar
@@ -717,21 +731,27 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
         static uint32_t click_rng = 12345u;
         static float click_prev = 0.0f;
         if (!running) {
-            last_beat = -1;
+            last_beat = -1;  beat_lo = beat_hi = -1;
         } else {
             const bool met = g_metronome.load();
             const float mv = g_metro_vol.load();
             const float amp = 0.30f * mv * mv;
             const int sound = g_metro_sound.load();
             static const int LEN_MS[4] = { 40, 70, 15, 60 };
-            const int     beat_ticks = ts_beat_ticks();              // a beat of the time signature (a quarter note in x/4)
-            const int64_t per_bar    = g_ts_num.load();
             for (ma_uint32 i = 0; i < frameCount; ++i) {
-                const int64_t beat = (int64_t)std::floor(tempo_ticks_d((double)(wrap_index >= 0 && (int)i >= wrap_index ? wrap_to + (int64_t)(i - wrap_index) : base + i)) / beat_ticks + 1e-9);
+                const int64_t tk = (int64_t)std::floor(tempo_ticks_d((double)(wrap_index >= 0 && (int)i >= wrap_index ? wrap_to + (int64_t)(i - wrap_index) : base + i)) + 1e-9);
+                if (tk < beat_lo || tk >= beat_hi) {                 // another beat: its start, and whether it is beat 1 of its bar (the map says where bars are)
+                    int64_t bar_s, bar_l;  int beat_l;
+                    g_tsmap.bar_span(tk, bar_s, bar_l, beat_l);
+                    beat_lo = bar_s + (tk - bar_s) / beat_l * beat_l;
+                    beat_hi = std::min(beat_lo + beat_l, bar_s + bar_l);
+                    beat_first = beat_lo == bar_s;
+                }
+                const int64_t beat = beat_lo;
                 if (beat != last_beat) {
                     last_beat = beat;
                     click_pos = 0;
-                    click_acc = beat % per_bar == 0;
+                    click_acc = beat_first;
                     click_hz = click_acc ? 1600.0f : 1000.0f;
                     click_len = g_sample_rate * LEN_MS[std::clamp(sound, 0, 3)] / 1000;
                 }

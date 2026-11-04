@@ -5,6 +5,8 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Time signatures with a denominator of 1, 2, 4, 8, 16 or 32 (was 2 to 16) and up to 32 beats per bar (was 16), in the time-signature menu, projects and .mid files (a file with 7/32 or 3/1 now imports as it is instead of falling back to 4/4).
+- Several time signatures in one song. The time-signature menu (next to the metronome) now has From bar: pick a bar, then a signature, and it holds from that bar until the next change; the menu lists the changes (Go / Remove). The button shows the signature at the play position. Bar numbers and lines in the Piano Roll and Control tab, the beat lines of the Channels previews, Velocity and Control lanes, the Rack's bar pages, the metronome's accent, sample pads that wait for the next beat or bar, Mark loop, the loop and seeker snapping, the clock's bar.beat and the Notes tab all follow the changes; the ruler writes the new signature ("5/8") at the bar where it starts. Snapping is counted from the start of each bar. (Saving the changes in the project and in .mid files comes in the next step: until then they are lost when the project is closed.)
 - Solos off button (Channels tab toolbar and the top of the Mixer tab): turns the solo off on every channel at once; greyed out while nothing is soloed.
 - Right-click a key of the Piano Roll's keyboard to give that note your own name (saved in the project, shown everywhere the note is written; Reset goes back to the pitch).
 - Settings > Note names > Piano roll shows names of: only C (as before), all notes, white keys or black keys, for the keyboard at the left edge of the Piano Roll. Black keys now get light text, and rows too thin for text keep just the C.

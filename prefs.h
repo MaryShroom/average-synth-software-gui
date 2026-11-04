@@ -61,13 +61,24 @@ struct Prefs {
     bool  scale_shade = true;    // piano roll: shade the rows of the song key's scale (only when the song has a key)
     bool  show_seeker = true;    // the song position bar under the time readout
     int   seeker_size = 1;       // its thickness: 0 thin, 1 normal, 2 thick
-    int   seeker_snap = 0;       // a click on it lands on: 0 anywhere, 1 the nearest beat, 2 the nearest bar
+    int   seeker_snap = 3;       // a click on it lands on: 0 anywhere, 1 the nearest beat, 2 the nearest bar, 3 the Ruler snap
     bool  reopen_last = false;   // open the project that was open at the last exit
     std::string last_project;    // that project's file (written at exit; "" = none or never saved)
     bool  keys       = true;     // computer-keyboard piano keys on/off (Tab)
 };
 
 extern Prefs g_prefs;
+
+// Snap steps in ticks: the Piano Roll's Snap box (1/4, 1/8, 1/16, 1/32, Off = 1 tick) and the Ruler snap box (As roll, 1/4 .. 1/32, Off).
+inline int roll_snap_ticks() {
+    const int t[] = { PPQ, PPQ / 2, PPQ / 4, PPQ / 8, 1 };
+    return t[g_prefs.snap_idx < 0 ? 0 : g_prefs.snap_idx > 4 ? 4 : g_prefs.snap_idx];
+}
+inline int ruler_snap_ticks() {
+    const int t[] = { PPQ, PPQ / 2, PPQ / 4, PPQ / 8, 1 };
+    const int m = g_prefs.ruler_snap < 0 ? 0 : g_prefs.ruler_snap > 5 ? 5 : g_prefs.ruler_snap;
+    return m == 0 ? roll_snap_ticks() : t[m - 1];
+}
 extern std::vector<std::string> g_render_drivers;   // the drivers SDL offers on this machine (filled at start-up)
 extern std::string g_render_active;   // the render driver SDL really gave us (set once at start-up), shown in Settings and on the splash
 

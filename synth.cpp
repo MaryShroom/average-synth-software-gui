@@ -1,4 +1,5 @@
 #include "synth.h"
+#include "prefs.h"
 
 #include "audio.h"
 #include "tsf.h"
@@ -631,10 +632,10 @@ void Synth::run_action(int action) {
     }
 }
 
-// Mark loop: the first press marks the start at the nearest beat of the playhead (4.1.400 becomes 4.1), the second marks the end and
+// Mark loop: the first press marks the start at the nearest snap step of the playhead (the Ruler snap: a beat gives 4.1.400 -> 4.1), the second marks the end and
 // starts the loop, a third press (or a right-click on the ruler) clears it.
 void Synth::mark_loop() {
-    auto nearest = [&]() { return g_tsmap.snap_beat(frames_to_ticks(g_song_pos.load())); };
+    auto nearest = [&]() { return g_tsmap.snap_round(frames_to_ticks(g_song_pos.load()), ruler_snap_ticks()); };   // the Ruler snap (Channels tab)
     auto name = [&](int64_t t) { return ts_pos_name(t); };
     if (has_loop()) {
         loop_start = loop_end = 0;  loop_on = false;  loop_mark_start = -1;  sync_loop();

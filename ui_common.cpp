@@ -383,15 +383,8 @@ bool view_bar(const char* id, const ViewBarInfo& v, int64_t& out_start, int64_t&
 }
 constexpr float MARK_Y0 = 17.0f, MARK_Y1 = 31.0f;   // the marker row inside it
 // Hovering a ruler: the time (following the tempo map) and the bar and beat under the mouse.
-int roll_snap_step() {
-    static const int TICKS[] = { PPQ, PPQ / 2, PPQ / 4, PPQ / 8, 1 };       // the same list as the Snap box of the Piano Roll
-    return TICKS[std::clamp(g_prefs.snap_idx, 0, 4)];
-}
-int ruler_step(int tab_step) {
-    static const int TICKS[] = { PPQ, PPQ / 2, PPQ / 4, PPQ / 8, 1 };       // 1/4, 1/8, 1/16, 1/32, Off
-    const int m = std::clamp(g_prefs.ruler_snap, 0, 5);
-    return m == 0 ? std::max(tab_step, 1) : TICKS[m - 1];
-}
+int roll_snap_step() { return roll_snap_ticks(); }
+int ruler_step(int tab_step) { return g_prefs.ruler_snap == 0 ? std::max(tab_step, 1) : ruler_snap_ticks(); }   // As roll: the tab's own step
 
 void ruler_hover_tip(int64_t tick, int step) {
     tick = g_tsmap.snap_round(std::max<int64_t>(0, tick), step);          // where a click would put the start position

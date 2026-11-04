@@ -128,7 +128,7 @@ void prefs_load() {
         else if (key == "show_seeker") g_prefs.show_seeker = v != 0;
         else if (key == "scale_shade") g_prefs.scale_shade = v != 0;
         else if (key == "seeker_size") g_prefs.seeker_size = (int)std::clamp(v, 0.0, 2.0);
-        else if (key == "seeker_snap") g_prefs.seeker_snap = (int)std::clamp(v, 0.0, 2.0);
+        else if (key == "seeker_snap") g_prefs.seeker_snap = (int)std::clamp(v, 0.0, 3.0);
         else if (key == "reopen_last") g_prefs.reopen_last = v != 0;
         else if (key == "octave_start") g_prefs.octave_start = (int)std::clamp(v, -5.0, 5.0);
         else if (key == "autosave_secs") g_prefs.autosave_secs = (int)std::clamp(v, 0.0, 3600.0);

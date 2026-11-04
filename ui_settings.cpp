@@ -226,11 +226,11 @@ void draw_settings_tab(Synth& s) {
         ImGui::Text("Snaps to:");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(120.0f);
-        static const char* SNAPS[] = { "Anywhere", "Beat", "Bar" };
-        ImGui::Combo("##seeksnap", &g_prefs.seeker_snap, SNAPS, 3);
+        static const char* SNAPS[] = { "Anywhere", "Beat", "Bar", "Ruler snap" };
+        ImGui::Combo("##seeksnap", &g_prefs.seeker_snap, SNAPS, 4);
         settings_note("Start with tab: the tab the program opens on. Reopen the last project: at start the project that was open at the last exit comes back (a leftover autosave is offered first, as always). "
                       "Knob size: the knobs in the Mixer strips (as far as the strip is wide) and the Effects tab. "
-                      "Seeker: the position bar under the time next to Play; its thickness, and where a click or drag on it lands (anywhere, or the nearest beat or bar).");
+                      "Seeker: the position bar under the time next to Play; its thickness, and where a click or drag on it lands (anywhere, the nearest beat or bar, or the Ruler snap of the Channels tab).");
     }
 
     // ---- Note names

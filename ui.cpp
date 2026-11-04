@@ -591,13 +591,13 @@ void draw_ui(Synth& s, const Stats& st) {
             const bool mk_icon = icon_available(MARK_ICONS[state]);
             if (state == 1 && !mk_icon) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
             if (mk_icon ? IconButton("markloop", MARK_ICONS[state], LABELS[state], state == 1, IM_COL32(255, 190, 50, 255)) : ImGui::Button(LABELS[state], ImVec2(mw, 0))) {
-                const bool same_beat = state == 1 && g_tsmap.snap_beat(frames_to_ticks(g_song_pos.load())) == s.loop_mark_start;
+                const bool same_beat = state == 1 && g_tsmap.snap_round(frames_to_ticks(g_song_pos.load()), ruler_snap_ticks()) == s.loop_mark_start;
                 s.mark_loop();
                 if (same_beat) ui_toast("Move the playhead to the end of the loop first");
             }
             if (state == 1 && !mk_icon) ImGui::PopStyleColor();
             if (ImGui::IsItemHovered()) {
-                if (state == 0)      ImGui::SetTooltip("Mark loop: press at the start of the loop (while playing or stopped): the start is the nearest beat of the playhead.\nPress again at the end: the loop is marked and starts. Also a performance pad action.");
+                if (state == 0)      ImGui::SetTooltip("Mark loop: press at the start of the loop (while playing or stopped): the start is the nearest snap step of the playhead (Ruler snap, Channels tab).\nPress again at the end: the loop is marked and starts. Also a performance pad action.");
                 else if (state == 1) ImGui::SetTooltip("Mark end. Loop start: %s. Press at the end of the loop to mark it and start looping.", pos_name(s.loop_mark_start).c_str());
                 else                 ImGui::SetTooltip("Clear loop: remove the marked loop region.");
             }
@@ -626,8 +626,8 @@ void draw_ui(Synth& s, const Stats& st) {
             if (act && !rec) {
                 const float f = std::clamp((ImGui::GetIO().MousePos.x - p0.x) / w, 0.0f, 1.0f);
                 int64_t tk = (int64_t)std::llround((double)total * f);
-                if (g_prefs.seeker_snap) {                             // Settings > Seeker snaps to: the nearest beat or bar
-                    tk = g_prefs.seeker_snap == 2 ? g_tsmap.snap_bar(tk) : g_tsmap.snap_beat(tk);
+                if (g_prefs.seeker_snap) {                             // Settings > Seeker snaps to: the nearest beat or bar, or the Ruler snap
+                    tk = g_prefs.seeker_snap == 2 ? g_tsmap.snap_bar(tk) : g_prefs.seeker_snap == 3 ? g_tsmap.snap_round(tk, ruler_snap_ticks()) : g_tsmap.snap_beat(tk);
                 }
                 if (tk != s.play_from || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { s.seek(tk);  g_follow_paused = false; }
             }

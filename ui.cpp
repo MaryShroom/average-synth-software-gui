@@ -487,6 +487,30 @@ static bool view_bar(const char* id, const ViewBarInfo& v, int64_t& out_start, i
     return changed;
 }
 
+// ---- the ruler shared by the Channels tab, the Piano Roll and the Control tab (defined further down) ----
+constexpr float ROLL_RULER_H = 38.0f;     // bar ruler (stays fixed on top): bar numbers and tempo, a row of markers, the loop strip
+constexpr float MARK_Y0 = 17.0f, MARK_Y1 = 31.0f;   // the marker row inside it
+static int64_t g_ts_edit_bar = -1;      // a double-click on a ruler asks the time-signature menu to open at this bar (0-based; -1 = no request)
+static void draw_bar_numbers(ImDrawList* dl, int64_t t_first, int64_t t_last, float tick_px, float x_tick0, float y_top);
+static float tempo_label_dx(int64_t tick);
+static void loop_ruler_mouse(Synth& s, bool in_ruler, int64_t m_tick);
+static void draw_loop_band(ImDrawList* dl, const Synth& s, bool ruler, float x_tick0, float tick_px, float x_l, float x_r, float y0, float y1);
+static void draw_marker_lines(ImDrawList* dl, const Synth& s, float x_tick0, float tick_px, float x_l, float x_r, float y0, float y1);
+static void draw_marker_flags(ImDrawList* dl, const Synth& s, float x_tick0, float tick_px, float x_l, float x_r, float ruler_top);
+static bool in_marker_row(ImVec2 mp, float ruler_top, float x_l, bool hovered);
+static void fmt_time(char* buf, size_t n, int64_t ticks);
+static void fmt_pos(char* buf, size_t n, int64_t ticks);
+// Hovering a ruler: the time (following the tempo map) and the bar and beat under the mouse.
+static void ruler_hover_tip(int64_t tick, int step) {
+    tick = g_tsmap.snap_round(std::max<int64_t>(0, tick), step);          // where a click would put the start position
+    char t[32], p[32];
+    fmt_time(t, sizeof t, tick);
+    fmt_pos(p, sizeof p, tick);
+    const tsig::Pos pos = g_tsmap.pos(tick);
+    ImGui::SetTooltip("%s\nBar %d, beat %d  (%s)", t, (int)pos.bar + 1, pos.beat + 1, p);
+}
+static void marker_ruler_ui(Synth& s, bool in_mrow, ImVec2 mp, float x_tick0, float tick_px, int64_t m_tick);
+
 // One preview of a channel's notes inside a table cell: p0 = top-left, size = w x h.
 // pv_start = first tick shown, tick_px = pixels per tick, cur_tick = transport position (< 0: not running).
 // The pitch rows a channel's preview shows: its lowest..highest note with a row of margin, and at least one octave.
@@ -511,6 +535,11 @@ static void draw_channel_preview(const Synth& s, int c, ImVec2 p0, float w, floa
         const float x = std::floor(p0.x + (k - pv_start) * tick_px);
         dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), bar ? IM_COL32(95, 95, 110, 255) : IM_COL32(45, 45, 54, 255));
     });
+    {                                                                      // the loop region and the markers of the ruler, faintly
+        const float x0 = p0.x - pv_start * tick_px;
+        draw_marker_lines(dl, s, x0, tick_px, p0.x, p1.x, p0.y, p1.y);
+        draw_loop_band(dl, s, false, x0, tick_px, p0.x, p1.x, p0.y, p1.y);
+    }
 
     // vertical range: this channel's lowest..highest note. The note height is this channel's own: as thick as the range allows (up to 40 px),
     // so only a channel with a wide pitch range gets thin notes.
@@ -674,8 +703,60 @@ static void draw_channel_list(Synth& s) {
     const float ch_w = ImGui::CalcTextSize("Channel 16").x + ms_w + 12.0f + BARS_W + ImGui::GetStyle().CellPadding.x * 2 + 28.0f;
     ImGui::TableSetupColumn("Channel", ImGuiTableColumnFlags_WidthFixed, ch_w);
     ImGui::TableSetupColumn("Notes", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupScrollFreeze(0, 1);                                   // the ruler row stays on top while the channels scroll
 
     const float row_h = std::clamp(g_prefs.ch_row_h, 56.0f, 400.0f);
+
+    // ---- the ruler: bar numbers, signature and tempo labels, markers, the loop strip (the same as the Piano Roll's and the Control tab's) ----
+    {
+        static bool seek_drag = false;
+        ImGui::TableNextRow(ImGuiTableRowFlags_None, ROLL_RULER_H);
+        ImGui::TableNextColumn();
+        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, IM_COL32(30, 30, 36, 255));
+        ImGui::TableNextColumn();
+        const ImVec2 p0 = ImGui::GetCursorScreenPos();
+        const float  w  = ImGui::GetContentRegionAvail().x;
+        ImGui::InvisibleButton("##pvruler", ImVec2(w, ROLL_RULER_H));
+        const bool hovered = ImGui::IsItemHovered();
+        const float x_tick0 = p0.x - pv_start * tick_px, x_r = p0.x + w;
+        const ImVec2 mp = ImGui::GetMousePos();
+        const int64_t m_tick = (int64_t)std::floor((mp.x - x_tick0) / tick_px);
+        const bool in_mrow  = in_marker_row(mp, p0.y, p0.x, hovered);
+        const bool in_ruler = hovered && !in_mrow;
+        if (in_ruler) ui_hint("Ruler: click or drag = start position (jumps while playing) | double-click = time signature from that bar | right-drag = loop region, right-click clears it");
+        if (hovered && !ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) ruler_hover_tip(m_tick, PPQ / 4);
+        if (in_ruler) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        if (in_ruler && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !s.recording) seek_drag = true;
+        if (seek_drag) {
+            if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && !s.recording) {
+                const int64_t tk = std::max<int64_t>(0, g_tsmap.snap_round(m_tick, PPQ / 4));
+                if (tk != s.play_from || ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { s.seek(tk);  g_follow_paused = false; }
+            } else seek_drag = false;
+        }
+        if (in_ruler && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !s.recording && !running) g_ts_edit_bar = g_tsmap.pos(g_tsmap.bar_start(std::max<int64_t>(0, m_tick))).bar;
+        loop_ruler_mouse(s, in_ruler, m_tick);
+        marker_ruler_ui(s, in_mrow, mp, x_tick0, tick_px, m_tick);
+
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const int64_t t_first = pv_start, t_last = pv_start + (int64_t)std::ceil(w / tick_px);
+        dl->PushClipRect(p0, ImVec2(x_r, p0.y + ROLL_RULER_H), true);
+        dl->AddRectFilled(p0, ImVec2(x_r, p0.y + ROLL_RULER_H), IM_COL32(30, 30, 36, 255));
+        draw_loop_band(dl, s, true, x_tick0, tick_px, p0.x, x_r, p0.y, p0.y + ROLL_RULER_H);
+        draw_marker_flags(dl, s, x_tick0, tick_px, p0.x, x_r, p0.y);
+        draw_bar_numbers(dl, t_first, t_last, tick_px, x_tick0, p0.y);
+        for (const TempoPoint& tp : g_tempo) {
+            const float x = std::floor(x_tick0 + tp.tick * tick_px);
+            if (x < p0.x - 60.0f || x > x_r) continue;
+            char b[16];  std::snprintf(b, sizeof b, "%.4g", tp.bpm);
+            dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p0.y + ROLL_RULER_H), IM_COL32(255, 160, 60, 255), 2.0f);
+            dl->AddText(ImVec2(x + tempo_label_dx(tp.tick), p0.y + 2.0f), IM_COL32(255, 170, 70, 255), b);
+        }
+        {                                                                  // start position
+            const float x = x_tick0 + s.play_from * tick_px, y = p0.y + ROLL_RULER_H;
+            dl->AddTriangleFilled(ImVec2(x - 5.0f, y - 10.0f), ImVec2(x + 5.0f, y - 10.0f), ImVec2(x, y - 1.0f), IM_COL32(90, 170, 255, 255));
+        }
+        dl->PopClipRect();
+    }
 
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         ImGui::PushID(c);
@@ -841,8 +922,6 @@ static void draw_notes_tab(Synth& s) {
 
 constexpr float ROLL_ROW_H_DEF = 14.0f;   // (the old fixed value: the drum rows scale from it)
 constexpr float ROLL_KEY_W   = 56.0f;     // keyboard column (stays fixed on the left)
-constexpr float ROLL_RULER_H = 38.0f;     // bar ruler (stays fixed on top): bar numbers and tempo, a row of markers, the loop strip
-constexpr float MARK_Y0 = 17.0f, MARK_Y1 = 31.0f;   // the marker row inside it
 // The keyboard column is at least ROLL_KEY_W wide and wide enough for the lane names of the strip under the roll ("Velocity" is the longest).
 static float roll_key_w() { return std::max(ROLL_KEY_W, ImGui::CalcTextSize("Velocity").x + 18.0f); }
 
@@ -881,8 +960,6 @@ static void draw_beat_lines(ImDrawList* dl, int64_t t_first, int64_t t_last, flo
         dl->AddLine(ImVec2(x, y0), ImVec2(x, y1), bar ? IM_COL32(90, 90, 105, 255) : IM_COL32(48, 48, 56, 255));
     });
 }
-
-static int64_t g_ts_edit_bar = -1;      // a double-click on a ruler asks the time-signature menu to open at this bar (0-based; -1 = no request)
 
 // The bar lines of a ruler with their numbers; a bar where the signature changes also shows the new one ("3/4").
 static void draw_bar_numbers(ImDrawList* dl, int64_t t_first, int64_t t_last, float tick_px, float x_tick0, float y_top) {
@@ -1597,6 +1674,7 @@ static void draw_piano_roll(Synth& s) {
     }
 
     // ---- seeking: click or drag on the ruler sets the start position (and jumps, while playing) ----
+    if (hovered && mp.x > x_l && mp.y >= view_min.y && mp.y < view_min.y + ROLL_RULER_H && !ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) ruler_hover_tip(m_tick, step);
     if (in_ruler) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     if (in_ruler && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !s.recording) seek_drag = true;
     if (seek_drag) {
@@ -3390,6 +3468,7 @@ static void draw_control_tab(Synth& s) {
     }
 
     // ---- seeking on the ruler ----
+    if (hovered && mp.x > x_l && mp.y >= origin.y && mp.y < origin.y + ROLL_RULER_H && !ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) ruler_hover_tip(m_tick, SNAP_TICKS[snap_idx]);
     if (in_ruler) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     if (in_ruler && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !s.recording) seek_drag = true;
     if (seek_drag) {

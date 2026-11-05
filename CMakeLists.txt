@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.14)
-project(AverageSynthSoftware VERSION 0.6.0 LANGUAGES CXX C)
+project(AverageSynthSoftware VERSION 0.7.0 LANGUAGES CXX C)
 
 # Without a build type CMake compiles with no optimisation at all, which makes ImGui and the synth several times
 # slower. Default to Release unless -DCMAKE_BUILD_TYPE=... was given.

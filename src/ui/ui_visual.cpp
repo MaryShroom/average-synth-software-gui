@@ -56,14 +56,14 @@ static void draw_spectrum_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const floa
         const float y = p1.y - H * (float)(80 - 20 * d) / 80.0f;
         if (d == 4) break;
         dl->AddLine(ImVec2(p0.x, y), ImVec2(p1.x, y), GRID);
-        char b[16];  std::snprintf(b, sizeof b, "-%d dB", 20 * d);
+        char b[32];  std::snprintf(b, sizeof b, "-%d dB", 20 * d);
         dl->AddText(ImVec2(p1.x - ImGui::CalcTextSize(b).x - 6.0f, y - ImGui::GetTextLineHeight() - 1.0f), LABEL, b);
     }
     static const float FR[] = { 50, 100, 200, 500, 1000, 2000, 5000, 10000 };       // frequency lines
     for (float f : FR) {
         const float x = p0.x + W * std::log10(f / fx::EQ_FMIN) / 3.0f;
         dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), GRID);
-        char b[16];
+        char b[32];
         if (f >= 1000.0f) std::snprintf(b, sizeof b, "%g k", f / 1000.0f); else std::snprintf(b, sizeof b, "%g", f);
         dl->AddText(ImVec2(x + 3.0f, p1.y - ImGui::GetTextLineHeight() - 2.0f), LABEL, b);
     }
@@ -244,7 +244,7 @@ static void draw_spectrogram_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
     for (float f : FR) {                                                    // frequency lines and labels
         const float y = p1.y - H * std::log10(f / fx::EQ_FMIN) / 3.0f;
         dl->AddLine(ImVec2(p0.x, y), ImVec2(p1.x, y), IM_COL32(255, 255, 255, 40));
-        char b[16];
+        char b[40];
         if (f >= 1000.0f) std::snprintf(b, sizeof b, "%g kHz", f / 1000.0f); else std::snprintf(b, sizeof b, "%g Hz", f);
         const ImVec2 ts = ImGui::CalcTextSize(b);
         dl->AddRectFilled(ImVec2(p0.x + 3.0f, y - ts.y - 1.0f), ImVec2(p0.x + 9.0f + ts.x, y + 1.0f), IM_COL32(0, 0, 0, 120), 2.0f);
@@ -254,7 +254,7 @@ static void draw_spectrogram_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
     for (int i = 1; i < ticks; ++i) {
         const float x = p0.x + W * (float)i / (float)ticks;
         dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), IM_COL32(255, 255, 255, 25));
-        char b[16];  std::snprintf(b, sizeof b, "-%g s", sg_span * (float)(ticks - i) / (float)ticks);
+        char b[40];  std::snprintf(b, sizeof b, "-%g s", sg_span * (float)(ticks - i) / (float)ticks);
         dl->AddText(ImVec2(x + 3.0f, p0.y + 2.0f), IM_COL32(220, 222, 232, 220), b);
     }
     dl->PopClipRect();
@@ -357,7 +357,7 @@ static void draw_loudness_view(ImVec2 o, float w, float h) {
     for (int i = 1; i < ticks; ++i) {
         const float x = p0.x + W * (float)i / (float)ticks;
         dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), IM_COL32(60, 64, 76, 90));
-        char t[16];  std::snprintf(t, sizeof t, "-%g s", g_loud_span * (float)(ticks - i) / (float)ticks);
+        char t[40];  std::snprintf(t, sizeof t, "-%g s", g_loud_span * (float)(ticks - i) / (float)ticks);
         dl->AddText(ImVec2(x + 3.0f, p1.y - fs - 3.0f), LABEL, t);
     }
     dl->PopClipRect();
@@ -479,8 +479,8 @@ static void draw_phase_view(ImVec2 o, float w, float h) {
     dl->AddText(ImVec2(x1 - 10.0f - ts.x, o.y + 6.0f), g_ph_valid ? corr_colour(g_ph_corr) : LABEL, t);
     const float bx0 = x0 + 14.0f, bx1 = x1 - 14.0f, by0 = o.y + fs + 16.0f, by1 = by0 + 14.0f;
     auto xc = [&](float v) { return bx0 + (v + 1.0f) * 0.5f * (bx1 - bx0); };
-    dl->AddRectFilled(ImVec2(bx0, by0), ImVec2(bx1, by1), IM_COL32(32, 35, 44, 255), 2.0f);
-    if (g_ph_valid) dl->AddRectFilled(ImVec2(xc(0.0f), by0), ImVec2(xc(g_ph_corr), by1), corr_colour(g_ph_corr, 230), 2.0f);
+    dl->AddRectFilled(ImVec2(bx0, by0), ImVec2(bx1, by1), IM_COL32(32, 35, 44, 255));
+    if (g_ph_valid) dl->AddRectFilled(ImVec2(xc(0.0f), by0), ImVec2(xc(g_ph_corr), by1), corr_colour(g_ph_corr, 230));
     dl->AddLine(ImVec2(xc(0.0f), by0 - 3.0f), ImVec2(xc(0.0f), by1 + 3.0f), IM_COL32(220, 222, 232, 200));
     if (g_ph_min < 1.0f) dl->AddLine(ImVec2(xc(g_ph_min), by0 - 2.0f), ImVec2(xc(g_ph_min), by1 + 2.0f), IM_COL32(235, 90, 80, 255), 2.0f);   // the lowest value held
     const char* ends[] = { "-1", "0", "+1" };
@@ -492,7 +492,7 @@ static void draw_phase_view(ImVec2 o, float w, float h) {
     float y = o.y + mh + gap;
 
     // the balance
-    const float bh = fs + 40.0f;
+    const float bh = fs * 2.0f + 38.0f;                                    // room for the L / R letters under the bar
     dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, y + bh), PANEL_BG, 4.0f);
     dl->AddText(ImVec2(x0 + 10.0f, y + 6.0f), LABEL, "Balance");
     if (g_ph_valid) {
@@ -501,8 +501,8 @@ static void draw_phase_view(ImVec2 o, float w, float h) {
     dl->AddText(ImVec2(x1 - 10.0f - ImGui::CalcTextSize(t).x, y + 6.0f), LABEL, t);
     const float cy0 = y + fs + 16.0f, cy1 = cy0 + 12.0f;
     auto xb = [&](float v) { return bx0 + (v + 12.0f) / 24.0f * (bx1 - bx0); };
-    dl->AddRectFilled(ImVec2(bx0, cy0), ImVec2(bx1, cy1), IM_COL32(32, 35, 44, 255), 2.0f);
-    if (g_ph_valid) dl->AddRectFilled(ImVec2(xb(0.0f), cy0), ImVec2(xb(g_ph_bal), cy1), IM_COL32(120, 175, 255, 220), 2.0f);
+    dl->AddRectFilled(ImVec2(bx0, cy0), ImVec2(bx1, cy1), IM_COL32(32, 35, 44, 255));
+    if (g_ph_valid) dl->AddRectFilled(ImVec2(xb(0.0f), cy0), ImVec2(xb(g_ph_bal), cy1), IM_COL32(120, 175, 255, 220));
     dl->AddLine(ImVec2(xb(0.0f), cy0 - 3.0f), ImVec2(xb(0.0f), cy1 + 3.0f), IM_COL32(220, 222, 232, 200));
     dl->AddText(ImVec2(bx0, cy1 + 3.0f), LABEL, "L");
     dl->AddText(ImVec2(bx1 - ImGui::CalcTextSize("R").x, cy1 + 3.0f), LABEL, "R");

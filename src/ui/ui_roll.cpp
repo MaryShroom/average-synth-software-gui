@@ -294,8 +294,6 @@ void draw_piano_roll(Synth& s) {
     ImGui::SetNextItemWidth(90.0f);
     ImGui::SliderFloat("##rowh", &g_prefs.roll_row_h, 10.0f, 80.0f, "%.0f px", ImGuiSliderFlags_AlwaysClamp);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Height of a key row (vertical zoom). The drum grid follows it.");
-    tb_next(follow_btn_w());
-    follow_button("##rollfollow");
     tb_next(icon_btn_w(IC_QUANTIZE, "Quantize"));
     ImGui::BeginDisabled(!can_edit || t.notes.empty() || step <= 1);
     if (IconButton("quantize", IC_QUANTIZE, "Quantize")) {

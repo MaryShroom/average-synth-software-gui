@@ -1,6 +1,7 @@
 // The Visual tab: what the output looks like (spectrum, oscilloscope, waveform history). A hidden tab: a key sequence on the keyboard shows or hides it.
 #include "ui_internal.h"
 #include "fx.h"
+#include "loudness.h"
 
 SDL_Renderer* g_ui_renderer = nullptr;          // set by the start-up code: the Visual tab's spectrogram is a texture
 
@@ -268,18 +269,285 @@ static void draw_spectrogram_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
     }
 }
 
+// ---- loudness history: momentary / short-term / integrated loudness (LUFS) of the final output, and its peak ----
+static loud::Meter g_meter;
+static float g_loud_span = 180.0f;                                         // seconds across the graph
+
+static void loudness_feed() {
+    static uint32_t cursor = 0xFFFFFFFFu;
+    static double last = -1.0;
+    static std::vector<LoudBlock> got;
+    const double now = ImGui::GetTime();
+    if (last < 0.0 || now - last > 0.3) {                                  // the view was not open: the audio thread stopped measuring
+        if (last >= 0.0) {
+            const int gap = std::min(36000, (int)((now - last) * 10.0));  // the time in between counts as silence, so the graph keeps its time axis
+            for (int i = 0; i < gap; ++i) g_meter.push(0.0f, 0.0f, 0.0f);
+        }
+        cursor = 0xFFFFFFFFu;
+    }
+    last = now;
+    got.clear();
+    loudness_poll(cursor, got);
+    for (const LoudBlock& b : got) g_meter.push(b.ms_l, b.ms_r, b.peak);
+}
+
+static void draw_loudness_view(ImVec2 o, float w, float h) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImFont* font = ImGui::GetFont();
+    const float fs = ImGui::GetFontSize(), big = fs * 1.9f;
+    const float side = std::min(260.0f, w * 0.34f), gap = 8.0f;
+    // the numbers
+    const ImVec2 a0 = o, a1(o.x + side, o.y + h);
+    dl->AddRectFilled(a0, a1, PANEL_BG, 4.0f);
+    auto lufs_txt = [](double v, char* b, size_t n) { if (v <= -150.0) std::snprintf(b, n, "-inf"); else std::snprintf(b, n, "%.1f", v); };
+    const double mom = g_meter.momentary(), st = g_meter.short_term(), integ = g_meter.integrated();
+    struct Row { const char* name; double v; const char* unit; ImU32 col; };
+    const double pk_db = g_meter.max_peak > 1e-6f ? 20.0 * std::log10((double)g_meter.max_peak) : -200.0;
+    const Row rows[] = { { "Momentary (400 ms)", mom, "LUFS", IM_COL32(120, 175, 255, 255) }, { "Short-term (3 s)", st, "LUFS", IM_COL32(255, 195, 100, 255) },
+                         { "Integrated", integ, "LUFS", IM_COL32(120, 230, 170, 255) }, { "Sample peak", pk_db, "dBFS", pk_db > -0.1 ? IM_COL32(235, 90, 80, 255) : IM_COL32(220, 222, 232, 255) } };
+    float y = a0.y + 8.0f;
+    for (const Row& r : rows) {
+        dl->AddText(ImVec2(a0.x + 10.0f, y), LABEL, r.name);
+        char b[24];  lufs_txt(r.v, b, sizeof b);
+        dl->AddText(font, big, ImVec2(a0.x + 10.0f, y + fs + 2.0f), r.col, b);
+        dl->AddText(ImVec2(a0.x + 18.0f + ImGui::CalcTextSize(b).x * big / fs, y + fs + 2.0f + big - fs - 1.0f), LABEL, r.unit);
+        y += fs + big + 14.0f;
+    }
+    char b[64], b1[16], b2[16];
+    lufs_txt(g_meter.max_momentary, b1, sizeof b1);  lufs_txt(g_meter.max_short, b2, sizeof b2);
+    std::snprintf(b, sizeof b, "Max momentary %s, max short-term %s", b1, b2);
+    dl->AddText(ImVec2(a0.x + 10.0f, std::min(y, a1.y - fs - 6.0f)), LABEL, b);
+
+    // the graph
+    const ImVec2 p0(o.x + side + gap, o.y), p1(o.x + w, o.y + h);
+    const float W = p1.x - p0.x, H = p1.y - p0.y;
+    constexpr double TOP = 0.0, BOTTOM = -60.0;
+    auto yv = [&](double v) { return p0.y + (float)((TOP - std::clamp(v, BOTTOM, TOP)) / (TOP - BOTTOM)) * H; };
+    dl->AddRectFilled(p0, p1, PANEL_BG, 4.0f);
+    dl->PushClipRect(p0, p1, true);
+    for (int v = -10; v > -60; v -= 10) {
+        dl->AddLine(ImVec2(p0.x, yv(v)), ImVec2(p1.x, yv(v)), GRID);
+        char t[16];  std::snprintf(t, sizeof t, "%d", v);
+        dl->AddText(ImVec2(p0.x + 4.0f, yv(v) - fs - 1.0f), LABEL, t);
+    }
+    struct Ref { double v; const char* name; };
+    static const Ref REFS[] = { { -14.0, "-14 streaming" }, { -23.0, "-23 EBU R128" } };
+    for (const Ref& r : REFS) {                                              // the usual targets, dashed
+        for (float x = p0.x; x < p1.x; x += 10.0f) dl->AddLine(ImVec2(x, yv(r.v)), ImVec2(std::min(x + 5.0f, p1.x), yv(r.v)), IM_COL32(120, 200, 130, 110));
+        dl->AddText(ImVec2(p1.x - ImGui::CalcTextSize(r.name).x - 6.0f, yv(r.v) - fs - 1.0f), IM_COL32(120, 200, 130, 200), r.name);
+    }
+    const int span_blocks = (int)(g_loud_span * 10.0f), nb = (int)g_meter.blocks();
+    const int cols = std::max(2, (int)W);
+    static std::vector<ImVec2> pm, ps;
+    pm.clear();  ps.clear();
+    for (int c = 0; c < cols; ++c) {
+        const int idx = nb - 1 - (int)((int64_t)(cols - 1 - c) * span_blocks / cols);
+        if (idx < 0) continue;
+        const float x = p0.x + (float)c * W / (float)cols;
+        if (idx >= loud::MOMENTARY_BLOCKS - 1) pm.push_back(ImVec2(x, yv(g_meter.momentary_at(idx))));     // (the first 0.4 s / 3 s have no value yet)
+        if (idx >= loud::SHORT_BLOCKS - 1)     ps.push_back(ImVec2(x, yv(g_meter.short_at(idx))));
+    }
+    if (pm.size() > 1) dl->AddPolyline(pm.data(), (int)pm.size(), IM_COL32(120, 175, 255, 150), 0, 1.0f);
+    if (ps.size() > 1) dl->AddPolyline(ps.data(), (int)ps.size(), IM_COL32(255, 195, 100, 255), 0, 2.0f);
+    if (integ > -150.0) {                                                    // the integrated loudness, a line across
+        const float yi = yv(integ);
+        dl->AddLine(ImVec2(p0.x, yi), ImVec2(p1.x, yi), IM_COL32(120, 230, 170, 200), 1.0f);
+    }
+    const int ticks = g_loud_span >= 600.0f ? 10 : g_loud_span >= 180.0f ? 6 : 6;
+    for (int i = 1; i < ticks; ++i) {
+        const float x = p0.x + W * (float)i / (float)ticks;
+        dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), IM_COL32(60, 64, 76, 90));
+        char t[16];  std::snprintf(t, sizeof t, "-%g s", g_loud_span * (float)(ticks - i) / (float)ticks);
+        dl->AddText(ImVec2(x + 3.0f, p1.y - fs - 3.0f), LABEL, t);
+    }
+    dl->PopClipRect();
+    dl->AddText(ImVec2(p0.x + 8.0f, p0.y + 4.0f), LABEL, "Loudness (LUFS)");
+    if (ImGui::IsMouseHoveringRect(p0, p1) && nb > 0) {
+        const ImVec2 m = ImGui::GetMousePos();
+        const float f = std::clamp((m.x - p0.x) / W, 0.0f, 1.0f);
+        const int idx = nb - 1 - (int)((1.0f - f) * (float)span_blocks);
+        if (idx >= 0) {
+            dl->AddLine(ImVec2(m.x, p0.y), ImVec2(m.x, p1.y), IM_COL32(255, 255, 255, 70));
+            char t1[16], t2[16];
+            lufs_txt(g_meter.momentary_at(idx), t1, sizeof t1);  lufs_txt(g_meter.short_at(idx), t2, sizeof t2);
+            ImGui::SetTooltip("%.1f s ago\nMomentary %s LUFS\nShort-term %s LUFS", (1.0f - f) * g_loud_span, t1, t2);
+        }
+    }
+}
+
+// ---- the phase view: vectorscope, correlation meter, balance ----
+static int   g_ph_gain = 0;                                                // 0 = Auto, 1.. = a fixed gain (+0, +6, +12, +18 dB)
+static float g_ph_corr = 0.0f, g_ph_min = 1.0f, g_ph_peak = 0.5f, g_ph_bal = 0.0f;
+static bool  g_ph_valid = false;                                           // false while the output is silent
+static float g_ph_acc = 0.0f;
+constexpr int PH_HIST = 600;                                               // 10 samples a second: one minute
+static float g_ph_hist[PH_HIST];                                           // NAN = silence
+static int   g_ph_hn = 0;
+static float g_ph_l[4096], g_ph_r[4096];
+
+static void phase_reset() { g_ph_min = 1.0f;  g_ph_hn = 0; }
+
+// Reads the stereo ring and updates the measurements. The correlation is the Pearson ratio sum(LR) / sqrt(sum(L^2) * sum(R^2)) over the last 4096 samples, smoothed.
+static void phase_feed() {
+    constexpr int N = 4096;
+    const float dt = std::min(ImGui::GetIO().DeltaTime, 0.1f);
+    stereo_get(g_ph_l, g_ph_r, N);
+    double ll = 0, rr = 0, lr = 0;  float pk = 0.0f;
+    for (int i = 0; i < N; ++i) {
+        const double l = g_ph_l[i], r = g_ph_r[i];
+        ll += l * l;  rr += r * r;  lr += l * r;
+        pk = std::max(pk, std::max(std::fabs(g_ph_l[i] + g_ph_r[i]), std::fabs(g_ph_l[i] - g_ph_r[i])) * 0.70710678f);
+    }
+    const double rms_l = std::sqrt(ll / N), rms_r = std::sqrt(rr / N);
+    g_ph_valid = std::max(rms_l, rms_r) > 1e-4;                            // about -80 dB
+    const float k = 1.0f - std::exp(-dt / 0.12f);                          // ~0.25 s to settle
+    if (g_ph_valid) {
+        const float c = (float)std::clamp(lr / std::sqrt(std::max(ll * rr, 1e-30)), -1.0, 1.0);
+        g_ph_corr += (c - g_ph_corr) * k;
+        g_ph_min = std::min(g_ph_min, g_ph_corr);
+        const float bal = (float)std::clamp(20.0 * std::log10((rms_r + 1e-9) / (rms_l + 1e-9)), -12.0, 12.0);
+        g_ph_bal += (bal - g_ph_bal) * k;
+        g_ph_peak = pk > g_ph_peak ? pk : g_ph_peak + (pk - g_ph_peak) * (1.0f - std::exp(-dt / 1.5f));
+    }
+    g_ph_acc += dt;
+    for (int guard = 0; g_ph_acc >= 0.1f && guard < 8; ++guard, g_ph_acc -= 0.1f) {
+        if (g_ph_hn == PH_HIST) { std::memmove(g_ph_hist, g_ph_hist + 1, sizeof(float) * (PH_HIST - 1));  --g_ph_hn; }
+        g_ph_hist[g_ph_hn++] = g_ph_valid ? g_ph_corr : NAN;
+    }
+    if (g_ph_acc > 0.1f) g_ph_acc = 0.0f;
+}
+
+static ImU32 corr_colour(float c, int a = 255) {
+    if (c >= 0.5f) return IM_COL32(120, 230, 170, a);
+    if (c >= 0.0f) return IM_COL32(255, 205, 100, a);
+    return IM_COL32(235, 90, 80, a);
+}
+
+static void draw_vectorscope(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
+    ImFont* font = ImGui::GetFont();  (void)font;
+    const float fs = ImGui::GetFontSize();
+    dl->AddRectFilled(p0, p1, PANEL_BG, 4.0f);
+    const ImVec2 c((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f);
+    const float R = std::min(p1.x - p0.x, p1.y - p0.y) * 0.5f - fs - 8.0f;
+    dl->AddCircle(c, R, GRID, 64);
+    dl->AddCircle(c, R * 0.5f, IM_COL32(60, 64, 76, 80), 48);
+    dl->AddLine(ImVec2(c.x, c.y - R), ImVec2(c.x, c.y + R), GRID);                         // mid (L = R)
+    dl->AddLine(ImVec2(c.x - R, c.y), ImVec2(c.x + R, c.y), GRID);                         // side (L = -R)
+    const float d = R * 0.70710678f;
+    dl->AddLine(ImVec2(c.x - d, c.y - d), ImVec2(c.x + d, c.y + d), IM_COL32(60, 64, 76, 110));
+    dl->AddLine(ImVec2(c.x - d, c.y + d), ImVec2(c.x + d, c.y - d), IM_COL32(60, 64, 76, 110));
+    auto lab = [&](const char* t, float x, float y) { const ImVec2 ts = ImGui::CalcTextSize(t);  dl->AddText(ImVec2(x - ts.x * 0.5f, y - ts.y * 0.5f), LABEL, t); };
+    lab("M", c.x, c.y - R - fs * 0.6f - 2.0f);   lab("S", c.x + R + fs * 0.6f + 2.0f, c.y);
+    lab("L", c.x - d - fs * 0.5f - 2.0f, c.y - d - fs * 0.5f - 2.0f);   lab("R", c.x + d + fs * 0.5f + 2.0f, c.y - d - fs * 0.5f - 2.0f);
+
+    constexpr int N = 2048;                                                // the last ~43 ms, in four tiers of growing brightness
+    static const float GAINS[] = { 1.0f, 2.0f, 4.0f, 8.0f };
+    const float gain = g_ph_gain == 0 ? std::clamp(0.9f / std::max(g_ph_peak, 0.02f), 1.0f, 40.0f) : GAINS[g_ph_gain - 1];
+    dl->PushClipRect(ImVec2(c.x - R - 2, c.y - R - 2), ImVec2(c.x + R + 2, c.y + R + 2), true);
+    static std::vector<ImVec2> pts;
+    for (int tier = 0; tier < 4; ++tier) {
+        pts.clear();
+        for (int i = tier * (N / 4); i < (tier + 1) * (N / 4) + (tier < 3 ? 1 : 0); ++i) {
+            const float l = g_ph_l[4096 - N + i], r = g_ph_r[4096 - N + i];
+            pts.push_back(ImVec2(c.x + (r - l) * 0.70710678f * gain * R, c.y - (l + r) * 0.70710678f * gain * R));
+        }
+        const int a = 40 + tier * 55;
+        dl->AddPolyline(pts.data(), (int)pts.size(), IM_COL32(110, 200, 255, a), 0, tier == 3 ? 1.4f : 1.0f);
+    }
+    dl->PopClipRect();
+    char t[48];  std::snprintf(t, sizeof t, g_ph_gain == 0 ? "Auto  x%.1f" : "x%.0f", gain);
+    dl->AddText(ImVec2(p0.x + 8.0f, p0.y + 4.0f), LABEL, t);
+    if (!g_ph_valid) dl->AddText(ImVec2(c.x - ImGui::CalcTextSize("silent").x * 0.5f, c.y + R * 0.3f), LABEL, "silent");
+}
+
+static void draw_phase_view(ImVec2 o, float w, float h) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float fs = ImGui::GetFontSize(), gap = 8.0f;
+    const float side = std::min(h, w * 0.5f);
+    draw_vectorscope(dl, o, ImVec2(o.x + side, o.y + side));
+    const float x0 = o.x + side + gap, x1 = o.x + w;
+    const float pw = x1 - x0;
+    if (pw < 120.0f) return;
+
+    // the correlation meter: -1 .. +1
+    const float mh = fs * 2.0f + 46.0f;
+    dl->AddRectFilled(ImVec2(x0, o.y), ImVec2(x1, o.y + mh), PANEL_BG, 4.0f);
+    dl->AddText(ImVec2(x0 + 10.0f, o.y + 6.0f), LABEL, "Correlation");
+    char t[32];
+    if (g_ph_valid) std::snprintf(t, sizeof t, "%+.2f", g_ph_corr); else std::snprintf(t, sizeof t, "--");
+    const ImVec2 ts = ImGui::CalcTextSize(t);
+    dl->AddText(ImVec2(x1 - 10.0f - ts.x, o.y + 6.0f), g_ph_valid ? corr_colour(g_ph_corr) : LABEL, t);
+    const float bx0 = x0 + 14.0f, bx1 = x1 - 14.0f, by0 = o.y + fs + 16.0f, by1 = by0 + 14.0f;
+    auto xc = [&](float v) { return bx0 + (v + 1.0f) * 0.5f * (bx1 - bx0); };
+    dl->AddRectFilled(ImVec2(bx0, by0), ImVec2(bx1, by1), IM_COL32(32, 35, 44, 255), 2.0f);
+    if (g_ph_valid) dl->AddRectFilled(ImVec2(xc(0.0f), by0), ImVec2(xc(g_ph_corr), by1), corr_colour(g_ph_corr, 230), 2.0f);
+    dl->AddLine(ImVec2(xc(0.0f), by0 - 3.0f), ImVec2(xc(0.0f), by1 + 3.0f), IM_COL32(220, 222, 232, 200));
+    if (g_ph_min < 1.0f) dl->AddLine(ImVec2(xc(g_ph_min), by0 - 2.0f), ImVec2(xc(g_ph_min), by1 + 2.0f), IM_COL32(235, 90, 80, 255), 2.0f);   // the lowest value held
+    const char* ends[] = { "-1", "0", "+1" };
+    for (int i = 0; i < 3; ++i) {
+        const float x = xc(-1.0f + (float)i);
+        const ImVec2 es = ImGui::CalcTextSize(ends[i]);
+        dl->AddText(ImVec2(std::clamp(x - es.x * 0.5f, bx0 - 6.0f, bx1 - es.x + 6.0f), by1 + 4.0f), LABEL, ends[i]);
+    }
+    float y = o.y + mh + gap;
+
+    // the balance
+    const float bh = fs + 40.0f;
+    dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, y + bh), PANEL_BG, 4.0f);
+    dl->AddText(ImVec2(x0 + 10.0f, y + 6.0f), LABEL, "Balance");
+    if (g_ph_valid) {
+        if (std::fabs(g_ph_bal) < 0.1f) std::snprintf(t, sizeof t, "centre"); else std::snprintf(t, sizeof t, "%s %.1f dB", g_ph_bal < 0 ? "L" : "R", std::fabs(g_ph_bal));
+    } else std::snprintf(t, sizeof t, "--");
+    dl->AddText(ImVec2(x1 - 10.0f - ImGui::CalcTextSize(t).x, y + 6.0f), LABEL, t);
+    const float cy0 = y + fs + 16.0f, cy1 = cy0 + 12.0f;
+    auto xb = [&](float v) { return bx0 + (v + 12.0f) / 24.0f * (bx1 - bx0); };
+    dl->AddRectFilled(ImVec2(bx0, cy0), ImVec2(bx1, cy1), IM_COL32(32, 35, 44, 255), 2.0f);
+    if (g_ph_valid) dl->AddRectFilled(ImVec2(xb(0.0f), cy0), ImVec2(xb(g_ph_bal), cy1), IM_COL32(120, 175, 255, 220), 2.0f);
+    dl->AddLine(ImVec2(xb(0.0f), cy0 - 3.0f), ImVec2(xb(0.0f), cy1 + 3.0f), IM_COL32(220, 222, 232, 200));
+    dl->AddText(ImVec2(bx0, cy1 + 3.0f), LABEL, "L");
+    dl->AddText(ImVec2(bx1 - ImGui::CalcTextSize("R").x, cy1 + 3.0f), LABEL, "R");
+    y += bh + gap;
+
+    // the history of the correlation, the last minute
+    const float hh = std::max(60.0f, o.y + side - y);
+    const ImVec2 q0(x0, y), q1(x1, y + hh);
+    dl->AddRectFilled(q0, q1, PANEL_BG, 4.0f);
+    const float gy0 = q0.y + fs + 8.0f, gy1 = q1.y - 6.0f;
+    auto yh = [&](float v) { return gy0 + (1.0f - v) * 0.5f * (gy1 - gy0); };
+    dl->AddText(ImVec2(q0.x + 10.0f, q0.y + 4.0f), LABEL, "Correlation, last minute");
+    dl->PushClipRect(q0, q1, true);
+    for (int v = -1; v <= 1; ++v) dl->AddLine(ImVec2(q0.x, yh((float)v)), ImVec2(q1.x, yh((float)v)), v == 0 ? GRID : IM_COL32(60, 64, 76, 80));
+    const float W = q1.x - q0.x - 20.0f;
+    static std::vector<ImVec2> seg;
+    seg.clear();
+    auto flush = [&] { if (seg.size() > 1) dl->AddPolyline(seg.data(), (int)seg.size(), IM_COL32(120, 200, 255, 255), 0, 1.5f);  seg.clear(); };
+    for (int i = 0; i < g_ph_hn; ++i) {
+        const float x = q1.x - 10.0f - (float)(g_ph_hn - 1 - i) * W / (float)PH_HIST;
+        if (std::isnan(g_ph_hist[i])) { flush();  continue; }
+        seg.push_back(ImVec2(x, yh(g_ph_hist[i])));
+    }
+    flush();
+    dl->PopClipRect();
+    for (int v = -1; v <= 1; ++v) { char b[8];  std::snprintf(b, sizeof b, "%+d", v);  if (v == 0) std::snprintf(b, sizeof b, "0");  dl->AddText(ImVec2(q1.x - 10.0f - ImGui::CalcTextSize(b).x, yh((float)v) - (v == 1 ? 0.0f : v == 0 ? fs * 0.5f : fs)), LABEL, b); }
+    if (y + hh + gap + fs < o.y + h) {
+        ImGui::SetCursorScreenPos(ImVec2(o.x, o.y + side + 4.0f));
+        ImGui::TextDisabled("+1: mono, safe to sum.   0: wide, uncorrelated.   Negative: out of phase, it thins out when summed to mono.");
+    }
+}
+
 void draw_visual_tab(Synth& s) {
     static int src = -1;                                                    // -1 = the final output, 0..15 = a channel (after its equalizer)
     static float win_ms = 15.0f;                                            // the oscilloscope's window
     static int last_src = -2;
-    static int view = 0;                                                    // 0 = Overview (spectrum, oscilloscope, waveform), 1 = Spectrogram
+    static int view = 0;                                                    // 0 = Overview (spectrum, oscilloscope, waveform), 1 = Spectrogram, 2 = Loudness, 3 = Phase
     static bool sg_ready = false;
     if (!sg_ready) { sg_clear();  sg_ready = true; }
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Source");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(220.0f);
-    const std::string cur = src < 0 ? "Master (the final output)" : ch_text(s, src);
+    const std::string cur = view >= 2 || src < 0 ? "Master (the final output)" : ch_text(s, src);
+    ImGui::BeginDisabled(view >= 2);
     if (ImGui::BeginCombo("##vsrc", cur.c_str())) {
         if (ImGui::Selectable("Master (the final output)", src < 0)) src = -1;
         for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
@@ -289,12 +557,39 @@ void draw_visual_tab(Synth& s) {
         }
         ImGui::EndCombo();
     }
+    ImGui::EndDisabled();
     ImGui::SameLine(0.0f, 20.0f);
     if (TextButton("Overview", view == 0)) view = 0;
     ImGui::SameLine();
     if (TextButton("Spectrogram", view == 1)) view = 1;
-    ImGui::SameLine(0.0f, 20.0f);
-    if (view == 0) {
+    ImGui::SameLine();
+    if (TextButton("Loudness", view == 2)) view = 2;
+    ImGui::SameLine();
+    if (TextButton("Phase", view == 3)) view = 3;
+    if (view == 3) {                                                        // each view's controls get a row of their own, so a small window reaches them
+        static const char* GAIN_NAMES[] = { "Auto", "x1 (0 dB)", "x2 (+6 dB)", "x4 (+12 dB)", "x8 (+18 dB)" };
+        ImGui::TextUnformatted("Scope gain");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::Combo("##phgain", &g_ph_gain, GAIN_NAMES, 5);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Auto zooms the picture to the loudness of the music.");
+        ImGui::SameLine();
+        if (ImGui::Button("Reset")) phase_reset();
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Forget the lowest correlation (the red mark) and the history.\nThe final output is measured, while this view is open.");
+    } else if (view == 2) {
+        static const float SPANS[] = { 60.0f, 180.0f, 600.0f };
+        static const char* SPAN_NAMES[] = { "1 min", "3 min", "10 min" };
+        int si = 1;  for (int i = 0; i < 3; ++i) if (SPANS[i] == g_loud_span) si = i;
+        ImGui::TextUnformatted("Time");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(90.0f);
+        if (ImGui::Combo("##ldspan", &si, SPAN_NAMES, 3)) g_loud_span = SPANS[si];
+        ImGui::SameLine();
+        if (ImGui::Button("Reset")) g_meter.reset();
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Start the integrated loudness, the maximums and the graph afresh.");
+        ImGui::SameLine();
+        ImGui::TextDisabled("The final output, measured while this view is open.");
+    } else if (view == 0) {
         ImGui::TextUnformatted("Scope window");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(160.0f);
@@ -322,6 +617,22 @@ void draw_visual_tab(Synth& s) {
         if (ImGui::Button("Clear")) sg_clear();
     }
 
+    if (view == 2) {
+        loudness_feed();
+        const ImVec2 o2 = ImGui::GetCursorScreenPos(), av2 = ImGui::GetContentRegionAvail();
+        const float w2 = std::max(300.0f, av2.x), h2 = std::max(160.0f, av2.y - 4.0f);
+        draw_loudness_view(o2, w2, h2);
+        ImGui::Dummy(ImVec2(w2, h2));
+        return;
+    }
+    if (view == 3) {
+        phase_feed();
+        const ImVec2 o3 = ImGui::GetCursorScreenPos(), av3 = ImGui::GetContentRegionAvail();
+        const float w3 = std::max(300.0f, av3.x), h3 = std::max(200.0f, av3.y - 24.0f);
+        draw_phase_view(o3, w3, h3);
+        ImGui::Dummy(ImVec2(w3, h3 + 20.0f));
+        return;
+    }
     static float raw[fx::SPECTRUM_N], db[fx::SPECTRUM_N / 2];
     spectrum_get(raw, src);
     fx::spectrum_db(raw, db);

@@ -210,13 +210,13 @@ void draw_channel_list(Synth& s) {
         ImGui::TableNextRow(ImGuiTableRowFlags_None, ROLL_RULER_H);
         ImGui::TableNextColumn();
         ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, IM_COL32(30, 30, 36, 255));
-        {                                                                  // above the channel labels: Solos off, Mutes off, Ruler snap
+        {                                                                  // above the channel labels: Mutes off, Solos off, Ruler snap
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 1.0f));
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 2.0f));
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 6.0f);
-            solos_off_button(s);
-            ImGui::SameLine();
             mutes_off_button(s);
+            ImGui::SameLine();
+            solos_off_button(s);
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 6.0f);
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted("Ruler snap");

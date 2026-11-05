@@ -126,7 +126,8 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | `src/ui/ui_control.cpp` | Control tab, controller lanes, tempo points |
 | `src/ui/ui_mixer.cpp` / `src/ui/ui_rack.cpp` / `src/ui/ui_pads.cpp` | Mixer, Rack and Pads tabs |
 | `src/ui/ui_effects.cpp` / `src/ui/ui_settings.cpp` | Effects (equalizer, reverb, chorus) and Settings tabs |
-| `src/ui/ui_visual.cpp` | The Visual tab: spectrum, oscilloscope, waveform history |
+| `src/ui/ui_visual.cpp` | The Visual tab: spectrum, oscilloscope, waveform history, spectrogram, loudness history, phase meter |
+| `src/audio/loudness.h` | Loudness maths (BS.1770 / EBU R128): momentary, short-term and gated integrated loudness from 100 ms blocks; header-only |
 | `src/ui/ui_project.cpp` | Project tab, file dialogs, export and import boxes, toast |
 | `src/ui/ctl_edit.h` | Editing a controller lane: erase, put, replace, on/off bars and the shape generators |
 | `src/io/export_audio.h` / `src/io/export_audio.cpp` | Export .wav / .flac / .mp3 / .ogg: offline renderer on a background thread, WAV writer |

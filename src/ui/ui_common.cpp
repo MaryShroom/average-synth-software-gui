@@ -468,6 +468,8 @@ int64_t canvas_ticks(const Track& t, bool running, int64_t cur_tick, float tick_
 
 // The view bar of the piano roll and the Control tab (they share the scroll and the zoom): `total_ticks` is the canvas length.
 void roll_view_bar(const Synth& s, float& ppb, int64_t total_ticks, int64_t cur_tick, float key_w) {
+    follow_button("##viewfollow");                                         // Follow sits left of the bar (the same setting everywhere)
+    ImGui::SameLine();
     if (g_roll_view_w < 40.0f) return;                                     // the first frame: the width is not known yet
     const float tick_px = ppb / PPQ;
     ViewBarInfo v;

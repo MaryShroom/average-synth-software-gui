@@ -444,8 +444,6 @@ void draw_control_tab(Synth& s) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);
     ImGui::SliderFloat("##ctlzoom", &ppb, 20.0f, 300.0f, "%.0f px/beat");
-    tb.next(follow_btn_w());
-    follow_button("##ctlfollow");
     {
         char note[40];
         if (!can_edit) std::snprintf(note, sizeof note, "%s", s.recording ? "locked while recording" : "locked while playing");

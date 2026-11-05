@@ -144,6 +144,15 @@ void fx_reset();                                     // defaults, and every chan
 // The spectrum of the final output: the GUI calls this every frame it shows the spectrum; the audio thread records only then.
 void spectrum_get(float* out_samples, int source = -1);   // the last fx::SPECTRUM_N mono samples, oldest first. source -1 = the final output,
                                                      // 0..15 = that channel after its own equalizer (the audio thread records only the one asked for)
+// ---- loudness (ITU-R BS.1770 / EBU R128) ----
+// While the GUI polls, the audio thread measures the final output (after the limiter, without the metronome) in 100 ms blocks: the mean square of the
+// K-weighted left and right channel, and the largest sample. The GUI turns them into momentary / short-term / integrated loudness.
+struct LoudBlock { float ms_l, ms_r, peak; };
+// Appends the blocks measured since `cursor` to `out` and moves the cursor on. A cursor of 0xFFFFFFFF starts at the present; one that fell too far behind skips ahead.
+void loudness_poll(uint32_t& cursor, std::vector<LoudBlock>& out);
+// ---- stereo scope (the Visual tab's phase view) ----
+// The last n samples of the final output, left and right apart, oldest first (n <= 8192). Like the spectrum, the audio thread records only while the GUI asks.
+void stereo_get(float* left, float* right, int n);
 // ---- sample pads (see sampler.h) ----
 // A slot is bank * 9 + pad. All of these are called from the GUI thread.
 // audio_sample_ensure makes the slot hold the file `path` (decoding it, 120 s at most, when it is not loaded already; "" clears the slot).

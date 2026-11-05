@@ -177,6 +177,59 @@ void spectrum_get(float* out, int source) {
     for (int i = 0; i < fx::SPECTRUM_N; ++i)
         out[i] = g_spec_ring[(w - (uint32_t)fx::SPECTRUM_N + (uint32_t)i) & (SPEC_RING - 1)].load(std::memory_order_relaxed);
 }
+// ---- the stereo scope ring (see audio.h) ----
+constexpr uint32_t ST_RING = 16384;
+static std::atomic<float>    g_st_l[ST_RING], g_st_r[ST_RING];
+static std::atomic<uint32_t> g_st_w{0};
+static std::atomic<int>      g_st_idle{1 << 20};
+void stereo_get(float* left, float* right, int n) {
+    n = std::clamp(n, 1, 8192);
+    g_st_idle.store(0, std::memory_order_relaxed);
+    const uint32_t w = g_st_w.load(std::memory_order_acquire);
+    for (int i = 0; i < n; ++i) {
+        const uint32_t k = (w - (uint32_t)n + (uint32_t)i) & (ST_RING - 1);
+        left[i] = g_st_l[k].load(std::memory_order_relaxed);  right[i] = g_st_r[k].load(std::memory_order_relaxed);
+    }
+}
+// ---- loudness blocks (see audio.h) ----
+constexpr uint32_t LOUD_RING = 8192;                                 // 100 ms each: 13.6 minutes
+static std::atomic<float>    g_loud_l[LOUD_RING], g_loud_r[LOUD_RING], g_loud_pk[LOUD_RING];
+static std::atomic<uint32_t> g_loud_w{0};
+static std::atomic<int>      g_loud_idle{1 << 20};                   // callbacks since the GUI last asked
+void loudness_poll(uint32_t& cursor, std::vector<LoudBlock>& out) {
+    g_loud_idle.store(0, std::memory_order_relaxed);
+    const uint32_t w = g_loud_w.load(std::memory_order_acquire);
+    if (cursor == 0xFFFFFFFFu || (uint32_t)(w - cursor) > LOUD_RING - 64) cursor = w;      // first poll, or too far behind
+    for (; cursor != w; ++cursor) {
+        const uint32_t i = cursor & (LOUD_RING - 1);
+        out.push_back({ g_loud_l[i].load(std::memory_order_relaxed), g_loud_r[i].load(std::memory_order_relaxed), g_loud_pk[i].load(std::memory_order_relaxed) });
+    }
+}
+namespace {
+struct KWeight {                                                     // the two filters of BS.1770 for one channel (any sample rate), in double
+    double sb0, sb1, sb2, sa1, sa2, hb0, hb1, hb2, ha1, ha2;         // high shelf (+4 dB above ~1.7 kHz), then a high pass at 38 Hz
+    double s1 = 0, s2 = 0, h1 = 0, h2 = 0;
+    void design(double fs) {
+        const double PI = 3.14159265358979323846;
+        double f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
+        double K = std::tan(PI * f0 / fs), Vh = std::pow(10.0, G / 20.0), Vb = std::pow(Vh, 0.4996667741545416);
+        double a0 = 1.0 + K / Q + K * K;
+        sb0 = (Vh + Vb * K / Q + K * K) / a0;  sb1 = 2.0 * (K * K - Vh) / a0;  sb2 = (Vh - Vb * K / Q + K * K) / a0;
+        sa1 = 2.0 * (K * K - 1.0) / a0;  sa2 = (1.0 - K / Q + K * K) / a0;
+        f0 = 38.13547087602444;  Q = 0.5003270373238773;
+        K = std::tan(PI * f0 / fs);
+        a0 = 1.0 + K / Q + K * K;
+        hb0 = 1.0;  hb1 = -2.0;  hb2 = 1.0;
+        ha1 = 2.0 * (K * K - 1.0) / a0;  ha2 = (1.0 - K / Q + K * K) / a0;
+    }
+    void reset() { s1 = s2 = h1 = h2 = 0; }
+    double run(double x) {
+        const double y = sb0 * x + s1;  s1 = sb1 * x - sa1 * y + s2;  s2 = sb2 * x - sa2 * y;          // transposed direct form II
+        const double z = hb0 * y + h1;  h1 = hb1 * y - ha1 * z + h2;  h2 = hb2 * y - ha2 * z;
+        return z;
+    }
+};
+}
 std::atomic<int>   g_vel_curve{1};
 std::atomic<int>   g_voices{0};
 std::atomic<int>   g_max_voices{MAX_VOICES_DEFAULT};
@@ -721,6 +774,43 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             for (ma_uint32 i = 0; i < frameCount; ++i) g_spec_ring[(w++) & (SPEC_RING - 1)].store(0.5f * (out[2 * i] + out[2 * i + 1]), std::memory_order_relaxed);
             g_spec_w.store(w, std::memory_order_release);
         }
+
+        if (g_st_idle.load(std::memory_order_relaxed) < 400) {            // the phase view is open: record the output, left and right apart
+            g_st_idle.fetch_add(1, std::memory_order_relaxed);
+            uint32_t w = g_st_w.load(std::memory_order_relaxed);
+            for (ma_uint32 i = 0; i < frameCount; ++i, ++w) {
+                g_st_l[w & (ST_RING - 1)].store(out[2 * i], std::memory_order_relaxed);
+                g_st_r[w & (ST_RING - 1)].store(out[2 * i + 1], std::memory_order_relaxed);
+            }
+            g_st_w.store(w, std::memory_order_release);
+        }
+
+        static KWeight kw[2];
+        static int kw_rate = 0, blk_n = 0;
+        static double sum[2] = { 0, 0 };
+        static float pk = 0.0f;
+        static bool was_on = false;
+        if (g_loud_idle.load(std::memory_order_relaxed) < 400) {          // the loudness display is open: measure the output in 100 ms blocks
+            g_loud_idle.fetch_add(1, std::memory_order_relaxed);
+            if (kw_rate != g_sample_rate) { kw_rate = g_sample_rate;  kw[0].design(kw_rate);  kw[1].design(kw_rate);  was_on = false; }
+            if (!was_on) { kw[0].reset();  kw[1].reset();  blk_n = 0;  sum[0] = sum[1] = 0.0;  pk = 0.0f;  was_on = true; }
+            const int blk_len = std::max(1, kw_rate / 10);
+            uint32_t w = g_loud_w.load(std::memory_order_relaxed);
+            for (ma_uint32 i = 0; i < frameCount; ++i) {
+                const double l = kw[0].run(out[2 * i]), r = kw[1].run(out[2 * i + 1]);
+                sum[0] += l * l;  sum[1] += r * r;
+                pk = std::max(pk, std::max(std::fabs(out[2 * i]), std::fabs(out[2 * i + 1])));
+                if (++blk_n >= blk_len) {
+                    const uint32_t k = w & (LOUD_RING - 1);
+                    g_loud_l[k].store((float)(sum[0] / blk_n), std::memory_order_relaxed);
+                    g_loud_r[k].store((float)(sum[1] / blk_n), std::memory_order_relaxed);
+                    g_loud_pk[k].store(pk, std::memory_order_relaxed);
+                    ++w;
+                    g_loud_w.store(w, std::memory_order_release);
+                    blk_n = 0;  sum[0] = sum[1] = 0.0;  pk = 0.0f;
+                }
+            }
+        } else was_on = false;                                           // the next time it starts afresh
 
         // Metronome: a short click on every beat, accented on beat 1 of the bar. Mixed after the master gain, so the
         // master volume and mute don't touch it (it has its own volume), and it isn't in the level meters.

@@ -40,52 +40,5 @@
 
 // Features
 
-// Done in 0.7.0 so far
-* Ruler in the Channels tab (bar numbers, signatures, tempo, markers, loop strip, start position, double-click for the time signature)
-* Time-signature map: several signatures in one song (denominators 1-32, up to 32 beats), edited from a menu (From bar) or by double-clicking the ruler, with
-  its own undo / redo; bar numbers, grid, metronome, snapping and sample sync follow it; saved in projects and read / written in .mid files
-* F11 fullscreen on / off (the whole screen, the custom title bar hidden meanwhile)
-* Double-click on the custom title bar maximizes / restores the window (spotted in the window-manager hit test, as the click never reaches the program)
-* Sample pads: drag and drop a file onto a pad works on Ubuntu and on CachyOS (KDE, Wayland)
-* Equalizer per channel (off by default): Effects tab > Equalizer for > Master / channel, EQ bar on every Mixer strip; presets shared; in the
-  project, playback and export; the spectrum behind the curve follows the chosen channel; Copy to... puts an EQ onto other channels
-* FLAC export: a small own encoder (flacenc.h, no library): Project tab > file type .wav / .flac, 16 or 24 bit, all four rates, normalize;
-  LPC prediction (as small as ffmpeg's `flac -8`), the MD5 of the audio in the header, and tags (TITLE = file name, ENCODER, DATE); checked against ffmpeg
-* Export / Import package (Project tab): project + pads + their samples (+ soundfont) in one .zip
-* Playback sample rate: Settings > Audio buffer area, 44.1 / 48 kHz (engine, effects and metronome follow; exports always render at 44.1 kHz)
-* Pads presets: Pads tab > Presets... (files in ~/AverageSynthSoftware/pads); a package import saves its pads there
-* Collect samples: Pads tab > Collect samples copies every sample pad's file that is outside the samples folder into it (reusing identical files)
-* Stalls counter at buffer 128: burst-aware (false alarms on PipeWire gone), Settings shows the audio device and the longest burst / gap
-* Song speed in audio export: Project tab > box next to the file type (25% to 200%), WAV / FLAC only, not .mid
-* Playback speed: a box next to the BPM (25% to 200%) plays the song slower / faster for practising; the tempo in the file stays, nothing is
-  exported or saved with it, changeable while playing, locked while recording. Pad samples and pitch are not stretched
-* Master effects: Effects tab with a parametric equalizer (graph + live spectrum, 3 to 8 bands), reverb, chorus, and a Rev / Cho
-  send on every Mixer strip (saved in the project, used by the WAV export)
-* Sample pads: WAV / FLAC / MP3 on a pad, one-shot / hold / loop, start at once / next beat / next bar, volume, waveform on the pad,
-  Rev / Cho send per pad
-* Equalizer presets: Presets... button on the Effects tab: save the bands under a name (plain text files, one per preset, in
-  ~/.config/average-synth-software/eq/), load, delete, Import / Export a preset file
-* Equalizer: 13 built-in presets (Flat, Bass boost, Treble boost, Warm, Bright and clear, Less mud, Vocal presence, Loudness, Small speakers,
-  Telephone, Muffled, Hum remover 50 / 60 Hz) in the Presets popup; five more band types: Notch, Band pass, All pass, Low cut 24 dB, High cut 24 dB
-* Equalizer graph: a Curves box (Total curve / Each band / Total + bands): each band's own curve in its colour, saved as `eq_curve`
-* Channel names also in: the instrument popup title, the Piano Roll header, the Mixer status line, the Control tab hint, the missing-instruments list,
-  the pad channel box and its list, and the keyboard bar's channel button and list ("Ch 4 Bass")
-* Level bars: a thin peak line (also in the header's master meter) (Mixer strips, master, Channels tab) that holds the recent peak for 1.2 s, then falls about 21 dB/s
-* Samples folder: a sample put on a pad (file browser or drag and drop) is copied into ~/AverageSynthSoftware/samples/ (background copy, progress
-  box with Cancel after 0.3 s, a name clash keeps both: "kick (2).wav") and the pad uses the copy; Settings > Sample pads can switch it off
-* Refresh rate (Settings > Refresh rate): frame rate limit 30 fps / 60 fps (default) / unlimited, a V-sync toggle, and Power save (on: idle = 10 fps)
-* Channel names: rename a channel in the Channels tab (double-click or right-click the label, or the strip number on the Mixer); saved in the
-  project, written as the track name in .mid format 1 and read back on import (a track with a single channel)
-* Mixer: Bend lock button and a Bend / mod control type (pad bend sideways / up-down, sliders upright / flat) in Settings
-* Export .mid: format 0 / format 1 box (format 1 by default); file ends after Delay end; loop region as loopStart / loopEnd markers, also read on import
-* Settings: - / + buttons next to the Latency compensation and Max voices sliders; Voices: now (peak) in the footer
-* MIDI: CC91 / CC93 reverb / chorus sends and RPN 1 / 2 tuning in import and export, warnings for what a file asks and the synth
-  cannot play, import starts from the file's own sends (effect settings stay)
-* Project: "with soundfont" on Save (off by default, background copy) and Open looks beside the project for the soundfont; export .wav sample rate (44.1 / 48 / 88.2 / 96 kHz); Project tab: Delay start / Delay end for the .wav export; Reverb tail readout; stalls counter counts real underruns only
-* Audio buffer setting + stalls counter; status messages as notifications (bottom line = hints only)
-* Keyboard bar: Numpad button, "Octave" label, channel + instrument selector; Panic at the bottom right; stereo master meter
-* Mixer: fixed strip width, master and channels as two viewports, dB markers, RNG bar, wheel over the bars
-
 // Decided against
-* Expression (CC11) lane: the Volume lane (CC7) is enough for MIDI export
 * Patching TinySoundFont for modulators / a better filter: a lot of work, small gain

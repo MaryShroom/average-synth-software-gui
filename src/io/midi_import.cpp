@@ -59,6 +59,7 @@ static bool import_midi_add(Synth& s, const fs::path& path, MidiImport& in, cons
             g_ch_send[d][FX_REVERB] = ic.send_rev;  g_ch_send[d][FX_CHORUS] = ic.send_cho;
             s.ch[d].tune = ic.tune;  s.ch[d].transpose = ic.transpose;
             s.ch[d].volume = std::clamp(ic.volume, 0.0f, 1.0f);
+            s.ch[d].expression = std::clamp(ic.expression, 0.0f, 1.0f);
             s.ch[d].pan = std::clamp(ic.pan, -1.0f, 1.0f);
             s.ch[d].bend_range = ic.bend_range;
         } else if (existing[d]) ++kept_settings;
@@ -159,6 +160,7 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg, const MidiImp
         if (!ic.notes.empty()) {
             s.ch[c].tune = ic.tune;  s.ch[c].transpose = ic.transpose;
             s.ch[c].volume = std::clamp(ic.volume, 0.0f, 1.0f);
+            s.ch[c].expression = std::clamp(ic.expression, 0.0f, 1.0f);
             s.ch[c].pan = std::clamp(ic.pan, -1.0f, 1.0f);
             s.ch[c].bend_range = ic.bend_range;
         }

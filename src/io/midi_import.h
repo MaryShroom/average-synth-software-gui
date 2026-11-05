@@ -26,6 +26,7 @@ struct MidiImport {
         float volume = 100.0f / 127.0f;    // knob values before the first controller event (General MIDI defaults)
         float pan = 0.0f;
         int   bend_range = 2;
+        float expression = 1.0f;                  // CC11: the highest value the channel uses (the Volume lane holds the rest of the movement)
         float send_rev = 0.0f, send_cho = 0.0f;   // CC91 / CC93 (0..1), the value at the channel's first note
         int   tune = 0;                           // RPN 1 fine tune in cents (-100..100), at the first note
         int   transpose = 0;                      // RPN 2 coarse tune in semitones (-24..24), at the first note
@@ -185,14 +186,23 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
     std::vector<CtlEvent> lane[16][CTL_COUNT];
     struct Pending { int our; size_t index; };
     std::map<int, std::deque<Pending>> open;
-    int ignored_progs = 0, no_kit = 0, expression = 0, clamped_tempo = 0, odd_ts = 0, ts_changes = 0;
+    int ignored_progs = 0, no_kit = 0, clamped_tempo = 0, odd_ts = 0, ts_changes = 0;
     int cc91[16], cc93[16], rev_first[16], cho_first[16], rev_at[16], cho_at[16], fine_at[16], coarse_at[16];   // reverb / chorus send and tuning: now, first ever, at the first note
     bool noted[16] = {};
     int send_changes = 0, tune_changes = 0;
     std::map<int, int> ignored_cc;
     for (int i = 0; i < 16; ++i) { cc91[i] = cc93[i] = rev_first[i] = cho_first[i] = rev_at[i] = cho_at[i] = -1;  fine_at[i] = 8192;  coarse_at[i] = 64; }
-    int cc7[16], cc11[16];                                                       // volume and expression per MIDI channel; the Volume lane is their product
-    for (int i = 0; i < 16; ++i) { cc7[i] = 127;  cc11[i] = 127; }
+    // Volume (CC7) and expression (CC11) per MIDI channel. The Expression knob takes the highest CC11 value of the channel, and the Volume lane holds
+    // CC7 * CC11 / that value, so the two multiplied still give what the file says (a steady CC11 leaves the Volume lane exactly as CC7).
+    int cc7[16], cc11[16], cc11_max[16], cc11_first[16];  bool cc11_seen[16] = {}, cc11_varies = false;
+    for (int i = 0; i < 16; ++i) { cc7[i] = 127;  cc11[i] = 127;  cc11_max[i] = 0;  cc11_first[i] = -1; }
+    for (const Ev& e : evs)                                                      // a first look: how high does each channel's expression go?
+        if (e.kind == K_CC && e.a == 11) {
+            cc11_seen[e.ch] = true;  cc11_max[e.ch] = std::max(cc11_max[e.ch], e.b);
+            if (cc11_first[e.ch] < 0) { cc11_first[e.ch] = e.b;  if (e.tick > 0) cc11_max[e.ch] = std::max(cc11_max[e.ch], 127); }   // before it, the default is full
+            else if (e.b != cc11_first[e.ch]) cc11_varies = true;
+        }
+    auto vol_lane = [&](int mc) { return cc11_seen[mc] && cc11_max[mc] > 0 ? (cc7[mc] * cc11[mc] + cc11_max[mc] / 2) / cc11_max[mc] : cc7[mc]; };
     int64_t last_tick = 0;
     bool full = false;
 
@@ -236,10 +246,10 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                     case 0:   s.bank = e.b;  break;
                     case 32:  s.lsb = e.b;   break;
                     case 1:   add_lane(mc, CTL_MOD, e.tick, e.b);  break;
-                    case 7:   cc7[mc] = e.b;   add_lane(mc, CTL_VOLUME, e.tick, (cc7[mc] * cc11[mc] + 63) / 127);  break;
+                    case 7:   cc7[mc] = e.b;   add_lane(mc, CTL_VOLUME, e.tick, vol_lane(mc));  break;
                     case 10:  add_lane(mc, CTL_PAN, e.tick, e.b);  break;
                     case 64:  add_lane(mc, CTL_SUSTAIN, e.tick, e.b >= 64 ? 127 : 0);  break;
-                    case 11:  ++expression;  cc11[mc] = e.b;  add_lane(mc, CTL_VOLUME, e.tick, (cc7[mc] * cc11[mc] + 63) / 127);  break;
+                    case 11:  cc11[mc] = e.b;  add_lane(mc, CTL_VOLUME, e.tick, vol_lane(mc));  break;
                     case 101: s.rpn_m = e.b;  break;
                     case 100: s.rpn_l = e.b;  break;
                     case 6:
@@ -325,6 +335,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
         ++out.channels_used;
         const int mc = origin[c] >= 0 ? origin[c] : c;
         for (int t = 0; t < CTL_COUNT; ++t) oc.ctl[t] = lane[mc][t];
+        if (cc11_seen[mc]) oc.expression = (float)cc11_max[mc] / 127.0f;
         if (!lane[mc][CTL_VOLUME].empty()) oc.volume = (float)lane[mc][CTL_VOLUME].front().value / 127.0f;
         if (!lane[mc][CTL_PAN].empty()) { const int v = lane[mc][CTL_PAN].front().value;  oc.pan = v <= 64 ? (float)(v - 64) / 64.0f : (float)(v - 64) / 63.0f; }
         // The bend range sits in the channel that parsed it: copy to channels split from the same MIDI channel
@@ -367,7 +378,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
     if (out.ts_moved) out.warnings += ", " + std::to_string(out.ts_moved) + " time signature change" + (out.ts_moved > 1 ? "s" : "") + " moved to a bar line";
     if (clamped_tempo) out.warnings += ", tempo limited to 10-400 BPM";
     if (smpte) out.warnings += ", SMPTE timing laid out at 120 BPM";
-    if (expression) out.warnings += ", expression (CC11) merged into volume";
+    if (cc11_varies) out.warnings += ", expression (CC11) changes inside the song go into the Volume lane (the Expression knob holds the highest value)";
     if (send_changes) out.warnings += ", reverb / chorus send changes inside the song are not followed (the value at the first note is used)";
     if (tune_changes) out.warnings += ", tuning changes inside the song are not followed (the value at the first note is used)";
     {

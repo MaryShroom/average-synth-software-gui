@@ -664,6 +664,7 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::BeginTabItem("Pads", nullptr, start_flag(7)))     { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_pads_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Project", nullptr, start_flag(8)))  { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_project_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Settings", nullptr, start_flag(9))) { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_settings_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (g_prefs.visual_tab && ImGui::BeginTabItem("Visual", nullptr, g_goto_visual ? ImGuiTabItemFlags_SetSelected : 0)) { g_goto_visual = false; if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_visual_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             ImGui::EndTabBar();
             first_tabs = false;
         }

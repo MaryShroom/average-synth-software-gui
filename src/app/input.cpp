@@ -77,6 +77,15 @@ bool handle_key(Synth& s, const SDL_KeyboardEvent& k) {
         case SDL_SCANCODE_EQUALS:s.change_master_db(+1);   break;
         case SDL_SCANCODE_M:     s.toggle_mute();         break;
         case SDL_SCANCODE_ESCAPE:s.panic();               break;
+        // transport: the same as the Play / Stop / Rec buttons (while recording only Rec stops, as with the buttons)
+        // Enter / F5 = Play / Pause, Backspace / F6 = Stop, R / F7 = Rec / Rec stop
+        case SDL_SCANCODE_RETURN:
+        case SDL_SCANCODE_KP_ENTER:
+        case SDL_SCANCODE_F5:    if (!s.recording) s.toggle_play();                         break;
+        case SDL_SCANCODE_BACKSPACE:
+        case SDL_SCANCODE_F6:    if (!s.recording && (g_transport_running.load() || s.paused())) s.stop_button();  break;
+        case SDL_SCANCODE_R:
+        case SDL_SCANCODE_F7:    if (s.recording) s.stop_transport(); else s.start_recording();  break;
         case SDL_SCANCODE_F1:    s.show_help = !s.show_help; break;
         case SDL_SCANCODE_F11:   toggle_fullscreen(s);    break;
         case SDL_SCANCODE_TAB:

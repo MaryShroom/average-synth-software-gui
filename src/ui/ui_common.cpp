@@ -533,7 +533,7 @@ void draw_loop_band(ImDrawList* dl, const Synth& s, bool ruler, float x_tick0, f
 static float marker_tab_w(const std::string& name) { return ImGui::CalcTextSize(name.c_str()).x + 8.0f; }
 
 bool in_marker_row(ImVec2 mp, float ruler_top, float x_l, bool hovered) {
-    return hovered && mp.x > x_l && mp.y >= ruler_top + MARK_Y0 && mp.y < ruler_top + MARK_Y1;
+    return hovered && mp.x > x_l && mp.y >= ruler_top + MARK_Y0 && mp.y < ruler_top + ROLL_RULER_H;   // the flags are MARK_Y0..MARK_Y1 tall, but the row reaches the bottom of the ruler
 }
 
 // The faint line through the canvas, and (in the ruler) the flag with its name.

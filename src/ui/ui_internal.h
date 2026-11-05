@@ -185,6 +185,9 @@ bool PillButton(const char* id, Icon ic, const char* fallback, ImVec4 colour, in
 bool view_bar(const char* id, const ViewBarInfo& v, int64_t& out_start, int64_t& out_vis);
 void ruler_hover_tip(int64_t tick, int step);
 void instrument_popup(Synth& s, int c);
+inline bool g_goto_visual = false;     // the Visual tab was just unlocked: select it
+void draw_visual_tab(Synth& s);
+const unsigned char* visual_spectrogram_rgba(int& w, int& h);   // the spectrogram picture (for a test harness without a renderer)
 void solos_off_button(Synth& s);
 void mutes_off_button(Synth& s);
 int  ruler_step(int tab_step);         // the step a click on a ruler snaps to: the tab's snap step, or 1 (exact) when Ruler snap is off

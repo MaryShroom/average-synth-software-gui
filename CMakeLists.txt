@@ -114,32 +114,33 @@ file(WRITE ${ICON_DATA_CPP}.tmp "${ICON_DATA_TEXT}")
 execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ICON_DATA_CPP}.tmp ${ICON_DATA_CPP})
 
 add_executable(AverageSynthSoftwareGUI
-    synth_gui.cpp
-    audio.cpp
-    soundfonts.cpp
-    synth.cpp
-    input.cpp
-    help.cpp
-    piano.cpp
-    ui.cpp
-    ui_common.cpp
-    ui_channels.cpp
-    ui_roll.cpp
-    ui_control.cpp
-    ui_mixer.cpp
-    ui_rack.cpp
-    ui_project.cpp
-    ui_pads.cpp
-    ui_effects.cpp
-    ui_settings.cpp
-    project.cpp
-    midi_import.cpp
-    prefs.cpp
-    uifont.cpp
-    export_audio.cpp
-    instance.cpp
-    midi_in.cpp
-    icons.cpp
+    src/app/synth_gui.cpp
+    src/audio/audio.cpp
+    src/app/soundfonts.cpp
+    src/audio/synth.cpp
+    src/app/input.cpp
+    src/ui/help.cpp
+    src/ui/piano.cpp
+    src/ui/ui.cpp
+    src/ui/ui_common.cpp
+    src/ui/ui_channels.cpp
+    src/ui/ui_roll.cpp
+    src/ui/ui_control.cpp
+    src/ui/ui_mixer.cpp
+    src/ui/ui_rack.cpp
+    src/ui/ui_project.cpp
+    src/ui/ui_pads.cpp
+    src/ui/ui_effects.cpp
+    src/ui/ui_settings.cpp
+    src/ui/ui_visual.cpp
+    src/io/project.cpp
+    src/io/midi_import.cpp
+    src/app/prefs.cpp
+    src/ui/uifont.cpp
+    src/io/export_audio.cpp
+    src/app/instance.cpp
+    src/io/midi_in.cpp
+    src/ui/icons.cpp
     ${ICON_DATA_CPP}
 )
 
@@ -150,7 +151,14 @@ target_include_directories(AverageSynthSoftwareGUI PRIVATE
     ${tinysoundfont_SOURCE_DIR}
 )
 target_include_directories(AverageSynthSoftwareGUI SYSTEM PRIVATE ${nanosvg_SOURCE_DIR}/src)
-target_include_directories(AverageSynthSoftwareGUI PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+# The sources live in src/<module>/ and include each other by file name only, so the four folders go on the include path.
+target_include_directories(AverageSynthSoftwareGUI PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/app
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/audio
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/io
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/ui
+)
 
 if(ALSA_FOUND)
     target_compile_definitions(AverageSynthSoftwareGUI PRIVATE ASS_HAVE_MIDI=1)

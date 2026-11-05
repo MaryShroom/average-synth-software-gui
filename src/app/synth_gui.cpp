@@ -250,6 +250,7 @@ int main(int argc, char* argv[]) {
         SDL_Quit();
         return 1;
     }
+    g_ui_renderer = renderer;                                          // the Visual tab makes a texture with it
 
     // Dear ImGui
     IMGUI_CHECKVERSION();
@@ -515,6 +516,7 @@ int main(int argc, char* argv[]) {
                     break;
                 case SDL_KEYDOWN:
                     if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) break;
+                    if (visual_key_sequence(synth, e.key)) break;       // a hidden tab
                     if (!handle_key(synth, e.key)) request_quit();
                     break;
                 case SDL_KEYUP:                                   // releases always go through, so a sounding note can end

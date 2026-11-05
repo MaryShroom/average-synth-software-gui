@@ -91,6 +91,9 @@ The window must have focus to receive the keyboard. The `F1` window shows the wh
 | :--- | :--- |
 | `A` `W` `S` `E` `D` `F` `T` `G` `Y` `H` `U` `J` `K` `O` `L` `P` `;` | Piano keys (C4 upward at octave 0) |
 | `Z` / `X` | Octave down / up (-5 to +5) |
+| `Enter` or `F5` | Play / Pause |
+| `Backspace` or `F6` | Stop (back to the start position) |
+| `R` or `F7` | Record / stop recording |
 | `Left` / `Right` | Previous / next instrument on the selected channel |
 | `Up` / `Down` | Next / previous soundfont |
 | `F11` | Fullscreen: the window takes the whole screen; press again to go back |
@@ -110,51 +113,52 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 
 | File | Purpose |
 | :--- | :--- |
-| `synth_gui.cpp` | Start-up, window, main loop, quit handling |
-| `synth.h` / `synth.cpp` | Channels, notes, instruments, volume, recording and playback state, loop region |
-| `audio.h` / `audio.cpp` | TinySoundFont instances, miniaudio device, audio callback, soundfont key and sample names |
-| `soundfonts.h` / `soundfonts.cpp` | Finding and loading `.sf2` files |
-| `input.h` / `input.cpp` | Computer keyboard to notes and shortcuts |
-| `ui.h` / `ui.cpp` | The window's frame: `draw_ui`, start-up screen, loading box, custom title bar |
-| `ui_internal.h` | What the `ui_*.cpp` files share (types, shared state, function declarations) |
-| `ui_common.cpp` | Shared drawing: level bars, playhead follow, icon buttons, view bar, ruler, loop band, markers |
-| `ui_channels.cpp` | Channels tab and Notes tab |
-| `ui_roll.cpp` | Piano Roll, velocity lane |
-| `ui_control.cpp` | Control tab, controller lanes, tempo points |
-| `ui_mixer.cpp` / `ui_rack.cpp` / `ui_pads.cpp` | Mixer, Rack and Pads tabs |
-| `ui_effects.cpp` / `ui_settings.cpp` | Effects (equalizer, reverb, chorus) and Settings tabs |
-| `ui_project.cpp` | Project tab, file dialogs, export and import boxes, toast |
-| `ctl_edit.h` | Editing a controller lane: erase, put, replace, on/off bars and the shape generators |
-| `export_audio.h` / `export_audio.cpp` | Export .wav / .flac / .mp3 / .ogg: offline renderer on a background thread, WAV writer |
-| `lossy.h` | MP3 and Ogg Vorbis writers: loads libmp3lame / libvorbisenc from the system when first used (no build dependency; header-only) |
-| `notenames.h` | How a note is written everywhere (C4 / Do4 / 60, middle C, sharps or flats) and the custom note names; header-only |
-| `timesig.h` | The time-signature map (which signature is in force where; bars, beats and ticks); header-only |
-| `flacenc.h` | A small FLAC encoder (16 / 24 bit stereo, LPC and Rice coding, MD5, tags; header-only) |
-| `limiter.h` | The master safety limiter (look-ahead, header-only) |
-| `resample.h` | Sample-rate conversion for the .wav export (header-only) |
-| `underrun.h` | Detects real audio underruns for the status bar's stalls counter (header-only) |
-| `fx.h` | Reverb, chorus, equalizer and spectrum analysis (header-only) |
-| `package.h` / `zipstore.h` / `padsio.h` | Export / Import package: a store-only .zip writer and reader, the pad layout as text lines, and the background job that makes and opens a package (header-only) |
-| `padpreset.h` | Pads presets: pad layouts saved in ~/AverageSynthSoftware/pads (header-only) |
-| `samplefolder.h` | The samples folder: copies a pad's sample there in the background, with progress and cancel (header-only) |
-| `eqpreset.h` | Equalizer presets: the built-in ones, the text format, the preset folder, save / load / import / export (header-only) |
-| `help.h` / `help.cpp` | The keyboard and mouse help window |
-| `frame.h` | The window frame: globals shared by the window code and the custom title bar (hit test, bar size) |
-| `midi_import.h` / `midi_import.cpp` | Reading a Standard MIDI File: the parser (header, testable on its own) and applying it to the song |
-| `pads.h` | Performance pads: the pad data (drum notes, actions and samples), the default General MIDI template, the names |
-| `sampler.h` | Sample playback for the pads (one-shot, hold, loop, beat / bar start; header-only) |
-| `hint.h` | The one-line hint for whatever the pointer is over (shown in the footer) |
-| `piano.h` / `piano.cpp` | On-screen piano |
-| `project.h` / `project.cpp` | `.asproj` save/load (named, versioned format), MIDI export, dirty tracking, autosave |
-| `midi_in.h` / `midi_in.cpp` | MIDI keyboard input (RtMidi): the device list, a queue between RtMidi's thread and the GUI, and what each message does |
-| `icons.h` / `icons.cpp` | The button icons: the `icons/*.svg` files (compiled in by CMake) drawn with nanosvg into one texture at the UI scale |
-| `uifont.h` / `uifont.cpp` | The interface font: finds a system font for Smooth text (built-in font as fallback) and builds the font atlas |
-| `prefs.h` / `prefs.cpp` | Saved settings (`~/.config/average-synth-software/settings.conf`) |
-| `instance.h` / `instance.cpp` | Single-instance guard |
-| `version.h` | The name and version shown on the splash screen (the version comes from CMakeLists.txt) |
-| `stats.h` | CPU, memory and FPS readout |
-| `knob.h` / `toggle.h` / `xypad.h` / `bendmod.h` | Custom ImGui widgets: knob, glowing on/off switch, bend/mod pad, and the four bend/mod control looks |
-| `imfilebrowser.h` | File dialog for Dear ImGui |
+| `src/app/synth_gui.cpp` | Start-up, window, main loop, quit handling |
+| `src/audio/synth.h` / `src/audio/synth.cpp` | Channels, notes, instruments, volume, recording and playback state, loop region |
+| `src/audio/audio.h` / `src/audio/audio.cpp` | TinySoundFont instances, miniaudio device, audio callback, soundfont key and sample names |
+| `src/app/soundfonts.h` / `src/app/soundfonts.cpp` | Finding and loading `.sf2` files |
+| `src/app/input.h` / `src/app/input.cpp` | Computer keyboard to notes and shortcuts |
+| `src/ui/ui.h` / `src/ui/ui.cpp` | The window's frame: `draw_ui`, start-up screen, loading box, custom title bar |
+| `src/ui/ui_internal.h` | What the `ui_*.cpp` files share (types, shared state, function declarations) |
+| `src/ui/ui_common.cpp` | Shared drawing: level bars, playhead follow, icon buttons, view bar, ruler, loop band, markers |
+| `src/ui/ui_channels.cpp` | Channels tab and Notes tab |
+| `src/ui/ui_roll.cpp` | Piano Roll, velocity lane |
+| `src/ui/ui_control.cpp` | Control tab, controller lanes, tempo points |
+| `src/ui/ui_mixer.cpp` / `src/ui/ui_rack.cpp` / `src/ui/ui_pads.cpp` | Mixer, Rack and Pads tabs |
+| `src/ui/ui_effects.cpp` / `src/ui/ui_settings.cpp` | Effects (equalizer, reverb, chorus) and Settings tabs |
+| `src/ui/ui_visual.cpp` | The Visual tab: spectrum, oscilloscope, waveform history |
+| `src/ui/ui_project.cpp` | Project tab, file dialogs, export and import boxes, toast |
+| `src/ui/ctl_edit.h` | Editing a controller lane: erase, put, replace, on/off bars and the shape generators |
+| `src/io/export_audio.h` / `src/io/export_audio.cpp` | Export .wav / .flac / .mp3 / .ogg: offline renderer on a background thread, WAV writer |
+| `src/io/lossy.h` | MP3 and Ogg Vorbis writers: loads libmp3lame / libvorbisenc from the system when first used (no build dependency; header-only) |
+| `src/app/notenames.h` | How a note is written everywhere (C4 / Do4 / 60, middle C, sharps or flats) and the custom note names; header-only |
+| `src/audio/timesig.h` | The time-signature map (which signature is in force where; bars, beats and ticks); header-only |
+| `src/io/flacenc.h` | A small FLAC encoder (16 / 24 bit stereo, LPC and Rice coding, MD5, tags; header-only) |
+| `src/audio/limiter.h` | The master safety limiter (look-ahead, header-only) |
+| `src/audio/resample.h` | Sample-rate conversion for the .wav export (header-only) |
+| `src/audio/underrun.h` | Detects real audio underruns for the status bar's stalls counter (header-only) |
+| `src/audio/fx.h` | Reverb, chorus, equalizer and spectrum analysis (header-only) |
+| `src/io/package.h` / `src/io/zipstore.h` / `src/io/padsio.h` | Export / Import package: a store-only .zip writer and reader, the pad layout as text lines, and the background job that makes and opens a package (header-only) |
+| `src/io/padpreset.h` | Pads presets: pad layouts saved in ~/AverageSynthSoftware/pads (header-only) |
+| `src/io/samplefolder.h` | The samples folder: copies a pad's sample there in the background, with progress and cancel (header-only) |
+| `src/io/eqpreset.h` | Equalizer presets: the built-in ones, the text format, the preset folder, save / load / import / export (header-only) |
+| `src/ui/help.h` / `src/ui/help.cpp` | The keyboard and mouse help window |
+| `src/ui/frame.h` | The window frame: globals shared by the window code and the custom title bar (hit test, bar size) |
+| `src/io/midi_import.h` / `src/io/midi_import.cpp` | Reading a Standard MIDI File: the parser (header, testable on its own) and applying it to the song |
+| `src/audio/pads.h` | Performance pads: the pad data (drum notes, actions and samples), the default General MIDI template, the names |
+| `src/audio/sampler.h` | Sample playback for the pads (one-shot, hold, loop, beat / bar start; header-only) |
+| `src/ui/hint.h` | The one-line hint for whatever the pointer is over (shown in the footer) |
+| `src/ui/piano.h` / `src/ui/piano.cpp` | On-screen piano |
+| `src/io/project.h` / `src/io/project.cpp` | `.asproj` save/load (named, versioned format), MIDI export, dirty tracking, autosave |
+| `src/io/midi_in.h` / `src/io/midi_in.cpp` | MIDI keyboard input (RtMidi): the device list, a queue between RtMidi's thread and the GUI, and what each message does |
+| `src/ui/icons.h` / `src/ui/icons.cpp` | The button icons: the `icons/*.svg` files (compiled in by CMake) drawn with nanosvg into one texture at the UI scale |
+| `src/ui/uifont.h` / `src/ui/uifont.cpp` | The interface font: finds a system font for Smooth text (built-in font as fallback) and builds the font atlas |
+| `src/app/prefs.h` / `src/app/prefs.cpp` | Saved settings (`~/.config/average-synth-software/settings.conf`) |
+| `src/app/instance.h` / `src/app/instance.cpp` | Single-instance guard |
+| `src/app/version.h` | The name and version shown on the splash screen (the version comes from CMakeLists.txt) |
+| `src/app/stats.h` | CPU, memory and FPS readout |
+| `src/ui/knob.h` / `src/ui/toggle.h` / `src/ui/xypad.h` / `src/audio/bendmod.h` | Custom ImGui widgets: knob, glowing on/off switch, bend/mod pad, and the four bend/mod control looks |
+| `src/ui/imfilebrowser.h` | File dialog for Dear ImGui |
 
 </details>
 

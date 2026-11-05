@@ -100,6 +100,7 @@ void prefs_load() {
         else if (key == "audio_buffer") { g_prefs.audio_buffer = (int)std::clamp(v, 128.0, 2048.0);  g_audio_buffer = g_prefs.audio_buffer; }
         else if (key == "wav_format")    g_prefs.wav_format    = (int)std::clamp(v, 0.0, 2.0);
         else if (key == "roll_labels")   g_prefs.roll_labels   = (int)std::clamp(v, 0.0, 3.0);
+        else if (key == "visual_tab")    g_prefs.visual_tab    = v != 0.0;
         else if (key == "ruler_snap2")   g_prefs.ruler_snap    = (int)std::clamp(v, 0.0, 5.0);   // (the old yes / no key "ruler_snap" is ignored)
         else if (key == "aud_lossy")     g_prefs.audio_lossy   = (int)std::clamp(v, 0.0, 2.0);
         else if (key == "aud_kbps")      g_prefs.audio_kbps    = (int)std::clamp(v, 64.0, 320.0);
@@ -183,6 +184,7 @@ void prefs_save(const Synth& s) {
         f << "max_voices " << g_max_voices.load() << "\n";
         f << "wav_format " << g_prefs.wav_format << "\n";
         f << "roll_labels " << g_prefs.roll_labels << "\n";
+        f << "visual_tab " << (g_prefs.visual_tab ? 1 : 0) << "\n";
         f << "ruler_snap2 " << g_prefs.ruler_snap << "\n";
         f << "aud_lossy " << g_prefs.audio_lossy << "\n";
         f << "aud_kbps " << g_prefs.audio_kbps << "\n";

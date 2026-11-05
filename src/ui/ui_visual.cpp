@@ -288,7 +288,7 @@ static void loudness_feed() {
     last = now;
     got.clear();
     loudness_poll(cursor, got);
-    for (const LoudBlock& b : got) g_meter.push(b.ms_l, b.ms_r, b.peak);
+    for (const LoudBlock& b : got) g_meter.push(b.ms_l, b.ms_r, b.peak, b.tpeak);
 }
 
 static void draw_loudness_view(ImVec2 o, float w, float h) {
@@ -302,9 +302,10 @@ static void draw_loudness_view(ImVec2 o, float w, float h) {
     auto lufs_txt = [](double v, char* b, size_t n) { if (v <= -150.0) std::snprintf(b, n, "-inf"); else std::snprintf(b, n, "%.1f", v); };
     const double mom = g_meter.momentary(), st = g_meter.short_term(), integ = g_meter.integrated();
     struct Row { const char* name; double v; const char* unit; ImU32 col; };
-    const double pk_db = g_meter.max_peak > 1e-6f ? 20.0 * std::log10((double)g_meter.max_peak) : -200.0;
+    const double pk_db = g_meter.max_tpeak > 1e-6f ? 20.0 * std::log10((double)g_meter.max_tpeak) : -200.0;      // the true peak, since the reset
+    const double sp_db = g_meter.max_peak > 1e-6f ? 20.0 * std::log10((double)g_meter.max_peak) : -200.0;
     const Row rows[] = { { "Momentary (400 ms)", mom, "LUFS", IM_COL32(120, 175, 255, 255) }, { "Short-term (3 s)", st, "LUFS", IM_COL32(255, 195, 100, 255) },
-                         { "Integrated", integ, "LUFS", IM_COL32(120, 230, 170, 255) }, { "Sample peak", pk_db, "dBFS", pk_db > -0.1 ? IM_COL32(235, 90, 80, 255) : IM_COL32(220, 222, 232, 255) } };
+                         { "Integrated", integ, "LUFS", IM_COL32(120, 230, 170, 255) }, { "True peak", pk_db, "dBTP", pk_db > -1.0 ? IM_COL32(235, 90, 80, 255) : IM_COL32(220, 222, 232, 255) } };
     float y = a0.y + 8.0f;
     for (const Row& r : rows) {
         dl->AddText(ImVec2(a0.x + 10.0f, y), LABEL, r.name);
@@ -316,7 +317,10 @@ static void draw_loudness_view(ImVec2 o, float w, float h) {
     char b[64], b1[16], b2[16];
     lufs_txt(g_meter.max_momentary, b1, sizeof b1);  lufs_txt(g_meter.max_short, b2, sizeof b2);
     std::snprintf(b, sizeof b, "Max momentary %s, max short-term %s", b1, b2);
-    dl->AddText(ImVec2(a0.x + 10.0f, std::min(y, a1.y - fs - 6.0f)), LABEL, b);
+    const float ly = std::min(y, a1.y - 2.0f * fs - 8.0f);
+    dl->AddText(ImVec2(a0.x + 10.0f, ly), LABEL, b);
+    { char sp[40];  if (sp_db > -150.0) std::snprintf(sp, sizeof sp, "Sample peak %.1f dBFS", sp_db); else std::snprintf(sp, sizeof sp, "Sample peak -inf");
+      dl->AddText(ImVec2(a0.x + 10.0f, ly + fs + 2.0f), LABEL, sp); }
 
     // the graph
     const ImVec2 p0(o.x + side + gap, o.y), p1(o.x + w, o.y + h);

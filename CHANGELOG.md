@@ -5,6 +5,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Changed
+- Visual tab, Loudness view: the peak row is now the true peak in dBTP (ITU-R BS.1770: the sound is oversampled 4 times, so a peak between two samples that a converter would reach is counted; red above -1 dBTP), and the sample peak moved to a line under the maximums. Measured only while the view is open, like the loudness.
 - MIDI import: the expression (CC11) of a channel now goes into its Expression knob instead of being multiplied into the Volume lane. The knob takes the highest CC11 value the channel uses, and the Volume lane holds CC7 x CC11 / that value, so the sound is the same as before; a steady CC11 leaves the Volume lane exactly as the file's CC7. Export already wrote the knob as CC11. The import message only mentions expression when CC11 moves inside the song.
 
 

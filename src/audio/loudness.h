@@ -12,20 +12,58 @@ constexpr double OFFSET = -0.691;
 constexpr double SILENT = -200.0;
 constexpr int MOMENTARY_BLOCKS = 4, SHORT_BLOCKS = 30;           // 400 ms and 3 s of 100 ms blocks
 
+// True peak (BS.1770 Annex 2): the sound is oversampled 4 times with a 48-tap interpolating filter (12 taps for each of the 4 phases, a Kaiser-windowed
+// sinc) and the largest absolute value of the oversampled signal is the true peak: the level a converter will really reach between the samples.
+struct TruePeak {
+    static constexpr int PHASES = 4, TAPS = 12;
+    float c[PHASES][TAPS];
+    float x[TAPS] = {};                                                    // the last samples, newest first
+    TruePeak() {
+        const double PI = 3.14159265358979323846, BETA = 9.0, N = PHASES * TAPS;
+        auto i0 = [](double v) { double s = 1.0, t = 1.0;  for (int k = 1; k < 30; ++k) { t *= (v / (2.0 * k)) * (v / (2.0 * k));  s += t; }  return s; };
+        for (int p = 0; p < PHASES; ++p) {
+            double sum = 0.0, h[TAPS];
+            for (int k = 0; k < TAPS; ++k) {
+                const double n = (double)(p + k * PHASES) - N / 2.0, u = n / (double)PHASES;                       // the centre sits on a tap: the 4 points land on the sample times and between them
+                const double r = n / (N / 2.0);
+                const double w = i0(BETA * std::sqrt(std::max(0.0, 1.0 - r * r))) / i0(BETA);
+                h[k] = (std::fabs(u) < 1e-12 ? 1.0 : std::sin(PI * u) / (PI * u)) * w;
+                sum += h[k];
+            }
+            for (int k = 0; k < TAPS; ++k) c[p][k] = (float)(h[k] / sum);                                           // every phase has a gain of 1 at DC
+        }
+    }
+    void reset() { for (float& v : x) v = 0.0f; }
+    // Takes one sample, returns the largest absolute value of the 4 oversampled points that belong to it.
+    float push(float s) {
+        for (int k = TAPS - 1; k > 0; --k) x[k] = x[k - 1];
+        x[0] = s;
+        float m = 0.0f;
+        for (int p = 0; p < PHASES; ++p) {
+            float y = 0.0f;
+            for (int k = 0; k < TAPS; ++k) y += c[p][k] * x[k];
+            m = std::max(m, std::fabs(y));
+        }
+        return m;
+    }
+};
+
 inline double to_lufs(double power) { return power > 1e-14 ? OFFSET + 10.0 * std::log10(power) : SILENT; }
 
 struct Meter {
     std::vector<double> cum{ 0.0 };                  // running sum of the block powers (left + right mean squares): cum[i] = sum of the first i blocks
     float peak = 0.0f, max_peak = 0.0f;              // the largest sample of the newest block, and since the reset
+    float tpeak = 0.0f, max_tpeak = 0.0f;            // the same for the true peak
     double max_momentary = SILENT, max_short = SILENT;
     double integrated_v = SILENT;
     size_t integrated_at = 0;                        // the block count when integrated_v was computed
 
     size_t blocks() const { return cum.size() - 1; }
-    void reset() { cum.assign(1, 0.0);  peak = max_peak = 0.0f;  max_momentary = max_short = integrated_v = SILENT;  integrated_at = 0; }
-    void push(float ms_l, float ms_r, float pk) {
+    void reset() { cum.assign(1, 0.0);  peak = max_peak = tpeak = max_tpeak = 0.0f;  max_momentary = max_short = integrated_v = SILENT;  integrated_at = 0; }
+    void push(float ms_l, float ms_r, float pk, float tp = -1.0f) {
         cum.push_back(cum.back() + (double)ms_l + (double)ms_r);
-        peak = pk;  max_peak = std::max(max_peak, pk);
+        if (tp < 0.0f) tp = pk;                                              // (a caller without a true peak)
+        peak = pk;  max_peak = std::max(max_peak, pk);  tpeak = tp;  max_tpeak = std::max(max_tpeak, tp);
         max_momentary = std::max(max_momentary, momentary_at((int)blocks() - 1));
         max_short = std::max(max_short, short_at((int)blocks() - 1));
     }

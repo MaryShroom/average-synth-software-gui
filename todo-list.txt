@@ -5,7 +5,6 @@
   Ideas only if it comes back: top -H at 128, the performance governor / deep C-states on the Ryzen, suggest a bigger buffer on stalls  [done 0.7.0]
 
 // Next version (small gaps left in 0.7.0)
-* Visual tab, Loudness: the peak is the sample peak; add the true peak (4x oversampled, dBTP)
 * Visual tab, Loudness and Phase: they measure the master output only; let them follow the Source box (one channel) too
 * Icons drawn but not used yet: up, down (also listed under Minor)
 * Custom title bar: make it the default once it is tested on more window managers (also listed under Minor)

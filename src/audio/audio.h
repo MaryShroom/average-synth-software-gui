@@ -147,7 +147,7 @@ void spectrum_get(float* out_samples, int source = -1);   // the last fx::SPECTR
 // ---- loudness (ITU-R BS.1770 / EBU R128) ----
 // While the GUI polls, the audio thread measures the final output (after the limiter, without the metronome) in 100 ms blocks: the mean square of the
 // K-weighted left and right channel, and the largest sample. The GUI turns them into momentary / short-term / integrated loudness.
-struct LoudBlock { float ms_l, ms_r, peak; };
+struct LoudBlock { float ms_l, ms_r, peak, tpeak; };      // mean squares after K-weighting, the sample peak and the true peak (4x oversampled)
 // Appends the blocks measured since `cursor` to `out` and moves the cursor on. A cursor of 0xFFFFFFFF starts at the present; one that fell too far behind skips ahead.
 void loudness_poll(uint32_t& cursor, std::vector<LoudBlock>& out);
 // ---- stereo scope (the Visual tab's phase view) ----

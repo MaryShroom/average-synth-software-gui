@@ -273,9 +273,11 @@ static void draw_spectrogram_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
 static loud::Meter g_meter;
 static float g_loud_span = 180.0f;                                         // seconds across the graph
 
-static void loudness_feed() {
+static void loudness_feed(int src) {
     static uint32_t cursor = 0xFFFFFFFFu;
     static double last = -1.0;
+    static int last_src = -2;
+    if (src != last_src) { last_src = src;  g_meter.reset();  cursor = 0xFFFFFFFFu;  last = -1.0; }   // another source: the measurement starts afresh
     static std::vector<LoudBlock> got;
     const double now = ImGui::GetTime();
     if (last < 0.0 || now - last > 0.3) {                                  // the view was not open: the audio thread stopped measuring
@@ -287,7 +289,7 @@ static void loudness_feed() {
     }
     last = now;
     got.clear();
-    loudness_poll(cursor, got);
+    loudness_poll(cursor, got, src);
     for (const LoudBlock& b : got) g_meter.push(b.ms_l, b.ms_r, b.peak, b.tpeak);
 }
 
@@ -392,10 +394,12 @@ static float g_ph_l[4096], g_ph_r[4096];
 static void phase_reset() { g_ph_min = 1.0f;  g_ph_hn = 0; }
 
 // Reads the stereo ring and updates the measurements. The correlation is the Pearson ratio sum(LR) / sqrt(sum(L^2) * sum(R^2)) over the last 4096 samples, smoothed.
-static void phase_feed() {
+static void phase_feed(int src) {
     constexpr int N = 4096;
+    static int last_src = -2;
+    if (src != last_src) { last_src = src;  phase_reset();  g_ph_corr = 0.0f;  g_ph_bal = 0.0f;  g_ph_peak = 0.5f; }
     const float dt = std::min(ImGui::GetIO().DeltaTime, 0.1f);
-    stereo_get(g_ph_l, g_ph_r, N);
+    stereo_get(g_ph_l, g_ph_r, N, src);
     double ll = 0, rr = 0, lr = 0;  float pk = 0.0f;
     for (int i = 0; i < N; ++i) {
         const double l = g_ph_l[i], r = g_ph_r[i];
@@ -550,8 +554,7 @@ void draw_visual_tab(Synth& s) {
     ImGui::TextUnformatted("Source");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(220.0f);
-    const std::string cur = view >= 2 || src < 0 ? "Master (the final output)" : ch_text(s, src);
-    ImGui::BeginDisabled(view >= 2);
+    const std::string cur = src < 0 ? "Master (the final output)" : ch_text(s, src);
     if (ImGui::BeginCombo("##vsrc", cur.c_str())) {
         if (ImGui::Selectable("Master (the final output)", src < 0)) src = -1;
         for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
@@ -561,7 +564,6 @@ void draw_visual_tab(Synth& s) {
         }
         ImGui::EndCombo();
     }
-    ImGui::EndDisabled();
     ImGui::SameLine(0.0f, 20.0f);
     if (TextButton("Overview", view == 0)) view = 0;
     ImGui::SameLine();
@@ -579,7 +581,7 @@ void draw_visual_tab(Synth& s) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Auto zooms the picture to the loudness of the music.");
         ImGui::SameLine();
         if (ImGui::Button("Reset")) phase_reset();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Forget the lowest correlation (the red mark) and the history.\nThe final output is measured, while this view is open.");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Forget the lowest correlation (the red mark) and the history.\nThe source is measured only while this view is open.");
     } else if (view == 2) {
         static const float SPANS[] = { 60.0f, 180.0f, 600.0f };
         static const char* SPAN_NAMES[] = { "1 min", "3 min", "10 min" };
@@ -592,7 +594,7 @@ void draw_visual_tab(Synth& s) {
         if (ImGui::Button("Reset")) g_meter.reset();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Start the integrated loudness, the maximums and the graph afresh.");
         ImGui::SameLine();
-        ImGui::TextDisabled("The final output, measured while this view is open.");
+        ImGui::TextDisabled("Measured while this view is open. A channel is measured after its equalizer, before mute, pan, sends and the master.");
     } else if (view == 0) {
         ImGui::TextUnformatted("Scope window");
         ImGui::SameLine();
@@ -622,7 +624,7 @@ void draw_visual_tab(Synth& s) {
     }
 
     if (view == 2) {
-        loudness_feed();
+        loudness_feed(src);
         const ImVec2 o2 = ImGui::GetCursorScreenPos(), av2 = ImGui::GetContentRegionAvail();
         const float w2 = std::max(300.0f, av2.x), h2 = std::max(160.0f, av2.y - 4.0f);
         draw_loudness_view(o2, w2, h2);
@@ -630,7 +632,7 @@ void draw_visual_tab(Synth& s) {
         return;
     }
     if (view == 3) {
-        phase_feed();
+        phase_feed(src);
         const ImVec2 o3 = ImGui::GetCursorScreenPos(), av3 = ImGui::GetContentRegionAvail();
         const float w3 = std::max(300.0f, av3.x), h3 = std::max(200.0f, av3.y - 24.0f);
         draw_phase_view(o3, w3, h3);

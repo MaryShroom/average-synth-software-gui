@@ -161,7 +161,9 @@ static std::atomic<float>    g_spec_ring[SPEC_RING];
 static std::atomic<uint32_t> g_spec_w{0};
 static std::atomic<int>      g_spec_idle{1 << 20};        // callbacks since the GUI last asked (it records only while somebody looks)
 static std::atomic<float>    g_cspec_ring[SPEC_RING];     // one channel's sound (after its equalizer, before mute / pan / sends / master), mono
+static std::atomic<float>    g_cst_l[SPEC_RING], g_cst_r[SPEC_RING];   // the same, left and right apart (the phase and loudness views)
 static std::atomic<uint32_t> g_cspec_w{0};
+static std::atomic<int>      g_st_src{-1}, g_loud_src{-1};              // what the phase / loudness view measures: -1 = the final output, else a channel
 static std::atomic<int>      g_cspec_src{-1};
 static std::atomic<int>      g_cspec_idle{1 << 20};
 void spectrum_get(float* out, int source) {
@@ -183,8 +185,20 @@ constexpr uint32_t ST_RING = 16384;
 static std::atomic<float>    g_st_l[ST_RING], g_st_r[ST_RING];
 static std::atomic<uint32_t> g_st_w{0};
 static std::atomic<int>      g_st_idle{1 << 20};
-void stereo_get(float* left, float* right, int n) {
+void stereo_get(float* left, float* right, int n, int source) {
     n = std::clamp(n, 1, 8192);
+    if (source >= 0 && source < AUDIO_CHANNELS) {
+        g_st_src.store(source, std::memory_order_relaxed);
+        g_cspec_src.store(source, std::memory_order_relaxed);
+        g_cspec_idle.store(0, std::memory_order_relaxed);
+        const uint32_t w = g_cspec_w.load(std::memory_order_acquire);
+        for (int i = 0; i < n; ++i) {
+            const uint32_t k = (w - (uint32_t)n + (uint32_t)i) & (SPEC_RING - 1);
+            left[i] = g_cst_l[k].load(std::memory_order_relaxed);  right[i] = g_cst_r[k].load(std::memory_order_relaxed);
+        }
+        return;
+    }
+    g_st_src.store(-1, std::memory_order_relaxed);
     g_st_idle.store(0, std::memory_order_relaxed);
     const uint32_t w = g_st_w.load(std::memory_order_acquire);
     for (int i = 0; i < n; ++i) {
@@ -197,8 +211,13 @@ constexpr uint32_t LOUD_RING = 8192;                                 // 100 ms e
 static std::atomic<float>    g_loud_l[LOUD_RING], g_loud_r[LOUD_RING], g_loud_pk[LOUD_RING], g_loud_tp[LOUD_RING];
 static std::atomic<uint32_t> g_loud_w{0};
 static std::atomic<int>      g_loud_idle{1 << 20};                   // callbacks since the GUI last asked
-void loudness_poll(uint32_t& cursor, std::vector<LoudBlock>& out) {
+void loudness_poll(uint32_t& cursor, std::vector<LoudBlock>& out, int source) {
     g_loud_idle.store(0, std::memory_order_relaxed);
+    if (source >= 0 && source < AUDIO_CHANNELS) {                       // one channel: the audio thread taps it (the same tap the spectrum uses)
+        g_loud_src.store(source, std::memory_order_relaxed);
+        g_cspec_src.store(source, std::memory_order_relaxed);
+        g_cspec_idle.store(0, std::memory_order_relaxed);
+    } else g_loud_src.store(-1, std::memory_order_relaxed);
     const uint32_t w = g_loud_w.load(std::memory_order_acquire);
     if (cursor == 0xFFFFFFFFu || (uint32_t)(w - cursor) > LOUD_RING - 64) cursor = w;      // first poll, or too far behind
     for (; cursor != w; ++cursor) {
@@ -694,7 +713,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             float* dst = out + 2 * (size_t)done;
             const int cspec = g_cspec_idle.load(std::memory_order_relaxed) < 400 ? g_cspec_src.load(std::memory_order_relaxed) : -1;   // the channel the display wants
             const uint32_t cspec_w = g_cspec_w.load(std::memory_order_relaxed);
-            if (cspec >= 0) for (ma_uint32 i = 0; i < n; ++i) g_cspec_ring[(cspec_w + i) & (SPEC_RING - 1)].store(0.0f, std::memory_order_relaxed);   // silence unless it sounds
+            if (cspec >= 0) for (ma_uint32 i = 0; i < n; ++i) { const uint32_t k = (cspec_w + i) & (SPEC_RING - 1);  g_cspec_ring[k].store(0.0f, std::memory_order_relaxed);  g_cst_l[k].store(0.0f, std::memory_order_relaxed);  g_cst_r[k].store(0.0f, std::memory_order_relaxed); }   // silence unless it sounds
             for (int c = 0; c < AUDIO_CHANNELS; ++c) {
                 const bool silent = g_ch_muted[c].load(std::memory_order_relaxed) || (any_solo && !g_ch_solo[c].load(std::memory_order_relaxed));
                 const float mute_target = silent ? 0.0f : 1.0f;
@@ -711,7 +730,11 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                     }
                 if (g_ch_eq[c].active()) { g_ch_eq[c].process(scratch, (int)n);  g_ch_eq_dirty[c] = true; }     // the channel's equalizer
                 if (c == cspec)
-                    for (ma_uint32 i = 0; i < n; ++i) g_cspec_ring[(cspec_w + i) & (SPEC_RING - 1)].store(0.5f * (scratch[2 * i] + scratch[2 * i + 1]), std::memory_order_relaxed);
+                    for (ma_uint32 i = 0; i < n; ++i) {
+                        const uint32_t k = (cspec_w + i) & (SPEC_RING - 1);
+                        g_cspec_ring[k].store(0.5f * (scratch[2 * i] + scratch[2 * i + 1]), std::memory_order_relaxed);
+                        g_cst_l[k].store(scratch[2 * i], std::memory_order_relaxed);  g_cst_r[k].store(scratch[2 * i + 1], std::memory_order_relaxed);
+                    }
 
                 // Mute: the channel keeps rendering (so its notes still end by themselves), but its sound is faded out over
                 // about 5 ms instead of cut, which would click.
@@ -798,11 +821,20 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             if (!was_on) { kw[0].reset();  kw[1].reset();  blk_n = 0;  sum[0] = sum[1] = 0.0;  pk = tpk = 0.0f;  tp[0].reset();  tp[1].reset();  was_on = true; }
             const int blk_len = std::max(1, kw_rate / 10);
             uint32_t w = g_loud_w.load(std::memory_order_relaxed);
+            const int lsrc = g_loud_src.load(std::memory_order_relaxed);
+            const bool from_ch = lsrc >= 0;                                  // one channel: its sound from the tap (silence while the tap is still switching over)
+            const bool ch_ok = from_ch && lsrc == g_cspec_src.load(std::memory_order_relaxed) && g_cspec_idle.load(std::memory_order_relaxed) < 400;
+            const uint32_t cw = g_cspec_w.load(std::memory_order_relaxed) - (uint32_t)frameCount;
             for (ma_uint32 i = 0; i < frameCount; ++i) {
-                const double l = kw[0].run(out[2 * i]), r = kw[1].run(out[2 * i + 1]);
+                float xl = out[2 * i], xr = out[2 * i + 1];
+                if (from_ch) {
+                    const uint32_t k = (cw + i) & (SPEC_RING - 1);
+                    xl = ch_ok ? g_cst_l[k].load(std::memory_order_relaxed) : 0.0f;  xr = ch_ok ? g_cst_r[k].load(std::memory_order_relaxed) : 0.0f;
+                }
+                const double l = kw[0].run(xl), r = kw[1].run(xr);
                 sum[0] += l * l;  sum[1] += r * r;
-                pk = std::max(pk, std::max(std::fabs(out[2 * i]), std::fabs(out[2 * i + 1])));
-                tpk = std::max(tpk, std::max(tp[0].push(out[2 * i]), tp[1].push(out[2 * i + 1])));
+                pk = std::max(pk, std::max(std::fabs(xl), std::fabs(xr)));
+                tpk = std::max(tpk, std::max(tp[0].push(xl), tp[1].push(xr)));
                 if (++blk_n >= blk_len) {
                     const uint32_t k = w & (LOUD_RING - 1);
                     g_loud_l[k].store((float)(sum[0] / blk_n), std::memory_order_relaxed);

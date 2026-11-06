@@ -35,24 +35,24 @@ static bool mixer_fader(const char* id, ImVec2 p, float w, float h, float* v01, 
     *v01 = v;
 
     const float cx = std::floor(p.x + reg_w * 0.5f);
-    dl->AddRectFilled(ImVec2(cx - 2.0f, top), ImVec2(cx + 2.0f, top + usable), IM_COL32(12, 12, 15, 255), 2.0f);
+    dl->AddRectFilled(ImVec2(cx - 2.0f, top), ImVec2(cx + 2.0f, top + usable), TC(MIX_SLOT), 2.0f);
     for (int i = 0; i < nticks; ++i) {
         const float y = std::floor(top + (1.0f - ticks[i]) * usable) + 0.5f;
         if (tick_labels) {                                                         // a small dB number left of the slot, a tick line on the right
             ImFont* fnt = ImGui::GetFont();
             const float fs = std::max(9.0f, ImGui::GetFontSize() * 0.72f);
             const ImVec2 ts = fnt->CalcTextSizeA(fs, FLT_MAX, 0.0f, tick_labels[i]);
-            dl->AddText(fnt, fs, ImVec2(std::floor(cx - 6.0f - ts.x), std::floor(y - ts.y * 0.5f)), IM_COL32(150, 150, 165, 200), tick_labels[i]);
+            dl->AddText(fnt, fs, ImVec2(std::floor(cx - 6.0f - ts.x), std::floor(y - ts.y * 0.5f)), TC(MIX_TICK_TEXT), tick_labels[i]);
         } else {
-            dl->AddLine(ImVec2(p.x + 1.0f, y), ImVec2(cx - 5.0f, y), IM_COL32(150, 150, 160, 110));
+            dl->AddLine(ImVec2(p.x + 1.0f, y), ImVec2(cx - 5.0f, y), TC(MIX_TICK));
         }
-        dl->AddLine(ImVec2(cx + 5.0f, y), ImVec2(p.x + reg_w - 1.0f, y), IM_COL32(150, 150, 160, 110));
+        dl->AddLine(ImVec2(cx + 5.0f, y), ImVec2(p.x + reg_w - 1.0f, y), TC(MIX_TICK));
     }
     const float hy = std::floor(top + (1.0f - v) * usable);
     const float hw = std::min(reg_w - 2.0f, 26.0f);
     dl->AddRectFilled(ImVec2(cx - hw * 0.5f, hy - half), ImVec2(cx + hw * 0.5f, hy + half),
-                      (hov || act) ? IM_COL32(215, 215, 222, 255) : IM_COL32(172, 172, 180, 255), 3.0f);
-    dl->AddRectFilled(ImVec2(cx - hw * 0.5f + 3.0f, hy), ImVec2(cx + hw * 0.5f - 3.0f, hy + 1.0f), IM_COL32(30, 30, 36, 255));
+                      (hov || act) ? TC(MIX_CAP_HOVER) : TC(MIX_CAP), 3.0f);
+    dl->AddRectFilled(ImVec2(cx - hw * 0.5f + 3.0f, hy), ImVec2(cx + hw * 0.5f - 3.0f, hy + 1.0f), TC(MIX_CAP_LINE));
 
     draw_level_bars(ImVec2(p.x + reg_w + 8.0f, p.y), lv, rv, h);
     return v != before;
@@ -70,14 +70,14 @@ bool send_bar(const char* id, ImVec2 p, float w, float h, float* v, const char* 
     if (hov && ImGui::IsMouseDoubleClicked(0)) *v = 0.0f;
     if (hov && io.MouseWheel != 0.0f) { *v = std::clamp(std::round((*v + (io.KeyShift ? 0.01f : 0.05f) * (io.MouseWheel > 0 ? 1.0f : -1.0f)) * 100.0f) / 100.0f, 0.0f, 1.0f); io.MouseWheel = 0.0f; }
     const float a = enabled ? 1.0f : 0.45f;
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), IM_COL32(0, 0, 0, 90), 3.0f);
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), TC(MIX_BTN_BG), 3.0f);
     if (*v > 0.0f) dl->AddRectFilled(p, ImVec2(p.x + std::max(3.0f, w * *v), p.y + h), (col & 0x00FFFFFFu) | ((ImU32)(190 * a) << 24), 3.0f);
-    dl->AddRect(p, ImVec2(p.x + w, p.y + h), hov || act ? IM_COL32(255, 255, 255, 120) : IM_COL32(255, 255, 255, 40), 3.0f);
+    dl->AddRect(p, ImVec2(p.x + w, p.y + h), hov || act ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE), 3.0f);
     char txt[24];
     if (*v > 0.0f) std::snprintf(txt, sizeof txt, "%s %d", name, (int)std::lround(*v * 100.0f)); else std::snprintf(txt, sizeof txt, "%s", name);
     const ImVec2 ts = ImGui::CalcTextSize(txt);
     dl->PushClipRect(p, ImVec2(p.x + w, p.y + h), true);
-    dl->AddText(ImVec2(std::floor(p.x + (w - ts.x) * 0.5f), std::floor(p.y + (h - ts.y) * 0.5f)), *v > 0.0f ? IM_COL32(255, 255, 255, (int)(255 * a)) : IM_COL32(170, 175, 190, (int)(255 * a)), txt);
+    dl->AddText(ImVec2(std::floor(p.x + (w - ts.x) * 0.5f), std::floor(p.y + (h - ts.y) * 0.5f)), *v > 0.0f ? TCA(MIX_BTN_ON, (int)(255 * a)) : TCA(MIX_BTN_OFF, (int)(255 * a)), txt);
     dl->PopClipRect();
     return *v != before;
 }
@@ -96,13 +96,13 @@ static bool step_bar(const char* id, ImVec2 p, float w, float h, int* v, int lo,
     if (hov && ImGui::IsMouseDoubleClicked(0)) *v = def;
     if (hov && io.MouseWheel != 0.0f) { *v = std::clamp(*v + (io.MouseWheel > 0 ? 1 : -1), lo, hi); io.MouseWheel = 0.0f; }
     const float a = ImGui::GetStyle().Alpha;                                      // BeginDisabled dims it
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), IM_COL32(0, 0, 0, 90), 3.0f);
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), TC(MIX_BTN_BG), 3.0f);
     dl->AddRectFilled(p, ImVec2(p.x + std::max(3.0f, w * (float)(*v - lo) / (float)(hi - lo)), p.y + h), (col & 0x00FFFFFFu) | ((ImU32)(170 * a) << 24), 3.0f);
-    dl->AddRect(p, ImVec2(p.x + w, p.y + h), hov || act ? IM_COL32(255, 255, 255, (int)(120 * a)) : IM_COL32(255, 255, 255, (int)(40 * a)), 3.0f);
+    dl->AddRect(p, ImVec2(p.x + w, p.y + h), hov || act ? TCA(MIX_BTN_EDGE_HOVER, (int)(120 * a)) : TCA(MIX_BTN_EDGE, (int)(40 * a)), 3.0f);
     char txt[24];  std::snprintf(txt, sizeof txt, "%s %d", name, *v);
     const ImVec2 ts = ImGui::CalcTextSize(txt);
     dl->PushClipRect(p, ImVec2(p.x + w, p.y + h), true);
-    dl->AddText(ImVec2(std::floor(p.x + (w - ts.x) * 0.5f), std::floor(p.y + (h - ts.y) * 0.5f)), IM_COL32(255, 255, 255, (int)(255 * a)), txt);
+    dl->AddText(ImVec2(std::floor(p.x + (w - ts.x) * 0.5f), std::floor(p.y + (h - ts.y) * 0.5f)), TCA(MIX_BTN_ON, (int)(255 * a)), txt);
     dl->PopClipRect();
     return *v != before;
 }
@@ -173,10 +173,10 @@ void draw_mixer_tab(Synth& s) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const float x0 = org.x, ix = x0 + pad, iw = master_w - 2.0f * pad;
         float y = org.y;
-        dl->AddRectFilled(ImVec2(x0 + 1.0f, y), ImVec2(x0 + master_w - 1.0f, y + SHm), IM_COL32(255, 255, 255, 18), 4.0f);
-        dl->AddRect(ImVec2(x0 + 1.0f, y), ImVec2(x0 + master_w - 1.0f, y + SHm), IM_COL32(255, 255, 255, 60), 4.0f);
-        dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), IM_COL32(95, 95, 105, 255), 3.0f);
-        centred(ix, iw, y + pad + (hdr_h - lh) * 0.5f, "Master", IM_COL32(255, 255, 255, 255));
+        dl->AddRectFilled(ImVec2(x0 + 1.0f, y), ImVec2(x0 + master_w - 1.0f, y + SHm), TC(MIX_MASTER_FILL), 4.0f);
+        dl->AddRect(ImVec2(x0 + 1.0f, y), ImVec2(x0 + master_w - 1.0f, y + SHm), TC(MIX_MASTER_EDGE), 4.0f);
+        dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), TC(MIX_MASTER_HDR), 3.0f);
+        centred(ix, iw, y + pad + (hdr_h - lh) * 0.5f, "Master", TC(MIX_HDR_TEXT));
         y += pad + hdr_h + gap;
 
         // peak hold (1.5 s), or how much the limiter takes off
@@ -191,7 +191,7 @@ void draw_mixer_tab(Synth& s) {
             if (lim > 0.0f) std::snprintf(pk, sizeof pk, "Limit -%.1f dB", lim);
             else if (hold <= 0.0f) std::snprintf(pk, sizeof pk, "Peak -inf");
             else std::snprintf(pk, sizeof pk, "Peak %.1f dB", 20.0f * std::log10(hold));
-            centred(ix, iw, y, pk, lim > 0.0f ? IM_COL32(240, 170, 40, 255) : hold >= 0.89f ? IM_COL32(230, 70, 60, 255) : IM_COL32(150, 150, 160, 255));
+            centred(ix, iw, y, pk, lim > 0.0f ? TC(LIMIT_ON) : hold >= 0.89f ? TC(METER_HOT) : TC(MIX_PEAK_DIM));
         }
         y += name_h + gap;
 
@@ -212,7 +212,7 @@ void draw_mixer_tab(Synth& s) {
         {
             char t[16];
             if (s.master_db <= Synth::MASTER_DB_MIN + 0.5f) std::snprintf(t, sizeof t, "-inf"); else std::snprintf(t, sizeof t, "%.0f", s.master_db);
-            centred(ix, iw, y, t, IM_COL32(200, 200, 210, 255));
+            centred(ix, iw, y, t, TC(MIX_DB_TEXT));
         }
         y += db_h + gap;
 
@@ -221,7 +221,7 @@ void draw_mixer_tab(Synth& s) {
             ImGui::SetCursorScreenPos(ImVec2(ix, y));
             const bool mi = icon_available(IC_MUTE) && icon_available(IC_UNMUTE);
             if (m && !mi) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.22f, 0.22f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.32f, 0.30f, 1)); }
-            if (mi ? IconSized("##mm", m ? IC_MUTE : IC_UNMUTE, ImVec2(iw, ms_h), m, IM_COL32(255, 80, 80, 255)) : ImGui::Button(m ? "Unmute###mm" : "Mute###mm", ImVec2(iw, ms_h))) s.toggle_mute();
+            if (mi ? IconSized("##mm", m ? IC_MUTE : IC_UNMUTE, ImVec2(iw, ms_h), m, TC(CH_MUTE)) : ImGui::Button(m ? "Unmute###mm" : "Mute###mm", ImVec2(iw, ms_h))) s.toggle_mute();
             if (m && !mi) ImGui::PopStyleColor(2);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Master mute: silences all instruments (the metronome keeps going).");
         }
@@ -238,8 +238,8 @@ void draw_mixer_tab(Synth& s) {
             const float x0 = org.x + c * strip_w, ix = x0 + pad, iw = strip_w - 2.0f * pad;
             const bool sel = c == s.channel;
             float y = org.y;
-            dl->AddRectFilled(ImVec2(x0 + 1.0f, y), ImVec2(x0 + strip_w - 1.0f, y + SH), IM_COL32(255, 255, 255, sel ? 22 : 10), 4.0f);
-            if (sel) dl->AddRect(ImVec2(x0 + 1.0f, y), ImVec2(x0 + strip_w - 1.0f, y + SH), IM_COL32(120, 200, 255, 255), 4.0f, 0, 2.0f);
+            dl->AddRectFilled(ImVec2(x0 + 1.0f, y), ImVec2(x0 + strip_w - 1.0f, y + SH), sel ? TC(MIX_STRIP_SEL) : TC(MIX_STRIP), 4.0f);
+            if (sel) dl->AddRect(ImVec2(x0 + 1.0f, y), ImVec2(x0 + strip_w - 1.0f, y + SH), TC(MIX_STRIP_FRAME), 4.0f, 0, 2.0f);
 
             // header
             ImGui::SetCursorScreenPos(ImVec2(ix, y + pad));
@@ -250,8 +250,8 @@ void draw_mixer_tab(Synth& s) {
                 else ImGui::SetTooltip("Channel %d: %s\nClick to select, double-click or right-click to rename.", c + 1, s.ch[c].name.c_str());
             }
             channel_rename_popup(s, c, hdr_hov && (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right)));
-            dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), ImColor::HSV(c / 16.0f, 0.75f, ImGui::IsItemHovered() ? 0.72f : 0.62f), 3.0f);
-            { char t[8]; std::snprintf(t, sizeof t, "%d", c + 1); centred(ix, iw, y + pad + (hdr_h - lh) * 0.5f, t, IM_COL32(255, 255, 255, 255)); }
+            dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), theme::chan(c, 0.9375f, ImGui::IsItemHovered() ? 0.72f : 0.62f), 3.0f);
+            { char t[8]; std::snprintf(t, sizeof t, "%d", c + 1); centred(ix, iw, y + pad + (hdr_h - lh) * 0.5f, t, TC(MIX_HDR_TEXT)); }
             y += pad + hdr_h + gap;
 
             // instrument
@@ -266,10 +266,10 @@ void draw_mixer_tab(Synth& s) {
                 const float arrow_w = 10.0f;                                      // a small arrow on the right: this is a dropdown
                 dl->PushClipRect(ImVec2(ix, y), ImVec2(ix + iw - arrow_w, y + name_h), true);
                 const float tw = ImGui::CalcTextSize(nm).x, avail = iw - arrow_w;
-                dl->AddText(ImVec2(tw < avail ? ix + (avail - tw) * 0.5f : ix, y + (name_h - lh) * 0.5f), ih ? IM_COL32(255, 255, 255, 255) : IM_COL32(190, 190, 200, 170), nm);
+                dl->AddText(ImVec2(tw < avail ? ix + (avail - tw) * 0.5f : ix, y + (name_h - lh) * 0.5f), ih ? TC(MIX_NAME) : TC(MIX_NAME_DIM), nm);
                 dl->PopClipRect();
                 const float ay = y + name_h * 0.5f, ax = ix + iw - 5.0f;
-                dl->AddTriangleFilled(ImVec2(ax - 3.0f, ay - 1.5f), ImVec2(ax + 3.0f, ay - 1.5f), ImVec2(ax, ay + 2.0f), ih ? IM_COL32(255, 255, 255, 255) : IM_COL32(150, 150, 165, 200));
+                dl->AddTriangleFilled(ImVec2(ax - 3.0f, ay - 1.5f), ImVec2(ax + 3.0f, ay - 1.5f), ImVec2(ax, ay + 2.0f), ih ? TC(MIX_NAME) : TC(MIX_ARROW));
                 instrument_popup(s, c);
             }
             y += name_h + gap;
@@ -293,8 +293,8 @@ void draw_mixer_tab(Synth& s) {
             {
                 FxSettings fxs;  fx_get(fxs);
                 struct { const char* id; const char* name; int k; ImU32 col; bool on; const char* what; } sb[2] = {
-                    { "##rev", "Rev", FX_REVERB, IM_COL32(90, 150, 240, 255), fxs.reverb_on, "reverb" },
-                    { "##cho", "Cho", FX_CHORUS, IM_COL32(170, 120, 240, 255), fxs.chorus_on, "chorus" } };
+                    { "##rev", "Rev", FX_REVERB, TC(FX_REVERB), fxs.reverb_on, "reverb" },
+                    { "##cho", "Cho", FX_CHORUS, TC(FX_CHORUS), fxs.chorus_on, "chorus" } };
                 for (int k = 0; k < 2; ++k) {
                     float v = g_ch_send[c][sb[k].k].load();
                     if (send_bar(sb[k].id, ImVec2(ix, y), iw, send_h, &v, sb[k].name, sb[k].col, sb[k].on)) g_ch_send[c][sb[k].k] = v;
@@ -314,10 +314,10 @@ void draw_mixer_tab(Synth& s) {
                     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { fxs.ch_eq[c].on = !on; fx_set(fxs); }
                     ImDrawList* edl = ImGui::GetWindowDrawList();
                     const ImVec2 p0(ix, y), p1(ix + iw, y + send_h);
-                    edl->AddRectFilled(p0, p1, on ? IM_COL32(60, 170, 110, 190) : IM_COL32(0, 0, 0, 90), 3.0f);
-                    edl->AddRect(p0, p1, hov ? IM_COL32(255, 255, 255, 120) : IM_COL32(255, 255, 255, 40), 3.0f);
+                    edl->AddRectFilled(p0, p1, on ? TC(FX_EQ_ON) : TC(MIX_BTN_BG), 3.0f);
+                    edl->AddRect(p0, p1, hov ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE), 3.0f);
                     const ImVec2 ts = ImGui::CalcTextSize("EQ");
-                    edl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), on ? IM_COL32(255, 255, 255, 255) : IM_COL32(170, 175, 190, 255), "EQ");
+                    edl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), on ? TC(MIX_BTN_ON) : TC(MIX_BTN_OFF), "EQ");
                     if (hov) ImGui::SetTooltip("Equalizer of channel %d (%s).\nClick: edit it in the Effects tab. Right-click: switch it on / off.\nIt works on this channel alone, before its Rev / Cho sends.", c + 1, on ? "on" : "off");
                     y += send_h;
                 }
@@ -372,12 +372,12 @@ void draw_mixer_tab(Synth& s) {
                     ImGui::SetCursorScreenPos(ImVec2(ix, r2));
                     const bool sus_ico = icon_available(IC_SUSTAIN), mono_ico = icon_available(IC_MONO);
                     if (sus && !sus_ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.38f, 0.85f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.48f, 0.92f, 1)); }
-                    if (sus_ico ? IconSized("##sus", IC_SUSTAIN, ImVec2(bw, fh), sus, IM_COL32(170, 125, 240, 255)) : ImGui::Button("Sus##sus", ImVec2(bw, fh))) s.set_sustain(c, !s.ch[c].sustain);
+                    if (sus_ico ? IconSized("##sus", IC_SUSTAIN, ImVec2(bw, fh), sus, TC(MIX_SUSTAIN)) : ImGui::Button("Sus##sus", ImVec2(bw, fh))) s.set_sustain(c, !s.ch[c].sustain);
                     if (sus && !sus_ico) ImGui::PopStyleColor(2);
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sustain: pedal of channel %d: released keys keep ringing until it goes off.\nClick to latch it on / off (the Space key is the pedal for the selected channel).", c + 1);
                     ImGui::SetCursorScreenPos(ImVec2(ix + bw + 2.0f, r2));
                     if (mono && !mono_ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.55f, 0.75f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.65f, 0.85f, 1)); }
-                    if (mono_ico ? IconSized("##mono", IC_MONO, ImVec2(bw, fh), mono, IM_COL32(80, 185, 245, 255)) : ImGui::Button("Mono##mono", ImVec2(bw, fh))) s.set_mono(c, !mono);
+                    if (mono_ico ? IconSized("##mono", IC_MONO, ImVec2(bw, fh), mono, TC(MIX_MONO)) : ImGui::Button("Mono##mono", ImVec2(bw, fh))) s.set_mono(c, !mono);
                     if (mono && !mono_ico) ImGui::PopStyleColor(2);
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mono: both speakers get the same signal from channel %d (pan is ignored).\nOff = stereo: pan places it between left and right.", c + 1);
                     ImGui::PopStyleVar();
@@ -414,7 +414,7 @@ void draw_mixer_tab(Synth& s) {
                 // pitch bend range of the pad: a thin bar, 1 to 12 semitones
                 ImGui::BeginDisabled(drum);
                 int rng = s.ch[c].bend_range;
-                if (step_bar("##rng", ImVec2(ix, y), iw, lh + 4.0f, &rng, 1, 12, def.bend_range, "RNG", IM_COL32(230, 170, 70, 255))) s.set_bend_range(c, rng);
+                if (step_bar("##rng", ImVec2(ix, y), iw, lh + 4.0f, &rng, 1, 12, def.bend_range, "RNG", TC(MIX_RANGE))) s.set_bend_range(c, rng);
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                     ImGui::SetTooltip(drum ? "Drum kits have no pitch bend." : "Pitch bend range in semitones (1..12) for the pad's full left / right.\nDrag, wheel = 1, double-click to reset to %d.", def.bend_range);
                 ImGui::EndDisabled();
@@ -434,7 +434,7 @@ void draw_mixer_tab(Synth& s) {
             y += fader_h + gap;
 
             // dB
-            { char t[16]; vol_db_text(g_ch_vol[c].load(), t, sizeof t, 1); centred(ix, iw, y, t, IM_COL32(200, 200, 210, 255)); }
+            { char t[16]; vol_db_text(g_ch_vol[c].load(), t, sizeof t, 1); centred(ix, iw, y, t, TC(MIX_DB_TEXT)); }
             y += db_h + gap;
 
             // Mute / Solo
@@ -444,12 +444,12 @@ void draw_mixer_tab(Synth& s) {
                 ImGui::SetCursorScreenPos(ImVec2(ix, y));
                 const bool ico = icon_available(IC_CH_MUTE) && icon_available(IC_CH_SOLO);
                 if (m && !ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.22f, 0.22f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.32f, 0.30f, 1)); }
-                if (ico ? IconSized("##m", IC_CH_MUTE, ImVec2(bw, ms_h), m, IM_COL32(255, 80, 80, 255)) : ImGui::Button("M##m", ImVec2(bw, ms_h))) s.set_muted(c, !m);
+                if (ico ? IconSized("##m", IC_CH_MUTE, ImVec2(bw, ms_h), m, TC(CH_MUTE)) : ImGui::Button("M##m", ImVec2(bw, ms_h))) s.set_muted(c, !m);
                 if (m && !ico) ImGui::PopStyleColor(2);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mute channel %d: silent, but it still plays along.", c + 1);
                 ImGui::SetCursorScreenPos(ImVec2(ix + bw + 2.0f, y));
                 if (so && !ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.80f, 0.64f, 0.10f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.90f, 0.74f, 0.20f, 1)); ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1)); }
-                if (ico ? IconSized("##s", IC_CH_SOLO, ImVec2(bw, ms_h), so, IM_COL32(255, 210, 50, 255)) : ImGui::Button("S##s", ImVec2(bw, ms_h))) s.set_solo(c, !so);
+                if (ico ? IconSized("##s", IC_CH_SOLO, ImVec2(bw, ms_h), so, TC(CH_SOLO)) : ImGui::Button("S##s", ImVec2(bw, ms_h))) s.set_solo(c, !so);
                 if (so && !ico) ImGui::PopStyleColor(3);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Solo channel %d: while any channel is soloed, only the soloed ones are heard.", c + 1);
             }

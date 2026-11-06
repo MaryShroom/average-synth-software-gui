@@ -13,6 +13,7 @@
 
 #include "imgui.h"
 #include "hint.h"
+#include "theme.h"
 
 #include <algorithm>
 #include <cmath>
@@ -59,27 +60,26 @@ inline bool XYPad(const char* id, const char* label, float* x, float* y, float s
 
     // ---- drawing ----
     const float fade = ImGui::GetStyle().Alpha;                       // colours bypass ImGui styles, so apply the disabled fade
-    auto col = [&](int r, int g, int b, int a) { return IM_COL32(r, g, b, (int)(a * fade)); };
     const bool lit = hovered || active;
     const float rad = size * 0.06f;
 
-    dl->AddRectFilled(q0, q1, col(18, 26, 38, 255), 3.0f);
+    dl->AddRectFilled(q0, q1, TC(XY_BG), 3.0f);
     for (int i = 1; i < 4; ++i) {                                     // faint grid, quarters
         const float t = size * i * 0.25f;
-        dl->AddLine(ImVec2(q0.x + t, q0.y), ImVec2(q0.x + t, q1.y), col(40, 64, 96, (i == 2 && !swap) ? 200 : 90));
-        dl->AddLine(ImVec2(q0.x, q0.y + t), ImVec2(q1.x, q0.y + t), col(40, 64, 96, (i == 2 && swap) ? 200 : 90));
+        dl->AddLine(ImVec2(q0.x + t, q0.y), ImVec2(q0.x + t, q1.y), TCA(XY_GRID, (int)(((i == 2 && !swap) ? 200 : 90) * fade)));
+        dl->AddLine(ImVec2(q0.x, q0.y + t), ImVec2(q1.x, q0.y + t), TCA(XY_GRID, (int)(((i == 2 && swap) ? 200 : 90) * fade)));
     }
-    dl->AddRect(q0, q1, col(30, 47, 71, 255), 3.0f);
+    dl->AddRect(q0, q1, TC(KNOB_TRACK), 3.0f);
 
     const float span = size - 2.0f * inset;
     const float dh = swap ? *y : (*x + 1.0f) * 0.5f, dv = swap ? (*x + 1.0f) * 0.5f : *y;
     const ImVec2 d(q0.x + inset + dh * span, (q1.y - inset) - dv * span);
-    dl->AddLine(ImVec2(d.x, q0.y), ImVec2(d.x, q1.y), col(58, 115, 184, 90));       // crosshair through the dot
-    dl->AddLine(ImVec2(q0.x, d.y), ImVec2(q1.x, d.y), col(58, 115, 184, 90));
-    dl->AddCircleFilled(d, rad * 1.8f, held ? col(230, 170, 70, 70) : col(58, 115, 184, 60));   // soft glow
-    dl->AddCircleFilled(d, rad, held ? col(240, 185, 90, 255) : lit ? col(120, 175, 235, 255) : col(58, 115, 184, 255));
+    dl->AddLine(ImVec2(d.x, q0.y), ImVec2(d.x, q1.y), TCA(KNOB_VALUE, (int)(90 * fade)));       // crosshair through the dot
+    dl->AddLine(ImVec2(q0.x, d.y), ImVec2(q1.x, d.y), TCA(KNOB_VALUE, (int)(90 * fade)));
+    dl->AddCircleFilled(d, rad * 1.8f, held ? TCA(XY_HELD, (int)(70 * fade)) : TCA(KNOB_VALUE, (int)(60 * fade)));   // soft glow
+    dl->AddCircleFilled(d, rad, held ? TCA(XY_HELD, (int)(255 * fade)) : lit ? TCA(KNOB_VALUE_LIT, (int)(255 * fade)) : TCA(KNOB_VALUE, (int)(255 * fade)));
 
     if (lab_h > 0.0f)
-        dl->AddText(ImVec2(std::floor(p.x + (w - lab_w) * 0.5f), q1.y + 2.0f), col(255, 255, 255, 255), label);
+        dl->AddText(ImVec2(std::floor(p.x + (w - lab_w) * 0.5f), q1.y + 2.0f), TCA(KNOB_TEXT, (int)(255 * fade)), label);
     return changed;
 }

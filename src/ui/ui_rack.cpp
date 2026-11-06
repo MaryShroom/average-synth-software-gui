@@ -211,8 +211,8 @@ void draw_rack_tab(Synth& s) {
         const float y = org.y + r * rh;
         const bool sel = c == s.channel;
         const float ty = y + (rh - 2.0f - lh) * 0.5f;                                   // text top, centred in the row
-        dl->AddRectFilled(ImVec2(org.x, y), ImVec2(gx + grid_w + 6.0f, y + rh - 2.0f), IM_COL32(255, 255, 255, kind == 0 ? (sel ? 20 : 9) : (sel ? 12 : 5)), 3.0f);
-        if (sel) dl->AddRectFilled(ImVec2(org.x, y), ImVec2(org.x + 3.0f, y + rh - 2.0f), IM_COL32(120, 200, 255, kind == 0 ? 255 : 110));
+        dl->AddRectFilled(ImVec2(org.x, y), ImVec2(gx + grid_w + 6.0f, y + rh - 2.0f), TCA(RACK_ROW, kind == 0 ? (sel ? 20 : 9) : (sel ? 12 : 5)), 3.0f);
+        if (sel) dl->AddRectFilled(ImVec2(org.x, y), ImVec2(org.x + 3.0f, y + rh - 2.0f), TCA(MIX_STRIP_FRAME, kind == 0 ? 255 : 110));
 
         if (kind == 0) {
             const bool drum_ch = s.is_drum_channel(c);
@@ -221,15 +221,15 @@ void draw_rack_tab(Synth& s) {
             ImGui::SetNextItemAllowOverlap();                                           // the fold arrow sits on top of it
             if (ImGui::InvisibleButton("##sel", ImVec2(44.0f, rh - 6.0f))) s.select_channel(c);
             const bool nh = ImGui::IsItemHovered();
-            dl->AddRectFilled(ImVec2(org.x + 6.0f, y + 2.0f), ImVec2(org.x + 30.0f, y + rh - 4.0f), ImColor::HSV(c / 16.0f, 0.75f, nh ? 0.72f : 0.62f), 3.0f);
+            dl->AddRectFilled(ImVec2(org.x + 6.0f, y + 2.0f), ImVec2(org.x + 30.0f, y + rh - 4.0f), theme::chan(c, 0.9375f, nh ? 0.72f : 0.62f), 3.0f);
             { char t[16]; std::snprintf(t, sizeof t, "%d", c + 1); const float tw = ImGui::CalcTextSize(t).x;
-              dl->AddText(ImVec2(std::floor(org.x + 18.0f - tw * 0.5f), ty), IM_COL32(255, 255, 255, 255), t); }
+              dl->AddText(ImVec2(std::floor(org.x + 18.0f - tw * 0.5f), ty), TC(MIX_HDR_TEXT), t); }
             if (drum_ch) {                                                               // fold arrow: open / close the drum rows
                 ImGui::SetCursorScreenPos(ImVec2(org.x + 32.0f, y + 2.0f));
                 if (ImGui::InvisibleButton("##fold", ImVec2(16.0f, rh - 6.0f))) expanded[c] = !expanded[c];
                 const bool fh2 = ImGui::IsItemHovered();
                 const float ax = org.x + 40.0f, ay = y + (rh - 2.0f) * 0.5f;
-                const ImU32 ac = fh2 ? IM_COL32(255, 255, 255, 255) : IM_COL32(190, 190, 200, 255);
+                const ImU32 ac = fh2 ? TC(MIX_NAME) : TC(RACK_ARROW);
                 if (expanded[c]) dl->AddTriangleFilled(ImVec2(ax - 4.0f, ay - 2.5f), ImVec2(ax + 4.0f, ay - 2.5f), ImVec2(ax, ay + 3.0f), ac);
                 else             dl->AddTriangleFilled(ImVec2(ax - 2.5f, ay - 4.0f), ImVec2(ax - 2.5f, ay + 4.0f), ImVec2(ax + 3.0f, ay), ac);
                 if (fh2) ImGui::SetTooltip(expanded[c] ? "Close the drum rows." : "Open one row per drum of this kit.");
@@ -244,10 +244,10 @@ void draw_rack_tab(Synth& s) {
                 const bool ih = ImGui::IsItemHovered();
                 if (ih) ImGui::SetTooltip("Instrument of channel %d: click to change it.", c + 1);
                 dl->PushClipRect(ImVec2(nx, y), ImVec2(nx + name_w - 26.0f, y + rh), true);
-                dl->AddText(ImVec2(nx, ty), ih ? IM_COL32(255, 255, 255, 255) : IM_COL32(215, 215, 225, 255), nm);
+                dl->AddText(ImVec2(nx, ty), ih ? TC(MIX_NAME) : TC(RACK_NAME), nm);
                 dl->PopClipRect();
                 const float ax2 = nx + name_w - 18.0f, ay2 = y + (rh - 2.0f) * 0.5f;
-                dl->AddTriangleFilled(ImVec2(ax2 - 3.0f, ay2 - 1.5f), ImVec2(ax2 + 3.0f, ay2 - 1.5f), ImVec2(ax2, ay2 + 2.0f), ih ? IM_COL32(255, 255, 255, 255) : IM_COL32(150, 155, 170, 255));
+                dl->AddTriangleFilled(ImVec2(ax2 - 3.0f, ay2 - 1.5f), ImVec2(ax2 + 3.0f, ay2 - 1.5f), ImVec2(ax2, ay2 + 2.0f), ih ? TC(MIX_NAME) : TC(RACK_NAME_ARROW));
                 instrument_popup(s, c);
             }
 
@@ -266,9 +266,9 @@ void draw_rack_tab(Synth& s) {
                 if (hov && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) p = drum_ch ? 36 : 60;
                 if (p != before) { row_pitch[c] = p;  if (act || hov) { s.select_channel(c); s.audition_on(p, s.ch[c].velocity); } }
                 if (ImGui::IsItemDeactivated()) s.audition_off();
-                dl->AddRectFilled(ImVec2(px, y + 2.0f), ImVec2(px + pitch_w, y + rh - 4.0f), (hov || act) ? IM_COL32(60, 64, 80, 255) : IM_COL32(8, 8, 12, 150), 3.0f);
+                dl->AddRectFilled(ImVec2(px, y + 2.0f), ImVec2(px + pitch_w, y + rh - 4.0f), (hov || act) ? TC(RACK_PITCH_HOVER) : TC(RACK_PITCH_BG), 3.0f);
                 char nn[24];  rack_note_name(row_pitch[c], nn, sizeof nn);
-                dl->AddText(ImVec2(std::floor(px + (pitch_w - ImGui::CalcTextSize(nn).x) * 0.5f), ty), IM_COL32(230, 230, 240, 255), nn);
+                dl->AddText(ImVec2(std::floor(px + (pitch_w - ImGui::CalcTextSize(nn).x) * 0.5f), ty), TC(RACK_PITCH_TEXT), nn);
                 if (hov) {
                     if (drum_ch) ImGui::SetTooltip("Row pitch %s (%s).\nThe steps of this row are notes of this pitch. Drag up / down or use the wheel (Shift = octave),\ndouble-click to reset.", nn, drum_name(row_pitch[c]));
                     else ImGui::SetTooltip("Row pitch %s.\nThe steps of this row are notes of this pitch. Drag up / down or use the wheel (Shift = octave),\ndouble-click to reset to C4.", nn);
@@ -282,12 +282,12 @@ void draw_rack_tab(Synth& s) {
                 ImGui::SetCursorScreenPos(ImVec2(mx0, y + 2.0f));
                 const bool ico = icon_available(IC_CH_MUTE) && icon_available(IC_CH_SOLO);
                 if (m && !ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.22f, 0.22f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.32f, 0.30f, 1)); }
-                if (ico ? IconSized("##m", IC_CH_MUTE, ImVec2(ms_w, rh - 6.0f), m, IM_COL32(255, 80, 80, 255)) : ImGui::Button("M##m", ImVec2(ms_w, rh - 6.0f))) s.set_muted(c, !m);
+                if (ico ? IconSized("##m", IC_CH_MUTE, ImVec2(ms_w, rh - 6.0f), m, TC(CH_MUTE)) : ImGui::Button("M##m", ImVec2(ms_w, rh - 6.0f))) s.set_muted(c, !m);
                 if (m && !ico) ImGui::PopStyleColor(2);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mute channel %d: silent, but it still plays along.", c + 1);
                 ImGui::SetCursorScreenPos(ImVec2(mx0 + ms_w + 2.0f, y + 2.0f));
                 if (so && !ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.80f, 0.64f, 0.10f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.90f, 0.74f, 0.20f, 1)); ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1)); }
-                if (ico ? IconSized("##s", IC_CH_SOLO, ImVec2(ms_w, rh - 6.0f), so, IM_COL32(255, 210, 50, 255)) : ImGui::Button("S##s", ImVec2(ms_w, rh - 6.0f))) s.set_solo(c, !so);
+                if (ico ? IconSized("##s", IC_CH_SOLO, ImVec2(ms_w, rh - 6.0f), so, TC(CH_SOLO)) : ImGui::Button("S##s", ImVec2(ms_w, rh - 6.0f))) s.set_solo(c, !so);
                 if (so && !ico) ImGui::PopStyleColor(3);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Solo channel %d: while any channel is soloed, only the soloed ones are heard.", c + 1);
             }
@@ -303,14 +303,14 @@ void draw_rack_tab(Synth& s) {
             if (ImGui::IsItemActivated()) { s.select_channel(c); s.audition_on(k, s.ch[c].velocity); }   // sounds while the mouse is down, like the pitch box
             if (ImGui::IsItemDeactivated()) s.audition_off();
             const bool hv = ImGui::IsItemHovered();
-            if (hv) dl->AddRectFilled(ImVec2(org.x + 6.0f, y + 2.0f), ImVec2(org.x + 6.0f + lw, y + rh - 4.0f), IM_COL32(255, 255, 255, 16), 3.0f);
+            if (hv) dl->AddRectFilled(ImVec2(org.x + 6.0f, y + 2.0f), ImVec2(org.x + 6.0f + lw, y + rh - 4.0f), TCA(RACK_ROW, 16), 3.0f);
             const char* nm = notenames::has_custom(k) ? notenames::name(k) : !ki.any ? drum_name(k) : (ki.avail[k] ? ki.label[k].c_str() : "-");
             char lab[96];  std::snprintf(lab, sizeof lab, "%s", nm);
             dl->PushClipRect(ImVec2(org.x + 36.0f, y), ImVec2(org.x + 6.0f + lw, y + rh), true);
-            dl->AddText(ImVec2(org.x + 50.0f, ty), missing ? IM_COL32(150, 150, 160, 255) : IM_COL32(200, 200, 212, 255), lab);
+            dl->AddText(ImVec2(org.x + 50.0f, ty), missing ? TC(RACK_LABEL_MISSING) : TC(RACK_LABEL), lab);
             dl->PopClipRect();
             { char nn[24];  rack_note_name(k, nn, sizeof nn);
-              dl->AddText(ImVec2(org.x + 6.0f + lw - ImGui::CalcTextSize(nn).x - 4.0f, ty), IM_COL32(130, 130, 145, 255), nn); }
+              dl->AddText(ImVec2(org.x + 6.0f + lw - ImGui::CalcTextSize(nn).x - 4.0f, ty), TC(RACK_LABEL_NUM), nn); }
             // remove this row (only an empty one: a drum that has notes keeps its row)
             {
                 bool has_notes = false;
@@ -324,7 +324,7 @@ void draw_rack_tab(Synth& s) {
                 if (hv || rh_) {
                     const ImVec2 cc(org.x + 6.0f + lw - 2.0f * xs - 26.0f + xs * 0.5f, y + 2.0f + xs * 0.5f);
                     const float q = xs * 0.22f;
-                    const ImU32 xc = has_notes ? IM_COL32(110, 110, 120, 255) : rh_ ? IM_COL32(255, 120, 110, 255) : IM_COL32(170, 170, 182, 255);
+                    const ImU32 xc = has_notes ? TC(RACK_X_USED) : rh_ ? TC(RACK_X_HOT) : TC(RACK_X);
                     dl->AddLine(ImVec2(cc.x - q, cc.y - q), ImVec2(cc.x + q, cc.y + q), xc, 1.6f);
                     dl->AddLine(ImVec2(cc.x - q, cc.y + q), ImVec2(cc.x + q, cc.y - q), xc, 1.6f);
                 }
@@ -355,12 +355,12 @@ void draw_rack_tab(Synth& s) {
             ImU32 col;
             if (lit_vel(r, i) > 0) {
                 const float v = 0.55f + 0.45f * lit_vel(r, i) / 127.0f;                  // a louder note is brighter
-                col = ImColor::HSV(c / 16.0f, 0.70f, 0.95f * v);
-            } else col = ((i / group) & 1) ? IM_COL32(46, 48, 56, 255) : IM_COL32(60, 62, 72, 255);
+                col = theme::chan(c, 0.875f, 0.95f * v);
+            } else col = ((i / group) & 1) ? TC(RACK_CELL_A) : TC(RACK_CELL_B);
             const bool hot = grid_hover && hrow == r && hcell == i && can_edit;
             dl->AddRectFilled(a, b, col, 3.0f);
-            if (hot) dl->AddRect(a, b, IM_COL32(255, 255, 255, 140), 3.0f);
-            if (other(r, i) && lit_vel(r, i) == 0) dl->AddCircleFilled(ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f), 2.0f, IM_COL32(190, 190, 200, 150));
+            if (hot) dl->AddRect(a, b, TCA(MIX_NAME, 140), 3.0f);
+            if (other(r, i) && lit_vel(r, i) == 0) dl->AddCircleFilled(ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f), 2.0f, TC(RACK_CELL_OTHER));
         }
         ImGui::PopID();
     }
@@ -371,7 +371,7 @@ void draw_rack_tab(Synth& s) {
         if (pos >= 0.0 && pos < nsteps) {
             const int i = (int)pos;
             const float x = std::floor(cell_x(gx, i) + (float)(pos - i) * step_w);
-            dl->AddRectFilled(ImVec2(x, org.y), ImVec2(x + 2.0f, org.y + nrows * rh), IM_COL32(255, 255, 255, 230));
+            dl->AddRectFilled(ImVec2(x, org.y), ImVec2(x + 2.0f, org.y + nrows * rh), TCA(PLAYHEAD, 230));
         }
     }
     ImGui::SetCursorScreenPos(ImVec2(org.x, org.y + nrows * rh));

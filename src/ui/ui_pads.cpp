@@ -11,7 +11,7 @@ void draw_pads_tab(Synth& s) {
     ImVec2 pad_min[PAD_COUNT], pad_max[PAD_COUNT];                         // where each pad is drawn now (for a dropped file)
 
     const TbWrap tb;                                                       // the rows wrap (see TbWrap)
-    if (icon_available(IC_NUMPAD)) { if (IconButton("numpadon", IC_NUMPAD, "Numpad pads on", ps.enabled, IM_COL32(120, 200, 255, 255))) ps.enabled = !ps.enabled; }
+    if (icon_available(IC_NUMPAD)) { if (IconButton("numpadon", IC_NUMPAD, "Numpad pads on", ps.enabled, TC(MIX_STRIP_FRAME))) ps.enabled = !ps.enabled; }
     else ImGui::Checkbox("Numpad pads on", &ps.enabled);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Numpad 1-9 play the pads of the current bank, Numpad 0 switches to the next bank.\nTurn off to leave the Numpad free.");
     tb.next(TbWrap::txt("Bank:"));
@@ -58,7 +58,7 @@ void draw_pads_tab(Synth& s) {
         if (!s.is_drum_channel(now)) {
             char warn[48];  std::snprintf(warn, sizeof warn, "channel %d is not a drum kit", now + 1);
             tb.next(TbWrap::txt(warn), row2_right);
-            ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f), "%s", warn);
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TC(PAD_WARN)), "%s", warn);
             row2_right = ImGui::GetItemRectMax().x;
         }
     }
@@ -188,24 +188,24 @@ void draw_pads_tab(Synth& s) {
                 smp_status = p.path.empty() ? 0 : audio_sample_ensure(slot, p.path);   // (cached: it only reads the file when the path is new)
                 smp_state = audio_sample_state(slot);
             }
-            ImU32 fill = p.type == PAD_NOTE ? IM_COL32(150, 80, 45, 255) : p.type == PAD_ACTION ? IM_COL32(50, 100, 165, 255)
-                       : p.type == PAD_SAMPLE ? (smp_status == 2 ? IM_COL32(120, 40, 40, 255) : smp_status == 1 ? IM_COL32(32, 108, 88, 255) : IM_COL32(40, 70, 64, 255))
-                       : IM_COL32(48, 48, 56, 255);
+            ImU32 fill = p.type == PAD_NOTE ? TC(PAD_NOTE) : p.type == PAD_ACTION ? TC(PAD_ACTION)
+                       : p.type == PAD_SAMPLE ? (smp_status == 2 ? TC(PAD_SAMPLE_ERR) : smp_status == 1 ? TC(PAD_SAMPLE_OK) : TC(PAD_SAMPLE))
+                       : TC(PAD_EMPTY);
             if (hov) fill = ImColor(ImGui::ColorConvertU32ToFloat4(fill).x + 0.07f, ImGui::ColorConvertU32ToFloat4(fill).y + 0.07f, ImGui::ColorConvertU32ToFloat4(fill).z + 0.07f, 1.0f);
-            if (down) fill = p.type == PAD_ACTION ? IM_COL32(110, 170, 240, 255) : p.type == PAD_SAMPLE ? IM_COL32(90, 220, 180, 255) : IM_COL32(255, 175, 100, 255);
-            else if (smp_state == smp::PLAYING) fill = IM_COL32(48, 150, 120, 255);
-            else if (smp_state == smp::ARMED && std::fmod(ImGui::GetTime(), 0.5) < 0.25) fill = IM_COL32(200, 160, 60, 255);   // waiting for the beat: blinks
+            if (down) fill = p.type == PAD_ACTION ? TC(PAD_ACTION_DOWN) : p.type == PAD_SAMPLE ? TC(PAD_SAMPLE_DOWN) : TC(PAD_NOTE_DOWN);
+            else if (smp_state == smp::PLAYING) fill = TC(PAD_PLAYING);
+            else if (smp_state == smp::ARMED && std::fmod(ImGui::GetTime(), 0.5) < 0.25) fill = TC(PAD_ARMED);   // waiting for the beat: blinks
             dl->AddRectFilled(a, b, fill, 6.0f);
-            dl->AddRect(a, b, down ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 255, 255, 50), 6.0f, 0, down ? 2.0f : 1.0f);
+            dl->AddRect(a, b, down ? TC(PAD_TEXT) : TCA(PAD_TEXT, 50), 6.0f, 0, down ? 2.0f : 1.0f);
             char num[16];  std::snprintf(num, sizeof num, "%d", idx + 1);
-            dl->AddText(ImVec2(a.x + 7.0f, a.y + 4.0f), IM_COL32(255, 255, 255, 150), num);
+            dl->AddText(ImVec2(a.x + 7.0f, a.y + 4.0f), TCA(PAD_TEXT, 150), num);
             const bool light = down && p.type != PAD_ACTION;               // a bright pad gets dark text
             if (p.type == PAD_SAMPLE && smp_status == 1) {                 // the waveform, and a line where the sample is now
                 const std::vector<float>& pk = audio_sample_peaks(slot);
                 if (!pk.empty()) {
                     const float x0 = a.x + 6.0f, x1 = b.x - 6.0f, my = (a.y + b.y) * 0.5f - 2.0f, hh = std::max(4.0f, (b.y - a.y) * 0.30f);
                     const int cols = std::max(2, (int)(x1 - x0));
-                    const ImU32 wc = light ? IM_COL32(10, 40, 30, 150) : IM_COL32(255, 255, 255, 80);
+                    const ImU32 wc = light ? TCA(PAD_WAVE_DARK, 150) : TCA(PAD_TEXT, 80);
                     for (int i = 0; i < cols; ++i) {
                         const int k = std::min((int)pk.size() - 1, (int)((long long)i * (int)pk.size() / cols));
                         const float h = std::max(0.5f, std::min(1.0f, pk[(size_t)k] * 1.2f) * hh);      // (a little boosted: quiet samples stay visible)
@@ -213,14 +213,14 @@ void draw_pads_tab(Synth& s) {
                     }
                     if (smp_state == smp::PLAYING) {
                         const float px = x0 + (x1 - x0) * audio_sample_progress(slot);
-                        dl->AddLine(ImVec2(px, a.y + 3.0f), ImVec2(px, b.y - 3.0f), IM_COL32(255, 255, 255, 230), 2.0f);
+                        dl->AddLine(ImVec2(px, a.y + 3.0f), ImVec2(px, b.y - 3.0f), TCA(PAD_TEXT, 230), 2.0f);
                     }
                 }
             }
             if (p.type == PAD_SAMPLE && smp_status != 0) {                 // small tag: the mode, and when it starts
                 static const char* MT[3] = { "ONE", "HOLD", "LOOP" };  static const char* ST[3] = { "", " beat", " bar" };
                 char tag[24];  std::snprintf(tag, sizeof tag, "%s%s", MT[std::clamp(p.mode, 0, 2)], ST[std::clamp(p.sync, 0, 2)]);
-                dl->AddText(ImVec2(b.x - 6.0f - ImGui::CalcTextSize(tag).x, a.y + 4.0f), light ? IM_COL32(10, 40, 30, 200) : IM_COL32(255, 255, 255, 140), tag);
+                dl->AddText(ImVec2(b.x - 6.0f - ImGui::CalcTextSize(tag).x, a.y + 4.0f), light ? TCA(PAD_WAVE_DARK, 200) : TCA(PAD_TEXT, 140), tag);
             }
             const char* lab = pad_label(p);                                // shrinks to fit
             if (p.type == PAD_SAMPLE && smp_status == 2) lab = "missing";
@@ -231,10 +231,10 @@ void draw_pads_tab(Synth& s) {
             const float size = full.x > pw - 12.0f ? std::max(8.0f, base * (pw - 12.0f) / full.x) : base;
             const ImVec2 sz = font->CalcTextSizeA(size, FLT_MAX, 0.0f, lab);
             const float ty = p.type == PAD_SAMPLE && smp_status == 1 ? b.y - sz.y - 4.0f : (a.y + b.y - sz.y) * 0.5f + 4.0f;   // a loaded sample: the name under its waveform
-            dl->AddText(font, size, ImVec2((a.x + b.x - sz.x) * 0.5f, ty), down && p.type != PAD_ACTION ? IM_COL32(20, 20, 22, 255) : IM_COL32(255, 255, 255, 240), lab);
+            dl->AddText(font, size, ImVec2((a.x + b.x - sz.x) * 0.5f, ty), down && p.type != PAD_ACTION ? TC(PAD_TEXT_DOWN) : TCA(PAD_TEXT, 240), lab);
             if (p.type == PAD_NOTE) {
                 char n2[8];  std::snprintf(n2, sizeof n2, "%d", p.value);
-                dl->AddText(ImVec2(b.x - 6.0f - ImGui::CalcTextSize(n2).x, a.y + 4.0f), IM_COL32(255, 255, 255, 110), n2);
+                dl->AddText(ImVec2(b.x - 6.0f - ImGui::CalcTextSize(n2).x, a.y + 4.0f), TCA(PAD_TEXT, 110), n2);
             }
             ImGui::PopID();
         }
@@ -296,10 +296,10 @@ void draw_pads_tab(Synth& s) {
             if (st == 1) {
                 ImGui::TextDisabled("%s", fit_text(ImGui::GetFontSize(), 220.0f, pad_label(p)).c_str());
                 ImGui::TextDisabled("%.1f seconds", secs);
-                if (!smsg.empty()) ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f), "%s", smsg.c_str());
+                if (!smsg.empty()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TC(PAD_WARN)), "%s", smsg.c_str());
             } else if (st == 2) {
                 ImGui::PushTextWrapPos(ImGui::GetFontSize() * 18.0f);
-                ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.40f, 1.0f), "%s", smsg.c_str());
+                ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TC(PAD_ERR)), "%s", smsg.c_str());
                 ImGui::TextDisabled("%s", p.path.c_str());
                 ImGui::PopTextWrapPos();
                 if (ImGui::Button("Try again")) { audio_sample_reload(edit_slot);  audio_sample_ensure(edit_slot, p.path); }
@@ -318,9 +318,9 @@ void draw_pads_tab(Synth& s) {
             {                                                                    // reverb / chorus sends, like the bars on a Mixer strip
                 FxSettings fxs;  fx_get(fxs);
                 const float bh = ImGui::GetFrameHeight();
-                send_bar("##padrev", ImGui::GetCursorScreenPos(), 160.0f, bh, &p.send_rev, "Rev", IM_COL32(90, 150, 240, 255), fxs.reverb_on);
+                send_bar("##padrev", ImGui::GetCursorScreenPos(), 160.0f, bh, &p.send_rev, "Rev", TC(FX_REVERB), fxs.reverb_on);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Reverb send: how much of this sample goes into the reverb%s.\nDrag or click to set, wheel = 5 %% (Shift 1 %%), double-click = 0.\nThe reverb itself is set in the Effects tab.", fxs.reverb_on ? "" : " (it is off in the Effects tab now)");
-                send_bar("##padcho", ImGui::GetCursorScreenPos(), 160.0f, bh, &p.send_cho, "Cho", IM_COL32(170, 120, 240, 255), fxs.chorus_on);
+                send_bar("##padcho", ImGui::GetCursorScreenPos(), 160.0f, bh, &p.send_cho, "Cho", TC(FX_CHORUS), fxs.chorus_on);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Chorus send: how much of this sample goes into the chorus%s.\nDrag or click to set, wheel = 5 %% (Shift 1 %%), double-click = 0.\nThe chorus itself is set in the Effects tab.", fxs.chorus_on ? "" : " (it is off in the Effects tab now)");
                 audio_sample_set_sends(edit_slot, p.send_rev, p.send_cho);                   // live: a playing loop follows it
             }

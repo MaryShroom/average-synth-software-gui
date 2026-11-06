@@ -14,8 +14,7 @@
 * MIDI import / export gaps:
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
     our own soundfont player
-* App theme, second part: the Mixer, Effects, Rack, Pads, Visual tabs, the meters, the help window and the seeker still use fixed colours (the first part
-  themed the interface, title bar, piano, piano roll, Control, Channels and the channel colours). A font per theme, and a nicer way to share a theme  [0.8.0, needs new svg icons]
+* App theme: a font per theme, and a nicer way to share a theme  [0.8.0, needs new svg icons]
 * Aux sends and returns for reverb and chorus (like a mixing desk: the effects become return channels with their own level and
   pan, and the sends feed them). Discuss first how to add it, or whether to add it at all                          [later]
 * Audio recording channels (future version): channels that only record audio, from any source: a microphone / line input, or another program's

@@ -24,11 +24,11 @@ void draw_splash(const std::string& line) {
     const ImVec2 sz = ImGui::GetIO().DisplaySize;
     const float  fs = ImGui::GetFontSize();
     const float  top = std::floor(sz.y * 0.14f);
-    centred_text(dl, fs * 2.2f, top, IM_COL32(235, 235, 240, 255), APP_NAME);
-    centred_text(dl, fs * 1.1f, top + fs * 2.2f + 6.0f, IM_COL32(140, 140, 150, 255), std::string("version ") + APP_VERSION);
+    centred_text(dl, fs * 2.2f, top, TC(SPLASH_TITLE), APP_NAME);
+    centred_text(dl, fs * 1.1f, top + fs * 2.2f + 6.0f, TC(SPLASH_VERSION), std::string("version ") + APP_VERSION);
     const float ry = std::floor(top + fs * 2.2f + fs * 1.1f + 22.0f);                     // thin rule under the title
-    dl->AddLine(ImVec2(std::floor(sz.x * 0.3f), ry), ImVec2(std::floor(sz.x * 0.7f), ry), IM_COL32(70, 70, 80, 255));
-    centred_text(dl, fs * 1.3f, std::floor(sz.y * 0.5f - fs * 0.65f), IM_COL32(200, 200, 210, 255), line);
+    dl->AddLine(ImVec2(std::floor(sz.x * 0.3f), ry), ImVec2(std::floor(sz.x * 0.7f), ry), TC(SPLASH_LINE));
+    centred_text(dl, fs * 1.3f, std::floor(sz.y * 0.5f - fs * 0.65f), TC(SPLASH_TEXT), line);
 }
 
 // While a soundfont is waiting to load (Synth::pending_font): dim the window and say what is happening. The main loop
@@ -38,7 +38,7 @@ static void draw_loading_box(Synth& s) {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     const ImVec2 sz = ImGui::GetIO().DisplaySize;
     const float  fs = ImGui::GetFontSize();
-    dl->AddRectFilled(ImVec2(0, 0), sz, IM_COL32(0, 0, 0, 150));
+    dl->AddRectFilled(ImVec2(0, 0), sz, TC(DIALOG_DIM));
     const float  tfs = fs * 1.2f;
     std::string what = "Loading " + s.fonts[s.pending_font].filename().string();
     if (!s.pending_project.empty()) what += " for " + s.pending_project.filename().string();
@@ -47,9 +47,9 @@ static void draw_loading_box(Synth& s) {
     const float  bw = ts.x + 48.0f, bh = ts.y + 36.0f;
     const ImVec2 p0(std::floor((sz.x - bw) * 0.5f), std::floor((sz.y - bh) * 0.5f));
     const ImVec2 p1(p0.x + bw, p0.y + bh);
-    dl->AddRectFilled(p0, p1, IM_COL32(32, 32, 40, 255));
-    dl->AddRect(p0, p1, IM_COL32(90, 90, 105, 255));
-    dl->AddText(ImGui::GetFont(), tfs, ImVec2(std::floor(p0.x + 24.0f), std::floor(p0.y + 18.0f)), IM_COL32(230, 230, 235, 255), msg.c_str());
+    dl->AddRectFilled(p0, p1, TC(DIALOG_BG));
+    dl->AddRect(p0, p1, TC(DIALOG_BORDER));
+    dl->AddText(ImGui::GetFont(), tfs, ImVec2(std::floor(p0.x + 24.0f), std::floor(p0.y + 18.0f)), TC(DIALOG_TEXT), msg.c_str());
     s.pending_font_shown = true;
 }
 
@@ -305,9 +305,9 @@ void draw_ui(Synth& s, const Stats& st) {
             for (int side = 0; side < 2; ++side) {
                 const float y0 = side == 0 ? a.y + 1.0f : ymid + 1.0f, y1 = side == 0 ? ymid : a.y + h - 1.0f;
                 const float xe = a.x + vol_w * meter_pos(side == 0 ? ml : mr);
-                mdl->AddRectFilled(ImVec2(a.x, y0), ImVec2(std::min(xe, x70), y1), IM_COL32(60, 150, 90, 170));
-                if (xe > x70) mdl->AddRectFilled(ImVec2(x70, y0), ImVec2(std::min(xe, x90), y1), IM_COL32(200, 170, 50, 180));
-                if (xe > x90) mdl->AddRectFilled(ImVec2(x90, y0), ImVec2(xe, y1), IM_COL32(210, 70, 60, 190));
+                mdl->AddRectFilled(ImVec2(a.x, y0), ImVec2(std::min(xe, x70), y1), TC(MASTER_OK));
+                if (xe > x70) mdl->AddRectFilled(ImVec2(x70, y0), ImVec2(std::min(xe, x90), y1), TC(MASTER_WARN));
+                if (xe > x90) mdl->AddRectFilled(ImVec2(x90, y0), ImVec2(xe, y1), TC(MASTER_HOT));
                 const float lv = meter_pos(side == 0 ? ml : mr);              // the peak line: holds 1.2 s, then falls like the level bars
                 pa[side] += pdt;
                 if (lv >= ph[side]) { ph[side] = lv;  pa[side] = 0.0f; }
@@ -316,13 +316,13 @@ void draw_ui(Synth& s, const Stats& st) {
                 if (ph[side] > 0.0f) {
                     g_peak_holds_busy = true;
                     const float px = std::min(a.x + vol_w * ph[side], a.x + vol_w - 2.0f);
-                    mdl->AddRectFilled(ImVec2(px - 1.0f, y0), ImVec2(px + 0.5f, y1), ph[side] > 0.9f ? IM_COL32(255, 130, 120, 255) : ph[side] > 0.7f ? IM_COL32(255, 235, 120, 255) : IM_COL32(170, 255, 200, 255));
+                    mdl->AddRectFilled(ImVec2(px - 1.0f, y0), ImVec2(px + 0.5f, y1), ph[side] > 0.9f ? TC(METER_HOLD_HOT) : ph[side] > 0.7f ? TC(METER_HOLD_WARN) : TC(METER_HOLD_OK));
                 }
             }
             mdl->PopClipRect();
             for (int db : { -40, -20, -10, -6 }) {
                 const float x = std::floor(a.x + vol_w * (db + 60) / 60.0f);
-                mdl->AddLine(ImVec2(x, a.y + 1.0f), ImVec2(x, a.y + h - 1.0f), IM_COL32(0, 0, 0, 90));
+                mdl->AddLine(ImVec2(x, a.y + 1.0f), ImVec2(x, a.y + h - 1.0f), TC(MASTER_TICK));
             }
             ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
             ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(1, 1, 1, 0.06f));
@@ -340,7 +340,7 @@ void draw_ui(Synth& s, const Stats& st) {
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Master volume in dB (0 dB = full level, the keys - and = move 1 dB).\nCtrl+click to type a value, right-click to reset to %.0f dB.\nThe two coloured bars behind it are the output level, left on top and right below: %s.", Synth::MASTER_DB_DEFAULT, pk);
         if (lim > 0.0f || hot)                                                 // the limiter working (amber) or a level near clipping (red)
-            ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), lim > 0.0f ? IM_COL32(240, 170, 40, 255) : IM_COL32(230, 70, 60, 255), gs.FrameRounding, 0, 1.5f);
+            ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), lim > 0.0f ? TC(LIMIT_ON) : TC(METER_HOT), gs.FrameRounding, 0, 1.5f);
         if (s.muted) ImGui::PopStyleVar();
 
         // ---- Mute ----
@@ -364,7 +364,7 @@ void draw_ui(Synth& s, const Stats& st) {
             ImDrawList* gdl = ImGui::GetWindowDrawList();
             for (int i = 1; i <= 4; ++i)
                 gdl->AddRect(ImVec2(bmin.x - i, bmin.y - i), ImVec2(bmax.x + i, bmax.y + i),
-                             IM_COL32(255, 70, 60, (int)((0.55f + 0.35f * pulse) * 130.0f / (float)(i * i) * 2.0f)),
+                             TCA(CLIP_GLOW, (int)((0.55f + 0.35f * pulse) * 130.0f / (float)(i * i) * 2.0f)),
                              gs.FrameRounding + i, 0, 1.5f);
         }
 
@@ -467,7 +467,7 @@ void draw_ui(Synth& s, const Stats& st) {
             ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
             ImGui::SetNextItemWidth(ImGui::CalcTextSize("000%").x + gs.FramePadding.x * 2 + ImGui::GetFrameHeight() + 4.0f);
             ImGui::BeginDisabled(rec);
-            if (cur != 1.0) ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 190, 50, 255));
+            if (cur != 1.0) ImGui::PushStyleColor(ImGuiCol_Text, TC(ON_ORANGE));
             const bool open_speed = ImGui::BeginCombo("##speed", lab);
             if (cur != 1.0) ImGui::PopStyleColor();
             if (open_speed) {
@@ -487,7 +487,7 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
         bool met = g_metronome.load();
         if (icon_available(IC_METRONOME)) {
-            if (IconButton("metronome", IC_METRONOME, "Metronome", met, IM_COL32(255, 190, 50, 255))) g_metronome = !met;
+            if (IconButton("metronome", IC_METRONOME, "Metronome", met, TC(ON_ORANGE))) g_metronome = !met;
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Metronome: %s", met ? "on (click to turn off)" : "off (click to turn on)");
         } else if (ImGui::Checkbox("Metronome", &met)) g_metronome = met;
 
@@ -573,7 +573,7 @@ void draw_ui(Synth& s, const Stats& st) {
         {
             bool lp = s.loop_on && s.has_loop();
             const bool lp_icon = icon_available(IC_LOOP);
-            if (lp_icon ? IconButton("loop", IC_LOOP, "Loop", lp, IM_COL32(120, 220, 130, 255)) : ImGui::Checkbox("Loop", &lp)) s.set_loop_on(lp_icon ? !lp : lp);
+            if (lp_icon ? IconButton("loop", IC_LOOP, "Loop", lp, TC(ON_GREEN)) : ImGui::Checkbox("Loop", &lp)) s.set_loop_on(lp_icon ? !lp : lp);
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Loop: repeat the marked region while playing or recording.\n"
                                   "Mark it with a right-drag on the ruler (Piano Roll or Control tab), or tick this to take 4 bars from the start position.\n"
@@ -590,7 +590,7 @@ void draw_ui(Synth& s, const Stats& st) {
             static const Icon MARK_ICONS[3] = { IC_MARK_START, IC_MARK_END, IC_CLEAR_LOOP };
             const bool mk_icon = icon_available(MARK_ICONS[state]);
             if (state == 1 && !mk_icon) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-            if (mk_icon ? IconButton("markloop", MARK_ICONS[state], LABELS[state], state == 1, IM_COL32(255, 190, 50, 255)) : ImGui::Button(LABELS[state], ImVec2(mw, 0))) {
+            if (mk_icon ? IconButton("markloop", MARK_ICONS[state], LABELS[state], state == 1, TC(ON_ORANGE)) : ImGui::Button(LABELS[state], ImVec2(mw, 0))) {
                 const bool same_beat = state == 1 && g_tsmap.snap_round(frames_to_ticks(g_song_pos.load()), ruler_snap_ticks()) == s.loop_mark_start;
                 s.mark_loop();
                 if (same_beat) ui_toast("Move the playhead to the end of the loop first");
@@ -634,14 +634,14 @@ void draw_ui(Synth& s, const Stats& st) {
             ImDrawList* dl = ImGui::GetWindowDrawList();
             const float th = g_prefs.seeker_size == 0 ? 3.0f : g_prefs.seeker_size == 2 ? 7.0f : 4.0f, ty = p0.y + (sh - th) * 0.5f;
             const float rr = th * 0.5f, a = rec ? 0.45f : 1.0f;
-            dl->AddRectFilled(ImVec2(p0.x, ty), ImVec2(p0.x + w, ty + th), IM_COL32(60, 62, 68, (int)(255 * a)), rr);
+            dl->AddRectFilled(ImVec2(p0.x, ty), ImVec2(p0.x + w, ty + th), TCA(SEEKER_BG, (int)(255 * a)), rr);
             if (s.has_loop()) {
                 const float lx0 = p0.x + w * (float)std::min<double>(1.0, (double)s.loop_start / total), lx1 = p0.x + w * (float)std::min<double>(1.0, (double)s.loop_end / total);
-                dl->AddRectFilled(ImVec2(lx0, ty), ImVec2(std::max(lx1, lx0 + 1.0f), ty + th), IM_COL32(230, 200, 60, s.loop_on ? 150 : 70), rr);
+                dl->AddRectFilled(ImVec2(lx0, ty), ImVec2(std::max(lx1, lx0 + 1.0f), ty + th), TCA(SEEKER_LOOP, s.loop_on ? 150 : 70), rr);
             }
             const float px = p0.x + w * (float)std::min<double>(1.0, (double)cur / total);
-            dl->AddRectFilled(ImVec2(p0.x, ty), ImVec2(std::max(px, p0.x + 1.0f), ty + th), running ? IM_COL32(235, 80, 70, 255) : paused ? IM_COL32(230, 160, 40, 255) : IM_COL32(150, 152, 160, (int)(255 * a)), rr);
-            dl->AddCircleFilled(ImVec2(px, ty + th * 0.5f), (hov || act ? 1.0f : 0.0f) + std::max(th * 0.5f + 1.5f, 3.5f), IM_COL32(245, 245, 248, (int)(255 * a)));
+            dl->AddRectFilled(ImVec2(p0.x, ty), ImVec2(std::max(px, p0.x + 1.0f), ty + th), running ? TC(SEEKER_PLAY) : paused ? TC(SEEKER_PAUSE) : TCA(SEEKER_IDLE, (int)(255 * a)), rr);
+            dl->AddCircleFilled(ImVec2(px, ty + th * 0.5f), (hov || act ? 1.0f : 0.0f) + std::max(th * 0.5f + 1.5f, 3.5f), TCA(SEEKER_KNOB, (int)(255 * a)));
             if (hov && !rec) {
                 const float f = std::clamp((ImGui::GetIO().MousePos.x - p0.x) / w, 0.0f, 1.0f);
                 const double secs_at = (double)tempo_frames_d((double)(total * f)) / g_sample_rate * audio_play_speed();
@@ -698,23 +698,23 @@ void draw_ui(Synth& s, const Stats& st) {
     ImGui::SameLine(0.0f, 16.0f);
     bool keys_clicked;
     if (icon_available(IC_KEYBOARD)) {
-        keys_clicked = IconButton("keystoggle", IC_KEYBOARD, "Keys", s.keys_enabled, IM_COL32(100, 255, 30, 255));
+        keys_clicked = IconButton("keystoggle", IC_KEYBOARD, "Keys", s.keys_enabled, TC(ON_LIME));
         if (keys_clicked) s.keys_enabled = !s.keys_enabled;
-    } else keys_clicked = Toggle("##keystoggle", &s.keys_enabled, "Keys on", "Keys off", IM_COL32(100, 255, 30, 255));
+    } else keys_clicked = Toggle("##keystoggle", &s.keys_enabled, "Keys on", "Keys off", TC(ON_LIME));
     if (keys_clicked && !s.keys_enabled) s.release_keyboard_notes();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Computer-keyboard piano keys (A W S E D F ...).\nTab or click: turn them on / off. The on-screen piano always works.");
 
     // ---- mouse piano: click height sets the velocity ----
     ImGui::SameLine(0.0f, 16.0f);
-    if (icon_available(IC_VELOCITY)) { if (IconButton("byheight", IC_VELOCITY, "By height", s.strike_velocity, IM_COL32(255, 190, 50, 255))) s.strike_velocity = !s.strike_velocity; }
-    else Toggle("##byheight", &s.strike_velocity, "By height", nullptr, IM_COL32(255, 190, 50, 255));
+    if (icon_available(IC_VELOCITY)) { if (IconButton("byheight", IC_VELOCITY, "By height", s.strike_velocity, TC(ON_ORANGE))) s.strike_velocity = !s.strike_velocity; }
+    else Toggle("##byheight", &s.strike_velocity, "By height", nullptr, TC(ON_ORANGE));
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Mouse only: click lower on a piano key to play harder.\nThe velocity knob sets the maximum.");
 
     // ---- Numpad pads on / off (the same switch as in the Pads tab) ----
     ImGui::SameLine(0.0f, 16.0f);
-    if (icon_available(IC_NUMPAD)) { if (IconButton("numpadbar", IC_NUMPAD, "Numpad", s.pads.enabled, IM_COL32(120, 200, 255, 255))) s.pads.enabled = !s.pads.enabled; }
-    else Toggle("##numpadbar", &s.pads.enabled, "Numpad on", "Numpad off", IM_COL32(120, 200, 255, 255));
+    if (icon_available(IC_NUMPAD)) { if (IconButton("numpadbar", IC_NUMPAD, "Numpad", s.pads.enabled, TC(ON_BLUE))) s.pads.enabled = !s.pads.enabled; }
+    else Toggle("##numpadbar", &s.pads.enabled, "Numpad on", "Numpad off", TC(ON_BLUE));
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Numpad pads on / off (the same switch as in the Pads tab).\nNumpad 1-9 play the pads of the current bank, Numpad 0 switches the bank.\nTurn off to leave the Numpad free.");
 
@@ -740,7 +740,7 @@ void draw_ui(Synth& s, const Stats& st) {
         const bool h1 = ImGui::IsItemHovered();
         if (h1) ImGui::SetTooltip("%s: click to pick another channel.", ch_text(s, s.channel).c_str());
         fdl->PushClipRect(q0, ImVec2(q0.x + foot_ch_w - 4.0f, q0.y + fh_), true);
-        fdl->AddText(ImVec2(q0.x + 2.0f, q0.y + (fh_ - lh_) * 0.5f), h1 ? IM_COL32(255, 255, 255, 255) : IM_COL32(170, 175, 190, 255), foot_ch);
+        fdl->AddText(ImVec2(q0.x + 2.0f, q0.y + (fh_ - lh_) * 0.5f), h1 ? TC(FOOT_HOVER) : TC(FOOT_TEXT), foot_ch);
         fdl->PopClipRect();
         if (ImGui::BeginPopup("##chp")) {
             if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
@@ -757,15 +757,15 @@ void draw_ui(Synth& s, const Stats& st) {
         const bool h2 = ImGui::IsItemHovered();
         if (h2) ImGui::SetTooltip("Instrument of channel %d: click to change it.", s.channel + 1);
         fdl->PushClipRect(q1, ImVec2(q1.x + foot_nm_w - 14.0f, q1.y + fh_), true);
-        fdl->AddText(ImVec2(q1.x + 2.0f, q1.y + (fh_ - lh_) * 0.5f), h2 ? IM_COL32(255, 255, 255, 255) : IM_COL32(170, 175, 190, 255), foot_nm);
+        fdl->AddText(ImVec2(q1.x + 2.0f, q1.y + (fh_ - lh_) * 0.5f), h2 ? TC(FOOT_HOVER) : TC(FOOT_TEXT), foot_nm);
         fdl->PopClipRect();
         const float ax = q1.x + foot_nm_w - 8.0f, ay = q1.y + fh_ * 0.5f;
-        fdl->AddTriangleFilled(ImVec2(ax - 3.0f, ay - 1.5f), ImVec2(ax + 3.0f, ay - 1.5f), ImVec2(ax, ay + 2.0f), h2 ? IM_COL32(255, 255, 255, 255) : IM_COL32(150, 155, 170, 255));
+        fdl->AddTriangleFilled(ImVec2(ax - 3.0f, ay - 1.5f), ImVec2(ax + 3.0f, ay - 1.5f), ImVec2(ax, ay + 2.0f), h2 ? TC(FOOT_HOVER) : TC(FOOT_ARROW));
         instrument_popup(s, s.channel);
         ImGui::PopID();
     }
     ImGui::SameLine(0.0f, 8.0f);
-    if (tog_icon ? IconButton("pianotoggle", IC_PIANO, "", s.show_piano, IM_COL32(120, 200, 255, 255)) : ImGui::Button(s.show_piano ? "Hide piano###pianotoggle" : "Show piano###pianotoggle", ImVec2(tog_w, 0))) {
+    if (tog_icon ? IconButton("pianotoggle", IC_PIANO, "", s.show_piano, TC(ON_BLUE)) : ImGui::Button(s.show_piano ? "Hide piano###pianotoggle" : "Show piano###pianotoggle", ImVec2(tog_w, 0))) {
         s.show_piano = !s.show_piano;
         if (s.show_piano) s.piano_recenter = 3;
     }

@@ -4,6 +4,7 @@
 #include "frame.h"
 #include "synth.h"
 #include "notenames.h"
+#include "theme.h"
 
 #include <SDL.h>
 #include <imgui.h>
@@ -15,24 +16,25 @@
 // ---------------------------------------------------------------- what the keys do
 enum Cat { C_PIANO_W, C_PIANO_B, C_OCTAVE, C_INSTR, C_FONT, C_CHANNEL, C_VOLUME, C_MUTE, C_SUSTAIN, C_PANIC, C_TRANSPORT, C_KEYS, C_HELP, C_WINDOW, C_ROLL, C_PADS, C_COUNT };
 
-struct CatInfo { ImU32 color; const char* legend; };
+struct CatInfo { const char* legend; };
+static ImU32 cat_color(int cat) { return theme::col((theme::Id)(theme::HELP_CAT_00 + cat)); }
 static const CatInfo CATS[C_COUNT] = {
-    { IM_COL32( 70, 150, 100, 255), "Piano keys (white notes)" },
-    { IM_COL32( 35,  95,  65, 255), "Piano keys (sharps and flats)" },
-    { IM_COL32( 60, 105, 180, 255), "Octave down / up" },
-    { IM_COL32(200, 125,  45, 255), "Previous / next instrument" },
-    { IM_COL32(150,  85, 165, 255), "Next / previous soundfont" },
-    { IM_COL32( 60, 160, 200, 255), "Previous / next channel" },
-    { IM_COL32(170, 150,  45, 255), "Master volume down / up (1 dB)" },
-    { IM_COL32(170,  70,  90, 255), "Master mute" },
-    { IM_COL32(120,  95, 210, 255), "Sustain pedal (hold)" },
-    { IM_COL32(210,  50,  45, 255), "Panic: stop all sound" },
-    { IM_COL32( 55, 160,  90, 255), "Play / Pause, Stop, Record" },
-    { IM_COL32( 45, 150, 160, 255), "Piano keys on / off" },
-    { IM_COL32(110, 120, 150, 255), "This help window" },
-    { IM_COL32( 90, 130, 200, 255), "Fullscreen on / off" },
-    { IM_COL32(205,  95, 140, 255), "Hold Ctrl: piano roll shortcuts" },
-    { IM_COL32(215, 110,  65, 255), "Performance pads (Numpad 1-9; 0 = next bank)" },
+    { "Piano keys (white notes)" },
+    { "Piano keys (sharps and flats)" },
+    { "Octave down / up" },
+    { "Previous / next instrument" },
+    { "Next / previous soundfont" },
+    { "Previous / next channel" },
+    { "Master volume down / up (1 dB)" },
+    { "Master mute" },
+    { "Sustain pedal (hold)" },
+    { "Panic: stop all sound" },
+    { "Play / Pause, Stop, Record" },
+    { "Piano keys on / off" },
+    { "This help window" },
+    { "Fullscreen on / off" },
+    { "Hold Ctrl: piano roll shortcuts" },
+    { "Performance pads (Numpad 1-9; 0 = next bank)" },
 };
 
 struct Bind { Cat cat; char label[16]; const char* desc; };
@@ -194,7 +196,7 @@ void draw_help(Synth& s) {
     ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x, std::max(1.0f, io.DisplaySize.y - g_tb_logical_h)));
     if (!was_open) ImGui::SetNextWindowFocus();                           // on top of the main window from the first frame
     was_open = true;
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.075f, 0.078f, 0.10f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImGui::ColorConvertU32ToFloat4(TC(HELP_BG)));
     ImGui::Begin("Keyboard help", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
     ImGui::PopStyleColor();
 
@@ -232,19 +234,19 @@ void draw_help(Synth& s) {
         const bool bound = binding(s, kd.sc, ctrl, shift, bd);
         const bool dim = bound && !s.keys_enabled && (bd.cat == C_PIANO_W || bd.cat == C_PIANO_B);
 
-        ImU32 fill = bound ? CATS[bd.cat].color : IM_COL32(52, 55, 68, 255);
-        if (dim) fill = IM_COL32(48, 62, 56, 255);
-        ImU32 text = bound ? IM_COL32(255, 255, 255, 255) : IM_COL32(190, 194, 208, 255);
-        if (pressed) { fill = mix_white(fill, 0.72f); text = IM_COL32(15, 15, 20, 255); }
+        ImU32 fill = bound ? cat_color(bd.cat) : TC(HELP_KEY);
+        if (dim) fill = TC(HELP_KEY_DIM);
+        ImU32 text = bound ? TC(HELP_KEY_BOUND_TEXT) : TC(HELP_KEY_TEXT);
+        if (pressed) { fill = mix_white(fill, 0.72f); text = TC(HELP_KEY_DOWN_TEXT); }
         dl->AddRectFilled(a, b, fill, 3.0f);
-        if (pressed) dl->AddRect(a, b, IM_COL32(255, 225, 90, 255), 3.0f, 0, 2.0f);
-        else         dl->AddRect(a, b, IM_COL32(0, 0, 0, 90), 3.0f);
+        if (pressed) dl->AddRect(a, b, TC(HELP_KEY_DOWN_EDGE), 3.0f, 0, 2.0f);
+        else         dl->AddRect(a, b, TCA(HELP_KEY_DOWN_TEXT, 90), 3.0f);
 
         const float kw = b.x - a.x, kh = b.y - a.y;
         if (bound && kw < 40.0f * 2) {
             // cap name small in the corner, what it does in the middle
             ImFont* font = ImGui::GetFont();
-            dl->AddText(font, 8.0f, ImVec2(a.x + 2.5f, a.y + 1.0f), pressed ? IM_COL32(15, 15, 20, 200) : IM_COL32(255, 255, 255, 170), kd.label);
+            dl->AddText(font, 8.0f, ImVec2(a.x + 2.5f, a.y + 1.0f), pressed ? TCA(HELP_KEY_DOWN_TEXT, 200) : TCA(HELP_KEY_BOUND_TEXT, 170), kd.label);
             text_fit(dl, bd.label, ImVec2((a.x + b.x) * 0.5f, a.y + kh * 0.64f), kw - 3.0f, 11.0f, text);
         } else if (bound) {                                               // wide key (Space): name and action side by side
             char both[32];
@@ -272,9 +274,9 @@ void draw_help(Synth& s) {
     for (int i = 0; i < C_COUNT; ++i) {
         const ImVec2 p(lstart.x, lstart.y + i * line_h);
         const float sq = ImGui::GetTextLineHeight() - 2.0f;
-        dl->AddRectFilled(ImVec2(p.x, p.y + 1), ImVec2(p.x + sq, p.y + 1 + sq), CATS[i].color, 2.0f);
-        dl->AddText(ImVec2(p.x + keys_x, p.y), IM_COL32(245, 246, 250, 255), KEYS_TEXT[i]);
-        dl->AddText(ImVec2(p.x + desc_x, p.y), IM_COL32(180, 185, 205, 255), CATS[i].legend);
+        dl->AddRectFilled(ImVec2(p.x, p.y + 1), ImVec2(p.x + sq, p.y + 1 + sq), cat_color(i), 2.0f);
+        dl->AddText(ImVec2(p.x + keys_x, p.y), TC(HELP_LEGEND_KEYS), KEYS_TEXT[i]);
+        dl->AddText(ImVec2(p.x + desc_x, p.y), TC(HELP_LEGEND), CATS[i].legend);
     }
     ImGui::Dummy(ImVec2(0, C_COUNT * line_h));
 

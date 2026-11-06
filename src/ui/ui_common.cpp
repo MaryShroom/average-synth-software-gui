@@ -16,9 +16,9 @@ void draw_level_bars(ImVec2 p, float l, float r, float h) {
     const float v[2] = { meter_pos(l), meter_pos(r) };
     for (int i = 0; i < 2; ++i) {
         const ImVec2 a(p.x + i * (BAR_W + BAR_GAP), p.y + pad), b(a.x + BAR_W, a.y + bh);
-        dl->AddRectFilled(a, b, IM_COL32(15, 15, 18, 255));
-        const ImU32 col = v[i] > 0.9f ? IM_COL32(230, 70, 60, 255)
-        : v[i] > 0.7f ? IM_COL32(230, 200, 60, 255) : IM_COL32(70, 200, 110, 255);
+        dl->AddRectFilled(a, b, TC(METER_BG));
+        const ImU32 col = v[i] > 0.9f ? TC(METER_HOT)
+        : v[i] > 0.7f ? TC(METER_WARN) : TC(METER_OK);
         dl->AddRectFilled(ImVec2(a.x, b.y - bh * v[i]), b, col);
 
         const ImGuiID kh = k0 + (ImGuiID)(2 * i), ka = kh + 1;           // the held level, and how long it has been held
@@ -30,7 +30,7 @@ void draw_level_bars(ImVec2 p, float l, float r, float h) {
         if (hold > 0.0f) {
             g_peak_holds_busy = true;
             const float y = std::clamp(b.y - bh * hold, a.y, b.y - 1.0f);
-            const ImU32 pc = hold > 0.9f ? IM_COL32(255, 120, 110, 255) : hold > 0.7f ? IM_COL32(255, 235, 120, 255) : IM_COL32(150, 255, 190, 255);
+            const ImU32 pc = hold > 0.9f ? TC(METER_HOLD_HOT) : hold > 0.7f ? TC(METER_HOLD_WARN) : TC(METER_HOLD_OK);
             dl->AddRectFilled(ImVec2(a.x, y), ImVec2(b.x, y + 1.5f), pc);
         }
     }
@@ -363,21 +363,21 @@ bool view_bar(const char* id, const ViewBarInfo& v, int64_t& out_start, int64_t&
 
     const float y0 = p0.y + 3.0f, y1 = p0.y + h - 3.0f;
     const int   dim = v.enabled ? 255 : 90;
-    auto col = [&](int r, int g, int bl, int al) { return IM_COL32(r, g, bl, al * dim / 255); };
-    dl->AddRectFilled(ImVec2(p0.x, y0), ImVec2(p0.x + w, y1), col(24, 24, 30, 255), 3.0f);
+    auto col = [&](theme::Id id, int al = -1) { const ImU32 c = theme::col(id);  const int a = al < 0 ? (int)(c >> 24) : al;  return (c & 0x00FFFFFFu) | ((ImU32)(a * dim / 255) << 24); };   // the theme colour, dimmed while the bar is off
+    dl->AddRectFilled(ImVec2(p0.x, y0), ImVec2(p0.x + w, y1), col(theme::VIEWBAR_BG), 3.0f);
     if (v.loop_e > v.loop_s)
-        dl->AddRectFilled(ImVec2(p0.x + v.loop_s * k, y0), ImVec2(p0.x + std::max(v.loop_s * k + 2.0f, v.loop_e * k), y1), col(255, 200, 60, 70));
+        dl->AddRectFilled(ImVec2(p0.x + v.loop_s * k, y0), ImVec2(p0.x + std::max(v.loop_s * k + 2.0f, v.loop_e * k), y1), col(theme::VIEWBAR_LOOP));
     const bool on = changed;
-    dl->AddRectFilled(ImVec2(p0.x + a, y0), ImVec2(p0.x + b, y1), col(120, 160, 255, on ? 120 : 80), 3.0f);
-    dl->AddRect(ImVec2(p0.x + a, y0), ImVec2(p0.x + b, y1), col(150, 190, 255, 220), 3.0f);
+    dl->AddRectFilled(ImVec2(p0.x + a, y0), ImVec2(p0.x + b, y1), col(theme::VIEWBAR_WIN, on ? 120 : 80), 3.0f);
+    dl->AddRect(ImVec2(p0.x + a, y0), ImVec2(p0.x + b, y1), col(theme::VIEWBAR_WIN_EDGE), 3.0f);
     if (v.lead >= 0 && g_prefs.follow_mode != 2) {                         // grey: where Follow keeps the playhead ("playhead at N%")
         const float fx = std::floor(p0.x + std::clamp((a + v.lead * k), a, b - 1.0f));
-        dl->AddLine(ImVec2(fx, y0), ImVec2(fx, y1), col(170, 175, 190, 200), 1.0f);
+        dl->AddLine(ImVec2(fx, y0), ImVec2(fx, y1), col(theme::VIEWBAR_LEAD), 1.0f);
     }
     if (v.cur >= 0) {
         const float x = std::floor(p0.x + std::min((float)v.cur * k, w - 1.0f));
         const bool playing = g_transport_running.load();                   // red while playing, grey for the parked playhead
-        dl->AddLine(ImVec2(x, y0 - 2.0f), ImVec2(x, y1 + 2.0f), playing ? col(230, 70, 60, 255) : col(150, 150, 160, 255), 2.0f);
+        dl->AddLine(ImVec2(x, y0 - 2.0f), ImVec2(x, y1 + 2.0f), playing ? col(theme::PLAYHEAD) : col(theme::VIEWBAR_PARK), 2.0f);
     }
     return changed;
 }

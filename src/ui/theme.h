@@ -30,8 +30,8 @@ namespace fs = std::filesystem;
 
 constexpr uint32_t rgba(int r, int g, int b, int a = 255) { return (uint32_t)r | ((uint32_t)g << 8) | ((uint32_t)b << 16) | ((uint32_t)a << 24); }   // the same layout as ImGui's IM_COL32
 
-enum Group { G_UI, G_TITLE, G_PIANO, G_ROLL, G_RULER, G_CONTROL, G_CHANNELS, G_CHCOL, GROUP_COUNT };
-inline const char* GROUP_NAMES[GROUP_COUNT] = { "Interface (windows, buttons, tabs, sliders)", "Title bar", "Piano keyboard (bottom bar)", "Piano roll and Control tab",
+enum Group { G_UI, G_TITLE, G_MAIN, G_MIXER, G_RACK, G_VISUAL, G_PIANO, G_ROLL, G_RULER, G_CONTROL, G_CHANNELS, G_CHCOL, GROUP_COUNT };
+inline const char* GROUP_NAMES[GROUP_COUNT] = { "Interface (windows, buttons, tabs, sliders)", "Title bar", "Main window, meters and seeker", "Mixer tab", "Rack, Pads and Effects tabs", "Visual tab and help window", "Piano keyboard (bottom bar)", "Piano roll and Control tab",
                                                 "Ruler, playhead, loop and markers", "Control tab lanes", "Channels tab", "Channel colours (notes, keys)" };
 
 //   id,               file key,             label,                       group,       default (Dark)
@@ -61,6 +61,13 @@ inline const char* GROUP_NAMES[GROUP_COUNT] = { "Interface (windows, buttons, ta
     X(UI_SEPARATOR,    "ui_separator",       "Separator lines",           G_UI,        rgba(110, 110, 128, 128)) \
     X(UI_ICON,         "ui_icon",            "Icons",                     G_UI,        rgba(176, 180, 190, 255)) \
     X(UI_ICON_HOVER,   "ui_icon_hover",      "Icons, under the mouse",    G_UI,        rgba(255, 255, 255, 255)) \
+    X(KNOB_TRACK,      "knob_track",         "Knob, track",               G_UI,        rgba(30, 47, 71, 255)) \
+    X(KNOB_VALUE,      "knob_value",         "Knob, value",               G_UI,        rgba(58, 115, 184, 255)) \
+    X(KNOB_VALUE_LIT,  "knob_value_lit",     "Knob, value (under the mouse)", G_UI,    rgba(77, 133, 199, 255)) \
+    X(KNOB_TEXT,       "knob_text",          "Knob and pad labels",       G_UI,        rgba(255, 255, 255, 255)) \
+    X(XY_BG,           "xy_bg",              "XY pad, background",        G_UI,        rgba(18, 26, 38, 255)) \
+    X(XY_GRID,         "xy_grid",            "XY pad, grid",              G_UI,        rgba(40, 64, 96, 255)) \
+    X(XY_HELD,         "xy_held",            "XY pad, dot being dragged", G_UI,        rgba(240, 185, 90, 255)) \
     X(UI_ICON_DIM,     "ui_icon_dim",        "Icons, quiet",              G_UI,        rgba(150, 154, 164, 255)) \
     X(TITLE_BG,        "title_bg",           "Title bar",                 G_TITLE,     rgba(30, 32, 42, 255)) \
     X(TITLE_LINE,      "title_line",         "Line under the title bar",  G_TITLE,     rgba(70, 72, 90, 255)) \
@@ -76,6 +83,175 @@ inline const char* GROUP_NAMES[GROUP_COUNT] = { "Interface (windows, buttons, ta
     X(PIANO_WHITE,     "piano_white",        "White key",                 G_PIANO,     rgba(240, 240, 235, 255)) \
     X(PIANO_WHITE_RANGE, "piano_white_range", "White key, computer keyboard range", G_PIANO, rgba(214, 228, 250, 255)) \
     X(PIANO_WHITE_HOVER, "piano_white_hover", "White key, under the mouse", G_PIANO,   rgba(200, 215, 240, 255)) \
+    X(METER_BG, "meter_bg", "Meter background", G_MAIN, rgba(15, 15, 18, 255)) \
+    X(METER_OK, "meter_ok", "Level meter, low", G_MAIN, rgba(70, 200, 110, 255)) \
+    X(METER_WARN, "meter_warn", "Level meter, high", G_MAIN, rgba(230, 200, 60, 255)) \
+    X(METER_HOT, "meter_hot", "Level meter, too hot", G_MAIN, rgba(230, 70, 60, 255)) \
+    X(METER_HOLD_OK, "meter_hold_ok", "Meter peak hold, low", G_MAIN, rgba(150, 255, 190, 255)) \
+    X(METER_HOLD_WARN, "meter_hold_warn", "Meter peak hold, high", G_MAIN, rgba(255, 235, 120, 255)) \
+    X(METER_HOLD_HOT, "meter_hold_hot", "Meter peak hold, too hot", G_MAIN, rgba(255, 120, 110, 255)) \
+    X(MASTER_OK, "master_ok", "Master volume bar, low", G_MAIN, rgba(60, 150, 90, 170)) \
+    X(MASTER_WARN, "master_warn", "Master volume bar, high", G_MAIN, rgba(200, 170, 50, 180)) \
+    X(MASTER_HOT, "master_hot", "Master volume bar, too hot", G_MAIN, rgba(210, 70, 60, 190)) \
+    X(MASTER_TICK, "master_tick", "Master volume bar, tick lines", G_MAIN, rgba(0, 0, 0, 90)) \
+    X(LIMIT_ON, "limit_on", "Limiter working (frame of the volume)", G_MAIN, rgba(240, 170, 40, 255)) \
+    X(CLIP_GLOW, "clip_glow", "Clipping glow", G_MAIN, rgba(255, 70, 60, 255)) \
+    X(ON_ORANGE, "on_orange", "Toggle on: metronome, By height, Mark loop", G_MAIN, rgba(255, 190, 50, 255)) \
+    X(ON_GREEN, "on_green", "Toggle on: loop", G_MAIN, rgba(120, 220, 130, 255)) \
+    X(ON_LIME, "on_lime", "Toggle on: keys", G_MAIN, rgba(100, 255, 30, 255)) \
+    X(ON_BLUE, "on_blue", "Toggle on: numpad, piano", G_MAIN, rgba(120, 200, 255, 255)) \
+    X(SEEKER_BG, "seeker_bg", "Seeker bar", G_MAIN, rgba(60, 62, 68, 255)) \
+    X(SEEKER_LOOP, "seeker_loop", "Seeker, loop range", G_MAIN, rgba(230, 200, 60, 255)) \
+    X(SEEKER_PLAY, "seeker_play", "Seeker, playing", G_MAIN, rgba(235, 80, 70, 255)) \
+    X(SEEKER_PAUSE, "seeker_pause", "Seeker, paused", G_MAIN, rgba(230, 160, 40, 255)) \
+    X(SEEKER_IDLE, "seeker_idle", "Seeker, stopped", G_MAIN, rgba(150, 152, 160, 255)) \
+    X(SEEKER_KNOB, "seeker_knob", "Seeker, the knob", G_MAIN, rgba(245, 245, 248, 255)) \
+    X(FOOT_HOVER, "foot_hover", "Footer, under the mouse", G_MAIN, rgba(255, 255, 255, 255)) \
+    X(FOOT_TEXT, "foot_text", "Footer text (channel and instrument)", G_MAIN, rgba(170, 175, 190, 255)) \
+    X(FOOT_ARROW, "foot_arrow", "Footer arrow", G_MAIN, rgba(150, 155, 170, 255)) \
+    X(VIEWBAR_BG, "viewbar_bg", "View bar background", G_MAIN, rgba(24, 24, 30, 255)) \
+    X(VIEWBAR_LOOP, "viewbar_loop", "View bar, loop range", G_MAIN, rgba(255, 200, 60, 70)) \
+    X(VIEWBAR_WIN, "viewbar_win", "View bar, the visible part", G_MAIN, rgba(120, 160, 255, 120)) \
+    X(VIEWBAR_WIN_EDGE, "viewbar_win_edge", "View bar, edge of the visible part", G_MAIN, rgba(150, 190, 255, 220)) \
+    X(VIEWBAR_LEAD, "viewbar_lead", "View bar, Follow position", G_MAIN, rgba(170, 175, 190, 200)) \
+    X(VIEWBAR_PARK, "viewbar_park", "View bar, parked playhead", G_MAIN, rgba(150, 150, 160, 255)) \
+    X(SPLASH_TITLE, "splash_title", "Start screen, name", G_MAIN, rgba(235, 235, 240, 255)) \
+    X(SPLASH_VERSION, "splash_version", "Start screen, version", G_MAIN, rgba(140, 140, 150, 255)) \
+    X(SPLASH_LINE, "splash_line", "Start screen, line", G_MAIN, rgba(70, 70, 80, 255)) \
+    X(SPLASH_TEXT, "splash_text", "Start screen, text", G_MAIN, rgba(200, 200, 210, 255)) \
+    X(DIALOG_DIM, "dialog_dim", "Dim behind a message", G_MAIN, rgba(0, 0, 0, 150)) \
+    X(DIALOG_BG, "dialog_bg", "Message box", G_MAIN, rgba(32, 32, 40, 255)) \
+    X(DIALOG_BORDER, "dialog_border", "Message box, border", G_MAIN, rgba(90, 90, 105, 255)) \
+    X(DIALOG_TEXT, "dialog_text", "Message box, text", G_MAIN, rgba(230, 230, 235, 255)) \
+    X(TOAST_BG, "toast_bg", "Pop-up note", G_MAIN, rgba(20, 21, 26, 242)) \
+    X(TOAST_OK, "toast_ok", "Pop-up note, border (all well)", G_MAIN, rgba(77, 166, 102, 255)) \
+    X(TOAST_ERR, "toast_err", "Pop-up note, border (error)", G_MAIN, rgba(217, 77, 71, 255)) \
+    X(TOAST_OK_TEXT, "toast_ok_text", "Pop-up note, text", G_MAIN, rgba(217, 255, 224, 255)) \
+    X(TOAST_ERR_TEXT, "toast_err_text", "Pop-up note, text (error)", G_MAIN, rgba(255, 191, 184, 255)) \
+    X(CH_LABEL_BACK, "ch_label_back", "Channels, label backing", G_MAIN, rgba(0, 0, 0, 110)) \
+    X(MIX_SLOT, "mix_slot", "Fader slot", G_MIXER, rgba(12, 12, 15, 255)) \
+    X(MIX_TICK_TEXT, "mix_tick_text", "Fader scale text", G_MIXER, rgba(150, 150, 165, 200)) \
+    X(MIX_TICK, "mix_tick", "Fader scale ticks", G_MIXER, rgba(150, 150, 160, 110)) \
+    X(MIX_CAP, "mix_cap", "Fader cap", G_MIXER, rgba(172, 172, 180, 255)) \
+    X(MIX_CAP_HOVER, "mix_cap_hover", "Fader cap, under the mouse", G_MIXER, rgba(215, 215, 222, 255)) \
+    X(MIX_CAP_LINE, "mix_cap_line", "Fader cap, line", G_MIXER, rgba(30, 30, 36, 255)) \
+    X(MIX_BTN_BG, "mix_btn_bg", "Small button background", G_MIXER, rgba(0, 0, 0, 90)) \
+    X(MIX_BTN_EDGE, "mix_btn_edge", "Small button edge", G_MIXER, rgba(255, 255, 255, 40)) \
+    X(MIX_BTN_EDGE_HOVER, "mix_btn_edge_hover", "Small button edge, under the mouse", G_MIXER, rgba(255, 255, 255, 120)) \
+    X(MIX_BTN_ON, "mix_btn_on", "Small button text, on", G_MIXER, rgba(255, 255, 255, 255)) \
+    X(MIX_BTN_OFF, "mix_btn_off", "Small button text, off", G_MIXER, rgba(170, 175, 190, 255)) \
+    X(MIX_MASTER_FILL, "mix_master_fill", "Master strip", G_MIXER, rgba(255, 255, 255, 18)) \
+    X(MIX_MASTER_EDGE, "mix_master_edge", "Master strip, edge", G_MIXER, rgba(255, 255, 255, 60)) \
+    X(MIX_MASTER_HDR, "mix_master_hdr", "Master strip, header", G_MIXER, rgba(95, 95, 105, 255)) \
+    X(MIX_HDR_TEXT, "mix_hdr_text", "Strip header text", G_MIXER, rgba(255, 255, 255, 255)) \
+    X(MIX_PEAK_DIM, "mix_peak_dim", "Peak text, quiet", G_MIXER, rgba(150, 150, 160, 255)) \
+    X(MIX_DB_TEXT, "mix_db_text", "Volume text (dB)", G_MIXER, rgba(200, 200, 210, 255)) \
+    X(MIX_STRIP, "mix_strip", "Strip", G_MIXER, rgba(255, 255, 255, 10)) \
+    X(MIX_STRIP_SEL, "mix_strip_sel", "Strip, the selected channel", G_MIXER, rgba(255, 255, 255, 22)) \
+    X(MIX_STRIP_FRAME, "mix_strip_frame", "Strip, frame of the selected channel", G_MIXER, rgba(120, 200, 255, 255)) \
+    X(MIX_NAME, "mix_name", "Instrument name, under the mouse", G_MIXER, rgba(255, 255, 255, 255)) \
+    X(MIX_NAME_DIM, "mix_name_dim", "Instrument name", G_MIXER, rgba(190, 190, 200, 170)) \
+    X(MIX_ARROW, "mix_arrow", "Instrument name arrow", G_MIXER, rgba(150, 150, 165, 200)) \
+    X(FX_REVERB, "fx_reverb", "Reverb send", G_MIXER, rgba(90, 150, 240, 255)) \
+    X(FX_CHORUS, "fx_chorus", "Chorus send", G_MIXER, rgba(170, 120, 240, 255)) \
+    X(FX_EQ_ON, "fx_eq_on", "EQ button, on", G_MIXER, rgba(60, 170, 110, 190)) \
+    X(MIX_SUSTAIN, "mix_sustain", "Sustain button, on", G_MIXER, rgba(170, 125, 240, 255)) \
+    X(MIX_MONO, "mix_mono", "Mono button, on", G_MIXER, rgba(80, 185, 245, 255)) \
+    X(MIX_RANGE, "mix_range", "Bend range, on", G_MIXER, rgba(230, 170, 70, 255)) \
+    X(RACK_ROW, "rack_row", "Row background", G_RACK, rgba(255, 255, 255, 255)) \
+    X(RACK_NAME, "rack_name", "Instrument name", G_RACK, rgba(215, 215, 225, 255)) \
+    X(RACK_NAME_ARROW, "rack_name_arrow", "Instrument name arrow", G_RACK, rgba(150, 155, 170, 255)) \
+    X(RACK_ARROW, "rack_arrow", "Channel arrow", G_RACK, rgba(190, 190, 200, 255)) \
+    X(RACK_PITCH_BG, "rack_pitch_bg", "Pitch box", G_RACK, rgba(8, 8, 12, 150)) \
+    X(RACK_PITCH_HOVER, "rack_pitch_hover", "Pitch box, under the mouse", G_RACK, rgba(60, 64, 80, 255)) \
+    X(RACK_PITCH_TEXT, "rack_pitch_text", "Pitch box text", G_RACK, rgba(230, 230, 240, 255)) \
+    X(RACK_LABEL, "rack_label", "Row label", G_RACK, rgba(200, 200, 212, 255)) \
+    X(RACK_LABEL_MISSING, "rack_label_missing", "Row label, missing sample", G_RACK, rgba(150, 150, 160, 255)) \
+    X(RACK_LABEL_NUM, "rack_label_num", "Row number", G_RACK, rgba(130, 130, 145, 255)) \
+    X(RACK_X, "rack_x", "Remove cross", G_RACK, rgba(170, 170, 182, 255)) \
+    X(RACK_X_USED, "rack_x_used", "Remove cross, row has notes", G_RACK, rgba(110, 110, 120, 255)) \
+    X(RACK_X_HOT, "rack_x_hot", "Remove cross, under the mouse", G_RACK, rgba(255, 120, 110, 255)) \
+    X(RACK_CELL_A, "rack_cell_a", "Step cell, odd group", G_RACK, rgba(46, 48, 56, 255)) \
+    X(RACK_CELL_B, "rack_cell_b", "Step cell, even group", G_RACK, rgba(60, 62, 72, 255)) \
+    X(RACK_CELL_OTHER, "rack_cell_other", "Step cell, note of another row", G_RACK, rgba(190, 190, 200, 150)) \
+    X(PAD_NOTE, "pad_note", "Note pad", G_RACK, rgba(150, 80, 45, 255)) \
+    X(PAD_ACTION, "pad_action", "Action pad", G_RACK, rgba(50, 100, 165, 255)) \
+    X(PAD_SAMPLE, "pad_sample", "Sample pad", G_RACK, rgba(40, 70, 64, 255)) \
+    X(PAD_SAMPLE_OK, "pad_sample_ok", "Sample pad, loaded", G_RACK, rgba(32, 108, 88, 255)) \
+    X(PAD_SAMPLE_ERR, "pad_sample_err", "Sample pad, file missing", G_RACK, rgba(120, 40, 40, 255)) \
+    X(PAD_EMPTY, "pad_empty", "Empty pad", G_RACK, rgba(48, 48, 56, 255)) \
+    X(PAD_NOTE_DOWN, "pad_note_down", "Note pad, pressed", G_RACK, rgba(255, 175, 100, 255)) \
+    X(PAD_ACTION_DOWN, "pad_action_down", "Action pad, pressed", G_RACK, rgba(110, 170, 240, 255)) \
+    X(PAD_SAMPLE_DOWN, "pad_sample_down", "Sample pad, pressed", G_RACK, rgba(90, 220, 180, 255)) \
+    X(PAD_PLAYING, "pad_playing", "Sample pad, playing", G_RACK, rgba(48, 150, 120, 255)) \
+    X(PAD_ARMED, "pad_armed", "Sample pad, waiting for the beat", G_RACK, rgba(200, 160, 60, 255)) \
+    X(PAD_TEXT, "pad_text", "Pad text and edge", G_RACK, rgba(255, 255, 255, 255)) \
+    X(PAD_TEXT_DOWN, "pad_text_down", "Pad text, pressed", G_RACK, rgba(20, 20, 22, 255)) \
+    X(PAD_WAVE_DARK, "pad_wave_dark", "Pad wave and tag on a bright pad", G_RACK, rgba(10, 40, 30, 255)) \
+    X(PAD_WARN, "pad_warn", "Warning text", G_RACK, rgba(255, 199, 89, 255)) \
+    X(PAD_ERR, "pad_err", "Error text", G_RACK, rgba(255, 115, 102, 255)) \
+    X(FXEQ_BG, "fxeq_bg", "EQ graph background", G_RACK, rgba(18, 20, 26, 255)) \
+    X(FXEQ_SPEC, "fxeq_spec", "EQ graph, live spectrum", G_RACK, rgba(90, 150, 230, 70)) \
+    X(FXEQ_GRID, "fxeq_grid", "EQ graph, grid and frame", G_RACK, rgba(255, 255, 255, 255)) \
+    X(FXEQ_CURVE, "fxeq_curve", "EQ curve", G_RACK, rgba(150, 215, 255, 255)) \
+    X(FXEQ_CURVE_FILL, "fxeq_curve_fill", "EQ curve, fill", G_RACK, rgba(120, 200, 255, 255)) \
+    X(FXEQ_LABEL, "fxeq_label", "EQ graph, labels", G_RACK, rgba(150, 155, 170, 255)) \
+    X(FXEQ_NODE_SEL, "fxeq_node_sel", "EQ node, selected edge", G_RACK, rgba(255, 255, 255, 255)) \
+    X(FXEQ_NODE_EDGE, "fxeq_node_edge", "EQ node, edge", G_RACK, rgba(0, 0, 0, 160)) \
+    X(FXEQ_NODE_NUM, "fxeq_node_num", "EQ node, number", G_RACK, rgba(20, 20, 24, 255)) \
+    X(FX_PANEL, "fx_panel", "Effect panel", G_RACK, rgba(255, 255, 255, 11)) \
+    X(FXEQ_B0, "fxeq_b0", "EQ band 1", G_RACK, rgba(255, 110, 110, 255)) \
+    X(FXEQ_B1, "fxeq_b1", "EQ band 2", G_RACK, rgba(255, 175, 80, 255)) \
+    X(FXEQ_B2, "fxeq_b2", "EQ band 3", G_RACK, rgba(240, 220, 90, 255)) \
+    X(FXEQ_B3, "fxeq_b3", "EQ band 4", G_RACK, rgba(130, 220, 110, 255)) \
+    X(FXEQ_B4, "fxeq_b4", "EQ band 5", G_RACK, rgba(90, 210, 200, 255)) \
+    X(FXEQ_B5, "fxeq_b5", "EQ band 6", G_RACK, rgba(100, 160, 255, 255)) \
+    X(FXEQ_B6, "fxeq_b6", "EQ band 7", G_RACK, rgba(170, 130, 255, 255)) \
+    X(FXEQ_B7, "fxeq_b7", "EQ band 8", G_RACK, rgba(240, 130, 220, 255)) \
+    X(VIS_BG, "vis_bg", "Panel background", G_VISUAL, rgba(18, 20, 26, 255)) \
+    X(VIS_GRID, "vis_grid", "Grid lines", G_VISUAL, rgba(60, 64, 76, 160)) \
+    X(VIS_LABEL, "vis_label", "Labels", G_VISUAL, rgba(150, 155, 170, 255)) \
+    X(VIS_TEXT, "vis_text", "Text and centre lines", G_VISUAL, rgba(220, 222, 232, 255)) \
+    X(VIS_PEAK_LINE, "vis_peak_line", "Spectrum, peak line", G_VISUAL, rgba(255, 190, 90, 200)) \
+    X(VIS_GOOD, "vis_good", "Good value, waveform, integrated loudness", G_VISUAL, rgba(120, 230, 170, 255)) \
+    X(VIS_WARN, "vis_warn", "Warning value", G_VISUAL, rgba(255, 205, 100, 255)) \
+    X(VIS_HOT, "vis_hot", "Too loud, clipping", G_VISUAL, rgba(235, 90, 80, 255)) \
+    X(VIS_BAR_OK, "vis_bar_ok", "Level bar", G_VISUAL, rgba(90, 170, 240, 255)) \
+    X(VIS_BAR_WARN, "vis_bar_warn", "Level bar, loud", G_VISUAL, rgba(230, 200, 70, 255)) \
+    X(VIS_SPEC_BG, "vis_spec_bg", "Spectrogram background", G_VISUAL, rgba(0, 0, 4, 255)) \
+    X(VIS_SPEC_LINE, "vis_spec_line", "Spectrogram grid and cursor", G_VISUAL, rgba(255, 255, 255, 255)) \
+    X(VIS_SPEC_LABEL_BG, "vis_spec_label_bg", "Spectrogram label backing", G_VISUAL, rgba(0, 0, 0, 120)) \
+    X(VIS_MOMENTARY, "vis_momentary", "Momentary loudness", G_VISUAL, rgba(120, 175, 255, 255)) \
+    X(VIS_SHORT, "vis_short", "Short-term loudness", G_VISUAL, rgba(255, 195, 100, 255)) \
+    X(VIS_TARGET, "vis_target", "Loudness target line", G_VISUAL, rgba(120, 200, 130, 255)) \
+    X(VIS_SCOPE, "vis_scope", "Vectorscope trace", G_VISUAL, rgba(110, 200, 255, 255)) \
+    X(VIS_CORR_LINE, "vis_corr_line", "Correlation history", G_VISUAL, rgba(120, 200, 255, 255)) \
+    X(VIS_METER_BG, "vis_meter_bg", "Correlation and balance bar", G_VISUAL, rgba(32, 35, 44, 255)) \
+    X(HELP_BG, "help_bg", "Help window background", G_VISUAL, rgba(19, 20, 26, 255)) \
+    X(HELP_KEY, "help_key", "Keyboard map, unused key", G_VISUAL, rgba(52, 55, 68, 255)) \
+    X(HELP_KEY_DIM, "help_key_dim", "Keyboard map, key with no action here", G_VISUAL, rgba(48, 62, 56, 255)) \
+    X(HELP_KEY_TEXT, "help_key_text", "Keyboard map, unused key text", G_VISUAL, rgba(190, 194, 208, 255)) \
+    X(HELP_KEY_BOUND_TEXT, "help_key_bound_text", "Keyboard map, bound key text", G_VISUAL, rgba(255, 255, 255, 255)) \
+    X(HELP_KEY_DOWN_TEXT, "help_key_down_text", "Keyboard map, key being pressed, text", G_VISUAL, rgba(15, 15, 20, 255)) \
+    X(HELP_KEY_DOWN_EDGE, "help_key_down_edge", "Keyboard map, key being pressed, edge", G_VISUAL, rgba(255, 225, 90, 255)) \
+    X(HELP_LEGEND_KEYS, "help_legend_keys", "Legend, keys", G_VISUAL, rgba(245, 246, 250, 255)) \
+    X(HELP_LEGEND, "help_legend", "Legend, text", G_VISUAL, rgba(180, 185, 205, 255)) \
+    X(HELP_CAT_00, "help_cat_00", "Keyboard map: Piano keys (white notes)", G_VISUAL, rgba(70, 150, 100, 255)) \
+    X(HELP_CAT_01, "help_cat_01", "Keyboard map: Piano keys (sharps and flats)", G_VISUAL, rgba(35, 95, 65, 255)) \
+    X(HELP_CAT_02, "help_cat_02", "Keyboard map: Octave down / up", G_VISUAL, rgba(60, 105, 180, 255)) \
+    X(HELP_CAT_03, "help_cat_03", "Keyboard map: Previous / next instrument", G_VISUAL, rgba(200, 125, 45, 255)) \
+    X(HELP_CAT_04, "help_cat_04", "Keyboard map: Next / previous soundfont", G_VISUAL, rgba(150, 85, 165, 255)) \
+    X(HELP_CAT_05, "help_cat_05", "Keyboard map: Previous / next channel", G_VISUAL, rgba(60, 160, 200, 255)) \
+    X(HELP_CAT_06, "help_cat_06", "Keyboard map: Master volume down / up (1 dB)", G_VISUAL, rgba(170, 150, 45, 255)) \
+    X(HELP_CAT_07, "help_cat_07", "Keyboard map: Master mute", G_VISUAL, rgba(170, 70, 90, 255)) \
+    X(HELP_CAT_08, "help_cat_08", "Keyboard map: Sustain pedal (hold)", G_VISUAL, rgba(120, 95, 210, 255)) \
+    X(HELP_CAT_09, "help_cat_09", "Keyboard map: Panic: stop all sound", G_VISUAL, rgba(210, 50, 45, 255)) \
+    X(HELP_CAT_10, "help_cat_10", "Keyboard map: Play / Pause, Stop, Record", G_VISUAL, rgba(55, 160, 90, 255)) \
+    X(HELP_CAT_11, "help_cat_11", "Keyboard map: Piano keys on / off", G_VISUAL, rgba(45, 150, 160, 255)) \
+    X(HELP_CAT_12, "help_cat_12", "Keyboard map: This help window", G_VISUAL, rgba(110, 120, 150, 255)) \
+    X(HELP_CAT_13, "help_cat_13", "Keyboard map: Fullscreen on / off", G_VISUAL, rgba(90, 130, 200, 255)) \
+    X(HELP_CAT_14, "help_cat_14", "Keyboard map: Hold Ctrl: piano roll shortcuts", G_VISUAL, rgba(205, 95, 140, 255)) \
+    X(HELP_CAT_15, "help_cat_15", "Keyboard map: Performance pads (Numpad 1-9; 0 = next bank)", G_VISUAL, rgba(215, 110, 65, 255)) \
     X(PIANO_BLACK,     "piano_black",        "Black key",                 G_PIANO,     rgba(30, 30, 34, 255)) \
     X(PIANO_BLACK_RANGE, "piano_black_range", "Black key, computer keyboard range", G_PIANO, rgba(48, 56, 84, 255)) \
     X(PIANO_BLACK_HOVER, "piano_black_hover", "Black key, under the mouse", G_PIANO,   rgba(70, 70, 84, 255)) \

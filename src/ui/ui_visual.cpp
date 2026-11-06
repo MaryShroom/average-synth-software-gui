@@ -34,7 +34,9 @@ bool visual_key_sequence(Synth& s, const SDL_KeyboardEvent& k) {
 }
 
 // ---- drawing ----
-static const ImU32 PANEL_BG = IM_COL32(18, 20, 26, 255), GRID = IM_COL32(60, 64, 76, 160), LABEL = IM_COL32(150, 155, 170, 255);
+#define PANEL_BG TC(VIS_BG)
+#define GRID TC(VIS_GRID)
+#define LABEL TC(VIS_LABEL)
 
 static void panel_title(ImDrawList* dl, ImVec2 p0, const char* t) { dl->AddText(ImVec2(p0.x + 8.0f, p0.y + 4.0f), LABEL, t); }
 
@@ -89,7 +91,7 @@ static void draw_spectrum_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const floa
         const ImU32 c = ImGui::ColorConvertFloat4ToU32(ImVec4(0.25f + 0.65f * v, 0.75f - 0.35f * v, 0.95f - 0.6f * v, 0.85f));     // blue when low, warmer when loud
         if (v > 0.002f) dl->AddRectFilled(ImVec2(x - 0.5f, p1.y - v * H), ImVec2(x + 0.5f, p1.y), c);
         const float pv = std::clamp((level(pk, i) + 80.0f) / 80.0f, 0.0f, 1.0f), py = p1.y - pv * H;
-        if (i > 0) dl->AddLine(prev, ImVec2(x, py), IM_COL32(255, 190, 90, 200));
+        if (i > 0) dl->AddLine(prev, ImVec2(x, py), TC(VIS_PEAK_LINE));
         prev = ImVec2(x, py);
     }
     dl->PopClipRect();
@@ -102,8 +104,8 @@ static void draw_scope_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const float* 
     dl->AddRectFilled(p0, p1, PANEL_BG, 4.0f);
     dl->PushClipRect(p0, p1, true);
     dl->AddLine(ImVec2(p0.x, mid), ImVec2(p1.x, mid), GRID);
-    dl->AddLine(ImVec2(p0.x, mid - H * 0.25f), ImVec2(p1.x, mid - H * 0.25f), IM_COL32(60, 64, 76, 70));
-    dl->AddLine(ImVec2(p0.x, mid + H * 0.25f), ImVec2(p1.x, mid + H * 0.25f), IM_COL32(60, 64, 76, 70));
+    dl->AddLine(ImVec2(p0.x, mid - H * 0.25f), ImVec2(p1.x, mid - H * 0.25f), TCA(VIS_GRID, 70));
+    dl->AddLine(ImVec2(p0.x, mid + H * 0.25f), ImVec2(p1.x, mid + H * 0.25f), TCA(VIS_GRID, 70));
     int start = fx::SPECTRUM_N - win;                                       // no crossing found: the newest window
     for (int i = std::max(0, fx::SPECTRUM_N - 2 * win); i < fx::SPECTRUM_N - win; ++i)
         if (raw[i] <= 0.0f && raw[i + 1] > 0.0f) { start = i;  break; }
@@ -116,10 +118,10 @@ static void draw_scope_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const float* 
         for (int i = a; i < b && i < fx::SPECTRUM_N; ++i) { lo = std::min(lo, raw[i]);  hi = std::max(hi, raw[i]); }
         if (lo > hi) lo = hi = 0.0f;
         const float x = p0.x + (float)c;
-        if (win > cols * 2) dl->AddLine(ImVec2(x, mid - std::clamp(hi, -1.0f, 1.0f) * H * 0.5f), ImVec2(x, mid - std::clamp(lo, -1.0f, 1.0f) * H * 0.5f), IM_COL32(120, 230, 170, 255));
+        if (win > cols * 2) dl->AddLine(ImVec2(x, mid - std::clamp(hi, -1.0f, 1.0f) * H * 0.5f), ImVec2(x, mid - std::clamp(lo, -1.0f, 1.0f) * H * 0.5f), TC(VIS_GOOD));
         else pts.push_back(ImVec2(x, mid - std::clamp(0.5f * (lo + hi), -1.0f, 1.0f) * H * 0.5f));
     }
-    if (pts.size() > 1) dl->AddPolyline(pts.data(), (int)pts.size(), IM_COL32(120, 230, 170, 255), 0, 1.5f);
+    if (pts.size() > 1) dl->AddPolyline(pts.data(), (int)pts.size(), TC(VIS_GOOD), 0, 1.5f);
     dl->PopClipRect();
     panel_title(dl, p0, "Oscilloscope");
     char b[48];  std::snprintf(b, sizeof b, "%.1f ms", 1000.0 * win / g_sample_rate);
@@ -157,7 +159,7 @@ static void draw_history_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const float
         const float x = p0.x + (float)c + 0.5f;
         const float top = mid - std::clamp(h, -1.0f, 1.0f) * H * 0.5f, bot = mid - std::clamp(l, -1.0f, 1.0f) * H * 0.5f;
         const float peak = std::max(h, -l);
-        const ImU32 col = peak > 0.9f ? IM_COL32(230, 90, 80, 255) : peak > 0.7f ? IM_COL32(230, 200, 70, 255) : IM_COL32(90, 170, 240, 255);
+        const ImU32 col = peak > 0.9f ? TC(VIS_HOT) : peak > 0.7f ? TC(VIS_BAR_WARN) : TC(VIS_BAR_OK);
         dl->AddLine(ImVec2(x, top), ImVec2(x, std::max(bot, top + 1.0f)), col);
     }
     dl->PopClipRect();
@@ -232,7 +234,7 @@ static ImTextureID sg_texture() {
 
 static void draw_spectrogram_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
     const float W = p1.x - p0.x, H = p1.y - p0.y;
-    dl->AddRectFilled(p0, p1, IM_COL32(0, 0, 4, 255), 4.0f);
+    dl->AddRectFilled(p0, p1, TC(VIS_SPEC_BG), 4.0f);
     const ImTextureID tex = sg_texture();
     if (tex) {                                                              // the ring of columns: the oldest (at sg_head) goes to the left edge
         const float u = (float)sg_head / (float)SG_COLS, wl = W * (1.0f - u);
@@ -243,19 +245,19 @@ static void draw_spectrogram_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
     static const float FR[] = { 50, 100, 200, 500, 1000, 2000, 5000, 10000 };
     for (float f : FR) {                                                    // frequency lines and labels
         const float y = p1.y - H * std::log10(f / fx::EQ_FMIN) / 3.0f;
-        dl->AddLine(ImVec2(p0.x, y), ImVec2(p1.x, y), IM_COL32(255, 255, 255, 40));
+        dl->AddLine(ImVec2(p0.x, y), ImVec2(p1.x, y), TCA(VIS_SPEC_LINE, 40));
         char b[40];
         if (f >= 1000.0f) std::snprintf(b, sizeof b, "%g kHz", f / 1000.0f); else std::snprintf(b, sizeof b, "%g Hz", f);
         const ImVec2 ts = ImGui::CalcTextSize(b);
-        dl->AddRectFilled(ImVec2(p0.x + 3.0f, y - ts.y - 1.0f), ImVec2(p0.x + 9.0f + ts.x, y + 1.0f), IM_COL32(0, 0, 0, 120), 2.0f);
-        dl->AddText(ImVec2(p0.x + 6.0f, y - ts.y), IM_COL32(220, 222, 232, 255), b);
+        dl->AddRectFilled(ImVec2(p0.x + 3.0f, y - ts.y - 1.0f), ImVec2(p0.x + 9.0f + ts.x, y + 1.0f), TC(VIS_SPEC_LABEL_BG), 2.0f);
+        dl->AddText(ImVec2(p0.x + 6.0f, y - ts.y), TC(VIS_TEXT), b);
     }
     const int ticks = sg_span >= 40.0f ? 8 : sg_span >= 20.0f ? 4 : 5;     // time lines: -span .. now
     for (int i = 1; i < ticks; ++i) {
         const float x = p0.x + W * (float)i / (float)ticks;
-        dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), IM_COL32(255, 255, 255, 25));
+        dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), TCA(VIS_SPEC_LINE, 25));
         char b[40];  std::snprintf(b, sizeof b, "-%g s", sg_span * (float)(ticks - i) / (float)ticks);
-        dl->AddText(ImVec2(x + 3.0f, p0.y + 2.0f), IM_COL32(220, 222, 232, 220), b);
+        dl->AddText(ImVec2(x + 3.0f, p0.y + 2.0f), TCA(VIS_TEXT, 220), b);
     }
     dl->PopClipRect();
     if (ImGui::IsMouseHoveringRect(p0, p1)) {                               // what is under the mouse
@@ -306,8 +308,8 @@ static void draw_loudness_view(ImVec2 o, float w, float h) {
     struct Row { const char* name; double v; const char* unit; ImU32 col; };
     const double pk_db = g_meter.max_tpeak > 1e-6f ? 20.0 * std::log10((double)g_meter.max_tpeak) : -200.0;      // the true peak, since the reset
     const double sp_db = g_meter.max_peak > 1e-6f ? 20.0 * std::log10((double)g_meter.max_peak) : -200.0;
-    const Row rows[] = { { "Momentary (400 ms)", mom, "LUFS", IM_COL32(120, 175, 255, 255) }, { "Short-term (3 s)", st, "LUFS", IM_COL32(255, 195, 100, 255) },
-                         { "Integrated", integ, "LUFS", IM_COL32(120, 230, 170, 255) }, { "True peak", pk_db, "dBTP", pk_db > -1.0 ? IM_COL32(235, 90, 80, 255) : IM_COL32(220, 222, 232, 255) } };
+    const Row rows[] = { { "Momentary (400 ms)", mom, "LUFS", TC(VIS_MOMENTARY) }, { "Short-term (3 s)", st, "LUFS", TC(VIS_SHORT) },
+                         { "Integrated", integ, "LUFS", TC(VIS_GOOD) }, { "True peak", pk_db, "dBTP", pk_db > -1.0 ? TC(VIS_HOT) : TC(VIS_TEXT) } };
     float y = a0.y + 8.0f;
     for (const Row& r : rows) {
         dl->AddText(ImVec2(a0.x + 10.0f, y), LABEL, r.name);
@@ -339,8 +341,8 @@ static void draw_loudness_view(ImVec2 o, float w, float h) {
     struct Ref { double v; const char* name; };
     static const Ref REFS[] = { { -14.0, "-14 streaming" }, { -23.0, "-23 EBU R128" } };
     for (const Ref& r : REFS) {                                              // the usual targets, dashed
-        for (float x = p0.x; x < p1.x; x += 10.0f) dl->AddLine(ImVec2(x, yv(r.v)), ImVec2(std::min(x + 5.0f, p1.x), yv(r.v)), IM_COL32(120, 200, 130, 110));
-        dl->AddText(ImVec2(p1.x - ImGui::CalcTextSize(r.name).x - 6.0f, yv(r.v) - fs - 1.0f), IM_COL32(120, 200, 130, 200), r.name);
+        for (float x = p0.x; x < p1.x; x += 10.0f) dl->AddLine(ImVec2(x, yv(r.v)), ImVec2(std::min(x + 5.0f, p1.x), yv(r.v)), TCA(VIS_TARGET, 110));
+        dl->AddText(ImVec2(p1.x - ImGui::CalcTextSize(r.name).x - 6.0f, yv(r.v) - fs - 1.0f), TCA(VIS_TARGET, 200), r.name);
     }
     const int span_blocks = (int)(g_loud_span * 10.0f), nb = (int)g_meter.blocks();
     const int cols = std::max(2, (int)W);
@@ -353,16 +355,16 @@ static void draw_loudness_view(ImVec2 o, float w, float h) {
         if (idx >= loud::MOMENTARY_BLOCKS - 1) pm.push_back(ImVec2(x, yv(g_meter.momentary_at(idx))));     // (the first 0.4 s / 3 s have no value yet)
         if (idx >= loud::SHORT_BLOCKS - 1)     ps.push_back(ImVec2(x, yv(g_meter.short_at(idx))));
     }
-    if (pm.size() > 1) dl->AddPolyline(pm.data(), (int)pm.size(), IM_COL32(120, 175, 255, 150), 0, 1.0f);
-    if (ps.size() > 1) dl->AddPolyline(ps.data(), (int)ps.size(), IM_COL32(255, 195, 100, 255), 0, 2.0f);
+    if (pm.size() > 1) dl->AddPolyline(pm.data(), (int)pm.size(), TCA(VIS_MOMENTARY, 150), 0, 1.0f);
+    if (ps.size() > 1) dl->AddPolyline(ps.data(), (int)ps.size(), TC(VIS_SHORT), 0, 2.0f);
     if (integ > -150.0) {                                                    // the integrated loudness, a line across
         const float yi = yv(integ);
-        dl->AddLine(ImVec2(p0.x, yi), ImVec2(p1.x, yi), IM_COL32(120, 230, 170, 200), 1.0f);
+        dl->AddLine(ImVec2(p0.x, yi), ImVec2(p1.x, yi), TCA(VIS_GOOD, 200), 1.0f);
     }
     const int ticks = g_loud_span >= 600.0f ? 10 : g_loud_span >= 180.0f ? 6 : 6;
     for (int i = 1; i < ticks; ++i) {
         const float x = p0.x + W * (float)i / (float)ticks;
-        dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), IM_COL32(60, 64, 76, 90));
+        dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), TCA(VIS_GRID, 90));
         char t[40];  std::snprintf(t, sizeof t, "-%g s", g_loud_span * (float)(ticks - i) / (float)ticks);
         dl->AddText(ImVec2(x + 3.0f, p1.y - fs - 3.0f), LABEL, t);
     }
@@ -373,7 +375,7 @@ static void draw_loudness_view(ImVec2 o, float w, float h) {
         const float f = std::clamp((m.x - p0.x) / W, 0.0f, 1.0f);
         const int idx = nb - 1 - (int)((1.0f - f) * (float)span_blocks);
         if (idx >= 0) {
-            dl->AddLine(ImVec2(m.x, p0.y), ImVec2(m.x, p1.y), IM_COL32(255, 255, 255, 70));
+            dl->AddLine(ImVec2(m.x, p0.y), ImVec2(m.x, p1.y), TCA(VIS_SPEC_LINE, 70));
             char t1[16], t2[16];
             lufs_txt(g_meter.momentary_at(idx), t1, sizeof t1);  lufs_txt(g_meter.short_at(idx), t2, sizeof t2);
             ImGui::SetTooltip("%.1f s ago\nMomentary %s LUFS\nShort-term %s LUFS", (1.0f - f) * g_loud_span, t1, t2);
@@ -426,9 +428,9 @@ static void phase_feed(int src) {
 }
 
 static ImU32 corr_colour(float c, int a = 255) {
-    if (c >= 0.5f) return IM_COL32(120, 230, 170, a);
-    if (c >= 0.0f) return IM_COL32(255, 205, 100, a);
-    return IM_COL32(235, 90, 80, a);
+    if (c >= 0.5f) return TCA(VIS_GOOD, a);
+    if (c >= 0.0f) return TCA(VIS_WARN, a);
+    return TCA(VIS_HOT, a);
 }
 
 static void draw_vectorscope(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
@@ -438,12 +440,12 @@ static void draw_vectorscope(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
     const ImVec2 c((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f);
     const float R = std::min(p1.x - p0.x, p1.y - p0.y) * 0.5f - fs - 8.0f;
     dl->AddCircle(c, R, GRID, 64);
-    dl->AddCircle(c, R * 0.5f, IM_COL32(60, 64, 76, 80), 48);
+    dl->AddCircle(c, R * 0.5f, TCA(VIS_GRID, 80), 48);
     dl->AddLine(ImVec2(c.x, c.y - R), ImVec2(c.x, c.y + R), GRID);                         // mid (L = R)
     dl->AddLine(ImVec2(c.x - R, c.y), ImVec2(c.x + R, c.y), GRID);                         // side (L = -R)
     const float d = R * 0.70710678f;
-    dl->AddLine(ImVec2(c.x - d, c.y - d), ImVec2(c.x + d, c.y + d), IM_COL32(60, 64, 76, 110));
-    dl->AddLine(ImVec2(c.x - d, c.y + d), ImVec2(c.x + d, c.y - d), IM_COL32(60, 64, 76, 110));
+    dl->AddLine(ImVec2(c.x - d, c.y - d), ImVec2(c.x + d, c.y + d), TCA(VIS_GRID, 110));
+    dl->AddLine(ImVec2(c.x - d, c.y + d), ImVec2(c.x + d, c.y - d), TCA(VIS_GRID, 110));
     auto lab = [&](const char* t, float x, float y) { const ImVec2 ts = ImGui::CalcTextSize(t);  dl->AddText(ImVec2(x - ts.x * 0.5f, y - ts.y * 0.5f), LABEL, t); };
     lab("M", c.x, c.y - R - fs * 0.6f - 2.0f);   lab("S", c.x + R + fs * 0.6f + 2.0f, c.y);
     lab("L", c.x - d - fs * 0.5f - 2.0f, c.y - d - fs * 0.5f - 2.0f);   lab("R", c.x + d + fs * 0.5f + 2.0f, c.y - d - fs * 0.5f - 2.0f);
@@ -460,7 +462,7 @@ static void draw_vectorscope(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
             pts.push_back(ImVec2(c.x + (r - l) * 0.70710678f * gain * R, c.y - (l + r) * 0.70710678f * gain * R));
         }
         const int a = 40 + tier * 55;
-        dl->AddPolyline(pts.data(), (int)pts.size(), IM_COL32(110, 200, 255, a), 0, tier == 3 ? 1.4f : 1.0f);
+        dl->AddPolyline(pts.data(), (int)pts.size(), TCA(VIS_SCOPE, a), 0, tier == 3 ? 1.4f : 1.0f);
     }
     dl->PopClipRect();
     char t[48];  std::snprintf(t, sizeof t, g_ph_gain == 0 ? "Auto  x%.1f" : "x%.0f", gain);
@@ -487,10 +489,10 @@ static void draw_phase_view(ImVec2 o, float w, float h) {
     dl->AddText(ImVec2(x1 - 10.0f - ts.x, o.y + 6.0f), g_ph_valid ? corr_colour(g_ph_corr) : LABEL, t);
     const float bx0 = x0 + 14.0f, bx1 = x1 - 14.0f, by0 = o.y + fs + 16.0f, by1 = by0 + 14.0f;
     auto xc = [&](float v) { return bx0 + (v + 1.0f) * 0.5f * (bx1 - bx0); };
-    dl->AddRectFilled(ImVec2(bx0, by0), ImVec2(bx1, by1), IM_COL32(32, 35, 44, 255));
+    dl->AddRectFilled(ImVec2(bx0, by0), ImVec2(bx1, by1), TC(VIS_METER_BG));
     if (g_ph_valid) dl->AddRectFilled(ImVec2(xc(0.0f), by0), ImVec2(xc(g_ph_corr), by1), corr_colour(g_ph_corr, 230));
-    dl->AddLine(ImVec2(xc(0.0f), by0 - 3.0f), ImVec2(xc(0.0f), by1 + 3.0f), IM_COL32(220, 222, 232, 200));
-    if (g_ph_min < 1.0f) dl->AddLine(ImVec2(xc(g_ph_min), by0 - 2.0f), ImVec2(xc(g_ph_min), by1 + 2.0f), IM_COL32(235, 90, 80, 255), 2.0f);   // the lowest value held
+    dl->AddLine(ImVec2(xc(0.0f), by0 - 3.0f), ImVec2(xc(0.0f), by1 + 3.0f), TCA(VIS_TEXT, 200));
+    if (g_ph_min < 1.0f) dl->AddLine(ImVec2(xc(g_ph_min), by0 - 2.0f), ImVec2(xc(g_ph_min), by1 + 2.0f), TC(VIS_HOT), 2.0f);   // the lowest value held
     const char* ends[] = { "-1", "0", "+1" };
     for (int i = 0; i < 3; ++i) {
         const float x = xc(-1.0f + (float)i);
@@ -509,9 +511,9 @@ static void draw_phase_view(ImVec2 o, float w, float h) {
     dl->AddText(ImVec2(x1 - 10.0f - ImGui::CalcTextSize(t).x, y + 6.0f), LABEL, t);
     const float cy0 = y + fs + 16.0f, cy1 = cy0 + 12.0f;
     auto xb = [&](float v) { return bx0 + (v + 12.0f) / 24.0f * (bx1 - bx0); };
-    dl->AddRectFilled(ImVec2(bx0, cy0), ImVec2(bx1, cy1), IM_COL32(32, 35, 44, 255));
-    if (g_ph_valid) dl->AddRectFilled(ImVec2(xb(0.0f), cy0), ImVec2(xb(g_ph_bal), cy1), IM_COL32(120, 175, 255, 220));
-    dl->AddLine(ImVec2(xb(0.0f), cy0 - 3.0f), ImVec2(xb(0.0f), cy1 + 3.0f), IM_COL32(220, 222, 232, 200));
+    dl->AddRectFilled(ImVec2(bx0, cy0), ImVec2(bx1, cy1), TC(VIS_METER_BG));
+    if (g_ph_valid) dl->AddRectFilled(ImVec2(xb(0.0f), cy0), ImVec2(xb(g_ph_bal), cy1), TCA(VIS_MOMENTARY, 220));
+    dl->AddLine(ImVec2(xb(0.0f), cy0 - 3.0f), ImVec2(xb(0.0f), cy1 + 3.0f), TCA(VIS_TEXT, 200));
     dl->AddText(ImVec2(bx0, cy1 + 3.0f), LABEL, "L");
     dl->AddText(ImVec2(bx1 - ImGui::CalcTextSize("R").x, cy1 + 3.0f), LABEL, "R");
     y += bh + gap;
@@ -524,11 +526,11 @@ static void draw_phase_view(ImVec2 o, float w, float h) {
     auto yh = [&](float v) { return gy0 + (1.0f - v) * 0.5f * (gy1 - gy0); };
     dl->AddText(ImVec2(q0.x + 10.0f, q0.y + 4.0f), LABEL, "Correlation, last minute");
     dl->PushClipRect(q0, q1, true);
-    for (int v = -1; v <= 1; ++v) dl->AddLine(ImVec2(q0.x, yh((float)v)), ImVec2(q1.x, yh((float)v)), v == 0 ? GRID : IM_COL32(60, 64, 76, 80));
+    for (int v = -1; v <= 1; ++v) dl->AddLine(ImVec2(q0.x, yh((float)v)), ImVec2(q1.x, yh((float)v)), v == 0 ? GRID : TCA(VIS_GRID, 80));
     const float W = q1.x - q0.x - 20.0f;
     static std::vector<ImVec2> seg;
     seg.clear();
-    auto flush = [&] { if (seg.size() > 1) dl->AddPolyline(seg.data(), (int)seg.size(), IM_COL32(120, 200, 255, 255), 0, 1.5f);  seg.clear(); };
+    auto flush = [&] { if (seg.size() > 1) dl->AddPolyline(seg.data(), (int)seg.size(), TC(VIS_CORR_LINE), 0, 1.5f);  seg.clear(); };
     for (int i = 0; i < g_ph_hn; ++i) {
         const float x = q1.x - 10.0f - (float)(g_ph_hn - 1 - i) * W / (float)PH_HIST;
         if (std::isnan(g_ph_hist[i])) { flush();  continue; }

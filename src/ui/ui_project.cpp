@@ -381,9 +381,9 @@ void draw_toast() {
     const ImVec2 sz(ts.x + 24.0f, ts.y + 16.0f);
     const ImVec2 p1(io.DisplaySize.x - 14.0f, io.DisplaySize.y - 44.0f), p0(p1.x - sz.x, p1.y - sz.y);
     auto a8 = [&](float f) { return (int)(255.0f * f * alpha); };
-    dl->AddRectFilled(p0, p1, IM_COL32(20, 21, 26, a8(0.95f)), 4.0f);
-    dl->AddRect(p0, p1, g_toast_error ? IM_COL32(217, 77, 71, a8(1)) : IM_COL32(77, 166, 102, a8(1)), 4.0f);
-    dl->AddText(nullptr, 0.0f, ImVec2(p0.x + 12.0f, p0.y + 8.0f), g_toast_error ? IM_COL32(255, 191, 184, a8(1)) : IM_COL32(217, 255, 224, a8(1)),
+    dl->AddRectFilled(p0, p1, TCA(TOAST_BG, a8(0.95f)), 4.0f);
+    dl->AddRect(p0, p1, g_toast_error ? TCA(TOAST_ERR, a8(1)) : TCA(TOAST_OK, a8(1)), 4.0f);
+    dl->AddText(nullptr, 0.0f, ImVec2(p0.x + 12.0f, p0.y + 8.0f), g_toast_error ? TCA(TOAST_ERR_TEXT, a8(1)) : TCA(TOAST_OK_TEXT, a8(1)),
                 g_toast_text.c_str(), nullptr, wrap);
 }
 
@@ -896,7 +896,7 @@ void draw_project_tab(Synth& s) {
         static const int SPEEDS[] = { 25, 50, 75, 90, 100, 125, 150, 200 };
         char cur[16];  std::snprintf(cur, sizeof cur, "%d%%", g_prefs.export_speed);
         ImGui::SetNextItemWidth(ImGui::CalcTextSize("32-bit float").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFontSize() * 1.5f);
-        if (g_prefs.export_speed != 100) ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 190, 50, 255));
+        if (g_prefs.export_speed != 100) ImGui::PushStyleColor(ImGuiCol_Text, TC(ON_ORANGE));
         const bool open_sp = ImGui::BeginCombo("##expspeed", cur);
         if (g_prefs.export_speed != 100) ImGui::PopStyleColor();
         if (open_sp) {

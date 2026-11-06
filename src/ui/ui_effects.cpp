@@ -2,10 +2,7 @@
 
 // ---- Effects tab: the equalizer (graph + live spectrum) ----
 static ImU32 eq_band_color(int i, int alpha = 255) {
-    static const ImU32 c[fx::EQ_MAX_BANDS] = {
-        IM_COL32(255, 110, 110, 255), IM_COL32(255, 175, 80, 255), IM_COL32(240, 220, 90, 255), IM_COL32(130, 220, 110, 255),
-        IM_COL32(90, 210, 200, 255),  IM_COL32(100, 160, 255, 255), IM_COL32(170, 130, 255, 255), IM_COL32(240, 130, 220, 255) };
-    ImU32 v = c[std::clamp(i, 0, (int)fx::EQ_MAX_BANDS - 1)];
+    ImU32 v = theme::col((theme::Id)(theme::FXEQ_B0 + std::clamp(i, 0, (int)fx::EQ_MAX_BANDS - 1)));
     return (v & 0x00FFFFFFu) | ((ImU32)alpha << 24);
 }
 
@@ -24,7 +21,7 @@ static void draw_eq_graph(fx::EqParams& eq, float width, float height, int spect
     auto g_to_y  = [&](float g) { return mid - g / fx::EQ_GAIN_MAX * (H * 0.5f); };
     auto y_to_g  = [&](float y) { return std::clamp((mid - y) / (H * 0.5f) * fx::EQ_GAIN_MAX, -fx::EQ_GAIN_MAX, fx::EQ_GAIN_MAX); };
 
-    dl->AddRectFilled(p0, p1, IM_COL32(18, 20, 26, 255), 3.0f);
+    dl->AddRectFilled(p0, p1, TC(FXEQ_BG), 3.0f);
     dl->PushClipRect(p0, p1, true);
 
     // spectrum of the final output (or of the chosen channel, after its equalizer), behind everything (floor -80 dB, a full-scale sine reaches the top)
@@ -55,14 +52,14 @@ static void draw_eq_graph(fx::EqParams& eq, float width, float height, int spect
                 for (int k = std::max(0, (int)k0); k <= std::min(fx::SPECTRUM_N / 2 - 1, (int)k1); ++k) v = std::max(v, sm[k]);
             }
             const float h = std::clamp((v + 80.0f) / 80.0f, 0.0f, 1.0f) * H;
-            if (h > 0.5f) dl->AddRectFilled(ImVec2(p0.x + (float)i, p1.y - h), ImVec2(p0.x + (float)i + 1.0f, p1.y), IM_COL32(90, 150, 230, 70));
+            if (h > 0.5f) dl->AddRectFilled(ImVec2(p0.x + (float)i, p1.y - h), ImVec2(p0.x + (float)i + 1.0f, p1.y), TC(FXEQ_SPEC));
         }
     }
 
     // grid
     static const float fgrid[] = { 50, 100, 200, 500, 1000, 2000, 5000, 10000 };
-    for (float f : fgrid) dl->AddLine(ImVec2(fx_to_x(f), p0.y), ImVec2(fx_to_x(f), p1.y), IM_COL32(255, 255, 255, 18));
-    for (int g = -18; g <= 18; g += 6) dl->AddLine(ImVec2(p0.x, g_to_y((float)g)), ImVec2(p1.x, g_to_y((float)g)), g == 0 ? IM_COL32(255, 255, 255, 70) : IM_COL32(255, 255, 255, 18));
+    for (float f : fgrid) dl->AddLine(ImVec2(fx_to_x(f), p0.y), ImVec2(fx_to_x(f), p1.y), TCA(FXEQ_GRID, 18));
+    for (int g = -18; g <= 18; g += 6) dl->AddLine(ImVec2(p0.x, g_to_y((float)g)), ImVec2(p1.x, g_to_y((float)g)), g == 0 ? TCA(FXEQ_GRID, 70) : TCA(FXEQ_GRID, 18));
 
     // the curve (sum of all bands), filled towards 0 dB
     constexpr int NPTS = 256;
@@ -92,22 +89,22 @@ static void draw_eq_graph(fx::EqParams& eq, float width, float height, int spect
     if (curve_mode != 1) {                                                          // the sum of all bands, filled towards 0 dB
         for (int i = 0; i + 1 < NPTS; ++i) {
             const ImVec2 a = pts[i], b = pts[i + 1];
-            dl->AddQuadFilled(ImVec2(a.x, mid), a, b, ImVec2(b.x, mid), IM_COL32(120, 200, 255, (int)(40 * alpha)));
+            dl->AddQuadFilled(ImVec2(a.x, mid), a, b, ImVec2(b.x, mid), TCA(FXEQ_CURVE_FILL, (int)(40 * alpha)));
         }
-        dl->AddPolyline(pts, NPTS, IM_COL32(150, 215, 255, (int)(255 * alpha)), ImDrawFlags_None, 2.0f);
+        dl->AddPolyline(pts, NPTS, TCA(FXEQ_CURVE, (int)(255 * alpha)), ImDrawFlags_None, 2.0f);
     }
     dl->PopClipRect();
-    dl->AddRect(p0, p1, IM_COL32(255, 255, 255, 40), 3.0f);
+    dl->AddRect(p0, p1, TCA(FXEQ_GRID, 40), 3.0f);
 
     // labels
     static const struct { float f; const char* t; } fl[] = { {50,"50"}, {100,"100"}, {200,"200"}, {500,"500"}, {1000,"1k"}, {2000,"2k"}, {5000,"5k"}, {10000,"10k"} };
     for (auto& e : fl) {
         const float tw = ImGui::CalcTextSize(e.t).x, x = fx_to_x(e.f) - tw * 0.5f;
-        if (x > p0.x && x + tw < p1.x) dl->AddText(ImVec2(x, p1.y + 3.0f), IM_COL32(150, 155, 170, 255), e.t);
+        if (x > p0.x && x + tw < p1.x) dl->AddText(ImVec2(x, p1.y + 3.0f), TC(FXEQ_LABEL), e.t);
     }
     for (int g = -18; g <= 18; g += 6) {
         char t[8];  std::snprintf(t, sizeof t, g == 0 ? "0" : "%+d", g);
-        dl->AddText(ImVec2(p0.x - 4.0f - ImGui::CalcTextSize(t).x, g_to_y((float)g) - lh * 0.5f), IM_COL32(150, 155, 170, 255), t);
+        dl->AddText(ImVec2(p0.x - 4.0f - ImGui::CalcTextSize(t).x, g_to_y((float)g) - lh * 0.5f), TC(FXEQ_LABEL), t);
     }
 
     // interaction: drag a dot (frequency + gain), wheel over a dot = Q, double-click a dot = gain back to 0
@@ -149,10 +146,10 @@ static void draw_eq_graph(fx::EqParams& eq, float width, float height, int spect
         const float bx = fx_to_x(k.freq), by = fx::eq_type_has_gain(k.type) ? g_to_y(k.gain) : mid;
         const bool on = b == hot || b == sel;
         dl->AddCircleFilled(ImVec2(bx, by), on ? 7.5f : 6.0f, eq_band_color(b, (int)(255 * alpha)));
-        dl->AddCircle(ImVec2(bx, by), on ? 7.5f : 6.0f, b == sel ? IM_COL32(255, 255, 255, 255) : IM_COL32(0, 0, 0, 160), 0, b == sel ? 2.0f : 1.0f);
+        dl->AddCircle(ImVec2(bx, by), on ? 7.5f : 6.0f, b == sel ? TC(FXEQ_NODE_SEL) : TC(FXEQ_NODE_EDGE), 0, b == sel ? 2.0f : 1.0f);
         char n[16];  std::snprintf(n, sizeof n, "%d", b + 1);
         const ImVec2 ts = ImGui::CalcTextSize(n);
-        dl->AddText(ImVec2(bx - ts.x * 0.5f, by - ts.y * 0.5f), IM_COL32(20, 20, 24, 255), n);
+        dl->AddText(ImVec2(bx - ts.x * 0.5f, by - ts.y * 0.5f), TC(FXEQ_NODE_NUM), n);
     }
     if (hot >= 0) {
         const fx::EqBand& k = eq.b[hot];
@@ -258,7 +255,7 @@ void draw_effects_tab(Synth& s) {
         const float rev_w = std::floor((W - gapx) * 0.60f), cho_w = W - gapx - rev_w;
         const float kd = std::floor(40.0f * g_prefs.knob_scale / 100.0f);
         char tx[16];
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(1.0f, 1.0f, 1.0f, 0.045f));
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, TC(FX_PANEL));
         if (ImGui::BeginChild("##fxrev", ImVec2(rev_w, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
             ImGui::Checkbox("Reverb", &f.reverb_on);
             if (ImGui::IsItemHovered()) ui_hint("Reverb: the sound of a room. Each channel sends some of itself to it (the Rev bar on its Mixer strip); nothing is heard until a channel sends");

@@ -20,7 +20,8 @@ static bool keeps_in_light(int id) {
     switch (id) {
         case ROLL_KEY_WHITE: case ROLL_KEY_BLACK: case ROLL_KEY_DRUM_A: case ROLL_KEY_DRUM_B: case ROLL_KEY_LINE: case ROLL_KEY_LABEL: case ROLL_KEY_LABEL_DIM:
         case ROLL_KEY_OCTAVE: case ROLL_KEY_ON_LIT: case NOTE_TEXT_LIGHT: case NOTE_TEXT_DARK: case NOTE_OUTLINE: case NOTE_SEL_OUTLINE: case NOTE_PASTE_OUTLINE:
-        case NOTE_PASTE_FILL: case CH_NUMBER: case PLAYHEAD: return true;
+        case NOTE_PASTE_FILL: case CH_NUMBER: case PLAYHEAD: case MIX_HDR_TEXT: case PAD_TEXT: case PAD_TEXT_DOWN: case PAD_WAVE_DARK: case FXEQ_NODE_NUM:
+        case FXEQ_NODE_SEL: case FXEQ_NODE_EDGE: return true;
         default: return false;
     }
 }
@@ -30,7 +31,9 @@ static bool accent_id(int id) {
     switch (id) {
         case UI_FRAME: case UI_FRAME_HOVER: case UI_FRAME_ACTIVE: case UI_BUTTON: case UI_BUTTON_HOVER: case UI_BUTTON_ACTIVE: case UI_HEADER: case UI_HEADER_HOVER:
         case UI_HEADER_ACTIVE: case UI_TAB: case UI_TAB_HOVER: case UI_TAB_ACTIVE: case UI_SLIDER_GRAB: case UI_SLIDER_GRAB_ACTIVE: case UI_CHECK:
-        case CH_SELECT_BAR: case ROLL_SELECT_FILL: case ROLL_SELECT_LINE: case RULER_START: return true;
+        case CH_SELECT_BAR: case ROLL_SELECT_FILL: case ROLL_SELECT_LINE: case RULER_START:
+        case XY_BG: case XY_GRID: case KNOB_TRACK: case KNOB_VALUE: case KNOB_VALUE_LIT: case MIX_STRIP_FRAME: case FXEQ_SPEC: case FXEQ_CURVE: case FXEQ_CURVE_FILL: case VIS_BAR_OK:
+        case VIS_MOMENTARY: case VIS_SCOPE: case VIS_CORR_LINE: case PAD_ACTION: case PAD_ACTION_DOWN: case VIEWBAR_WIN: case VIEWBAR_WIN_EDGE: return true;
         default: return false;
     }
 }
@@ -40,7 +43,7 @@ static Theme make_light() {
     t.name = "Light";  t.light = true;
     for (int i = 0; i < COUNT; ++i) {
         const int g = defs()[i].group;
-        if (g == G_UI || g == G_PIANO || g == G_CHCOL) continue;
+        if (g == G_UI || g == G_PIANO || g == G_CHCOL || g == G_VISUAL) continue;
         if (keeps_in_light(i) || !grey(t.c[i])) continue;
         t.c[i] = flip(t.c[i]);
     }
@@ -48,9 +51,10 @@ static Theme make_light() {
     set(UI_TEXT, rgba(0, 0, 0)); set(UI_TEXT_DIM, rgba(153, 153, 153)); set(UI_WINDOW_BG, rgba(240, 240, 240)); set(UI_POPUP_BG, rgba(255, 255, 255, 250));
     set(UI_BORDER, rgba(0, 0, 0, 77)); set(UI_FRAME, rgba(255, 255, 255)); set(UI_TAB, rgba(195, 203, 213, 237)); set(UI_TAB_ACTIVE, rgba(152, 186, 225));
     set(UI_SCROLL_BG, rgba(250, 250, 250, 135)); set(UI_SCROLL_GRAB, rgba(176, 176, 176, 204)); set(UI_SLIDER_GRAB, rgba(66, 150, 250, 199));
-    set(UI_SEPARATOR, rgba(99, 99, 99, 158)); set(UI_ICON, rgba(80, 86, 100)); set(UI_ICON_HOVER, rgba(0, 0, 0));
+    set(UI_SEPARATOR, rgba(99, 99, 99, 158)); set(KNOB_TEXT, rgba(0, 0, 0)); set(UI_ICON, rgba(80, 86, 100)); set(UI_ICON_HOVER, rgba(0, 0, 0));
     set(TITLE_ICON, rgba(90, 95, 110)); set(TITLE_ICON_HOVER, rgba(0, 0, 0)); set(TITLE_GLYPH, rgba(50, 54, 66)); set(TITLE_BTN_HOVER, rgba(0, 0, 0, 28));
     set(PIANO_NAME_BLACK, rgba(210, 210, 216));
+    set(TOAST_OK_TEXT, rgba(20, 90, 40)); set(TOAST_ERR_TEXT, rgba(140, 30, 25));
     set(LANE_GUIDE, rgba(0, 0, 0, 22));
     set(ROLL_SCALE, rgba(40, 150, 100, 26)); set(ROLL_TONIC, rgba(40, 150, 100, 60));
     return t;

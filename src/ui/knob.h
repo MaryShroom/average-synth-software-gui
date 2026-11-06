@@ -10,6 +10,7 @@
 
 #include "imgui.h"
 #include "hint.h"
+#include "theme.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -83,9 +84,9 @@ inline bool Knob(const char* id, const char* label, float* value, float vmin, fl
     const float a_from = bipolar ? (a_min + a_max) * 0.5f : a_min;
 
     const bool lit = hovered || active;
-    const ImU32 col_track = ImGui::GetColorU32(ImVec4(0.118f, 0.184f, 0.278f, 1.0f));
-    const ImU32 col_value = ImGui::GetColorU32(lit ? ImVec4(0.30f, 0.52f, 0.78f, 1.0f) : ImVec4(0.227f, 0.451f, 0.722f, 1.0f));
-    const ImU32 col_text  = ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+    const ImU32 col_track = TC(KNOB_TRACK);
+    const ImU32 col_value = lit ? TC(KNOB_VALUE_LIT) : TC(KNOB_VALUE);
+    const ImU32 col_text  = TC(KNOB_TEXT);
 
     const ImVec2 c(cx, cy);
     dl->PathArcTo(c, r_mid, a_min, a_max, 48);

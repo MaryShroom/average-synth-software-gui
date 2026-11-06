@@ -1,6 +1,7 @@
 // Shared pieces of the user interface, split over the ui_*.cpp files (generated from the old single ui.cpp; the code is unchanged).
 #pragma once
 #include "ui.h"
+#include "theme.h"
 #include "midi_in.h"
 
 #include "audio.h"

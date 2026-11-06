@@ -78,6 +78,7 @@
 #include "soundfonts.h"
 #include "stats.h"
 #include "synth.h"
+#include "theme.h"
 #include "ui.h"
 #include "prefs.h"
 #include "uifont.h"
@@ -258,6 +259,7 @@ int main(int argc, char* argv[]) {
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;                 // don't write imgui.ini next to the binary
     ImGui::StyleColorsDark();
+    theme::startup();                         // the theme of the settings (and colours that were edited and not saved)
     ImGui_ImplSDL2_InitForSDLRenderer(window, renderer);
     ImGui_ImplSDLRenderer2_Init(renderer);
 
@@ -581,6 +583,7 @@ int main(int argc, char* argv[]) {
     project_autosave_discard();               // a normal exit leaves no autosave behind
     g_prefs.win_w = norm_w;  g_prefs.win_h = norm_h;                 // window size for the next start
     g_prefs.win_max = (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) != 0;
+    theme::shutdown();
     prefs_save(synth);
     midi_shutdown();
     project_copy_font_shutdown();  ui_sample_copy_shutdown();             // a soundfont copy that is running is finished first (a few seconds at most)

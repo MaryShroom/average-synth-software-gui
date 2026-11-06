@@ -150,6 +150,7 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | `src/audio/sampler.h` | Sample playback for the pads (one-shot, hold, loop, beat / bar start; header-only) |
 | `src/ui/hint.h` | The one-line hint for whatever the pointer is over (shown in the footer) |
 | `src/ui/piano.h` / `src/ui/piano.cpp` | On-screen piano |
+| `src/ui/theme.h` / `src/ui/theme.cpp` | Colour themes: the table of every themable colour, the theme files (`themes/*.theme`), the built in themes, the channel colours and the ImGui style |
 | `src/io/project.h` / `src/io/project.cpp` | `.asproj` save/load (named, versioned format), MIDI export, dirty tracking, autosave |
 | `src/io/midi_in.h` / `src/io/midi_in.cpp` | MIDI keyboard input (RtMidi): the device list, a queue between RtMidi's thread and the GUI, and what each message does |
 | `src/ui/icons.h` / `src/ui/icons.cpp` | The button icons: the `icons/*.svg` files (compiled in by CMake) drawn with nanosvg into one texture at the UI scale |

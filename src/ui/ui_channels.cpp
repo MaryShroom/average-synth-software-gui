@@ -16,13 +16,13 @@ static void draw_channel_preview(const Synth& s, int c, ImVec2 p0, float w, floa
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p1(p0.x + w, p0.y + h);
     dl->PushClipRect(p0, p1, true);
-    dl->AddRectFilled(p0, p1, IM_COL32(22, 22, 27, 255));
+    dl->AddRectFilled(p0, p1, TC(CH_BG));
 
     // beat and bar lines
     const int64_t t_end = pv_start + (int64_t)std::ceil(w / tick_px);
     g_tsmap.for_each_beat(pv_start, t_end, [&](int64_t k, bool bar) {
         const float x = std::floor(p0.x + (k - pv_start) * tick_px);
-        dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), bar ? IM_COL32(95, 95, 110, 255) : IM_COL32(45, 45, 54, 255));
+        dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), bar ? TC(CH_GRID_BAR) : TC(CH_GRID_BEAT));
     });
     {                                                                      // the loop region and the markers of the ruler, faintly
         const float x0 = p0.x - pv_start * tick_px;
@@ -44,7 +44,7 @@ static void draw_channel_preview(const Synth& s, int c, ImVec2 p0, float w, floa
     const float nh = tight ? pitch : smooth ? pitch : std::floor(pitch);
     const float top = smooth ? p0.y + (h - nh * rows) * 0.5f : std::floor(p0.y + (h - nh * rows) * 0.5f);           // centre the notes when they are few
 
-    const float hue = c / 16.0f;                                           // same colour as the piano roll and the cell on the left
+    const int chn = c;                                           // same colour as the piano roll and the cell on the left
     for (const NoteEvent& n : notes) {
         const int64_t len = n.length < 0 ? std::max<int64_t>(1, cur_tick - n.start) : n.length;
         const float x0 = std::floor(p0.x + (n.start - pv_start) * tick_px) + 1.0f;
@@ -53,8 +53,8 @@ static void draw_channel_preview(const Synth& s, int c, ImVec2 p0, float w, floa
         const float y0 = std::floor(top + (hi - n.note) * nh + (tight ? 0.5f : 0.0f));
         const float y1 = tight ? y0 + 1.0f : y0 + std::max(1.0f, nh - 1.0f);
         const bool sounding = cur_tick >= 0 && cur_tick >= n.start && (n.length < 0 || cur_tick < n.start + n.length);
-        const ImU32 fill = sounding ? ImColor::HSV(hue, 0.25f, 1.0f)
-        : ImColor::HSV(hue, 0.80f, 0.55f + 0.45f * n.velocity / 127.0f);
+        const ImU32 fill = sounding ? theme::chan(chn, 0.3125f, 1.0f)
+        : theme::chan(chn, 1.0f, 0.55f + 0.45f * n.velocity / 127.0f);
         if (smooth && !tight) {                                            // thick notes: edges at fractional heights, the edge pixel rows blended by coverage
             const float fy0 = top + (hi - n.note) * nh, fy1 = fy0 + nh - 1.0f;
             const float iy0 = std::floor(fy0), iy1 = std::floor(fy1);
@@ -74,9 +74,9 @@ static void draw_channel_preview(const Synth& s, int c, ImVec2 p0, float w, floa
 
     if (cur_tick >= 0) {                                                   // playhead
         const float x = std::floor(p0.x + (cur_tick - pv_start) * tick_px);
-        dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), IM_COL32(230, 70, 60, 255), 2.0f);
+        dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), TC(PLAYHEAD), 2.0f);
     }
-    if (c == s.channel) dl->AddRect(p0, p1, IM_COL32(255, 255, 255, 90));
+    if (c == s.channel) dl->AddRect(p0, p1, TC(CH_CURRENT));
     dl->PopClipRect();
 }
 
@@ -209,7 +209,7 @@ void draw_channel_list(Synth& s) {
         static bool seek_drag = false;
         ImGui::TableNextRow(ImGuiTableRowFlags_None, ROLL_RULER_H);
         ImGui::TableNextColumn();
-        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, IM_COL32(30, 30, 36, 255));
+        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, TC(RULER_BG));
         {                                                                  // above the channel labels: Mutes off, Solos off, Ruler snap
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 1.0f));
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 2.0f));
@@ -255,7 +255,7 @@ void draw_channel_list(Synth& s) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const int64_t t_first = pv_start, t_last = pv_start + (int64_t)std::ceil(w / tick_px);
         dl->PushClipRect(p0, ImVec2(x_r, p0.y + ROLL_RULER_H), true);
-        dl->AddRectFilled(p0, ImVec2(x_r, p0.y + ROLL_RULER_H), IM_COL32(30, 30, 36, 255));
+        dl->AddRectFilled(p0, ImVec2(x_r, p0.y + ROLL_RULER_H), TC(RULER_BG));
         draw_loop_band(dl, s, true, x_tick0, tick_px, p0.x, x_r, p0.y, p0.y + ROLL_RULER_H);
         draw_marker_flags(dl, s, x_tick0, tick_px, p0.x, x_r, p0.y);
         draw_bar_numbers(dl, t_first, t_last, tick_px, x_tick0, p0.y);
@@ -263,12 +263,12 @@ void draw_channel_list(Synth& s) {
             const float x = std::floor(x_tick0 + tp.tick * tick_px);
             if (x < p0.x - 60.0f || x > x_r) continue;
             char b[16];  std::snprintf(b, sizeof b, "%.4g", tp.bpm);
-            dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p0.y + ROLL_RULER_H), IM_COL32(255, 160, 60, 255), 2.0f);
-            dl->AddText(ImVec2(x + tempo_label_dx(tp.tick), p0.y + 2.0f), IM_COL32(255, 170, 70, 255), b);
+            dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p0.y + ROLL_RULER_H), TC(RULER_TEMPO), 2.0f);
+            dl->AddText(ImVec2(x + tempo_label_dx(tp.tick), p0.y + 2.0f), TC(RULER_TEMPO), b);
         }
         {                                                                  // start position
             const float x = x_tick0 + s.play_from * tick_px, y = p0.y + ROLL_RULER_H;
-            dl->AddTriangleFilled(ImVec2(x - 5.0f, y - 10.0f), ImVec2(x + 5.0f, y - 10.0f), ImVec2(x, y - 1.0f), IM_COL32(90, 170, 255, 255));
+            dl->AddTriangleFilled(ImVec2(x - 5.0f, y - 10.0f), ImVec2(x + 5.0f, y - 10.0f), ImVec2(x, y - 1.0f), TC(RULER_START));
         }
         dl->PopClipRect();
     }
@@ -279,7 +279,7 @@ void draw_channel_list(Synth& s) {
 
         // Column 1: "Channel N" with the two level bars at the right end of the same cell
         ImGui::TableNextColumn();
-        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImColor::HSV(c / 16.0f, 0.75f, 0.62f));
+        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, theme::chan(c, 0.9375f, 0.62f));
         char num[24]; std::snprintf(num, sizeof num, "Channel %d", c + 1);
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));       // the blue bar marks the selection
         ImGui::PushStyleColor(ImGuiCol_HeaderActive,  ImVec4(0, 0, 0, 0));
@@ -296,7 +296,7 @@ void draw_channel_list(Synth& s) {
             const float cy = (mn.y + mx.y) * 0.5f, lh = ImGui::GetTextLineHeight();
             dl->PushClipRect(ImVec2(mn.x, mn.y), ImVec2(mx.x - BARS_W - 8.0f - 10.0f - ms_w - 8.0f, mx.y), true);
             dl->AddText(ImVec2(mn.x + 14.0f, cy - lh), ImGui::GetColorU32(ImGuiCol_Text), s.ch[c].name.c_str());
-            dl->AddText(ImVec2(mn.x + 14.0f, cy + 1.0f), IM_COL32(255, 255, 255, 150), num);
+            dl->AddText(ImVec2(mn.x + 14.0f, cy + 1.0f), TC(CH_NUMBER), num);
             dl->PopClipRect();
         }
         if (label_hov) ImGui::SetTooltip("%s\nClick to select, double-click or right-click to rename.", s.ch[c].name.empty() ? num : (std::string(num) + ": " + s.ch[c].name).c_str());
@@ -305,7 +305,7 @@ void draw_channel_list(Synth& s) {
         if (c == s.channel) {                                              // selected channel: light-blue bar on the left edge
             ImDrawList* dl = ImGui::GetWindowDrawList();
             const float bx = std::max(rmin.x, dl->GetClipRectMin().x);     // the item rect starts left of the visible cell
-            dl->AddRectFilled(ImVec2(bx, rmin.y), ImVec2(bx + 5.0f, rmax.y), IM_COL32(120, 200, 255, 255));
+            dl->AddRectFilled(ImVec2(bx, rmin.y), ImVec2(bx + 5.0f, rmax.y), TC(CH_SELECT_BAR));
         }
         draw_level_bars(ImVec2(rmax.x - BARS_W - 8.0f, rmin.y),
                         g_level[c][0].load(), g_level[c][1].load(), rmax.y - rmin.y);
@@ -319,13 +319,13 @@ void draw_channel_list(Synth& s) {
                                                         IM_COL32(0, 0, 0, 110), 4.0f);   // dark backing: readable on every row colour
             ImGui::SetCursorScreenPos(ImVec2(sx, sy));
             bool m = s.ch[c].muted;
-            if (icon_available(IC_CH_MUTE) ? IconSized("##mute", IC_CH_MUTE, ImVec2(ms_w, fh), m, IM_COL32(255, 80, 80, 255)) && (m = !m, true)
-                                           : Toggle("##mute", &m, "M", nullptr, IM_COL32(255, 80, 80, 255))) s.set_muted(c, m);
+            if (icon_available(IC_CH_MUTE) ? IconSized("##mute", IC_CH_MUTE, ImVec2(ms_w, fh), m, TC(CH_MUTE)) && (m = !m, true)
+                                           : Toggle("##mute", &m, "M", nullptr, TC(CH_MUTE))) s.set_muted(c, m);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mute channel %d: silent, but it still plays along.", c + 1);
             ImGui::SetCursorScreenPos(ImVec2(sx, sy + fh));
             bool so = s.ch[c].solo;
-            if (icon_available(IC_CH_SOLO) ? IconSized("##solo", IC_CH_SOLO, ImVec2(ms_w, fh), so, IM_COL32(255, 210, 50, 255)) && (so = !so, true)
-                                           : Toggle("##solo", &so, "S", nullptr, IM_COL32(255, 210, 50, 255))) s.set_solo(c, so);
+            if (icon_available(IC_CH_SOLO) ? IconSized("##solo", IC_CH_SOLO, ImVec2(ms_w, fh), so, TC(CH_SOLO)) && (so = !so, true)
+                                           : Toggle("##solo", &so, "S", nullptr, TC(CH_SOLO))) s.set_solo(c, so);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Solo channel %d: while any channel is soloed, only the soloed ones are heard.", c + 1);
         }
 
@@ -363,9 +363,9 @@ void draw_channel_list(Synth& s) {
             const bool ih = ImGui::IsItemHovered();
             if (ih) ImGui::SetTooltip("Instrument of channel %d: click to change it.", c + 1);
             ImDrawList* idl = ImGui::GetWindowDrawList();
-            idl->AddText(ImVec2(p0.x + 6.0f, p0.y + 3.0f), ih ? IM_COL32(255, 255, 255, 255) : IM_COL32(200, 200, 210, 130), inm);
+            idl->AddText(ImVec2(p0.x + 6.0f, p0.y + 3.0f), ih ? TC(CH_NAME) : TC(CH_NAME_DIM), inm);
             const float ax = p0.x + 6.0f + tw + 9.0f, ay = p0.y + 3.0f + th * 0.5f;      // a small arrow after the name: this is a dropdown
-            idl->AddTriangleFilled(ImVec2(ax - 3.0f, ay - 1.5f), ImVec2(ax + 3.0f, ay - 1.5f), ImVec2(ax, ay + 2.0f), ih ? IM_COL32(255, 255, 255, 255) : IM_COL32(200, 200, 210, 110));
+            idl->AddTriangleFilled(ImVec2(ax - 3.0f, ay - 1.5f), ImVec2(ax + 3.0f, ay - 1.5f), ImVec2(ax, ay + 2.0f), ih ? TC(CH_NAME) : TCA(CH_NAME_DIM, 110));
             instrument_popup(s, c);
         }
 

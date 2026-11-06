@@ -3,24 +3,25 @@
 // ---------------------------------------------------------------- control tab
 
 // The five lanes, in CtlType order: how each is drawn and what its numbers mean.
-struct CtlLaneInfo { const char* name; int vmax; int center; ImU32 color; };    // center: the value with a guide line and the fill baseline (-1 = none)
+struct CtlLaneInfo { const char* name; int vmax; int center; int color_id; };   // color_id: a theme colour (theme::Id)    // center: the value with a guide line and the fill baseline (-1 = none)
 static const CtlLaneInfo CTL_LANES[CTL_COUNT] = {
-    { "Bend",    BEND_MAX, BEND_CENTER, IM_COL32(255, 170,  70, 255) },
-    { "Mod",     127,      -1,          IM_COL32(110, 200, 255, 255) },
-    { "Sustain", 127,      -1,          IM_COL32(190, 130, 255, 255) },
-    { "Volume",  127,      -1,          IM_COL32(110, 230, 140, 255) },
-    { "Pan",     127,      64,          IM_COL32(255, 120, 170, 255) },
+    { "Bend",    BEND_MAX, BEND_CENTER, theme::CTL_BEND },
+    { "Mod",     127,      -1,          theme::CTL_MOD },
+    { "Sustain", 127,      -1,          theme::CTL_SUSTAIN },
+    { "Volume",  127,      -1,          theme::CTL_VOLUME },
+    { "Pan",     127,      64,          theme::CTL_PAN },
 };
 
 // The Tempo lane: the song's tempo as a sixth lane of the Control tab (one for the whole song, not per channel). A lane value is
 // (BPM - BPM_MIN) * 2, so 0..780 covers 10..400 BPM in half-BPM steps; the exact numbers are in the "Tempo points" list under the graph.
 constexpr int LANE_TEMPO = CTL_COUNT;
 constexpr int TEMPO_VMAX = (int)((BPM_MAX - BPM_MIN) * 2.0);
-static const CtlLaneInfo TEMPO_LANE = { "Tempo", TEMPO_VMAX, -1, IM_COL32(255, 160, 60, 255) };
+static const CtlLaneInfo TEMPO_LANE = { "Tempo", TEMPO_VMAX, -1, theme::CTL_TEMPO };
 // The Velocity lane: not controller data but the velocity of every note of the channel (one bar per note, like the strip under the roll).
 constexpr int LANE_VEL = CTL_COUNT + 1;
-static const CtlLaneInfo VEL_LANE = { "Velocity", 127, -1, IM_COL32(255, 205, 90, 255) };
+static const CtlLaneInfo VEL_LANE = { "Velocity", 127, -1, theme::CTL_VELOCITY };
 static const CtlLaneInfo& lane_info(int l) { return l == LANE_TEMPO ? TEMPO_LANE : l == LANE_VEL ? VEL_LANE : CTL_LANES[l]; }
+static ImU32 lane_col(const CtlLaneInfo& i) { return theme::col((theme::Id)i.color_id); }
 static int tempo_to_val(double bpm) { return std::clamp((int)std::lround((bpm - BPM_MIN) * 2.0), 0, TEMPO_VMAX); }
 static std::vector<CtlEvent> tempo_to_lane(const std::vector<TempoPoint>& pts) {
     std::vector<CtlEvent> l;
@@ -104,16 +105,16 @@ void strip_labels(ImDrawList* dl, ImVec2 view_min, ImVec2 view_max, float x_l, b
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) g_strip_lane = row == 0 ? STRIP_VEL : row - 1;
     }
     dl->PushClipRect(view_min, ImVec2(x_l, view_max.y), true);
-    dl->AddRectFilled(view_min, ImVec2(x_l, view_max.y), IM_COL32(30, 30, 36, 255));
+    dl->AddRectFilled(view_min, ImVec2(x_l, view_max.y), TC(RULER_BG));
     for (int r = 0; r < STRIP_ROWS; ++r) {
         const int ln = r == 0 ? STRIP_VEL : r - 1;
         const char* name = ln == STRIP_VEL ? "Velocity" : lane_info(ln).name;
-        const ImU32 col  = ln == STRIP_VEL ? IM_COL32(120, 190, 255, 255) : lane_info(ln).color;
+        const ImU32 col  = ln == STRIP_VEL ? TC(CTL_VEL_NAME) : lane_col(lane_info(ln));
         const float y0 = view_min.y + 2.0f + r * row_h;
         const bool on = ln == g_strip_lane, hot = r == row;
         if (on) dl->AddRectFilled(ImVec2(view_min.x + 1.0f, y0), ImVec2(x_l - 1.0f, y0 + row_h), (col & 0x00FFFFFF) | (50u << 24));
-        else if (hot) dl->AddRectFilled(ImVec2(view_min.x + 1.0f, y0), ImVec2(x_l - 1.0f, y0 + row_h), IM_COL32(255, 255, 255, 18));
-        dl->AddText(ImVec2(view_min.x + 5.0f, y0 + (row_h - ImGui::GetTextLineHeight()) * 0.5f), on ? col : IM_COL32(150, 150, 165, 255), name);
+        else if (hot) dl->AddRectFilled(ImVec2(view_min.x + 1.0f, y0), ImVec2(x_l - 1.0f, y0 + row_h), TCA(LANE_GUIDE, 18));
+        dl->AddText(ImVec2(view_min.x + 5.0f, y0 + (row_h - ImGui::GetTextLineHeight()) * 0.5f), on ? col : TC(CTL_NAME_DIM), name);
         if (ln != STRIP_VEL && (ln == CTL_COUNT ? g_tempo.size() > 1 : !t.ctl[ln].empty()))
             dl->AddCircleFilled(ImVec2(x_l - 6.0f, y0 + row_h * 0.5f), 2.0f, col);
     }
@@ -228,19 +229,19 @@ void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, float ti
     // ---- draw: background, grid ----
     const std::vector<CtlEvent>& L = lane_data;
     dl->PushClipRect(view_min, view_max, true);
-    dl->AddRectFilled(view_min, view_max, IM_COL32(24, 24, 28, 255));
+    dl->AddRectFilled(view_min, view_max, TC(ROLL_LANE_BG));
     const int64_t t_first = std::max<int64_t>(0, (int64_t)std::floor((x_l - x_tick0) / tick_px));
     const int64_t t_last  = (int64_t)std::ceil((view_max.x - x_tick0) / tick_px);
     draw_beat_lines(dl, t_first, t_last, tick_px, x_tick0, view_min.y, view_max.y);
     for (int q = 0; q <= 4; ++q) {
         const float y = std::floor(val_y(info.vmax * q / 4));
-        dl->AddLine(ImVec2(x_l, y), ImVec2(view_max.x, y), IM_COL32(255, 255, 255, q == 0 || q == 4 ? 34 : 18));
+        dl->AddLine(ImVec2(x_l, y), ImVec2(view_max.x, y), TCA(LANE_GUIDE, q == 0 || q == 4 ? 34 : 18));
     }
-    if (info.center >= 0) { const float y = std::floor(val_y(info.center)); dl->AddLine(ImVec2(x_l, y), ImVec2(view_max.x, y), IM_COL32(100, 100, 115, 255)); }
+    if (info.center >= 0) { const float y = std::floor(val_y(info.center)); dl->AddLine(ImVec2(x_l, y), ImVec2(view_max.x, y), TC(CTL_CENTER)); }
 
     // ---- draw: the lane ----
     dl->PushClipRect(ImVec2(x_l, view_min.y), view_max, true);
-    const ImU32 col = info.color;
+    const ImU32 col = lane_col(info);
     const ImU32 col_fill = (col & 0x00FFFFFF) | (60u << 24);
     const ImU32 col_dim  = (col & 0x00FFFFFF) | (110u << 24);
     const int   init = ctl_initial(s, s.channel, lane);
@@ -287,7 +288,7 @@ void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, float ti
         }
         if (can_edit && in_plot && drag == 0) {                            // a ghost of what a click would write
             const float gx = x_tick0 + std::max<int64_t>(0, snap_round(m_tick, cstep)) * tick_px;
-            dl->AddCircle(ImVec2(gx, val_y(m_val)), 4.0f, IM_COL32(255, 255, 255, 150), 0, 1.5f);
+            dl->AddCircle(ImVec2(gx, val_y(m_val)), 4.0f, TCA(NOTE_SEL_OUTLINE, 150), 0, 1.5f);
         }
     }
     dl->PopClipRect();
@@ -407,7 +408,7 @@ void draw_control_tab(Synth& s) {
         // a dot in the lane's colour when this channel has data in it (Tempo: when the song has tempo changes)
         if (i == LANE_VEL ? false : i == LANE_TEMPO ? g_tempo.size() > 1 : !t.ctl[i].empty()) {
             const ImVec2 a = ImGui::GetItemRectMax();
-            ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(a.x - 3.0f, ImGui::GetItemRectMin().y + 6.0f), 2.5f, lane_info(i).color);
+            ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(a.x - 3.0f, ImGui::GetItemRectMin().y + 6.0f), 2.5f, lane_col(lane_info(i)));
         }
     }
     tb.sep(icon_btn_w(IC_UNDO, "Undo"));
@@ -783,15 +784,15 @@ void draw_control_tab(Synth& s) {
 
     // ---- draw: background, guides, grid ----
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(ImVec2(x_l, origin.y + ROLL_RULER_H), ImVec2(x_r, origin.y + canvas_h), IM_COL32(26, 26, 30, 255));
+    dl->AddRectFilled(ImVec2(x_l, origin.y + ROLL_RULER_H), ImVec2(x_r, origin.y + canvas_h), TC(ROLL_ROW_BLACK));
     for (int q = 0; q <= 4; ++q) {
         const int v = is_vel ? (q == 4 ? 127 : q * 32) : info.vmax * q / 4;
         const float y = std::floor(y_of(v));
-        dl->AddLine(ImVec2(x_l, y), ImVec2(x_r, y), IM_COL32(48, 48, 56, 255));
+        dl->AddLine(ImVec2(x_l, y), ImVec2(x_r, y), TC(LANE_GRID_BEAT));
     }
     if (info.center >= 0) {
         const float y = std::floor(y_of(info.center));
-        dl->AddLine(ImVec2(x_l, y), ImVec2(x_r, y), IM_COL32(100, 100, 115, 255));
+        dl->AddLine(ImVec2(x_l, y), ImVec2(x_r, y), TC(CTL_CENTER));
     }
     int grid = std::max(SNAP_TICKS[snap_idx], 1);
     const int64_t t_first = std::max<int64_t>(0, (int64_t)std::floor((x_l - x_tick0) / tick_px));
@@ -800,16 +801,16 @@ void draw_control_tab(Synth& s) {
 
     // ---- draw: the lane ----
     dl->PushClipRect(ImVec2(x_l, origin.y + ROLL_RULER_H), ImVec2(x_r, origin.y + canvas_h), true);
-    const ImU32 col = info.color;
+    const ImU32 col = lane_col(info);
     const ImU32 col_fill = (col & 0x00FFFFFF) | (60u << 24);
     const ImU32 col_dim  = (col & 0x00FFFFFF) | (110u << 24);
     // first event that matters: the last one before the view (it sets the level the view starts at)
     size_t i0 = std::lower_bound(L.begin(), L.end(), t_first, [](const CtlEvent& e, int64_t tk) { return e.tick < tk; }) - L.begin();
     if (i0 > 0) --i0;
     if (is_vel) {
-        const float hue = (float)s.channel / 16.0f;                        // the channel's colour, like the piano roll
+        const int chn = s.channel;                        // the channel's colour, like the piano roll
         if (drag == 5 && vshape && v_sb > v_sa)                            // the range a shape is stamping over
-            dl->AddRectFilled(ImVec2(x_tick0 + v_sa * tick_px, gy0), ImVec2(x_tick0 + v_sb * tick_px, gy1), IM_COL32(255, 255, 255, 22));
+            dl->AddRectFilled(ImVec2(x_tick0 + v_sa * tick_px, gy0), ImVec2(x_tick0 + v_sb * tick_px, gy1), TC(CTL_SHADE));
         for (int pass = 0; pass < 2; ++pass)                               // selected bars on top
             for (int i = 0; i < (int)t.notes.size(); ++i) {
                 const NoteEvent& n = t.notes[i];
@@ -818,14 +819,14 @@ void draw_control_tab(Synth& s) {
                 if (x < x_l - 4.0f || x > x_r + 4.0f) continue;
                 const float y = std::floor(y_of(n.velocity));
                 const bool active = i == vhit || (vgrab >= 0 && std::find(vidx.begin(), vidx.end(), i) != vidx.end());
-                ImU32 c = ImColor::HSV(hue, 0.80f, 0.55f + 0.45f * n.velocity / 127.0f);
-                if (n.selected) c = n.pasted ? ImColor::HSV(0.38f, 0.55f, 1.0f) : ImColor::HSV(hue, 0.4f, 1.0f);
-                if (active) c = IM_COL32(255, 255, 255, 255);
+                ImU32 c = theme::chan(chn, 1.0f, 0.55f + 0.45f * n.velocity / 127.0f);
+                if (n.selected) c = n.pasted ? TC(NOTE_PASTE_FILL) : theme::chan(chn, 0.5f, 1.0f);
+                if (active) c = TC(NOTE_SEL_OUTLINE);
                 dl->AddRectFilled(ImVec2(x - 1.0f, y), ImVec2(x + 2.0f, gy1), c & 0xDDFFFFFF);          // stem
                 dl->AddRectFilled(ImVec2(x - 3.0f, y - 1.0f), ImVec2(x + 4.0f, y + 3.0f), c);           // head
             }
         if (t.notes.empty())
-            dl->AddText(ImVec2(x_l + 8.0f, gy0 + 4.0f), IM_COL32(150, 150, 165, 200), "No notes on this channel yet: add some in the piano roll or the rack");
+            dl->AddText(ImVec2(x_l + 8.0f, gy0 + 4.0f), TC(CTL_HINT), "No notes on this channel yet: add some in the piano roll or the rack");
     } else if (lane == CTL_SUSTAIN) {
         bool on = i0 < L.size() && L[i0].tick < t_first ? L[i0].value >= 64 : false;
         float x_on = x_l;
@@ -843,7 +844,7 @@ void draw_control_tab(Synth& s) {
             if (end && on) { dl->AddRectFilled(ImVec2(x_on, gy0), ImVec2(x_r, gy1), col_fill); dl->AddRect(ImVec2(x_on, gy0), ImVec2(x_r + 4.0f, gy1), col, 3.0f); }
         }
         if (L.empty() && s.ch[s.channel].sustain)
-            dl->AddText(ImVec2(x_l + 8.0f, gy0 + 4.0f), IM_COL32(190, 130, 255, 200), "Sustain button is latched on: the pedal is down for the whole song");
+            dl->AddText(ImVec2(x_l + 8.0f, gy0 + 4.0f), TCA(CTL_SUSTAIN, 200), "Sustain button is latched on: the pedal is down for the whole song");
     } else {
         const float base = info.center >= 0 ? y_of(info.center) : gy1;
         const int init = ctl_initial(s, s.channel, lane);
@@ -871,14 +872,14 @@ void draw_control_tab(Synth& s) {
             if (x < x_l - 6.0f) continue;
             if (x > x_r + 6.0f) break;
             const bool hot = ((int)i == hit) || (drag == 3 && i == move_i);
-            dl->AddCircleFilled(ImVec2(x, y_of(L[i].value)), hot ? 5.5f : 3.5f, hot ? IM_COL32(255, 255, 255, 255) : col);
-            dl->AddCircle(ImVec2(x, y_of(L[i].value)), hot ? 5.5f : 3.5f, IM_COL32(15, 15, 18, 255));
+            dl->AddCircleFilled(ImVec2(x, y_of(L[i].value)), hot ? 5.5f : 3.5f, hot ? TC(NOTE_SEL_OUTLINE) : col);
+            dl->AddCircle(ImVec2(x, y_of(L[i].value)), hot ? 5.5f : 3.5f, TC(CTL_POINT_RING));
         }
     }
     // a ghost of what a click would write
     if (can_edit && in_area && drag == 0 && hit < 0 && lane != CTL_SUSTAIN && !is_vel && tool == SHAPE_PENCIL) {
         const float gx = x_tick0 + std::max<int64_t>(0, snap_round(m_tick, cstep)) * tick_px;
-        dl->AddCircle(ImVec2(gx, y_of(m_val)), 4.5f, IM_COL32(255, 255, 255, 150), 0, 1.5f);
+        dl->AddCircle(ImVec2(gx, y_of(m_val)), 4.5f, TCA(NOTE_SEL_OUTLINE, 150), 0, 1.5f);
     }
     dl->PopClipRect();
 
@@ -898,17 +899,17 @@ void draw_control_tab(Synth& s) {
     // ---- start position and playhead ----
     if (s.play_from > 0) {
         const float x = x_tick0 + s.play_from * tick_px;
-        dl->AddLine(ImVec2(x, origin.y + ROLL_RULER_H), ImVec2(x, origin.y + canvas_h), IM_COL32(90, 170, 255, 200), 1.0f);
+        dl->AddLine(ImVec2(x, origin.y + ROLL_RULER_H), ImVec2(x, origin.y + canvas_h), TCA(RULER_START, 200), 1.0f);
     }
     if (running) {
         const float x = playhead_x(x_tick0, x_l, tick_px, cur_tick, ImGui::GetScrollX(), view_lane_w(key_w), key_w);
-        dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_max.y), IM_COL32(230, 70, 60, 255), 2.0f);
+        dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_max.y), TC(PLAYHEAD), 2.0f);
         follow_scroll(tick_px, key_w, cur_tick);
     }
 
     // ---- ruler ----
     dl->PushClipRect(ImVec2(x_l, view_min.y), ImVec2(view_max.x, view_min.y + ROLL_RULER_H), true);
-    dl->AddRectFilled(ImVec2(x_l, view_min.y), ImVec2(view_max.x, view_min.y + ROLL_RULER_H), IM_COL32(30, 30, 36, 255));
+    dl->AddRectFilled(ImVec2(x_l, view_min.y), ImVec2(view_max.x, view_min.y + ROLL_RULER_H), TC(RULER_BG));
     draw_loop_band(dl, s, true, x_tick0, tick_px, x_l, x_r, view_min.y, view_min.y + ROLL_RULER_H);
     draw_marker_flags(dl, s, x_tick0, tick_px, x_l, x_r, view_min.y);
     draw_bar_numbers(dl, t_first, t_last, tick_px, x_tick0, view_min.y);
@@ -916,24 +917,24 @@ void draw_control_tab(Synth& s) {
         const float x = std::floor(x_tick0 + tp.tick * tick_px);
         if (x < x_l - 60.0f || x > x_r) continue;
         char b[16];  std::snprintf(b, sizeof b, "%.4g", tp.bpm);
-        dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_min.y + ROLL_RULER_H), IM_COL32(255, 160, 60, 255), 2.0f);
-        dl->AddText(ImVec2(x + tempo_label_dx(tp.tick), view_min.y + 2.0f), IM_COL32(255, 170, 70, 255), b);
+        dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_min.y + ROLL_RULER_H), TC(RULER_TEMPO), 2.0f);
+        dl->AddText(ImVec2(x + tempo_label_dx(tp.tick), view_min.y + 2.0f), TC(RULER_TEMPO), b);
     }
     {
         const float x = x_tick0 + s.play_from * tick_px, y = view_min.y + ROLL_RULER_H;
-        dl->AddTriangleFilled(ImVec2(x - 5.0f, y - 10.0f), ImVec2(x + 5.0f, y - 10.0f), ImVec2(x, y - 1.0f), IM_COL32(90, 170, 255, 255));
+        dl->AddTriangleFilled(ImVec2(x - 5.0f, y - 10.0f), ImVec2(x + 5.0f, y - 10.0f), ImVec2(x, y - 1.0f), TC(RULER_START));
     }
     dl->PopClipRect();
 
     // ---- fixed label column on the left: the lane's scale ----
     dl->PushClipRect(view_min, ImVec2(x_l, view_max.y), true);
-    dl->AddRectFilled(view_min, ImVec2(x_l, view_max.y), IM_COL32(30, 30, 36, 255));
+    dl->AddRectFilled(view_min, ImVec2(x_l, view_max.y), TC(RULER_BG));
     {
         const int bend_range = s.cur().bend_range;
         auto label = [&](int v, float y) {
             char b[24];  ctl_format(lane, v, bend_range, b, sizeof b, true);
             const float w = ImGui::CalcTextSize(b).x;
-            dl->AddText(ImVec2(x_l - 6.0f - w, std::clamp(y - ImGui::GetTextLineHeight() * 0.5f, gy0 - 6.0f, gy1 - ImGui::GetTextLineHeight() + 6.0f)), IM_COL32(190, 190, 200, 255), b);
+            dl->AddText(ImVec2(x_l - 6.0f - w, std::clamp(y - ImGui::GetTextLineHeight() * 0.5f, gy0 - 6.0f, gy1 - ImGui::GetTextLineHeight() + 6.0f)), TC(CTL_SCALE_TEXT), b);
         };
         if (lane == CTL_SUSTAIN) { label(127, gy0 + 8.0f); label(0, gy1 - 8.0f); }
         else {
@@ -945,7 +946,7 @@ void draw_control_tab(Synth& s) {
         dl->AddText(ImVec2(view_min.x + 4.0f, view_min.y + 3.0f), col, info.name);
     }
     dl->PopClipRect();
-    dl->AddRectFilled(view_min, ImVec2(x_l, view_min.y + ROLL_RULER_H), IM_COL32(30, 30, 36, 255));
+    dl->AddRectFilled(view_min, ImVec2(x_l, view_min.y + ROLL_RULER_H), TC(RULER_BG));
     dl->AddText(ImVec2(view_min.x + 4.0f, view_min.y + 3.0f), col, info.name);
 
     g_roll_scroll_x = ImGui::GetScrollX();

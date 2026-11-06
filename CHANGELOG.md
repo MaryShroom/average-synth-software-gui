@@ -4,6 +4,9 @@ All notable changes to this project are listed here. Newest version first.
 The format follows https://keepachangelog.com and the version numbers follow https://semver.org.
 
 ## [Unreleased]
+### Added
+- Themes (first part): Settings > Theme picks the colours of the program. Built in: Dark (the original look), Light, Midnight, Forest and Amber. Under "Colours" every colour can be changed (a colour box with an alpha bar, an Undo button for each changed colour), in groups: the interface (windows, buttons, tabs, sliders, icons), the title bar, the piano keyboard, the piano roll, the ruler / playhead / loop / markers, the Control tab lanes, the Channels tab and the colour of each of the 16 channels (they colour the notes, the lit keys and the lists everywhere). Save keeps the colours as a theme of your own (a .theme text file in the config folder, `themes/`; copy a file there to import a theme, send it to share one), Delete removes it. Colours changed and not saved are kept for the next start. Not themed yet: the Mixer, Effects, Rack, Pads and Visual tabs, the meters and the help window (they keep their dark colours for now).
+
 ### Changed
 - Visual tab: the Source box now also works in the Loudness and Phase views, so the loudness, true peak, vectorscope and correlation of one channel can be measured (after its equalizer, before mute, pan, sends and the master, like the spectrum). Changing the source starts the measurement afresh.
 - Visual tab, Loudness view: the peak row is now the true peak in dBTP (ITU-R BS.1770: the sound is oversampled 4 times, so a peak between two samples that a converter would reach is counted; red above -1 dBTP), and the sample peak moved to a line under the maximums. Measured only while the view is open, like the loudness.

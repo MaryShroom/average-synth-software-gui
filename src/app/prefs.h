@@ -40,6 +40,8 @@ struct Prefs {
     int   audio_buffer = 256;    // frames per audio period (128 .. 2048): bigger survives CPU spikes, smaller plays with less delay; read at start
     int   max_voices = MAX_VOICES_DEFAULT;   // voice limit per channel
     int   wav_format = 1;        // Export .wav: 0 = 16 bit, 1 = 24 bit, 2 = 32 bit float
+    std::string theme = "Dark";   // Settings > Theme: the name of the theme (a built in one, or a file in the themes folder)
+    bool  theme_working = false; // the colours were edited and not saved: they are kept in themes/.working.theme
     bool  visual_tab = false;    // the hidden Visual tab is shown (a key sequence toggles it)
     int   ruler_snap = 0;        // what the rulers snap to (start position, loop drag, markers, hover time): 0 = the Piano Roll's snap, 1..5 = 1/4, 1/8, 1/16, 1/32, Off
     int   roll_labels = 0;       // Piano Roll keyboard: names on 0 = only C, 1 = every key, 2 = white keys, 3 = black keys

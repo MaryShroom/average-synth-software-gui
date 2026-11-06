@@ -233,6 +233,105 @@ void draw_settings_tab(Synth& s) {
                       "Seeker: the position bar under the time next to Play; its thickness, and where a click or drag on it lands (anywhere, the nearest beat or bar, or the Ruler snap of the Channels tab).");
     }
 
+    // ---- Theme
+    ImGui::Spacing();
+    ImGui::SeparatorText("Theme");
+    {
+        namespace th = theme;
+        const bool edited = th::g_theme != th::g_saved;
+        static std::vector<std::string> mine;                              // the saved themes, read again when this section is opened and after a save / delete
+        static bool mine_ok = false;
+        if (!mine_ok) { mine = th::user_names();  mine_ok = true; }
+        static char name_buf[64] = "";
+        static bool armed = false;                                         // Delete was clicked once
+        static std::string last_cur;
+        if (last_cur != th::g_current) { last_cur = th::g_current;  armed = false;  std::snprintf(name_buf, sizeof name_buf, "%s", th::is_builtin(th::g_current) ? "My theme" : th::g_current.c_str()); }
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Theme:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(200.0f);
+        const std::string cur = th::g_current + (edited ? " (edited)" : "");
+        if (ImGui::BeginCombo("##theme", cur.c_str())) {
+            for (const std::string& n : th::builtin_names())
+                if (ImGui::Selectable(n.c_str(), n == th::g_current && !edited)) { th::select(n);  g_prefs.theme = th::g_current; }
+            if (!mine.empty()) { ImGui::Separator();  ImGui::TextDisabled("Saved themes"); }
+            for (const std::string& n : mine) {
+                ImGui::PushID(n.c_str());
+                if (ImGui::Selectable(n.c_str(), n == th::g_current && !edited)) { th::select(n);  g_prefs.theme = th::g_current; }
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pick a theme: it applies at once.");
+        if (edited) {
+            ImGui::SameLine();
+            if (ImGui::Button("Revert")) th::select(th::g_current);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Throw the colour changes away and go back to the theme as it is saved.");
+        }
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Save as:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(200.0f);
+        ImGui::InputText("##themename", name_buf, sizeof name_buf);
+        ImGui::SameLine();
+        const std::string clean = th::clean_name(name_buf);
+        const bool can_save = !clean.empty() && !th::is_builtin(clean);
+        if (!can_save) ImGui::BeginDisabled();
+        if (ImGui::Button("Save")) {
+            th::Theme t = th::g_theme;  t.name = clean;
+            if (th::write_file(th::dir() / (clean + th::EXT), t)) {
+                th::g_theme.name = clean;  th::g_saved = th::g_theme;  th::g_current = clean;  g_prefs.theme = clean;
+                mine = th::user_names();
+                ui_toast("Theme saved: " + clean);
+            } else ui_toast("Could not save the theme", true);
+        }
+        if (!can_save) ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip(th::is_builtin(clean) ? "The built in themes keep their names: pick another name." : "Save the colours under this name (an old theme with the same name is replaced).");
+        const bool is_mine = !th::is_builtin(th::g_current);
+        if (is_mine) {
+            ImGui::SameLine();
+            if (ImGui::Button(armed ? "Click again to delete" : "Delete")) {
+                if (armed) {
+                    std::error_code ec;
+                    fs::remove(th::dir() / (th::g_current + th::EXT), ec);
+                    mine = th::user_names();
+                    th::select("Dark");  g_prefs.theme = "Dark";
+                    armed = false;
+                } else armed = true;
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Delete the saved theme file of this theme.");
+        }
+        if (ImGui::CollapsingHeader("Colours")) {
+            ImGui::TextDisabled("Click a colour to change it. Changes apply at once; use Save to keep them as a theme of your own.");
+            for (int g = 0; g < th::GROUP_COUNT; ++g) {
+                ImGui::PushID(g);
+                if (ImGui::TreeNode(th::GROUP_NAMES[g])) {
+                    for (int i = 0; i < th::COUNT; ++i) {
+                        if (th::defs()[i].group != g) continue;
+                        ImGui::PushID(i);
+                        ImVec4 v = ImGui::ColorConvertU32ToFloat4(th::g_theme.c[i]);
+                        if (ImGui::ColorEdit4("##c", &v.x, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf)) {
+                            th::g_theme.c[i] = ImGui::ColorConvertFloat4ToU32(v);
+                            th::touch();
+                        }
+                        ImGui::SameLine();
+                        ImGui::TextUnformatted(th::defs()[i].label);
+                        if (th::g_theme.c[i] != th::g_saved.c[i]) {
+                            ImGui::SameLine();
+                            if (ImGui::SmallButton("Undo")) { th::g_theme.c[i] = th::g_saved.c[i];  th::touch(); }
+                        }
+                        ImGui::PopID();
+                    }
+                    ImGui::TreePop();
+                }
+                ImGui::PopID();
+            }
+        }
+        settings_note(("Theme: the colours of the whole program: the interface, the title bar, the piano keyboard, the piano roll and Control tab, the ruler, the Channels tab and the colour of each channel. "
+                      "Dark is the original look. Your own themes are saved as files in " + th::dir().string() + std::string(" (a .theme file copied there shows up in the list; send the file to share a theme). ") +
+                      "Colours you change and do not save are kept for the next start.").c_str());
+    }
+
     // ---- Note names
     ImGui::Spacing();
     ImGui::SeparatorText("Note names");

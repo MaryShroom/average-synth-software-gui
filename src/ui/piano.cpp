@@ -1,4 +1,5 @@
 #include "piano.h"
+#include "theme.h"
 
 #include "imgui.h"
 #include "hint.h"
@@ -122,26 +123,26 @@ void draw_piano(Synth& s, float keys_h) {
                 const int  sem      = n - low;
                 const bool in_range = sem >= 0 && sem <= 16;    // played by the computer keyboard right now
 
-                ImU32 fill = black ? (in_range ? IM_COL32(48, 56, 84, 255)    : IM_COL32(30, 30, 34, 255))
-                                   : (in_range ? IM_COL32(214, 228, 250, 255) : IM_COL32(240, 240, 235, 255));
-                if (n == hover)  fill = black ? IM_COL32(70, 70, 84, 255)  : IM_COL32(200, 215, 240, 255);
-                if (lit[n] >= 0) fill = ImColor::HSV(lit[n] / 16.0f, 0.60f, black ? 0.80f : 0.95f);   // channel colour
+                ImU32 fill = black ? (in_range ? TC(PIANO_BLACK_RANGE)    : TC(PIANO_BLACK))
+                                   : (in_range ? TC(PIANO_WHITE_RANGE) : TC(PIANO_WHITE));
+                if (n == hover)  fill = black ? TC(PIANO_BLACK_HOVER)  : TC(PIANO_WHITE_HOVER);
+                if (lit[n] >= 0) fill = theme::chan(lit[n], 0.75f, black ? 0.80f : 0.95f);   // channel colour
 
                 dl->AddRectFilled(a, b, fill, 3.0f, ImDrawFlags_RoundCornersBottom);
-                dl->AddRect(a, b, IM_COL32(15, 15, 18, 255), 3.0f, ImDrawFlags_RoundCornersBottom);
+                dl->AddRect(a, b, TC(PIANO_BORDER), 3.0f, ImDrawFlags_RoundCornersBottom);
 
                 // Note name at the bottom of every key: Db5, D5, ...
                 const char* name = notenames::name(n);
                 const ImVec2 ns = font->CalcTextSizeA(small, FLT_MAX, 0.0f, name);
                 const float  ny = b.y - ns.y - 3.0f;
                 dl->AddText(font, small, ImVec2((a.x + b.x - ns.x) * 0.5f, ny),
-                            black ? IM_COL32(190, 190, 196, 255) : IM_COL32(90, 90, 95, 255), name);
+                            black ? TC(PIANO_NAME_BLACK) : TC(PIANO_NAME_WHITE), name);
 
                 // Computer key letter, just above the note name, only on the keys it plays
                 if (in_range) {
                     const ImVec2 ls = ImGui::CalcTextSize(comp_key[sem]);
                     dl->AddText(ImVec2((a.x + b.x - ls.x) * 0.5f, ny - fs - 1.0f),
-                                black ? IM_COL32(140, 190, 255, 255) : IM_COL32(30, 80, 170, 255), comp_key[sem]);
+                                black ? TC(PIANO_LETTER_BLACK) : TC(PIANO_LETTER_WHITE), comp_key[sem]);
                 }
             }
     }

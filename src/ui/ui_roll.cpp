@@ -34,7 +34,7 @@ constexpr float ROLL_MIN_H = 90.0f;        // the roll never gets less than this
 // Drag a bar to set that note's velocity (when it is selected, all selected notes move by the same amount). Drag over empty space
 // to draw one velocity across the notes you pass. canvas_w is the roll's canvas width, vbar the width of the roll's vertical scrollbar
 // (the lane gets the same room, so both scroll to exactly the same place).
-static void draw_velocity_lane(Synth& s, Track& t, bool can_edit, float key_w, float tick_px, float canvas_w, float vbar, float hue) {
+static void draw_velocity_lane(Synth& s, Track& t, bool can_edit, float key_w, float tick_px, float canvas_w, float vbar, int chn) {
     static int              grab = -1;            // the note whose bar the mouse went down on
     static bool             painting = false;     // the mouse went down on empty space
     static bool             pushed = false;       // this drag has saved its undo step
@@ -123,12 +123,12 @@ static void draw_velocity_lane(Synth& s, Track& t, bool can_edit, float key_w, f
 
     // ---- draw ----
     dl->PushClipRect(view_min, view_max, true);
-    dl->AddRectFilled(view_min, view_max, IM_COL32(24, 24, 28, 255));
+    dl->AddRectFilled(view_min, view_max, TC(ROLL_LANE_BG));
     const int64_t t_first = std::max<int64_t>(0, (int64_t)std::floor((x_l - x_tick0) / tick_px));
     const int64_t t_last  = (int64_t)std::ceil((view_max.x - x_tick0) / tick_px);
     draw_beat_lines(dl, t_first, t_last, tick_px, x_tick0, view_min.y, view_max.y);
     for (int v : { 32, 64, 96, 127 })
-        dl->AddLine(ImVec2(x_l, std::floor(val_y(v))), ImVec2(view_max.x, std::floor(val_y(v))), IM_COL32(255, 255, 255, v == 127 ? 34 : 18));
+        dl->AddLine(ImVec2(x_l, std::floor(val_y(v))), ImVec2(view_max.x, std::floor(val_y(v))), TCA(LANE_GUIDE, v == 127 ? 34 : 18));
 
     for (int pass = 0; pass < 2; ++pass)                                  // selected bars on top
         for (int i = 0; i < (int)t.notes.size(); ++i) {
@@ -138,16 +138,16 @@ static void draw_velocity_lane(Synth& s, Track& t, bool can_edit, float key_w, f
             if (x < x_l - 4.0f || x > view_max.x + 4.0f) continue;
             const float y = std::floor(val_y(n.velocity));
             const bool active = i == hit || (grab >= 0 && std::find(g_idx.begin(), g_idx.end(), i) != g_idx.end());
-            ImU32 col = ImColor::HSV(hue, 0.80f, 0.55f + 0.45f * n.velocity / 127.0f);
-            if (n.selected) col = n.pasted ? ImColor::HSV(0.38f, 0.55f, 1.0f) : ImColor::HSV(hue, 0.4f, 1.0f);
-            if (active) col = IM_COL32(255, 255, 255, 255);
+            ImU32 col = theme::chan(chn, 1.0f, 0.55f + 0.45f * n.velocity / 127.0f);
+            if (n.selected) col = n.pasted ? TC(NOTE_PASTE_FILL) : theme::chan(chn, 0.5f, 1.0f);
+            if (active) col = TC(NOTE_SEL_OUTLINE);
             dl->AddRectFilled(ImVec2(x - 1.0f, y), ImVec2(x + 2.0f, yb), col & 0xDDFFFFFF);                  // stem
             dl->AddRectFilled(ImVec2(x - 3.0f, y - 1.0f), ImVec2(x + 4.0f, y + 3.0f), col);              // head
         }
 
     dl->PopClipRect();
-    dl->AddText(ImVec2(x_l + 4.0f, yt), IM_COL32(110, 110, 125, 255), "127");                         // the scale, inside the plot
-    dl->AddText(ImVec2(x_l + 4.0f, yb - ImGui::GetTextLineHeight()), IM_COL32(110, 110, 125, 255), "0");
+    dl->AddText(ImVec2(x_l + 4.0f, yt), TC(LANE_TEXT), "127");                         // the scale, inside the plot
+    dl->AddText(ImVec2(x_l + 4.0f, yb - ImGui::GetTextLineHeight()), TC(LANE_TEXT), "0");
     strip_labels(dl, view_min, view_max, x_l, in_label, t);                // the lane names on the left
     (void)io;
     ImGui::EndChild();
@@ -656,10 +656,10 @@ void draw_piano_roll(Synth& s) {
         if (y + row_h < view_min.y || y > view_max.y) continue;
         const bool dark = drum ? (n & 1) != 0 : is_black_key(n);              // drum rows simply alternate
         const bool missing = drum && ki.any && !ki.avail[n];                  // no sound on this key: a flat, darker row
-        dl->AddRectFilled(ImVec2(x_l, y), ImVec2(x_r, y + row_h), missing ? IM_COL32(16, 16, 18, 255) : dark ? IM_COL32(26, 26, 30, 255) : IM_COL32(38, 38, 44, 255));
+        dl->AddRectFilled(ImVec2(x_l, y), ImVec2(x_r, y + row_h), missing ? TC(ROLL_ROW_MISSING) : dark ? TC(ROLL_ROW_BLACK) : TC(ROLL_ROW_WHITE));
         if (!drum && s.key_root >= 0 && key_scale_has(s.key_root, s.key_minor, n % 12))      // the song's key: the notes of its scale are tinted, the tonic more
-            dl->AddRectFilled(ImVec2(x_l, y), ImVec2(x_r, y + row_h), n % 12 == s.key_root ? IM_COL32(80, 170, 130, 52) : IM_COL32(80, 170, 130, 20));
-        if (drum || n % 12 == 0) dl->AddLine(ImVec2(x_l, y + row_h), ImVec2(x_r, y + row_h), IM_COL32(70, 70, 80, 255));
+            dl->AddRectFilled(ImVec2(x_l, y), ImVec2(x_r, y + row_h), n % 12 == s.key_root ? TC(ROLL_TONIC) : TC(ROLL_SCALE));
+        if (drum || n % 12 == 0) dl->AddLine(ImVec2(x_l, y + row_h), ImVec2(x_r, y + row_h), TC(ROLL_OCTAVE_LINE));
     }
 
     // ---- draw: vertical grid ----
@@ -684,7 +684,7 @@ void draw_piano_roll(Synth& s) {
             if (c == s.channel) continue;
             const std::vector<NoteEvent>& v = s.tracks[c].notes;
             if (v.empty()) continue;
-            const ImU32 gfill = ImColor::HSV(c / 16.0f, 0.50f, 0.85f, 0.32f);
+            const ImU32 gfill = theme::chan(c, 0.625f, 0.85f, 0.32f);
             float run0[128], run1[128];                                   // the bar being built on each pitch
             for (int k = 0; k < 128; ++k) run1[k] = -1.0e9f;
             auto flush = [&](int p) {
@@ -715,7 +715,7 @@ void draw_piano_roll(Synth& s) {
     }
 
     // ---- draw: notes (selected ones are brighter, with a white outline) ----
-    const float hue = s.channel / 16.0f;                                  // same colour as the channel list
+    const int chn = s.channel;                                  // same colour as the channel list
     ImFont* const name_font = ImGui::GetFont();
     const float   name_fs   = std::min(ImGui::GetFontSize(), RH - 3.0f);   // note names are a little smaller than the row
     float name_w[128];                                                    // width of each name, measured the first time it is needed
@@ -730,11 +730,11 @@ void draw_piano_roll(Synth& s) {
         if (x1 < x_l || x0 > x_r) continue;
         const float y0 = row0_y + (top_note - n.note) * row_h;
         if (y0 + row_h < view_min.y || y0 > view_max.y) continue;
-        ImU32 fill = ImColor::HSV(hue, 0.80f, 0.55f + 0.45f * n.velocity / 127.0f);
-        ImU32 line = IM_COL32(0, 0, 0, 160);
+        ImU32 fill = theme::chan(chn, 1.0f, 0.55f + 0.45f * n.velocity / 127.0f);
+        ImU32 line = TC(NOTE_OUTLINE);
         if (n.selected) {                                                 // selected: nearly white; just pasted: green
-            fill = n.pasted ? ImColor::HSV(0.38f, 0.55f, 1.0f) : ImColor::HSV(hue, 0.4f, 1.0f);
-            line = n.pasted ? IM_COL32(190, 255, 205, 255)     : IM_COL32(255, 255, 255, 255);
+            fill = n.pasted ? TC(NOTE_PASTE_FILL) : theme::chan(chn, 0.5f, 1.0f);
+            line = n.pasted ? TC(NOTE_PASTE_OUTLINE)     : TC(NOTE_SEL_OUTLINE);
         }
         // Plain rectangles: a 1 px border (a filled rectangle, so no anti-aliased outline) and the fill inside it
         const float ya = y0 + 1.0f, yb = y0 + row_h - 1.0f;
@@ -747,7 +747,7 @@ void draw_piano_roll(Synth& s) {
         const float inner_w = (x1 - 1.0f) - (x0 + 1.0f);
         if (inner_w >= 6.0f)
             dl->AddRectFilled(ImVec2(x0 + 1.0f, yb - 3.0f), ImVec2(x0 + 1.0f + inner_w * (float)n.velocity / 127.0f, yb - 1.0f),
-                              light ? IM_COL32(15, 15, 20, 210) : IM_COL32(255, 255, 255, 210));
+                              light ? TCA(NOTE_TEXT_DARK, 210) : TCA(NOTE_TEXT_LIGHT, 210));
 
         // The note's name at the left edge, when it fits (and only on the piano roll: drum rows are named on the left).
         // A note that starts left of the view keeps its name at the left edge of what is visible.
@@ -758,7 +758,7 @@ void draw_piano_roll(Synth& s) {
             if (w < 0.0f) w = name_font->CalcTextSizeA(name_fs, FLT_MAX, 0.0f, nm).x;
             if (x1 - tx >= w + 4.0f) {
                 dl->AddText(name_font, name_fs, ImVec2(tx, y0 + 2.0f),                   // top-left corner of the note (inside its border), whatever the row height
-                            light ? IM_COL32(15, 15, 20, 235) : IM_COL32(255, 255, 255, 235), nm);
+                            light ? TCA(NOTE_TEXT_DARK, 235) : TCA(NOTE_TEXT_LIGHT, 235), nm);
             }
         }
     }
@@ -766,8 +766,8 @@ void draw_piano_roll(Synth& s) {
     // ---- draw: the selection box ----
     if (marquee) {
         const float xa = x_tick0 + marq_t0 * tick_px, ya = row0_y + (top_note + 1.0f - marq_p0) * row_h;
-        dl->AddRectFilled(ImVec2(xa, ya), mp, IM_COL32(120, 200, 255, 40));
-        dl->AddRect(ImVec2(xa, ya), mp, IM_COL32(120, 200, 255, 220));
+        dl->AddRectFilled(ImVec2(xa, ya), mp, TC(ROLL_SELECT_FILL));
+        dl->AddRect(ImVec2(xa, ya), mp, TC(ROLL_SELECT_LINE));
     }
 
     draw_marker_lines(dl, s, x_tick0, tick_px, x_l, x_r, row0_y, row0_y + nrows * row_h);
@@ -776,17 +776,17 @@ void draw_piano_roll(Synth& s) {
     // ---- draw: start position (blue) and playhead (red, and keep it in view) ----
     if (s.play_from > 0) {
         const float x = x_tick0 + s.play_from * tick_px;
-        dl->AddLine(ImVec2(x, row0_y), ImVec2(x, row0_y + nrows * row_h), IM_COL32(90, 170, 255, 200), 1.0f);
+        dl->AddLine(ImVec2(x, row0_y), ImVec2(x, row0_y + nrows * row_h), TCA(RULER_START, 200), 1.0f);
     }
     if (running) {
         const float x = playhead_x(x_tick0, x_l, tick_px, cur_tick, ImGui::GetScrollX(), view_lane_w(key_w), key_w);
-        dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_max.y), IM_COL32(230, 70, 60, 255), 2.0f);
+        dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_max.y), TC(PLAYHEAD), 2.0f);
         follow_scroll(tick_px, key_w, cur_tick);
     }
 
     // ---- draw: fixed ruler on top ----
     dl->PushClipRect(ImVec2(x_l, view_min.y), ImVec2(view_max.x, view_min.y + ROLL_RULER_H), true);
-    dl->AddRectFilled(ImVec2(x_l, view_min.y), ImVec2(view_max.x, view_min.y + ROLL_RULER_H), IM_COL32(30, 30, 36, 255));
+    dl->AddRectFilled(ImVec2(x_l, view_min.y), ImVec2(view_max.x, view_min.y + ROLL_RULER_H), TC(RULER_BG));
     draw_loop_band(dl, s, true, x_tick0, tick_px, x_l, x_r, view_min.y, view_min.y + ROLL_RULER_H);
     draw_marker_flags(dl, s, x_tick0, tick_px, x_l, x_r, view_min.y);
     draw_bar_numbers(dl, t_first, t_last, tick_px, x_tick0, view_min.y);
@@ -794,18 +794,18 @@ void draw_piano_roll(Synth& s) {
         const float x = std::floor(x_tick0 + tp.tick * tick_px);
         if (x < x_l - 60.0f || x > x_r) continue;
         char b[16];  std::snprintf(b, sizeof b, "%.4g", tp.bpm);
-        dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_min.y + ROLL_RULER_H), IM_COL32(255, 160, 60, 255), 2.0f);
-        dl->AddText(ImVec2(x + tempo_label_dx(tp.tick), view_min.y + 2.0f), IM_COL32(255, 170, 70, 255), b);
+        dl->AddLine(ImVec2(x, view_min.y), ImVec2(x, view_min.y + ROLL_RULER_H), TC(RULER_TEMPO), 2.0f);
+        dl->AddText(ImVec2(x + tempo_label_dx(tp.tick), view_min.y + 2.0f), TC(RULER_TEMPO), b);
     }
     {                                                                     // start position marker
         const float x = x_tick0 + s.play_from * tick_px, y = view_min.y + ROLL_RULER_H;
-        dl->AddTriangleFilled(ImVec2(x - 5.0f, y - 10.0f), ImVec2(x + 5.0f, y - 10.0f), ImVec2(x, y - 1.0f), IM_COL32(90, 170, 255, 255));
+        dl->AddTriangleFilled(ImVec2(x - 5.0f, y - 10.0f), ImVec2(x + 5.0f, y - 10.0f), ImVec2(x, y - 1.0f), TC(RULER_START));
     }
     dl->PopClipRect();
 
     // ---- draw: fixed keyboard on the left ----
     dl->PushClipRect(view_min, ImVec2(x_l, view_max.y), true);
-    dl->AddRectFilled(view_min, ImVec2(x_l, view_max.y), IM_COL32(30, 30, 36, 255));
+    dl->AddRectFilled(view_min, ImVec2(x_l, view_max.y), TC(RULER_BG));
 
     // Which keys of THIS channel sound right now: notes the song plays and notes you hold. They light up in the channel's colour,
     // the same colour the piano at the bottom uses.
@@ -813,37 +813,37 @@ void draw_piano_roll(Synth& s) {
     for (int n = 0; n < 128; ++n) lit[n] = (g_playing[n].load(std::memory_order_relaxed) & (1u << s.channel)) != 0;
     for (const auto& kv : s.held)
         if (kv.second.channel == s.channel && kv.second.note >= 0 && kv.second.note < 128) lit[kv.second.note] = true;
-    const float key_hue = (float)s.channel / 16.0f;
+    const int key_chn = s.channel;
 
     for (int n = bot_note; n <= top_note; ++n) {
         const float y = row0_y + (top_note - n) * row_h;
         if (y + row_h < view_min.y || y > view_max.y) continue;
         if (drum) {                                                       // drum names, with the note number on the right
             dl->AddRectFilled(ImVec2(view_min.x, y), ImVec2(x_l, y + row_h),
-                              lit[n] ? (ImU32)ImColor::HSV(key_hue, 0.60f, 0.95f) : (n & 1) ? IM_COL32(44, 44, 52, 255) : IM_COL32(52, 52, 60, 255));
-            dl->AddLine(ImVec2(view_min.x, y + row_h), ImVec2(x_l, y + row_h), IM_COL32(90, 90, 100, 255));
+                              lit[n] ? (ImU32)theme::chan(key_chn, 0.75f, 0.95f) : (n & 1) ? TC(ROLL_KEY_DRUM_A) : TC(ROLL_KEY_DRUM_B));
+            dl->AddLine(ImVec2(view_min.x, y + row_h), ImVec2(x_l, y + row_h), TC(ROLL_KEY_LINE));
             const float ty = y + (row_h - ImGui::GetTextLineHeight()) * 0.5f;
             const bool none = ki.any && !ki.avail[n];
             const char* lab = notenames::has_custom(n) ? notenames::name(n) : !ki.any ? drum_name(n) : none ? "-" : ki.label[n].c_str();
             char b[16];  std::snprintf(b, sizeof b, "%d", n);
             const float num_w = ImGui::CalcTextSize("127").x;                 // the note number has a column of its own: a long name is cut before it
             dl->PushClipRect(ImVec2(view_min.x, y), ImVec2(x_l - num_w - 12.0f, y + row_h), true);
-            dl->AddText(ImVec2(view_min.x + 5.0f, ty), lit[n] ? IM_COL32(20, 20, 22, 255) : none ? IM_COL32(90, 90, 100, 255) : IM_COL32(225, 225, 232, 255), lab);
+            dl->AddText(ImVec2(view_min.x + 5.0f, ty), lit[n] ? TC(ROLL_KEY_ON_LIT) : none ? TC(ROLL_KEY_LABEL_DIM) : TC(ROLL_KEY_LABEL), lab);
             dl->PopClipRect();
-            dl->AddText(ImVec2(x_l - 6.0f - ImGui::CalcTextSize(b).x, ty), lit[n] ? IM_COL32(20, 20, 22, 255) : IM_COL32(130, 130, 145, 255), b);
+            dl->AddText(ImVec2(x_l - 6.0f - ImGui::CalcTextSize(b).x, ty), lit[n] ? TC(ROLL_KEY_ON_LIT) : TC(ROLL_KEY_OCTAVE), b);
             continue;
         }
-        dl->AddRectFilled(ImVec2(view_min.x, y), ImVec2(x_l, y + row_h), lit[n] ? (ImU32)ImColor::HSV(key_hue, 0.60f, 0.95f) : IM_COL32(225, 225, 230, 255));
+        dl->AddRectFilled(ImVec2(view_min.x, y), ImVec2(x_l, y + row_h), lit[n] ? (ImU32)theme::chan(key_chn, 0.75f, 0.95f) : TC(ROLL_KEY_WHITE));
         if (is_black_key(n))
-            dl->AddRectFilled(ImVec2(view_min.x, y), ImVec2(x_l - 16.0f, y + row_h), lit[n] ? (ImU32)ImColor::HSV(key_hue, 0.60f, 0.80f) : IM_COL32(20, 20, 22, 255));
-        dl->AddLine(ImVec2(view_min.x, y + row_h), ImVec2(x_l, y + row_h), IM_COL32(90, 90, 100, 255));
+            dl->AddRectFilled(ImVec2(view_min.x, y), ImVec2(x_l - 16.0f, y + row_h), lit[n] ? (ImU32)theme::chan(key_chn, 0.75f, 0.80f) : TC(ROLL_KEY_BLACK));
+        dl->AddLine(ImVec2(view_min.x, y + row_h), ImVec2(x_l, y + row_h), TC(ROLL_KEY_LINE));
         const int lm = g_prefs.roll_labels;                                  // 0 = only C, 1 = every note, 2 = white keys, 3 = black keys
         const bool blk = is_black_key(n);
         const bool want = lm == 0 ? n % 12 == 0 : lm == 1 ? true : lm == 2 ? !blk : blk;
         if (notenames::has_custom(n) || (want && (n % 12 == 0 || row_h >= ImGui::GetTextLineHeight() - 1.0f))) {   // rows too thin for text keep only the C
             const char* b = notenames::name(n);
             dl->AddText(ImVec2(view_min.x + 4.0f, y + (row_h - ImGui::GetTextLineHeight()) * 0.5f),
-                        lit[n] || !blk ? IM_COL32(20, 20, 22, 255) : IM_COL32(225, 225, 232, 255), b);
+                        lit[n] || !blk ? TC(ROLL_KEY_ON_LIT) : TC(ROLL_KEY_LABEL), b);
         }
     }
 
@@ -881,14 +881,14 @@ void draw_piano_roll(Synth& s) {
         }
     }
     dl->PopClipRect();
-    dl->AddRectFilled(view_min, ImVec2(x_l, view_min.y + ROLL_RULER_H), IM_COL32(30, 30, 36, 255));   // corner
+    dl->AddRectFilled(view_min, ImVec2(x_l, view_min.y + ROLL_RULER_H), TC(RULER_BG));   // corner
 
     g_roll_scroll_x = ImGui::GetScrollX();
     last_sy = ImGui::GetScrollY();
     const float roll_vbar = ImGui::GetScrollMaxY() > 0.0f ? ImGui::GetStyle().ScrollbarSize : 0.0f;   // the lane keeps the same room
     ImGui::EndChild();
     if (show_strip) {
-        if (g_strip_lane == STRIP_VEL) draw_velocity_lane(s, t, can_edit, key_w, tick_px, canvas_w, roll_vbar, hue);
+        if (g_strip_lane == STRIP_VEL) draw_velocity_lane(s, t, can_edit, key_w, tick_px, canvas_w, roll_vbar, chn);
         else                           draw_control_strip(s, t, can_edit && !s.recording, key_w, tick_px, canvas_w, roll_vbar, ctl_draw_step(step, tick_px));
     }
 }

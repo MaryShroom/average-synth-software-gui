@@ -43,6 +43,14 @@ void prefs_load() {
                 g_prefs.render_driver = name;
             continue;
         }
+        if (key == "theme") {                                        // a name: the rest of the line
+            std::string name;
+            std::getline(in, name);
+            while (!name.empty() && (name.front() == ' ' || name.front() == '\t')) name.erase(name.begin());
+            while (!name.empty() && (name.back() == '\r' || name.back() == ' ')) name.pop_back();
+            if (!name.empty() && name.size() <= 64) g_prefs.theme = name;
+            continue;
+        }
         if (key == "midi_map") {                                     // midi_map <function> <control>
             int tg = -1, src = -2;
             if (in >> tg >> src && tg >= 0 && tg < 32 && src >= -1 && src < 256) {
@@ -101,6 +109,7 @@ void prefs_load() {
         else if (key == "wav_format")    g_prefs.wav_format    = (int)std::clamp(v, 0.0, 2.0);
         else if (key == "roll_labels")   g_prefs.roll_labels   = (int)std::clamp(v, 0.0, 3.0);
         else if (key == "visual_tab")    g_prefs.visual_tab    = v != 0.0;
+        else if (key == "theme_working") g_prefs.theme_working = v != 0.0;
         else if (key == "ruler_snap2")   g_prefs.ruler_snap    = (int)std::clamp(v, 0.0, 5.0);   // (the old yes / no key "ruler_snap" is ignored)
         else if (key == "aud_lossy")     g_prefs.audio_lossy   = (int)std::clamp(v, 0.0, 2.0);
         else if (key == "aud_kbps")      g_prefs.audio_kbps    = (int)std::clamp(v, 64.0, 320.0);
@@ -185,6 +194,8 @@ void prefs_save(const Synth& s) {
         f << "wav_format " << g_prefs.wav_format << "\n";
         f << "roll_labels " << g_prefs.roll_labels << "\n";
         f << "visual_tab " << (g_prefs.visual_tab ? 1 : 0) << "\n";
+        f << "theme " << g_prefs.theme << "\n";
+        f << "theme_working " << (g_prefs.theme_working ? 1 : 0) << "\n";
         f << "ruler_snap2 " << g_prefs.ruler_snap << "\n";
         f << "aud_lossy " << g_prefs.audio_lossy << "\n";
         f << "aud_kbps " << g_prefs.audio_kbps << "\n";

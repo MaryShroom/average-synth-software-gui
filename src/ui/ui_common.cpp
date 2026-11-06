@@ -185,7 +185,7 @@ bool IconButton(const char* id, Icon ic, const char* fallback, bool active, ImU3
     const bool clicked = ImGui::InvisibleButton(id, sz);
     const bool hov = ImGui::IsItemHovered(), down = ImGui::IsItemActive();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    ImU32 col = active ? active_col : (hov || down) ? IM_COL32(255, 255, 255, 255) : IM_COL32(176, 180, 190, 255);   // only the icon lights up
+    ImU32 col = active ? active_col : (hov || down) ? TC(UI_ICON_HOVER) : TC(UI_ICON);   // only the icon lights up
     col = ImGui::GetColorU32(ImGui::ColorConvertU32ToFloat4(col));       // the style alpha (disabled)
     const float is = std::min((float)ICON_LOGICAL_PX, h - 2.0f);
     const ImVec2 c(std::floor(p0.x + sz.x * 0.5f), std::floor(p0.y + sz.y * 0.5f));
@@ -199,7 +199,7 @@ bool IconSized(const char* id, Icon ic, ImVec2 sz, bool active, ImU32 active_col
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     const bool clicked = ImGui::InvisibleButton(id, sz);
     const bool hov = ImGui::IsItemHovered(), down = ImGui::IsItemActive();
-    ImU32 col = active ? active_col : (hov || down) ? IM_COL32(255, 255, 255, 255) : IM_COL32(150, 154, 164, 255);
+    ImU32 col = active ? active_col : (hov || down) ? TC(UI_ICON_HOVER) : TC(UI_ICON_DIM);
     col = ImGui::GetColorU32(ImGui::ColorConvertU32ToFloat4(col));
     const float is = std::min({ (float)ICON_LOGICAL_PX, sz.y - 2.0f, sz.x - 2.0f });
     const ImVec2 c(std::floor(p0.x + sz.x * 0.5f), std::floor(p0.y + sz.y * 0.5f));
@@ -404,7 +404,7 @@ void draw_beat_lines(ImDrawList* dl, int64_t t_first, int64_t t_last, float tick
     g_tsmap.for_each_beat(t_first, t_last, [&](int64_t k, bool bar) {
         if (!bar && g_tsmap.beat_ticks_at(k) * tick_px < 14.0f) return;
         const float x = std::floor(x_tick0 + k * tick_px);
-        dl->AddLine(ImVec2(x, y0), ImVec2(x, y1), bar ? IM_COL32(90, 90, 105, 255) : IM_COL32(48, 48, 56, 255));
+        dl->AddLine(ImVec2(x, y0), ImVec2(x, y1), bar ? TC(LANE_GRID_BAR) : TC(LANE_GRID_BEAT));
     });
 }
 
@@ -414,12 +414,12 @@ void draw_bar_numbers(ImDrawList* dl, int64_t t_first, int64_t t_last, float tic
         if (!bar) return;
         const float x = std::floor(x_tick0 + k * tick_px);
         char b[16];  std::snprintf(b, sizeof b, "%d", (int)g_tsmap.pos(k).bar + 1);
-        dl->AddLine(ImVec2(x, y_top), ImVec2(x, y_top + ROLL_RULER_H), IM_COL32(120, 120, 135, 255));
-        dl->AddText(ImVec2(x + 4.0f, y_top + 2.0f), IM_COL32(200, 200, 210, 255), b);
+        dl->AddLine(ImVec2(x, y_top), ImVec2(x, y_top + ROLL_RULER_H), TC(RULER_BAR_LINE));
+        dl->AddText(ImVec2(x + 4.0f, y_top + 2.0f), TC(RULER_BAR_TEXT), b);
         const int pi = g_tsmap.index_at(k);
         if (g_tsmap.at(pi).tick == k && pi > 0) {
             char sg[16];  std::snprintf(sg, sizeof sg, "%d/%d", g_tsmap.at(pi).num, g_tsmap.at(pi).den);
-            dl->AddText(ImVec2(x + 4.0f + ImGui::CalcTextSize(b).x + 5.0f, y_top + 2.0f), IM_COL32(130, 200, 255, 255), sg);
+            dl->AddText(ImVec2(x + 4.0f + ImGui::CalcTextSize(b).x + 5.0f, y_top + 2.0f), TC(RULER_SIG), sg);
         }
     });
 }
@@ -436,7 +436,7 @@ float tempo_label_dx(int64_t tick) {
 void draw_grid_lines(ImDrawList* dl, int64_t t_first, int64_t t_last, int grid, float tick_px, float x_tick0, float y0, float y1) {
     auto line = [&](int64_t k, int level) {
         const float x = std::floor(x_tick0 + k * tick_px);
-        dl->AddLine(ImVec2(x, y0), ImVec2(x, y1), level == 2 ? IM_COL32(120, 120, 135, 255) : level == 1 ? IM_COL32(80, 80, 92, 255) : IM_COL32(52, 52, 60, 255));
+        dl->AddLine(ImVec2(x, y0), ImVec2(x, y1), level == 2 ? TC(ROLL_GRID_BAR) : level == 1 ? TC(ROLL_GRID_BEAT) : TC(ROLL_GRID_SUB));
     };
     if (grid * tick_px < 6.0f) g_tsmap.for_each_beat(t_first, t_last, [&](int64_t k, bool bar) { line(k, bar ? 2 : 1); });
     else                       g_tsmap.for_each_grid(t_first, t_last, grid, line);
@@ -522,10 +522,10 @@ void draw_loop_band(ImDrawList* dl, const Synth& s, bool ruler, float x_tick0, f
     const float a = std::max(xa, x_l), b = std::min(xb, x_r);
     const bool on = s.loop_on;
     if (b > a) {
-        if (ruler) dl->AddRectFilled(ImVec2(a, y1 - 8.0f), ImVec2(b, y1), on ? IM_COL32(40, 175, 165, 200) : IM_COL32(120, 120, 130, 140));
-        else       dl->AddRectFilled(ImVec2(a, y0), ImVec2(b, y1), on ? IM_COL32(40, 175, 165, 26) : IM_COL32(120, 120, 130, 16));
+        if (ruler) dl->AddRectFilled(ImVec2(a, y1 - 8.0f), ImVec2(b, y1), on ? TCA(LOOP_ON, 200) : TCA(LOOP_OFF, 140));
+        else       dl->AddRectFilled(ImVec2(a, y0), ImVec2(b, y1), on ? TCA(LOOP_ON, 26) : TCA(LOOP_OFF, 16));
     }
-    const ImU32 edge = on ? IM_COL32(60, 210, 195, 220) : IM_COL32(140, 140, 150, 160);
+    const ImU32 edge = on ? TCA(LOOP_ON_EDGE, 220) : TCA(LOOP_OFF_EDGE, 160);
     if (xa >= x_l && xa <= x_r) dl->AddLine(ImVec2(xa, y0), ImVec2(xa, y1), edge, 1.0f);
     if (xb >= x_l && xb <= x_r) dl->AddLine(ImVec2(xb, y0), ImVec2(xb, y1), edge, 1.0f);
 }
@@ -543,16 +543,16 @@ void draw_marker_lines(ImDrawList* dl, const Synth& s, float x_tick0, float tick
     for (const SongMarker& m : s.markers) {
         const float x = std::floor(x_tick0 + m.tick * tick_px);
         if (x < x_l || x > x_r) continue;
-        dl->AddLine(ImVec2(x, y0), ImVec2(x, y1), IM_COL32(170, 110, 240, 60), 1.0f);
+        dl->AddLine(ImVec2(x, y0), ImVec2(x, y1), TCA(MARKER_LINE, 60), 1.0f);
     }
 }
 void draw_marker_flags(ImDrawList* dl, const Synth& s, float x_tick0, float tick_px, float x_l, float x_r, float ruler_top) {
     for (const SongMarker& m : s.markers) {
         const float x = std::floor(x_tick0 + m.tick * tick_px), w = marker_tab_w(m.name);
         if (x > x_r || x + w < x_l) continue;
-        dl->AddLine(ImVec2(x, ruler_top), ImVec2(x, ruler_top + ROLL_RULER_H), IM_COL32(170, 110, 240, 255), 1.0f);
-        dl->AddRectFilled(ImVec2(x, ruler_top + MARK_Y0), ImVec2(x + w, ruler_top + MARK_Y1), IM_COL32(120, 70, 190, 235), 2.0f);
-        dl->AddText(ImVec2(x + 4.0f, ruler_top + MARK_Y0 + (MARK_Y1 - MARK_Y0 - ImGui::GetFontSize()) * 0.5f), IM_COL32(245, 238, 255, 255), m.name.c_str());
+        dl->AddLine(ImVec2(x, ruler_top), ImVec2(x, ruler_top + ROLL_RULER_H), TC(MARKER_LINE), 1.0f);
+        dl->AddRectFilled(ImVec2(x, ruler_top + MARK_Y0), ImVec2(x + w, ruler_top + MARK_Y1), TCA(MARKER_FLAG, 235), 2.0f);
+        dl->AddText(ImVec2(x + 4.0f, ruler_top + MARK_Y0 + (MARK_Y1 - MARK_Y0 - ImGui::GetFontSize()) * 0.5f), TC(MARKER_TEXT), m.name.c_str());
     }
 }
 

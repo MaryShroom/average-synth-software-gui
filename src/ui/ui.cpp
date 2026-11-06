@@ -80,8 +80,8 @@ static void draw_title_bar(Synth& s, const Stats& st) {
     const float bw = H * 1.5f;                                            // width of a window button
     const bool  maxed = (SDL_GetWindowFlags(g_window) & SDL_WINDOW_MAXIMIZED) != 0;
 
-    dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), IM_COL32(30, 32, 42, 255));
-    dl->AddLine(ImVec2(0, H), ImVec2(W, H), IM_COL32(70, 72, 90, 255));
+    dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), TC(TITLE_BG));
+    dl->AddLine(ImVec2(0, H), ImVec2(W, H), TC(TITLE_LINE));
 
     // Flat buttons: kind 0 minimize, 1 maximize / restore, 2 close, 3 help
     auto button = [&](const char* id, float x, float w, int kind) {
@@ -89,8 +89,8 @@ static void draw_title_bar(Synth& s, const Stats& st) {
         const bool clicked = ImGui::InvisibleButton(id, ImVec2(w, H));
         const bool hov = ImGui::IsItemHovered(), down = ImGui::IsItemActive();
         const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-        if (hov || down) dl->AddRectFilled(a, b, kind == 2 ? (down ? IM_COL32(190, 55, 55, 255) : IM_COL32(222, 66, 66, 255))
-                                                          : IM_COL32(255, 255, 255, down ? 52 : 28));
+        if (hov || down) dl->AddRectFilled(a, b, kind == 2 ? (down ? TC(TITLE_CLOSE_DOWN) : TC(TITLE_CLOSE))
+                                                          : TCA(TITLE_BTN_HOVER, down ? 52 : 28));
         const ImVec2 c(std::floor((a.x + b.x) * 0.5f), std::floor((a.y + b.y) * 0.5f));
         if (kind != 4) {   // the icons/ files when there are some (the same four icons the drawn ones below stand in for)
             const Icon ic = kind == 0 ? IC_MINIMIZE : kind == 1 ? (maxed ? IC_RESTORE : IC_MAXIMIZE) : kind == 2 ? IC_CLOSE : IC_HELP;
@@ -98,12 +98,12 @@ static void draw_title_bar(Synth& s, const Stats& st) {
                 const float is = std::min(10.0f, H - 8.0f);
                 ImVec2 uv0, uv1;  icon_uv(ic, uv0, uv1);
                 dl->AddImage(g_icon_tex, ImVec2(c.x - is * 0.5f, c.y - is * 0.5f), ImVec2(c.x + is * 0.5f, c.y + is * 0.5f), uv0, uv1,
-                             (hov || down) ? IM_COL32(255, 255, 255, 255) : IM_COL32(200, 204, 214, 255));
+                             (hov || down) ? TC(TITLE_ICON_HOVER) : TC(TITLE_ICON));
                 return clicked;
             }
         }
         const float r = std::floor(H * 0.17f);
-        const ImU32 col = IM_COL32(228, 228, 236, 255);
+        const ImU32 col = TC(TITLE_GLYPH);
         switch (kind) {
             case 0: dl->AddLine(ImVec2(c.x - r, c.y + r * 0.6f), ImVec2(c.x + r, c.y + r * 0.6f), col, 1.0f); break;
             case 1:
@@ -141,18 +141,18 @@ static void draw_title_bar(Synth& s, const Stats& st) {
     char fps[16];
     std::snprintf(fps, sizeof fps, "%.0f FPS", st.fps);
     const float fps_x = x_full - gs.ItemSpacing.x - ImGui::CalcTextSize(fps).x;
-    dl->AddText(ImVec2(fps_x, (H - T) * 0.5f), IM_COL32(130, 130, 145, 255), fps);
+    dl->AddText(ImVec2(fps_x, (H - T) * 0.5f), TC(TITLE_DIM), fps);
 
     // Title: "* project - Average Synth Software | render driver" (the * marks unsaved changes)
     std::string title = std::string(s.dirty ? "* " : "") +
         (s.project_path.empty() ? std::string("untitled") : s.project_path.filename().string()) + " - Average Synth Software";
     if (!g_render_active.empty()) title += " | " + g_render_active;
     dl->PushClipRect(ImVec2(0, 0), ImVec2(std::max(0.0f, fps_x - 8.0f), H), true);
-    dl->AddText(ImVec2(10.0f, (H - T) * 0.5f), IM_COL32(215, 215, 225, 255), title.c_str());
+    dl->AddText(ImVec2(10.0f, (H - T) * 0.5f), TC(TITLE_TEXT), title.c_str());
     dl->PopClipRect();
 
     // A thin outline, since a borderless window has no edge of its own
-    if (!maxed) ImGui::GetForegroundDrawList()->AddRect(ImVec2(0, 0), io.DisplaySize, IM_COL32(80, 82, 100, 255));
+    if (!maxed) ImGui::GetForegroundDrawList()->AddRect(ImVec2(0, 0), io.DisplaySize, TC(WINDOW_FRAME));
 
     int ww = 0, wh = 0;
     SDL_GetWindowSize(g_window, &ww, &wh);
@@ -229,10 +229,10 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::IsItemClicked()) toggle_fullscreen(s);
             const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
             ImDrawList* hdl = ImGui::GetWindowDrawList();
-            if (hov) hdl->AddRectFilled(a, b, IM_COL32(255, 255, 255, 28), 3.0f);
+            if (hov) hdl->AddRectFilled(a, b, TC(TITLE_BTN_HOVER), 3.0f);
             const bool is_full = g_window && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
             draw_fullscreen_glyph(hdl, ImVec2(std::floor((a.x + b.x) * 0.5f), std::floor((a.y + b.y) * 0.5f)), std::floor(full_w * 0.26f),
-                                  hov ? IM_COL32(255, 255, 255, 255) : IM_COL32(200, 204, 214, 255), is_full);
+                                  hov ? TC(TITLE_ICON_HOVER) : TC(TITLE_ICON), is_full);
             ImGui::SetItemTooltip(is_full ? "Leave fullscreen (F11)" : "Fullscreen (F11)");
         }
         ImGui::SameLine();

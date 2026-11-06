@@ -7,6 +7,9 @@
 struct SDL_Window;
 
 extern SDL_Window*       g_window;        // the program's window
+extern int  g_fs_mouse_x, g_fs_mouse_y;  // the pointer (screen pixels) when fullscreen was switched; SDL moves the pointer then, it is put back
+extern bool g_fs_mouse_valid;
+extern bool g_tiling_wm;                 // a tiling window manager (sway, i3, ...) was found: the window always keeps the manager's own frame
 extern std::atomic<bool> g_custom_frame;  // our own title bar is in use (the window has no frame of its own)
 extern std::atomic<int>  g_tb_h;          // height of the title bar in window pixels (what can be dragged)
 extern std::atomic<int>  g_tb_nodrag_x;   // the bar can be dragged left of this x (window pixels); the buttons are to the right

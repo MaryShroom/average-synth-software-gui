@@ -62,6 +62,9 @@
 #include <cstring>
 #include <functional>
 #include <iostream>
+#include <cctype>
+#include <cstdlib>
+#include <cstdio>
 #include <string>
 
 #include <SDL.h>
@@ -91,7 +94,23 @@
 #include "frame.h"
 
 SDL_Window*       g_window = nullptr;
+int               g_fs_mouse_x = 0, g_fs_mouse_y = 0;
+bool              g_fs_mouse_valid = false;
+bool              g_tiling_wm = false;
 std::atomic<bool> g_custom_frame{false};
+
+// Tiling window managers draw (or hide) the title bars themselves and ignore minimize / maximize, so our own title bar has nothing to do there
+// (on i3 the window ended up with no bar at all and could not be moved). Found from the session's environment.
+static bool detect_tiling_wm() {
+    for (const char* v : { "SWAYSOCK", "I3SOCK", "HYPRLAND_INSTANCE_SIGNATURE", "NIRI_SOCKET", "BSPWM_SOCKET" }) if (std::getenv(v)) return true;
+    std::string d;
+    for (const char* v : { "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION" }) if (const char* e = std::getenv(v)) { d += e;  d += ':'; }
+    for (char& c : d) c = (char)std::tolower((unsigned char)c);
+    for (const char* w : { "sway", "i3", "bspwm", "hyprland", "niri", "dwm", "awesome", "qtile", "xmonad", "herbstluftwm", "river", "leftwm", "spectrwm" })
+        if (d.find(w) != std::string::npos) return true;
+    return false;
+}
+static bool want_custom_frame() { return !g_prefs.native_frame && !g_tiling_wm; }
 std::atomic<int>  g_tb_h{0};
 std::atomic<int>  g_tb_nodrag_x{0};
 float             g_tb_logical_h = 0.0f;
@@ -202,6 +221,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     midi_init();                              // the MIDI input (closed; the saved device is opened by midi_pump)
+    g_tiling_wm = detect_tiling_wm();
     // The window opens at the size it had when the program was closed last time (and maximised again if it was).
     const bool have_saved_size = g_prefs.win_w >= 320 && g_prefs.win_h >= 320;
     SDL_SetHint("SDL_VIDEO_X11_WMCLASS", "average-synth-software");         // the window class / app id a launcher (.desktop file) matches to show its icon
@@ -209,10 +229,10 @@ int main(int argc, char* argv[]) {
     SDL_Window* window = SDL_CreateWindow(APP_NAME,
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
         have_saved_size ? g_prefs.win_w : 640, have_saved_size ? g_prefs.win_h : 640,
-        SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | (g_prefs.native_frame ? 0 : SDL_WINDOW_BORDERLESS));
+        SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | (want_custom_frame() ? SDL_WINDOW_BORDERLESS : 0));
     g_window = window;
     if (window) icons_set_window_icon(window);                            // the taskbar / title bar icon (icons/app.svg)
-    g_custom_frame = window && !g_prefs.native_frame;
+    g_custom_frame = window && want_custom_frame();
     if (window) SDL_SetWindowHitTest(window, titlebar_hit_test, nullptr);   // answers "normal" while the window has its own frame
     if (window && g_prefs.win_max) SDL_MaximizeWindow(window);
     // Render driver: the one chosen in Settings (default "auto" = a GPU driver). If that one can't start, fall back to
@@ -440,7 +460,7 @@ int main(int argc, char* argv[]) {
         if (in_frame) return;
         in_frame = true;
         stats.update();
-        if (const bool custom = !g_prefs.native_frame; custom != g_custom_frame.load()) {      // Settings > Native window frame
+        if (const bool custom = want_custom_frame(); custom != g_custom_frame.load()) {      // Settings > Native window frame
             g_custom_frame = custom;
             SDL_SetWindowBordered(window, custom ? SDL_FALSE : SDL_TRUE);
             if (!custom) { g_tb_h = 0;  g_tb_nodrag_x = 0;  g_tb_logical_h = 0.0f; }
@@ -480,6 +500,8 @@ int main(int argc, char* argv[]) {
         return 0;
     }, &resize_draw);
 
+    const bool wm_debug = std::getenv("ASS_DEBUG_WM") != nullptr;      // ASS_DEBUG_WM=1 ./program 2> wm.log: every window and click event, for a bug report
+    bool was_full = false;
     while (running) {
         if (SDL_GetTicks() - last_raise_check > 250) {                   // a second copy was started: show this window
             last_raise_check = SDL_GetTicks();
@@ -516,6 +538,9 @@ int main(int argc, char* argv[]) {
                 case SDL_QUIT:
                     request_quit();
                     break;
+                case SDL_MOUSEBUTTONDOWN:
+                    if (wm_debug) std::fprintf(stderr, "[%u ms] click at %d,%d (focus %d, flags 0x%x)\n", SDL_GetTicks(), e.button.x, e.button.y, SDL_GetKeyboardFocus() == window, SDL_GetWindowFlags(window));
+                    break;
                 case SDL_KEYDOWN:
                     if (io.WantTextInput || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) break;
                     if (visual_key_sequence(synth, e.key)) break;       // a hidden tab
@@ -535,6 +560,7 @@ int main(int argc, char* argv[]) {
                     break;
                 }
                 case SDL_WINDOWEVENT:
+                    if (wm_debug) std::fprintf(stderr, "[%u ms] window event %d (flags 0x%x)\n", SDL_GetTicks(), (int)e.window.event, SDL_GetWindowFlags(window));
                     // Key-up events never arrive after focus is lost: release the notes being played live (and close the
                     // ones being recorded) so nothing sticks. Playback is not touched.
                     if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) synth.release_held_notes();
@@ -544,6 +570,28 @@ int main(int argc, char* argv[]) {
                     break;
             }
             got = SDL_PollEvent(&e) != 0;
+        }
+        {   // Leaving fullscreen: ask for the keyboard / pointer focus back and draw a while longer. Some window managers leave the window unfocused
+            // (the first click on its buttons only focused it: two clicks), and on a tiling one (sway) the size that follows came after the last frame.
+            const bool full_now = (SDL_GetWindowFlags(window) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0;
+            if (was_full && !full_now) {
+                SDL_RaiseWindow(window);  SDL_SetWindowInputFocus(window);
+                SDL_RenderSetViewport(renderer, nullptr);
+                active_until = SDL_GetTicks() + 1500;  resize_until = SDL_GetTicks() + 400;
+            }
+            if (was_full != full_now && g_fs_mouse_valid) {      // SDL keeps the pointer at the same place in the window, which moves it on the screen
+                SDL_WarpMouseGlobal(g_fs_mouse_x, g_fs_mouse_y);  // (not possible on Wayland: the call just fails)
+                g_fs_mouse_valid = false;
+            }
+            was_full = full_now;
+        }
+        // A mouse capture (SDL grabs the pointer while a button is held) that outlived the click: the Fullscreen button acts on the press, the window
+        // changes while the button is still down, and the release never arrives. The capture then keeps the next click away from the window manager
+        // (it landed on the program, 27 px above the window) and ImGui still thinks the button is down, so the next press is no press: two clicks.
+        if ((SDL_GetWindowFlags(window) & SDL_WINDOW_MOUSE_CAPTURE) && !(SDL_GetGlobalMouseState(nullptr, nullptr) & (SDL_BUTTON_LMASK | SDL_BUTTON_MMASK | SDL_BUTTON_RMASK))) {
+            SDL_CaptureMouse(SDL_FALSE);
+            for (int b = 0; b < 3; ++b) if (io.MouseDown[b]) io.AddMouseButtonEvent(b, false);
+            if (wm_debug) std::fprintf(stderr, "[%u ms] stuck mouse capture released\n", SDL_GetTicks());
         }
         if (g_tb_double.exchange(false)) {    // double-click on the custom title bar: maximize / restore, like a normal window's bar
             if (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) SDL_RestoreWindow(window); else SDL_MaximizeWindow(window);

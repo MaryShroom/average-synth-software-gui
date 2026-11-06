@@ -23,8 +23,9 @@ int key_piano_semitone(int scancode) {
 void toggle_fullscreen(Synth& s) {
     if (!g_window) return;
     const bool full = (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
+    SDL_GetGlobalMouseState(&g_fs_mouse_x, &g_fs_mouse_y);  g_fs_mouse_valid = true;
     if (SDL_SetWindowFullscreen(g_window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) == 0) s.status = full ? "Window mode" : "Fullscreen (F11 to leave)";
-    else s.status = std::string("Fullscreen is not available here: ") + SDL_GetError();
+    else { g_fs_mouse_valid = false;  s.status = std::string("Fullscreen is not available here: ") + SDL_GetError(); }
 }
 
 // Input handling: returns false when the app should quit

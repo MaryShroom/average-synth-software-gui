@@ -20,7 +20,7 @@ static bool keeps_in_light(int id) {
     switch (id) {
         case ROLL_KEY_WHITE: case ROLL_KEY_BLACK: case ROLL_KEY_DRUM_A: case ROLL_KEY_DRUM_B: case ROLL_KEY_LINE: case ROLL_KEY_LABEL: case ROLL_KEY_LABEL_DIM:
         case ROLL_KEY_OCTAVE: case ROLL_KEY_ON_LIT: case NOTE_TEXT_LIGHT: case NOTE_TEXT_DARK: case NOTE_OUTLINE: case NOTE_SEL_OUTLINE: case NOTE_PASTE_OUTLINE:
-        case NOTE_PASTE_FILL: case CH_NUMBER: case PLAYHEAD: case MIX_HDR_TEXT: case PAD_TEXT: case PAD_TEXT_DOWN: case PAD_WAVE_DARK: case FXEQ_NODE_NUM:
+        case NOTE_PASTE_FILL: case CH_NUMBER: case PLAYHEAD: case ICON_BTN_HOVER: case MIX_HDR_TEXT: case PAD_TEXT: case PAD_TEXT_DOWN: case PAD_WAVE_DARK: case FXEQ_NODE_NUM:
         case FXEQ_NODE_SEL: case FXEQ_NODE_EDGE: return true;
         default: return false;
     }
@@ -30,9 +30,9 @@ static bool keeps_in_light(int id) {
 static bool accent_id(int id) {
     switch (id) {
         case UI_FRAME: case UI_FRAME_HOVER: case UI_FRAME_ACTIVE: case UI_BUTTON: case UI_BUTTON_HOVER: case UI_BUTTON_ACTIVE: case UI_HEADER: case UI_HEADER_HOVER:
-        case UI_HEADER_ACTIVE: case UI_TAB: case UI_TAB_HOVER: case UI_TAB_ACTIVE: case UI_SLIDER_GRAB: case UI_SLIDER_GRAB_ACTIVE: case UI_CHECK:
+        case UI_HEADER_ACTIVE: case UI_TAB: case UI_TAB_HOVER: case UI_TAB_ACTIVE: case UI_SLIDER_GRAB: case UI_SLIDER_GRAB_ACTIVE: case UI_CHECK: case UI_TITLE_ACTIVE:
         case CH_SELECT_BAR: case ROLL_SELECT_FILL: case ROLL_SELECT_LINE: case RULER_START:
-        case XY_BG: case XY_GRID: case KNOB_TRACK: case KNOB_VALUE: case KNOB_VALUE_LIT: case MIX_STRIP_FRAME: case FXEQ_SPEC: case FXEQ_CURVE: case FXEQ_CURVE_FILL: case VIS_BAR_OK:
+        case BEND_KNOB: case BEND_KNOB_LIT: case ICON_BTN_ACTIVE: case XY_BG: case XY_GRID: case KNOB_TRACK: case KNOB_VALUE: case KNOB_VALUE_LIT: case MIX_STRIP_FRAME: case FXEQ_SPEC: case FXEQ_CURVE: case FXEQ_CURVE_FILL: case VIS_BAR_OK:
         case VIS_MOMENTARY: case VIS_SCOPE: case VIS_CORR_LINE: case PAD_ACTION: case PAD_ACTION_DOWN: case VIEWBAR_WIN: case VIEWBAR_WIN_EDGE: return true;
         default: return false;
     }
@@ -51,7 +51,7 @@ static Theme make_light() {
     set(UI_TEXT, rgba(0, 0, 0)); set(UI_TEXT_DIM, rgba(153, 153, 153)); set(UI_WINDOW_BG, rgba(240, 240, 240)); set(UI_POPUP_BG, rgba(255, 255, 255, 250));
     set(UI_BORDER, rgba(0, 0, 0, 77)); set(UI_FRAME, rgba(255, 255, 255)); set(UI_TAB, rgba(195, 203, 213, 237)); set(UI_TAB_ACTIVE, rgba(152, 186, 225));
     set(UI_SCROLL_BG, rgba(250, 250, 250, 135)); set(UI_SCROLL_GRAB, rgba(176, 176, 176, 204)); set(UI_SLIDER_GRAB, rgba(66, 150, 250, 199));
-    set(UI_SEPARATOR, rgba(99, 99, 99, 158)); set(KNOB_TEXT, rgba(0, 0, 0)); set(UI_ICON, rgba(80, 86, 100)); set(UI_ICON_HOVER, rgba(0, 0, 0));
+    set(UI_SEPARATOR, rgba(99, 99, 99, 158)); set(KNOB_TEXT, rgba(0, 0, 0)); set(UI_TITLE, rgba(245, 245, 245)); set(UI_TITLE_ACTIVE, rgba(209, 209, 209)); set(UI_DIM, rgba(51, 51, 51, 89)); set(UI_ICON, rgba(80, 86, 100)); set(UI_ICON_HOVER, rgba(0, 0, 0));
     set(TITLE_ICON, rgba(90, 95, 110)); set(TITLE_ICON_HOVER, rgba(0, 0, 0)); set(TITLE_GLYPH, rgba(50, 54, 66)); set(TITLE_BTN_HOVER, rgba(0, 0, 0, 28));
     set(PIANO_NAME_BLACK, rgba(210, 210, 216));
     set(TOAST_OK_TEXT, rgba(20, 90, 40)); set(TOAST_ERR_TEXT, rgba(140, 30, 25));
@@ -101,6 +101,8 @@ void apply() {
     c[ImGuiCol_Tab] = V(t.c[UI_TAB]);                       c[ImGuiCol_TabHovered] = V(t.c[UI_TAB_HOVER]);         c[ImGuiCol_TabSelected] = V(t.c[UI_TAB_ACTIVE]);
     c[ImGuiCol_ScrollbarBg] = V(t.c[UI_SCROLL_BG]);         c[ImGuiCol_ScrollbarGrab] = V(t.c[UI_SCROLL_GRAB]);
     c[ImGuiCol_SliderGrab] = V(t.c[UI_SLIDER_GRAB]);        c[ImGuiCol_SliderGrabActive] = V(t.c[UI_SLIDER_GRAB_ACTIVE]);
+    c[ImGuiCol_TitleBg] = V(t.c[UI_TITLE]);                 c[ImGuiCol_TitleBgActive] = V(t.c[UI_TITLE_ACTIVE]);   c[ImGuiCol_ModalWindowDimBg] = V(t.c[UI_DIM]);
+    c[ImGuiCol_TitleBgCollapsed] = ImVec4(c[ImGuiCol_TitleBg].x, c[ImGuiCol_TitleBg].y, c[ImGuiCol_TitleBg].z, 0.51f);
     c[ImGuiCol_CheckMark] = V(t.c[UI_CHECK]);               c[ImGuiCol_Separator] = V(t.c[UI_SEPARATOR]);
     // the ones that follow the named colours
     auto mix = [](ImVec4 a, ImVec4 b, float k) { return ImVec4(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k, a.w + (b.w - a.w) * k); };

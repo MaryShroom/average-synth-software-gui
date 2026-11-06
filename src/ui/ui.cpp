@@ -246,7 +246,7 @@ void draw_ui(Synth& s, const Stats& st) {
         const std::string current = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : "(custom)";
 
         // ---- Master area: SoundFont, master volume, mute and meter in their own tinted box, apart from the channel controls ----
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(1.0f, 1.0f, 1.0f, 0.045f));
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, TC(MASTER_BOX));
         const bool master_ok = begin_fixed_child("##master", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY,
                                                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         ImGui::PopStyleColor();
@@ -325,8 +325,8 @@ void draw_ui(Synth& s, const Stats& st) {
                 mdl->AddLine(ImVec2(x, a.y + 1.0f), ImVec2(x, a.y + h - 1.0f), TC(MASTER_TICK));
             }
             ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
-            ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(1, 1, 1, 0.06f));
-            ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(1, 1, 1, 0.10f));
+            ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, TC(MASTER_FRAME_HOVER));
+            ImGui::PushStyleColor(ImGuiCol_FrameBgActive, TC(MASTER_FRAME_DOWN));
         }
         ImGui::SetNextItemWidth(vol_w);
         // In dB, whole steps; the bottom of the slider is silence
@@ -347,14 +347,18 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::SameLine();
         const bool was_muted = s.muted;                           // capture BEFORE the click can change it
         // While muted the button glows and slowly pulses, so a silent program is hard to miss.
+        auto mute_tone = [](ImU32 c, float kr, float kgb, float add = 0.0f) {      // the theme colour, warmer or brighter
+            const ImVec4 v = ImGui::ColorConvertU32ToFloat4(c);
+            return ImVec4(std::min(1.0f, v.x * kr), std::min(1.0f, v.y * kgb + add), std::min(1.0f, v.z * kgb + add), 1.0f);
+        };
         const float pulse = was_muted ? 0.5f + 0.5f * std::sin((float)ImGui::GetTime() * 5.0f) : 0.0f;
         if (was_muted && !mute_icon) {
-            ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.62f + 0.18f * pulse, 0.14f + 0.08f * pulse, 0.14f + 0.08f * pulse, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.28f, 0.26f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive,  ImVec4(0.95f, 0.35f, 0.32f, 1.0f));
+            { ImVec4 mb = ImGui::ColorConvertU32ToFloat4(TC(MUTE_ON));  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(mb.x + 0.18f * pulse, mb.y + 0.08f * pulse, mb.z + 0.08f * pulse, 1.0f)); }
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, mute_tone(TC(MUTE_ON), 1.35f, 2.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive,  mute_tone(TC(MUTE_ON), 1.5f, 2.4f));
         }
         if (mute_icon ? IconButton("mute", was_muted ? IC_MUTE : IC_UNMUTE, "Master Mute", was_muted,
-                                   ImGui::GetColorU32(ImVec4(1.0f, 0.38f + 0.2f * pulse, 0.34f + 0.2f * pulse, 1.0f)))
+                                   ImGui::GetColorU32(mute_tone(TC(MUTE_ICON), 1.0f, 1.0f, 0.2f * pulse)))
                       : ImGui::Button(was_muted ? "Master Unmute###mute" : "Master Mute###mute", ImVec2(mute_w, 0)))
             s.toggle_mute();
         if (mute_icon && ImGui::IsItemHovered()) ImGui::SetTooltip(was_muted ? "Master Unmute: the whole program is silent" : "Master Mute: silence everything");
@@ -385,7 +389,7 @@ void draw_ui(Synth& s, const Stats& st) {
         const bool can_stop = running || paused;                       // Stop: playing, paused (recording stops with its own button)
         ImGui::BeginDisabled(rec);                                     // while recording, only the Rec button stops
         if (pills) {
-            const ImVec4 pc = running ? ImVec4(0.80f, 0.55f, 0.12f, 1.0f) : ImVec4(0.16f, 0.55f, 0.26f, 1.0f);   // green to start, amber to pause
+            const ImVec4 pc = ImGui::ColorConvertU32ToFloat4(running ? TC(PLAY_PAUSE) : TC(PLAY_GO));   // green to start, amber to pause
             const bool pause_ic = icon_available(IC_PAUSE);
             if (PillButton("play", running && pause_ic ? IC_PAUSE : IC_PLAY, running ? "Pause" : "Play", pc, 0)) s.toggle_play();
         } else if (ImGui::Button(running ? "Pause###play" : "Play###play", ImVec2(btn_w, 0))) {
@@ -398,7 +402,7 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::SameLine(0.0f, pills ? 2.0f : -1.0f);
         ImGui::BeginDisabled(!can_stop);
         if (pills) {
-            const ImVec4 sc = can_stop ? ImVec4(0.36f, 0.38f, 0.42f, 1.0f) : ImVec4(0.24f, 0.25f, 0.27f, 1.0f);
+            const ImVec4 sc = ImGui::ColorConvertU32ToFloat4(can_stop ? TC(STOP_ON) : TC(STOP_OFF));
             if (PillButton("stop", IC_STOP, "Stop", sc, 2)) s.stop_button();
         } else if (ImGui::Button("Stop###stop", ImVec2(btn_w, 0))) s.stop_button();
         ImGui::EndDisabled();
@@ -406,10 +410,10 @@ void draw_ui(Synth& s, const Stats& st) {
 
         ImGui::SameLine(0.0f, pills && rec_pill ? 2.0f : -1.0f);          // the two halves of the pill sit side by side
         if (rec_pill) {
-            const ImVec4 rc = rec ? ImVec4(0.78f, 0.18f, 0.18f, 1.0f) : ImVec4(0.55f, 0.16f, 0.16f, 1.0f);
+            const ImVec4 rc = ImGui::ColorConvertU32ToFloat4(rec ? TC(REC_ON) : TC(REC_OFF));
             if (PillButton("rec", rec ? IC_REC_STOP : IC_REC, rec ? "Stop" : "Rec", rc, 1)) { if (rec) s.stop_transport(); else s.start_recording(); }
         } else {
-            if (rec) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.20f, 0.20f, 1.0f));
+            if (rec) ImGui::PushStyleColor(ImGuiCol_Button, TC(REC_ON));
             if (ImGui::Button(rec ? "Stop###rec" : "Rec###rec", ImVec2(btn_w, 0))) {
                 if (rec) s.stop_transport(); else s.start_recording();
             }

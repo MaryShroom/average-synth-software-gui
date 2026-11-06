@@ -219,7 +219,7 @@ bool IconLabelButton(Icon ic, const char* label) {
     const bool clicked = ImGui::InvisibleButton(label, sz);
     const bool hov = ImGui::IsItemHovered(), down = ImGui::IsItemActive();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImU32 col = ImGui::GetColorU32((hov || down) ? ImVec4(1, 1, 1, 1) : ImVec4(0.69f, 0.71f, 0.75f, 1));
+    const ImU32 col = ImGui::GetColorU32(ImGui::ColorConvertU32ToFloat4((hov || down) ? TC(ICON_BTN_HOVER) : TC(ICON_BTN)));
     ImVec2 uv0, uv1;  icon_uv(ic, uv0, uv1);
     const float iy = std::floor(p0.y + (h - is) * 0.5f), ix = p0.x + gs.FramePadding.x;
     dl->AddImage(g_icon_tex, ImVec2(ix, iy), ImVec2(ix + is, iy + is), uv0, uv1, col);
@@ -237,7 +237,7 @@ bool TextButton(const char* label, bool active) {
     const bool clicked = ImGui::InvisibleButton(label, sz);
     const bool hov = ImGui::IsItemHovered(), down = ImGui::IsItemActive();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImVec4 c = active ? ImVec4(0.47f, 0.75f, 1.0f, 1.0f) : (hov || down) ? ImVec4(1, 1, 1, 1) : ImVec4(0.69f, 0.71f, 0.75f, 1.0f);
+    const ImVec4 c = ImGui::ColorConvertU32ToFloat4(active ? TC(ICON_BTN_ACTIVE) : (hov || down) ? TC(ICON_BTN_HOVER) : TC(ICON_BTN));
     const ImU32 col = ImGui::GetColorU32(c);
     dl->AddText(ImVec2(p0.x + gs.FramePadding.x, std::floor(p0.y + (h - ts.y) * 0.5f)), col, label, nullptr);
     if (active) dl->AddLine(ImVec2(p0.x + gs.FramePadding.x, p0.y + h - 3.0f), ImVec2(p0.x + sz.x - gs.FramePadding.x, p0.y + h - 3.0f), col, 1.0f);
@@ -264,7 +264,7 @@ void LabelIcon(Icon ic, const char* text, const char* tip) {
     ImVec2 uv0, uv1;  icon_uv(ic, uv0, uv1);
     const ImVec2 c(std::floor(p0.x + h * 0.5f), std::floor(p0.y + h * 0.5f));
     ImGui::GetWindowDrawList()->AddImage(g_icon_tex, ImVec2(c.x - is * 0.5f, c.y - is * 0.5f), ImVec2(c.x + is * 0.5f, c.y + is * 0.5f), uv0, uv1,
-                                         ImGui::GetColorU32(hov ? ImVec4(1, 1, 1, 1) : ImVec4(0.69f, 0.71f, 0.75f, 1.0f)));
+                                         ImGui::GetColorU32(ImGui::ColorConvertU32ToFloat4(hov ? TC(ICON_BTN_HOVER) : TC(ICON_BTN))));
 }
 void WrappedTooltip(const char* fmt, ...) {
     va_list args;

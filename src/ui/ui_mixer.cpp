@@ -220,7 +220,7 @@ void draw_mixer_tab(Synth& s) {
             const bool m = s.muted;
             ImGui::SetCursorScreenPos(ImVec2(ix, y));
             const bool mi = icon_available(IC_MUTE) && icon_available(IC_UNMUTE);
-            if (m && !mi) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.22f, 0.22f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.32f, 0.30f, 1)); }
+            if (m && !mi) { push_btn(TC(CH_MUTE)); }
             if (mi ? IconSized("##mm", m ? IC_MUTE : IC_UNMUTE, ImVec2(iw, ms_h), m, TC(CH_MUTE)) : ImGui::Button(m ? "Unmute###mm" : "Mute###mm", ImVec2(iw, ms_h))) s.toggle_mute();
             if (m && !mi) ImGui::PopStyleColor(2);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Master mute: silences all instruments (the metronome keeps going).");
@@ -371,12 +371,12 @@ void draw_mixer_tab(Synth& s) {
                     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(2.0f, gs.FramePadding.y));
                     ImGui::SetCursorScreenPos(ImVec2(ix, r2));
                     const bool sus_ico = icon_available(IC_SUSTAIN), mono_ico = icon_available(IC_MONO);
-                    if (sus && !sus_ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.38f, 0.85f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.48f, 0.92f, 1)); }
+                    if (sus && !sus_ico) { push_btn(TC(MIX_SUSTAIN)); }
                     if (sus_ico ? IconSized("##sus", IC_SUSTAIN, ImVec2(bw, fh), sus, TC(MIX_SUSTAIN)) : ImGui::Button("Sus##sus", ImVec2(bw, fh))) s.set_sustain(c, !s.ch[c].sustain);
                     if (sus && !sus_ico) ImGui::PopStyleColor(2);
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sustain: pedal of channel %d: released keys keep ringing until it goes off.\nClick to latch it on / off (the Space key is the pedal for the selected channel).", c + 1);
                     ImGui::SetCursorScreenPos(ImVec2(ix + bw + 2.0f, r2));
-                    if (mono && !mono_ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.55f, 0.75f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.30f, 0.65f, 0.85f, 1)); }
+                    if (mono && !mono_ico) { push_btn(TC(MIX_MONO)); }
                     if (mono_ico ? IconSized("##mono", IC_MONO, ImVec2(bw, fh), mono, TC(MIX_MONO)) : ImGui::Button("Mono##mono", ImVec2(bw, fh))) s.set_mono(c, !mono);
                     if (mono && !mono_ico) ImGui::PopStyleColor(2);
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mono: both speakers get the same signal from channel %d (pan is ignored).\nOff = stereo: pan places it between left and right.", c + 1);
@@ -400,7 +400,7 @@ void draw_mixer_tab(Synth& s) {
                 ImGui::BeginDisabled(drum);
                 ImGui::SetCursorScreenPos(ImVec2(ix, y));
                 const bool lk = bend_lock[c];
-                if (lk) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.50f, 0.15f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.60f, 0.25f, 1)); }
+                if (lk) { push_btn(TC(MIX_RANGE)); }
                 if (ImGui::Button("Bend lock##bl", ImVec2(iw, lh + 4.0f))) {
                     bend_lock[c] = !lk;
                     if (lk) s.set_bend(c, 0.0f);                                  // unlocked: the bend springs back now
@@ -443,12 +443,12 @@ void draw_mixer_tab(Synth& s) {
                 bool m = s.ch[c].muted, so = s.ch[c].solo;
                 ImGui::SetCursorScreenPos(ImVec2(ix, y));
                 const bool ico = icon_available(IC_CH_MUTE) && icon_available(IC_CH_SOLO);
-                if (m && !ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.22f, 0.22f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.32f, 0.30f, 1)); }
+                if (m && !ico) { push_btn(TC(CH_MUTE)); }
                 if (ico ? IconSized("##m", IC_CH_MUTE, ImVec2(bw, ms_h), m, TC(CH_MUTE)) : ImGui::Button("M##m", ImVec2(bw, ms_h))) s.set_muted(c, !m);
                 if (m && !ico) ImGui::PopStyleColor(2);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mute channel %d: silent, but it still plays along.", c + 1);
                 ImGui::SetCursorScreenPos(ImVec2(ix + bw + 2.0f, y));
-                if (so && !ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.80f, 0.64f, 0.10f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.90f, 0.74f, 0.20f, 1)); ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1)); }
+                if (so && !ico) { push_btn(TC(CH_SOLO)); ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1)); }
                 if (ico ? IconSized("##s", IC_CH_SOLO, ImVec2(bw, ms_h), so, TC(CH_SOLO)) : ImGui::Button("S##s", ImVec2(bw, ms_h))) s.set_solo(c, !so);
                 if (so && !ico) ImGui::PopStyleColor(3);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Solo channel %d: while any channel is soloed, only the soloed ones are heard.", c + 1);

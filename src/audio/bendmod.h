@@ -20,7 +20,6 @@ inline bool BendModSliders(const char* id, const char* label, float* bend, float
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImGuiStorage* store = ImGui::GetStateStorage();
     const float fade = ImGui::GetStyle().Alpha;
-    auto col = [&](int r, int g, int b, int a) { return IM_COL32(r, g, b, (int)(a * fade)); };
 
     const float lab_h = (label && *label) ? ImGui::GetTextLineHeight() + 3.0f : 0.0f;
     const float lab_w = (label && *label) ? ImGui::CalcTextSize(label).x : 0.0f;
@@ -57,29 +56,29 @@ inline bool BendModSliders(const char* id, const char* label, float* bend, float
 
         const bool lit = hov || act;
         const bool held = k == 0 && bend_lock;
-        dl->AddRectFilled(a, b, col(18, 26, 38, 255), 3.0f);
+        dl->AddRectFilled(a, b, TC(XY_BG), 3.0f);
         const float f = k == 0 ? (*v + 1.0f) * 0.5f : *v;                       // 0..1 along the bar
         const float f0 = k == 0 ? 0.5f : 0.0f;                                  // where the fill starts
-        const ImU32 fillc = held ? col(200, 140, 50, 150) : col(58, 115, 184, lit ? 190 : 150);
-        const ImU32 knobc = held ? col(240, 185, 90, 255) : lit ? col(120, 175, 235, 255) : col(88, 150, 220, 255);
+        const ImU32 fillc = held ? TCA(XY_HELD, (int)(150 * fade)) : TCA(KNOB_VALUE, (int)((lit ? 190 : 150) * fade));
+        const ImU32 knobc = held ? TCA(XY_HELD, (int)(255 * fade)) : lit ? TCA(BEND_KNOB_LIT, (int)(255 * fade)) : TCA(BEND_KNOB, (int)(255 * fade));
         float lo = std::min(f, f0), hi = std::max(f, f0);
         float pos;                                                              // screen position of the handle
         if (!horizontal) {
             dl->AddRectFilled(ImVec2(a.x + 1, b.y - hi * (b.y - a.y)), ImVec2(b.x - 1, b.y - lo * (b.y - a.y)), fillc, 2.0f);
             pos = b.y - f * (b.y - a.y);
-            if (k == 0) dl->AddLine(ImVec2(a.x, (a.y + b.y) * 0.5f), ImVec2(b.x, (a.y + b.y) * 0.5f), col(40, 64, 96, 220));
+            if (k == 0) dl->AddLine(ImVec2(a.x, (a.y + b.y) * 0.5f), ImVec2(b.x, (a.y + b.y) * 0.5f), TCA(XY_GRID, (int)(220 * fade)));
             dl->AddRectFilled(ImVec2(a.x, std::clamp(pos - 2.0f, a.y, b.y - 4.0f)), ImVec2(b.x, std::clamp(pos + 2.0f, a.y + 4.0f, b.y)), knobc, 2.0f);
         } else {
             dl->AddRectFilled(ImVec2(a.x + lo * (b.x - a.x), a.y + 1), ImVec2(a.x + hi * (b.x - a.x), b.y - 1), fillc, 2.0f);
             pos = a.x + f * (b.x - a.x);
-            if (k == 0) dl->AddLine(ImVec2((a.x + b.x) * 0.5f, a.y), ImVec2((a.x + b.x) * 0.5f, b.y), col(40, 64, 96, 220));
+            if (k == 0) dl->AddLine(ImVec2((a.x + b.x) * 0.5f, a.y), ImVec2((a.x + b.x) * 0.5f, b.y), TCA(XY_GRID, (int)(220 * fade)));
             dl->AddRectFilled(ImVec2(std::clamp(pos - 2.0f, a.x, b.x - 4.0f), a.y), ImVec2(std::clamp(pos + 2.0f, a.x + 4.0f, b.x), b.y), knobc, 2.0f);
         }
-        dl->AddRect(a, b, col(30, 47, 71, 255), 3.0f);
+        dl->AddRect(a, b, TC(KNOB_TRACK), 3.0f);
         const char* tag = k == 0 ? "B" : "M";                                    // which bar is which
         const ImVec2 ts = ImGui::CalcTextSize(tag);
         const ImVec2 tp = !horizontal ? ImVec2(a.x + (bar - ts.x) * 0.5f, a.y + 2.0f) : ImVec2(a.x + 3.0f, a.y + (bar - ts.y) * 0.5f);
-        dl->AddText(tp, col(255, 255, 255, 170), tag);
+        dl->AddText(tp, TCA(KNOB_TEXT, (int)(170 * fade)), tag);
         ImGui::PopID();
     }
     ImGui::PopID();
@@ -90,7 +89,7 @@ inline bool BendModSliders(const char* id, const char* label, float* bend, float
         ui_hint(horizontal ? "Bars: top = pitch bend (springs back unless locked), bottom = modulation (stays) | double-click centres a bar"
                            : "Bars: left = pitch bend (springs back unless locked), right = modulation (stays) | double-click centres a bar");
     if (lab_h > 0.0f)
-        dl->AddText(ImVec2(std::floor(p.x + (w - lab_w) * 0.5f), q1.y + 2.0f), col(255, 255, 255, 255), label);
+        dl->AddText(ImVec2(std::floor(p.x + (w - lab_w) * 0.5f), q1.y + 2.0f), TCA(KNOB_TEXT, (int)(255 * fade)), label);
     return changed;
 }
 

@@ -281,12 +281,12 @@ void draw_rack_tab(Synth& s) {
                 const bool m = s.ch[c].muted, so = s.ch[c].solo;
                 ImGui::SetCursorScreenPos(ImVec2(mx0, y + 2.0f));
                 const bool ico = icon_available(IC_CH_MUTE) && icon_available(IC_CH_SOLO);
-                if (m && !ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.22f, 0.22f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.32f, 0.30f, 1)); }
+                if (m && !ico) { push_btn(TC(CH_MUTE)); }
                 if (ico ? IconSized("##m", IC_CH_MUTE, ImVec2(ms_w, rh - 6.0f), m, TC(CH_MUTE)) : ImGui::Button("M##m", ImVec2(ms_w, rh - 6.0f))) s.set_muted(c, !m);
                 if (m && !ico) ImGui::PopStyleColor(2);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mute channel %d: silent, but it still plays along.", c + 1);
                 ImGui::SetCursorScreenPos(ImVec2(mx0 + ms_w + 2.0f, y + 2.0f));
-                if (so && !ico) { ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.80f, 0.64f, 0.10f, 1)); ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.90f, 0.74f, 0.20f, 1)); ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1)); }
+                if (so && !ico) { push_btn(TC(CH_SOLO)); ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1)); }
                 if (ico ? IconSized("##s", IC_CH_SOLO, ImVec2(ms_w, rh - 6.0f), so, TC(CH_SOLO)) : ImGui::Button("S##s", ImVec2(ms_w, rh - 6.0f))) s.set_solo(c, !so);
                 if (so && !ico) ImGui::PopStyleColor(3);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Solo channel %d: while any channel is soloed, only the soloed ones are heard.", c + 1);

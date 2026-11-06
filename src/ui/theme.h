@@ -58,6 +58,9 @@ inline const char* GROUP_NAMES[GROUP_COUNT] = { "Interface (windows, buttons, ta
     X(UI_SLIDER_GRAB,  "ui_slider_grab",     "Slider handle",             G_UI,        rgba(61, 133, 224, 255)) \
     X(UI_SLIDER_GRAB_ACTIVE, "ui_slider_grab_active", "Slider handle, pressed", G_UI,  rgba(66, 150, 250, 255)) \
     X(UI_CHECK,        "ui_check",           "Check marks",               G_UI,        rgba(66, 150, 250, 255)) \
+    X(UI_TITLE,        "ui_title",           "Popup window title",        G_UI,        rgba(10, 10, 10, 255)) \
+    X(UI_TITLE_ACTIVE, "ui_title_active",    "Popup window title, in front", G_UI,      rgba(41, 74, 122, 255)) \
+    X(UI_DIM,          "ui_dim",             "Dimmed program behind a popup", G_UI,    rgba(204, 204, 204, 89)) \
     X(UI_SEPARATOR,    "ui_separator",       "Separator lines",           G_UI,        rgba(110, 110, 128, 128)) \
     X(UI_ICON,         "ui_icon",            "Icons",                     G_UI,        rgba(176, 180, 190, 255)) \
     X(UI_ICON_HOVER,   "ui_icon_hover",      "Icons, under the mouse",    G_UI,        rgba(255, 255, 255, 255)) \
@@ -68,6 +71,22 @@ inline const char* GROUP_NAMES[GROUP_COUNT] = { "Interface (windows, buttons, ta
     X(XY_BG,           "xy_bg",              "XY pad, background",        G_UI,        rgba(18, 26, 38, 255)) \
     X(XY_GRID,         "xy_grid",            "XY pad, grid",              G_UI,        rgba(40, 64, 96, 255)) \
     X(XY_HELD,         "xy_held",            "XY pad, dot being dragged", G_UI,        rgba(240, 185, 90, 255)) \
+    X(PLAY_GO,         "play_go",            "Play button",               G_MAIN,      rgba(41, 140, 66, 255)) \
+    X(PLAY_PAUSE,      "play_pause",         "Pause button",              G_MAIN,      rgba(204, 140, 31, 255)) \
+    X(STOP_ON,         "stop_on",            "Stop button",               G_MAIN,      rgba(92, 97, 107, 255)) \
+    X(STOP_OFF,        "stop_off",           "Stop button, nothing to stop", G_MAIN,   rgba(61, 64, 69, 255)) \
+    X(REC_ON,          "rec_on",             "Record button, recording",  G_MAIN,      rgba(199, 46, 46, 255)) \
+    X(REC_OFF,         "rec_off",            "Record button",             G_MAIN,      rgba(140, 41, 41, 255)) \
+    X(MUTE_ON,         "mute_on",            "Master mute, glowing",      G_MAIN,      rgba(158, 36, 36, 255)) \
+    X(MUTE_ICON,       "mute_icon",          "Master mute icon, glowing", G_MAIN,      rgba(255, 97, 87, 255)) \
+    X(MASTER_BOX,      "master_box",         "Master box",                G_MAIN,      rgba(255, 255, 255, 11)) \
+    X(MASTER_FRAME_HOVER, "master_frame_hover", "Master volume, under the mouse", G_MAIN, rgba(255, 255, 255, 15)) \
+    X(MASTER_FRAME_DOWN,  "master_frame_down",  "Master volume, dragged",  G_MAIN,    rgba(255, 255, 255, 26)) \
+    X(ICON_BTN,        "icon_btn",           "Icon button",               G_UI,        rgba(176, 181, 191, 255)) \
+    X(ICON_BTN_HOVER,  "icon_btn_hover",     "Icon button, under the mouse", G_UI,     rgba(255, 255, 255, 255)) \
+    X(ICON_BTN_ACTIVE, "icon_btn_active",    "Icon button, on",           G_UI,        rgba(120, 191, 255, 255)) \
+    X(BEND_KNOB,       "bend_knob",          "Bend / Mod slider, knob",   G_UI,        rgba(88, 150, 220, 255)) \
+    X(BEND_KNOB_LIT,   "bend_knob_lit",      "Bend / Mod slider, knob under the mouse", G_UI, rgba(120, 175, 235, 255)) \
     X(UI_ICON_DIM,     "ui_icon_dim",        "Icons, quiet",              G_UI,        rgba(150, 154, 164, 255)) \
     X(TITLE_BG,        "title_bg",           "Title bar",                 G_TITLE,     rgba(30, 32, 42, 255)) \
     X(TITLE_LINE,      "title_line",         "Line under the title bar",  G_TITLE,     rgba(70, 72, 90, 255)) \

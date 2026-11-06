@@ -36,7 +36,7 @@ void draw_settings_tab(Synth& s) {
         ImGui::SameLine();
         ImGui::TextDisabled("in use: %s", g_render_active.empty() ? "?" : g_render_active.c_str());
         if (g_prefs.render_driver != "auto" && g_prefs.render_driver != g_render_active) {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.78f, 0.35f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(TC(PAD_WARN)));
             ImGui::TextUnformatted("Restart the program to use the new driver.");
             ImGui::PopStyleColor();
         } else if (g_prefs.render_driver == "auto" && g_render_active == "software") {
@@ -46,7 +46,7 @@ void draw_settings_tab(Synth& s) {
             bool nat = g_prefs.native_frame;
             if (ImGui::Checkbox("Native window frame", &nat)) g_prefs.native_frame = nat;
             ImGui::SameLine();
-            ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.35f, 1.0f), "(own title bar: experimental)");
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TC(PAD_WARN)), "(own title bar: experimental)");
             settings_note("Experimental. On: the window manager's own title bar. Off: the program draws its own title bar (with the render driver, FPS, help and the "
                           "Minimize / Maximize / Close buttons) in a window without a frame. Drag the bar to move the window, the outer edges to resize it. "
                           "It takes effect at once. Some window managers (and Wayland) don't move or resize a frameless window, and there are no snap or shadow effects: "
@@ -484,7 +484,7 @@ void draw_settings_tab(Synth& s) {
         } else if (ports.empty()) {
             ImGui::TextDisabled("No MIDI device found. Plug the keyboard in; it shows up here.");
         }
-        if (!midi_error().empty()) ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "%s", midi_error().c_str());
+        if (!midi_error().empty()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TC(PAD_ERR)), "%s", midi_error().c_str());
 
         // MIDI learn: which control of the keyboard moves which function
         ImGui::Spacing();
@@ -505,7 +505,7 @@ void draw_settings_tab(Synth& s) {
                 const bool waiting = midi_learning() == t;
                 ImGui::TextDisabled("%s", midi_source_name(midi_target_source(t)).c_str());
                 ImGui::TableNextColumn();
-                if (waiting) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.78f, 0.55f, 0.10f, 1.0f));
+                if (waiting) ImGui::PushStyleColor(ImGuiCol_Button, TC(SEEKER_PAUSE));
                 if (ImGui::Button(waiting ? "Move a control ..." : "Learn", ImVec2(ImGui::CalcTextSize("Move a control ...").x + 14.0f, 0.0f))) {
                     if (waiting) midi_learn_cancel(); else midi_learn_start(t);
                 }
@@ -560,7 +560,7 @@ void draw_settings_tab(Synth& s) {
         if (ImGui::Combo("##audiobuf", &idx, NAMES, 5)) g_prefs.audio_buffer = SIZES[idx];
         ImGui::SameLine();
         if (g_prefs.audio_buffer != g_audio_buffer.load())                                    // chosen, but the running audio still has the old size
-            ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.25f, 1.0f), "Restart required");
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TC(PAD_WARN)), "Restart required");
         else
             ImGui::TextDisabled("(restart to apply)");
         {   // playback sample rate (the engine renders at it; exports always render at 44.1 kHz and convert)
@@ -573,7 +573,7 @@ void draw_settings_tab(Synth& s) {
             ImGui::SetNextItemWidth(230.0f);
             if (ImGui::Combo("##srate", &ri, NAMES, 2)) g_prefs.sample_rate = RATES[ri];
             ImGui::SameLine();
-            if (g_prefs.sample_rate != g_sample_rate) ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.25f, 1.0f), "Restart required");
+            if (g_prefs.sample_rate != g_sample_rate) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TC(PAD_WARN)), "Restart required");
             else                                      ImGui::TextDisabled("(restart to apply)");
             settings_note("The rate the program plays at. PipeWire and many sound cards run at 48 kHz: choosing it avoids a conversion in the sound system. "
                           "Everything follows it (soundfont notes, effects, pad samples, metronome). Takes effect the next time the program starts. "

@@ -174,6 +174,12 @@ void follow_scroll(float tick_px, float key_w, int64_t cur_tick);
 float follow_btn_w();
 void follow_button(const char* id, bool page_only = false);
 float icon_btn_w(Icon ic, const char* fallback);;
+// The coloured text-button fallback (icons off): button and hover colour from one theme colour. Pops 2.
+inline void push_btn(ImU32 base) {
+    const ImVec4 v = ImGui::ColorConvertU32ToFloat4(base);
+    auto k = [&](float f) { return ImVec4(std::min(1.0f, v.x * f), std::min(1.0f, v.y * f), std::min(1.0f, v.z * f), 1.0f); };
+    ImGui::PushStyleColor(ImGuiCol_Button, k(0.8f));  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, k(0.95f));
+}
 bool  IconButton(const char* id, Icon ic, const char* fallback, bool active = false, ImU32 active_col = IM_COL32(120, 200, 255, 255));;
 bool IconSized(const char* id, Icon ic, ImVec2 sz, bool active, ImU32 active_col);
 bool IconLabelButton(Icon ic, const char* label);

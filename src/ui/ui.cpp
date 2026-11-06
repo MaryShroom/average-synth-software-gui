@@ -218,9 +218,11 @@ void draw_ui(Synth& s, const Stats& st) {
         std::snprintf(fps, sizeof(fps), "%.0f FPS", st.fps);
         const float help_w = icon_available(IC_HELP) ? icon_btn_w(IC_HELP, "?") : ImGui::CalcTextSize("?").x + gs.FramePadding.x * 2;   // the help button after the FPS
         const float full_w = ImGui::GetFrameHeight();                                                                                  // the fullscreen button between them
+        const bool  show_close = fullscreen || g_tiling_wm;                                                                             // no title bar with a close button of its own
+        const float close_w = show_close ? full_w + gs.ItemSpacing.x : 0.0f;                                                            // a square button like the fullscreen one
         ImGui::SameLine(0.0f, 0.0f);
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
-                            std::max(0.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(fps).x - 2.0f * gs.ItemSpacing.x - full_w - help_w));
+                            std::max(0.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(fps).x - 2.0f * gs.ItemSpacing.x - full_w - help_w - close_w));
         ImGui::TextDisabled("%s", fps);
         ImGui::SameLine();
         {
@@ -238,6 +240,21 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::SameLine();
         if (IconButton("help", IC_HELP, "?")) s.show_help = !s.show_help;
         ImGui::SetItemTooltip("Keyboard help: every key and what it does (F1)");
+        if (show_close) {                       // fullscreen and tiling window managers: the window has no close button of its own
+            ImGui::SameLine();
+            ImGui::InvisibleButton("##hdr_close", ImVec2(full_w, ImGui::GetFrameHeight()));
+            const bool hov = ImGui::IsItemHovered();
+            if (ImGui::IsItemClicked()) { SDL_Event q{};  q.type = SDL_QUIT;  SDL_PushEvent(&q); }       // the normal close path (asks about unsaved changes)
+            const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+            ImDrawList* cdl = ImGui::GetWindowDrawList();
+            if (hov) cdl->AddRectFilled(a, b, TC(TITLE_CLOSE), 3.0f);
+            const ImVec2 c(std::floor((a.x + b.x) * 0.5f), std::floor((a.y + b.y) * 0.5f));
+            const float r = std::floor(full_w * 0.26f);
+            const ImU32 xc = hov ? TC(TITLE_ICON_HOVER) : TC(TITLE_ICON);
+            cdl->AddLine(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r + 1.0f, c.y + r + 1.0f), xc, 1.0f);
+            cdl->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x + r + 1.0f, c.y - r - 1.0f), xc, 1.0f);
+            ImGui::SetItemTooltip("Close");
+        }
 
         ImGui::Separator();
         }

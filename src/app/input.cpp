@@ -3,6 +3,8 @@
 #include "synth.h"
 #include "frame.h"
 
+#include <cstdlib>
+#include <string>
 #include <unordered_map>
 
 // Keyboard mapping: SDL scancode (physical key, layout independent) -> semitone offset from C
@@ -20,8 +22,24 @@ int key_piano_semitone(int scancode) {
 }
 
 // Fullscreen: the window takes the whole screen (no bar, no panels); again gives it back as it was
+// On a tiling window manager the fullscreen of the window is the manager's own (the one its fullscreen key uses): asked from the program with
+// SDL, leaving fullscreen on sway left the window at the old size inside its tile. The manager's command acts on the focused window, ours.
+static const char* tiling_fullscreen_command() {
+    if (g_tiling_wm_name == "sway")     return "swaymsg fullscreen toggle";
+    if (g_tiling_wm_name == "i3")       return "i3-msg fullscreen toggle";
+    if (g_tiling_wm_name == "bspwm")    return "bspc node -t ~fullscreen";
+    if (g_tiling_wm_name == "hyprland") return "hyprctl dispatch fullscreen 0";
+    if (g_tiling_wm_name == "niri")     return "niri msg action fullscreen-window";
+    return nullptr;
+}
+
 void toggle_fullscreen(Synth& s) {
     if (!g_window) return;
+    if (const char* cmd = g_tiling_wm ? tiling_fullscreen_command() : nullptr) {
+        const std::string tool = std::string(cmd).substr(0, std::string(cmd).find(' '));
+        const std::string line = "command -v " + tool + " >/dev/null 2>&1 && { " + cmd + " >/dev/null 2>&1 & }";      // only when the tool exists
+        if (std::system(line.c_str()) == 0) { s.status = "Fullscreen: done by " + g_tiling_wm_name;  return; }
+    }
     const bool full = (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
     SDL_GetGlobalMouseState(&g_fs_mouse_x, &g_fs_mouse_y);  g_fs_mouse_valid = true;
     if (SDL_SetWindowFullscreen(g_window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) == 0) s.status = full ? "Window mode" : "Fullscreen (F11 to leave)";

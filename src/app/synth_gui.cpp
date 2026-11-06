@@ -63,6 +63,8 @@
 #include <functional>
 #include <iostream>
 #include <cctype>
+#include <filesystem>
+#include <fstream>
 #include <cstdlib>
 #include <cstdio>
 #include <string>
@@ -97,18 +99,33 @@ SDL_Window*       g_window = nullptr;
 int               g_fs_mouse_x = 0, g_fs_mouse_y = 0;
 bool              g_fs_mouse_valid = false;
 bool              g_tiling_wm = false;
+std::string       g_tiling_wm_name;
 std::atomic<bool> g_custom_frame{false};
 
 // Tiling window managers draw (or hide) the title bars themselves and ignore minimize / maximize, so our own title bar has nothing to do there
 // (on i3 the window ended up with no bar at all and could not be moved). Found from the session's environment.
-static bool detect_tiling_wm() {
-    for (const char* v : { "SWAYSOCK", "I3SOCK", "HYPRLAND_INSTANCE_SIGNATURE", "NIRI_SOCKET", "BSPWM_SOCKET" }) if (std::getenv(v)) return true;
+static const char* const TILING_WMS[] = { "sway", "i3", "bspwm", "hyprland", "niri", "dwm", "awesome", "qtile", "xmonad", "herbstluftwm", "river", "leftwm", "spectrwm" };
+static std::string detect_tiling_wm() {          // the name of the tiling window manager, or "" when there is none
+    for (const auto& v : { std::make_pair("SWAYSOCK", "sway"), std::make_pair("I3SOCK", "i3"), std::make_pair("HYPRLAND_INSTANCE_SIGNATURE", "hyprland"),
+                           std::make_pair("NIRI_SOCKET", "niri"), std::make_pair("BSPWM_SOCKET", "bspwm") })
+        if (std::getenv(v.first)) return v.second;
+    {   // the environment may say nothing (a session started by hand, or by a display manager): look for the running window manager itself
+        std::error_code ec;
+        for (const auto& de : std::filesystem::directory_iterator("/proc", ec)) {
+            const std::string n = de.path().filename().string();
+            if (n.empty() || !std::isdigit((unsigned char)n[0])) continue;
+            std::ifstream f(de.path() / "comm");
+            std::string comm;
+            if (!std::getline(f, comm)) continue;
+            for (char& c : comm) c = (char)std::tolower((unsigned char)c);
+            for (const char* w : TILING_WMS) if (comm == w) return w;
+        }
+    }
     std::string d;
     for (const char* v : { "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION" }) if (const char* e = std::getenv(v)) { d += e;  d += ':'; }
     for (char& c : d) c = (char)std::tolower((unsigned char)c);
-    for (const char* w : { "sway", "i3", "bspwm", "hyprland", "niri", "dwm", "awesome", "qtile", "xmonad", "herbstluftwm", "river", "leftwm", "spectrwm" })
-        if (d.find(w) != std::string::npos) return true;
-    return false;
+    for (const char* w : TILING_WMS) if (d.find(w) != std::string::npos) return w;
+    return "";
 }
 static bool want_custom_frame() { return !g_prefs.native_frame && !g_tiling_wm; }
 std::atomic<int>  g_tb_h{0};
@@ -221,7 +238,8 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     midi_init();                              // the MIDI input (closed; the saved device is opened by midi_pump)
-    g_tiling_wm = detect_tiling_wm();
+    g_tiling_wm_name = detect_tiling_wm();
+    g_tiling_wm = !g_tiling_wm_name.empty();
     // The window opens at the size it had when the program was closed last time (and maximised again if it was).
     const bool have_saved_size = g_prefs.win_w >= 320 && g_prefs.win_h >= 320;
     SDL_SetHint("SDL_VIDEO_X11_WMCLASS", "average-synth-software");         // the window class / app id a launcher (.desktop file) matches to show its icon
@@ -560,7 +578,10 @@ int main(int argc, char* argv[]) {
                     break;
                 }
                 case SDL_WINDOWEVENT:
-                    if (wm_debug) std::fprintf(stderr, "[%u ms] window event %d (flags 0x%x)\n", SDL_GetTicks(), (int)e.window.event, SDL_GetWindowFlags(window));
+                    if (wm_debug) {
+                        int ww = 0, wh = 0, ow = 0, oh = 0;  SDL_GetWindowSize(window, &ww, &wh);  SDL_GetRendererOutputSize(renderer, &ow, &oh);
+                        std::fprintf(stderr, "[%u ms] window event %d data %d,%d (flags 0x%x, window %dx%d, drawing %dx%d)\n", SDL_GetTicks(), (int)e.window.event, e.window.data1, e.window.data2, SDL_GetWindowFlags(window), ww, wh, ow, oh);
+                    }
                     // Key-up events never arrive after focus is lost: release the notes being played live (and close the
                     // ones being recorded) so nothing sticks. Playback is not touched.
                     if (e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) synth.release_held_notes();

@@ -43,18 +43,19 @@ void draw_settings_tab(Synth& s) {
             ImGui::TextDisabled("Auto ended up on the software renderer: no GPU driver could start.");
         }
         {
-            bool nat = g_prefs.native_frame || g_tiling_wm;
-            ImGui::BeginDisabled(g_tiling_wm);
+            if (g_tiling_wm) {
+                ImGui::TextDisabled("A tiling window manager was found: the window manager's own frame is used.");
+            } else {
+            bool nat = g_prefs.native_frame;
             if (ImGui::Checkbox("Native window frame", &nat)) g_prefs.native_frame = nat;
-            ImGui::EndDisabled();
             ImGui::SameLine();
-            if (g_tiling_wm) ImGui::TextDisabled("(a tiling window manager: its own frame is always used)");
-            else ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TC(PAD_WARN)), "(own title bar: experimental)");
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TC(PAD_WARN)), "(own title bar: experimental)");
             settings_note("Experimental. On: the window manager's own title bar. Off: the program draws its own title bar (with the render driver, FPS, help and the "
                           "Minimize / Maximize / Close buttons) in a window without a frame. Drag the bar to move the window, the outer edges to resize it. "
                           "It takes effect at once. Some window managers (and Wayland) don't move or resize a frameless window, and there are no snap or shadow effects: "
                           "switch back here if that happens (Esc, or the Close button, still close the program). "
                           "If the window can't be reached at all, set native_frame 1 in settings.conf.");
+            }
         }
         {
             static const int   SCALES[]      = { 0, 75, 90, 100, 110, 125, 150, 175, 200 };

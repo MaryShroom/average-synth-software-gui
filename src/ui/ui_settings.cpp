@@ -84,21 +84,6 @@ void draw_settings_tab(Synth& s) {
                           "built-in pixel font. It takes effect at once and costs nothing while the program runs. If no such font is installed, "
                           "or one fails to load, the built-in font is used.");
         }
-        {
-            const bool smooth_on = !ui_font_in_use_name().empty();
-            ImGui::AlignTextToFramePadding();
-            ImGui::Text("Text size:");
-            ImGui::SameLine();
-            ImGui::BeginDisabled(!smooth_on);
-            ImGui::SetNextItemWidth(160.0f);
-            int px = g_prefs.font_px;
-            if (ImGui::SliderInt("##fontpx", &px, 9, 22, "%d px")) g_prefs.font_px = px;
-            ImGui::SameLine();
-            if (ImGui::Button("Reset##fontpx")) g_prefs.font_px = 13;
-            ImGui::EndDisabled();
-            settings_note("The size of the text at 100% UI scale (13 px is the original size). The rows and buttons grow and shrink with it. "
-                          "It applies to the smooth text only; the built-in pixel font has one size. Use UI scale to make the whole window larger.");
-        }
         settings_note("How the window is drawn. Auto uses a GPU driver and only falls back to the software (CPU) renderer when none starts. "
                       "A different choice is used the next time the program starts; if it can't start, the program falls back to Auto and says so. "
                       "Software drawing uses more CPU, which can matter while a lot of notes are playing.");
@@ -349,6 +334,28 @@ void draw_settings_tab(Synth& s) {
             if (!th::g_theme.font.empty() && ui_font_want_missing()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TC(PAD_WARN)), "This font was not found or can't be read: the automatic font is used.");
             else if (!ui_font_in_use_name().empty()) ImGui::TextDisabled("(using %s)", ui_font_in_use_name().c_str());
             else ImGui::TextDisabled("(Smooth text is off or no font was found: the built-in font is used)");
+        }
+        {   // the text size of this theme: the slider only picks a value, Apply uses it (the layout changes with the size, which would move the slider under the mouse)
+            static int pend = -1, seen = -1;
+            if (seen != th::g_theme.font_px) { seen = th::g_theme.font_px;  pend = seen; }   // another theme, Undo, a loaded file
+            const bool smooth_on = !ui_font_in_use_name().empty();
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("Text size:");
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!smooth_on);
+            ImGui::SetNextItemWidth(160.0f);
+            ImGui::SliderInt("##fontpx", &pend, 9, 22, "%d px");
+            ImGui::SameLine();
+            ImGui::BeginDisabled(pend == th::g_theme.font_px);
+            if (ImGui::Button("Apply##fontpx")) { th::g_theme.font_px = pend;  th::touch(); }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (ImGui::Button("Reset##fontpx")) pend = 13;
+            if (th::g_theme.font_px != th::g_saved.font_px) { ImGui::SameLine();  if (ImGui::SmallButton("Undo##fontpx")) { th::g_theme.font_px = th::g_saved.font_px;  th::touch(); } }
+            ImGui::EndDisabled();
+            ImGui::TextDisabled("(now %d px; 13 px is the original size. Monospace fonts usually look big: try 11 px)", th::g_theme.font_px);
+            settings_note("The size of the text of this theme at 100% UI scale. The rows and buttons grow and shrink with it, so the size is only used when you press Apply. "
+                          "It applies to the smooth text only; the built-in pixel font has one size. Use UI scale to make the whole window larger.");
         }
         if (ImGui::CollapsingHeader("Colours")) {
             ImGui::TextDisabled("Click a colour to change it. Changes apply at once; use Save to keep them as a theme of your own.");

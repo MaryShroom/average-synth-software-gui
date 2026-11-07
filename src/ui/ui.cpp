@@ -444,16 +444,24 @@ void draw_ui(Synth& s, const Stats& st) {
         const tsig::Pos cur_pos = g_tsmap.pos(frames_to_ticks(g_song_pos.load()));
         const float x0 = ImGui::GetCursorPosX();
         char pos[48];
-        std::snprintf(pos, sizeof pos, "%d:%06.3f  %d.%d", (int)(secs / 60.0), std::fmod(secs, 60.0),
-                      (int)cur_pos.bar + 1, cur_pos.beat + 1);
+        static bool read_bars = true;                                  // the readout shows one of the two, a click switches (bar.beat.tick first)
+        if (read_bars) std::snprintf(pos, sizeof pos, "%d.%d.%03d", (int)cur_pos.bar + 1, cur_pos.beat + 1, (int)cur_pos.sub);
+        else           std::snprintf(pos, sizeof pos, "%d:%06.3f", (int)(secs / 60.0), std::fmod(secs, 60.0));
         ImFont* big = ui_font_big();                                   // the readout is as tall as the pill
         if (big) ImGui::PushFont(big);
         const bool  show_seek = g_prefs.show_seeker;
         const float seek_h = show_seek ? (g_prefs.seeker_size == 0 ? 8.0f : g_prefs.seeker_size == 2 ? 14.0f : 11.0f) * ImGui::GetIO().FontGlobalScale : 0.0f;   // the seeker sits under the readout, flush with the pill's bottom
         ImGui::SetCursorPosY(row_y + std::max(0.0f, (ph - seek_h - ImGui::GetTextLineHeight()) * 0.4f));
-        ImGui::TextUnformatted(pos);
-        // Fixed width so the tempo box doesn't shift, but never narrower than the text itself (bar 1000+, minutes 10+)
-        const float pos_w = std::max(ImGui::CalcTextSize("00:00.000  0000.0").x, ImGui::CalcTextSize(pos).x + gs.ItemSpacing.x);
+        // Constant width (the wider of the two templates), so neither the tempo box nor the seeker moves when the text gets longer or shorter
+        const float pos_w = std::max(ImGui::CalcTextSize("00:00.000").x, ImGui::CalcTextSize("0000.00.000").x) + gs.ItemSpacing.x;
+        {
+            const ImVec2 tp = ImGui::GetCursorScreenPos();
+            ImGui::PushClipRect(tp, ImVec2(tp.x + pos_w - gs.ItemSpacing.x, tp.y + ImGui::GetTextLineHeight() + 2.0f), true);
+            ImGui::TextUnformatted(pos);
+            ImGui::PopClipRect();
+            if (ImGui::IsItemHovered()) { ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);  ImGui::SetTooltip("Click: %s", read_bars ? "show the time" : "show bar.beat.tick"); }
+            if (ImGui::IsItemClicked()) read_bars = !read_bars;
+        }
         if (big) ImGui::PopFont();
         ImGui::SameLine(x0 + pos_w);
         const float row_cy = row_y + std::max(0.0f, (ph - ImGui::GetFrameHeight()) * 0.5f);   // where a normal-height item sits in the pill's row

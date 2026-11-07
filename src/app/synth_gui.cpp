@@ -316,11 +316,11 @@ int main(int argc, char* argv[]) {
         return (float)std::clamp(pct, 75, 200) / 100.0f;
     };
     std::string font_key;                     // Smooth text, the theme's font and the text size the fonts were last built for
-    auto make_font_key = [&]() { return std::string(g_prefs.smooth_text ? "1" : "0") + '|' + std::to_string(g_prefs.font_px) + '|' + theme::g_theme.font; };
+    auto make_font_key = [&]() { return std::string(g_prefs.smooth_text ? "1" : "0") + '|' + std::to_string(theme::g_theme.font_px) + '|' + theme::g_theme.font; };
     auto build_fonts = [&](float s) {
         ImGuiIO& fio = ImGui::GetIO();
         font_key = make_font_key();
-        ui_fonts_build(fio.Fonts, s, g_prefs.smooth_text, theme::g_theme.font, (float)g_prefs.font_px);   // the theme's font or a system one (Smooth text), or the built-in one, at the scaled size
+        ui_fonts_build(fio.Fonts, s, g_prefs.smooth_text, theme::g_theme.font, (float)theme::g_theme.font_px);   // the theme's font or a system one (Smooth text), or the built-in one, at the scaled size
         fio.FontGlobalScale = 1.0f / s;
         ImGui_ImplSDLRenderer2_DestroyDeviceObjects();                    // the font texture is made again in the next NewFrame
         icons_upload(renderer, s);                                        // the icons are drawn again at this size (none: the buttons show text)

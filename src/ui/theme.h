@@ -397,10 +397,11 @@ inline const Def* defs() {
 struct Theme {
     std::string name = "Dark";
     std::string font;                                // the interface font: a file name (a .ttf in the program's fonts folder or in the system's), "" = automatic
+    int  font_px = 13;                               // the text size in pixels at 100% UI scale (9..22; 13 = the original)
     bool light = false;                              // the ImGui colours the table does not name start from ImGui's Light (else Dark) colours
     uint32_t c[COUNT];
     Theme() { for (int i = 0; i < COUNT; ++i) c[i] = defs()[i].def; }
-    bool operator==(const Theme& o) const { return light == o.light && font == o.font && std::equal(c, c + COUNT, o.c); }
+    bool operator==(const Theme& o) const { return light == o.light && font == o.font && font_px == o.font_px && std::equal(c, c + COUNT, o.c); }
     bool operator!=(const Theme& o) const { return !(*this == o); }
 };
 
@@ -485,7 +486,7 @@ inline std::string clean_name(const std::string& in) {
 
 inline std::string to_text(const Theme& t) {
     std::ostringstream o;
-    o << "# Average Synth Software theme\ntheme 1\nbase " << (t.light ? "light" : "dark") << "\nfont " << t.font << "\n";
+    o << "# Average Synth Software theme\ntheme 1\nbase " << (t.light ? "light" : "dark") << "\nfont " << t.font << "\nfont_px " << t.font_px << "\n";
     for (int i = 0; i < COUNT; ++i) {
         const uint32_t v = t.c[i];
         char b[16];
@@ -513,6 +514,7 @@ inline bool from_text(const std::string& text, Theme& t, std::string* base_light
             if (v.size() > 120 || v.find('/') != std::string::npos || v.find('\\') != std::string::npos) v.clear();   // a name, never a path
             t.font = v;  continue;
         }
+        if (key == "font_px") { int v = 13;  ls >> v;  t.font_px = std::clamp(v, 9, 22);  continue; }
         if (key == "base") { std::string v; ls >> v;  if (base_light_seen) *base_light_seen = v;  t.light = v == "light";  continue; }
         std::string eq, hex;
         ls >> eq >> hex;

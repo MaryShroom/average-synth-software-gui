@@ -1,6 +1,6 @@
 // A small program to try the audio input on its own (no synth, no window):
 //   ./ASSCaptureTest                      lists the inputs
-//   ./ASSCaptureTest <n|default> [seconds] [file.wav] [rate]   records from input n (default = the system's), shows the level, writes the file
+//   ./ASSCaptureTest <n|default> [seconds] [file.wav] [rate] [bits: 16 | 24 | 32 (float)]   records from input n (default = the system's), shows the level, writes the file
 // ASS_CAPTURE_BACKEND=pulseaudio|alsa|jack|null picks the sound system.
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
@@ -21,11 +21,12 @@ int main(int argc, char** argv) {
     const double secs = argc > 2 ? std::atof(argv[2]) : 3.0;
     const std::string path = argc > 3 ? argv[3] : "capture_test.wav";
     const int rate = argc > 4 ? std::atoi(argv[4]) : 44100;
+    const int bits = argc > 5 ? std::atoi(argv[5]) : 24;
     AudioCapture cap;
     std::string err;
     if (!cap.open(dev, rate, err)) { std::printf("open failed: %s\n", err.c_str());  return 2; }
     std::printf("Opened: %s\n  %s\n  input buffering: %.1f ms\n", cap.device_name().c_str(), cap.info().c_str(), cap.input_latency_ms());
-    if (!cap.start_file(path, err)) { std::printf("file failed: %s\n", err.c_str());  return 3; }
+    if (!cap.start_file(path, err, bits == 16 ? 0 : bits == 32 ? 2 : 1)) { std::printf("file failed: %s\n", err.c_str());  return 3; }
     std::printf("Recording %.1f s to %s ...\n", secs, path.c_str());
     const auto t0 = std::chrono::steady_clock::now();
     float maxpk = 0.0f;

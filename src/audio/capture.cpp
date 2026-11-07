@@ -84,6 +84,7 @@ struct CaptureImpl {
     std::string info, name;
     double latency_ms = 0.0;
     int rate = 44100;
+    int format = 1;                                 // of the file being written: 0 = 16-bit, 1 = 24-bit, 2 = 32-bit float
     CaptureImpl() { peak[0] = peak[1] = 0.0f; }
 };
 
@@ -111,7 +112,7 @@ void on_data(ma_device* d, void*, const void* in, ma_uint32 frames) {
     }
 }
 
-// Takes what the callback queued and writes it (24-bit) until told to stop, then writes what is left.
+// Takes what the callback queued and writes it (16 / 24-bit or float) until told to stop, then writes what is left.
 void writer_loop(CaptureImpl* p) {
     std::vector<unsigned char> s24;
     for (;;) {
@@ -121,10 +122,15 @@ void writer_loop(CaptureImpl* p) {
             ma_uint32 n = 4096;
             void* src = nullptr;
             if (ma_pcm_rb_acquire_read(&p->rb, &n, &src) != MA_SUCCESS || n == 0) break;
-            s24.resize((size_t)n * 2 * 3);
-            ma_convert_pcm_frames_format(s24.data(), ma_format_s24, src, ma_format_f32, n, 2, ma_dither_mode_triangle);
+            const void* out = src;                                   // 32-bit float goes to the file as it is
+            if (p->format != 2) {
+                const ma_format f = p->format == 0 ? ma_format_s16 : ma_format_s24;
+                s24.resize((size_t)n * 2 * (p->format == 0 ? 2 : 3));
+                ma_convert_pcm_frames_format(s24.data(), f, src, ma_format_f32, n, 2, p->format == 0 ? ma_dither_mode_triangle : ma_dither_mode_none);
+                out = s24.data();
+            }
             ma_uint64 done = 0;
-            if (ma_encoder_write_pcm_frames(&p->enc, s24.data(), n, &done) != MA_SUCCESS || done != n) p->write_failed = true;
+            if (ma_encoder_write_pcm_frames(&p->enc, out, n, &done) != MA_SUCCESS || done != n) p->write_failed = true;
             p->written += (int64_t)done;
             ma_pcm_rb_commit_read(&p->rb, n);
             any = true;
@@ -193,11 +199,12 @@ bool AudioCapture::open(int dev, int sample_rate, std::string& err) {
     return true;
 }
 
-bool AudioCapture::start_file(const std::string& path, std::string& err) {
+bool AudioCapture::start_file(const std::string& path, std::string& err, int format) {
     CaptureImpl& p = *p_;
     if (!p.dev_ok) { err = "No input is open";  return false; }
     if (p.rec.load()) { err = "Already recording";  return false; }
-    ma_encoder_config ec = ma_encoder_config_init(ma_encoding_format_wav, ma_format_s24, 2, (ma_uint32)p.rate);
+    ma_encoder_config ec = ma_encoder_config_init(ma_encoding_format_wav, format == 0 ? ma_format_s16 : format == 2 ? ma_format_f32 : ma_format_s24, 2, (ma_uint32)p.rate);
+    p.format = std::clamp(format, 0, 2);
     if (ma_encoder_init_file(path.c_str(), &ec, &p.enc) != MA_SUCCESS) { err = "Could not create the file (folder missing, or no permission)";  return false; }
     p.enc_ok = true;
     ma_pcm_rb_reset(&p.rb);

@@ -34,7 +34,8 @@ public:
     bool is_open() const;
 
     // Writes what comes in to a new .wav file until stop_file(). Returns false (with err) when the file can't be made.
-    bool start_file(const std::string& path, std::string& err);
+    // format: 0 = 16-bit (with a little dither), 1 = 24-bit, 2 = 32-bit float (keeps peaks above full scale, as an effects chain can make).
+    bool start_file(const std::string& path, std::string& err, int format = 1);
     // Finishes the file; returns the frames written (0 = nothing was recorded). `ok` is false if writing failed on the way.
     int64_t stop_file(bool* ok = nullptr);
     bool recording() const;

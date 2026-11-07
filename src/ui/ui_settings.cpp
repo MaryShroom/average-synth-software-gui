@@ -557,6 +557,17 @@ void draw_settings_tab(Synth& s) {
             else if (c.armed) ImGui::TextDisabled("%s", arec::input_info(ch).c_str());
             ImGui::PopID();
         }
+        {
+            static const char* const FORMATS[] = { "16-bit", "24-bit", "32-bit float" };
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("Take format:");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(ImGui::CalcTextSize("32-bit float").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFontSize() * 1.5f);
+            ImGui::BeginDisabled(arec::recording());
+            ImGui::Combo("##arecfmt", &g_prefs.arec_format, FORMATS, 3);
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sample format of the .wav files of new takes (stereo).\n16-bit gets a little dither; 32-bit float keeps everything, also peaks above full scale (an effects chain such as Easy Effects can make them), the files are a third bigger than 24-bit.");
+        }
         ImGui::SetNextItemWidth(160.0f);
         ImGui::SliderInt("Extra shift##arec", &g_prefs.arec_offset_ms, -250, 250, "%d ms");
         ImGui::SameLine();

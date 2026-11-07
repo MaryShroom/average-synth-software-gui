@@ -138,7 +138,7 @@ std::string begin(int64_t start_frame, bool loop_on) {
         const std::filesystem::path dir = folder();
         const std::string name = smpdir::free_name(dir, chan_name(ch) + " " + stamp() + ".wav");
         std::string err;
-        if (!g_cap[ch].start_file((dir / name).string(), err)) { msg += (msg.empty() ? "" : "; ") + chan_name(ch) + ": " + err;  continue; }
+        if (!g_cap[ch].start_file((dir / name).string(), err, g_prefs.arec_format)) { msg += (msg.empty() ? "" : "; ") + chan_name(ch) + ": " + err;  continue; }
         g_active[ch].on = true;  g_active[ch].file = name;  g_active[ch].start_frame = start_frame;
     }
     return msg;

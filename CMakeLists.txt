@@ -116,6 +116,7 @@ execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ICON_DATA_CPP}.t
 add_executable(AverageSynthSoftwareGUI
     src/app/synth_gui.cpp
     src/audio/audio.cpp
+    src/audio/capture.cpp
     src/app/soundfonts.cpp
     src/audio/synth.cpp
     src/app/input.cpp
@@ -160,6 +161,11 @@ target_include_directories(AverageSynthSoftwareGUI PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/io
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui
 )
+
+# A small tool to try the audio input on its own (not built by default):  cmake --build build --target ASSCaptureTest
+add_executable(ASSCaptureTest EXCLUDE_FROM_ALL tools/capture_test.cpp)
+target_include_directories(ASSCaptureTest PRIVATE ${miniaudio_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/src/audio)
+target_link_libraries(ASSCaptureTest PRIVATE Threads::Threads ${CMAKE_DL_LIBS} m)
 
 if(ALSA_FOUND)
     target_compile_definitions(AverageSynthSoftwareGUI PRIVATE ASS_HAVE_MIDI=1)

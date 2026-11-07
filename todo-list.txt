@@ -6,14 +6,10 @@
 
 // Next version (small gaps left in 0.7.0)
 * Icons drawn but not used yet: up, down (also listed under Minor)
-* Custom title bar: make it the default once it is tested on more window managers (also listed under Minor)
 
 // Major
 
 // Minor
-* Resize redraw delay: gone on xfce, smaller on Ubuntu GNOME X11 (a little left; resize1 stopped the temporary V-sync). Not on Wayland.
-  Ideas if it still bothers: draw only one frame per size change (the event watch and the main loop both draw), check the render driver (software
-  vs GPU) on that machine, SDL 2.x does not answer the X11 _NET_WM_SYNC_REQUEST that mutter uses to pace resizes (SDL3 does)  [Minor]
 * MIDI import / export gaps:
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
     our own soundfont player
@@ -30,7 +26,6 @@
   for now, the build downloads it                                                                                    [later]
 * Own soundfont player (replace TSF's voice rendering, keep its file loading): would allow the SoundFont's own reverb / chorus
   sends and per-voice effects, and tracing issues in our own code. A lot of work; think about it after the project format   [later]
-* Custom title bar follow-up: make it the default once it is tested on more window managers  [later]
 * Icons drawn but not used yet: up, down
 * App preferences: add options together with the feature that needs them        [ongoing]
     - done so far: default octave, autosave interval, knob size, metronome sound, start tab, reopen last project, seeker options

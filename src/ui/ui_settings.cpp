@@ -61,12 +61,10 @@ void draw_settings_tab(Synth& s) {
             } else {
             bool nat = g_prefs.native_frame;
             if (ImGui::Checkbox("Native window frame", &nat)) g_prefs.native_frame = nat;
-            ImGui::SameLine();
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TC(PAD_WARN)), "(own title bar: experimental)");
-            settings_note("Experimental. On: the window manager's own title bar. Off: the program draws its own title bar (with the render driver, FPS, help and the "
+            settings_note("On: the window manager's own title bar. Off (the default): the program draws its own title bar (with the render driver, FPS, help and the "
                           "Minimize / Maximize / Close buttons) in a window without a frame. Drag the bar to move the window, the outer edges to resize it. "
-                          "It takes effect at once. Some window managers (and Wayland) don't move or resize a frameless window, and there are no snap or shadow effects: "
-                          "switch back here if that happens (Esc, or the Close button, still close the program). "
+                          "It takes effect at once. Some window managers (and Wayland compositors) don't move or resize a frameless window, and there are no snap or shadow effects: "
+                          "switch it on here if that happens (Esc, or the Close button, still close the program). "
                           "If the window can't be reached at all, set native_frame 1 in settings.conf.");
             }
         }

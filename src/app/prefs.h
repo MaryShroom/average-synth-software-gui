@@ -18,7 +18,7 @@ struct Prefs {
     int   win_w = 0, win_h = 0;  // window size at the last exit (0 = never saved), and whether it was maximised
     bool  win_max = false;
     bool  smooth_text  = true;   // Settings > Graphics: a system font for the interface when one is found (else the built-in font)
-    bool  native_frame = true;   // true = the window manager's title bar; false = our own title bar (borderless window)
+    bool  native_frame = false;  // false = our own title bar (borderless window, the default); true = the window manager's title bar
     std::string render_driver = "auto";   // SDL render driver: "auto" = a GPU driver first, or a name from SDL (opengl, software, ...); used at the next start
     PadSet pads;                 // performance pads, read at start (prefs_apply gives them to the Synth)
     bool  pkg_font = false;      // Project tab: Export package includes the soundfont

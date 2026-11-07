@@ -31,7 +31,7 @@ void prefs_load() {
     std::ifstream f(prefs_path());
     if (!f) return;                                                  // first run: defaults
     std::string line;
-    bool have_db = false;
+    bool have_db = false, frame_v = false;                           // frame_v: the file was written by a build where the title bar is a choice (older files always said native_frame 1 by default)
     while (std::getline(f, line)) {
         std::istringstream in(line);
         std::string key;
@@ -94,6 +94,7 @@ void prefs_load() {
         else if (key == "win_h")      g_prefs.win_h      = (int)std::clamp(v, 0.0, 16384.0);
         else if (key == "win_max")    g_prefs.win_max    = v != 0;
         else if (key == "native_frame") g_prefs.native_frame = v != 0;
+        else if (key == "frame_v")    frame_v = true;
         else if (key == "smooth_text") g_prefs.smooth_text = v != 0;
         else if (key == "follow")     g_prefs.follow_mode = (int)std::clamp(v, 0.0, 2.0);
         else if (key == "follow_pos") g_prefs.follow_pos  = (int)std::clamp(v, 0.0, 100.0);
@@ -150,6 +151,7 @@ void prefs_load() {
         else if (key == "note_c4")    { notenames::g_naming.middle_c = (int)std::clamp(v, 3.0, 5.0);  notenames::touch(); }
         // unknown keys are skipped, so a newer file still loads in an older build
     }
+    if (!frame_v) g_prefs.native_frame = false;                      // an older file: the own title bar is the default now (Settings can switch back)
 }
 
 void prefs_apply(Synth& s) {
@@ -239,6 +241,7 @@ void prefs_save(const Synth& s) {
         f << "pad_bank "   << s.pads.bank << "\n";
         f << "pad_channel " << s.pads.channel << "\n";
         padsio::write(f, s.pads);
+        f << "frame_v 1\n";
         f << "native_frame " << (g_prefs.native_frame ? 1 : 0) << "\n";
         f << "smooth_text " << (g_prefs.smooth_text ? 1 : 0) << "\n";
         f << "follow_pos " << g_prefs.follow_pos << "\n";

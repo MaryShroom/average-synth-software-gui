@@ -29,7 +29,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 - Unsaved-changes warnings and crash recovery from a hidden autosave.
 
 **Interface**
-- SVG icons, smooth system font (a font per theme, your own .ttf files allowed, a text size per theme), UI scale 75% to 200%, render driver choice, an optional custom title bar, a one-line hint bar, and the `F1` help window with every key and mouse gesture.
+- SVG icons, smooth system font (a font per theme, your own .ttf files allowed, a text size per theme), UI scale 75% to 200%, render driver choice, its own title bar (the window manager's frame can be switched on), a one-line hint bar, and the `F1` help window with every key and mouse gesture.
 - Low CPU use (redraws on input only), single-instance guard.
 
 Details of each feature are in the tooltips and the `F1` help window; every change is listed in [CHANGELOG.md](CHANGELOG.md).

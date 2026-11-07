@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include "audiorec.h"
 
 // ---- Mixer tab ----
 static const char* const FADER_DB_LABELS[5] = { "0", "-6", "-12", "-20", "-40" };   // for the five ticks of the faders (0, -6, -12, -20, -40 dB)
@@ -131,8 +132,10 @@ void draw_mixer_tab(Synth& s) {
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float chans_w = std::max(100.0f, avail.x - master_w - gs.ItemSpacing.x);
     const int   N = Synth::NUM_CHANNELS;
-    const float strip_w = std::clamp(std::floor(chans_w / N), 84.0f, 96.0f);                    // the same width with the knobs shown or hidden (a strip holds two columns of knobs)
-    const bool  need_scroll = strip_w * N > chans_w + 0.5f;
+    const int   NA = arec::CHANNELS;                                                             // the two audio strips (Rec 1, Rec 2) follow the 16 channels
+    const float asep = 10.0f;                                                                    // the gap before them
+    const float strip_w = std::clamp(std::floor((chans_w - asep) / (N + NA)), 84.0f, 96.0f);    // the same width with the knobs shown or hidden (a strip holds two columns of knobs)
+    const bool  need_scroll = strip_w * (N + NA) + asep > chans_w + 0.5f;
     const float sb_h = need_scroll ? gs.ScrollbarSize : 0.0f;
     const float vh = std::max(120.0f, avail.y - gs.ItemSpacing.y);                               // the two viewports (master, channels) fill the tab; the tab itself never scrolls
     const float H = std::max(150.0f, vh - sb_h - 3.0f);                                          // height of one strip
@@ -455,8 +458,129 @@ void draw_mixer_tab(Synth& s) {
             }
             ImGui::PopID();
         }
+
+        // ---- the audio channels Rec 1 and Rec 2: input, balance, arm, level, mute (their takes play with the song)
+        for (int a = 0; a < NA; ++a) {
+            ImGui::PushID(1000 + a);
+            arec::Chan& ac = arec::g_chan[a];
+            const float x0 = org.x + N * strip_w + asep + a * strip_w, ix = x0 + pad, iw = strip_w - 2.0f * pad;
+            const bool armed = ac.armed, recording = arec::recording() && armed;
+            float y = org.y;
+            dl->AddRectFilled(ImVec2(x0 + 1.0f, y), ImVec2(x0 + strip_w - 1.0f, y + SH), TC(MIX_STRIP), 4.0f);
+
+            // header: dark red, lit while armed (right-click: delete the takes)
+            ImGui::SetCursorScreenPos(ImVec2(ix, y + pad));
+            ImGui::InvisibleButton("##ah", ImVec2(iw, hdr_h));
+            const bool ahov = ImGui::IsItemHovered();
+            if (ahov) ImGui::SetTooltip("Audio channel Rec %d: records an input together with the MIDI recording.\nTakes: %d. Right-click: delete the takes of this channel.", a + 1, (int)ac.takes.size());
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !g_transport_running.load() && !ac.takes.empty()) ImGui::OpenPopup("##atk");
+            if (ImGui::BeginPopup("##atk")) {
+                char t[64];
+                std::snprintf(t, sizeof t, "Delete %d take%s of Rec %d", (int)ac.takes.size(), ac.takes.size() == 1 ? "" : "s", a + 1);
+                if (ImGui::MenuItem(t)) arec::delete_takes(a);
+                ImGui::TextDisabled("The .wav files stay in the samples folder.");
+                ImGui::EndPopup();
+            }
+            dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), armed ? TC(REC_ON) : TC(REC_OFF), 3.0f);
+            { char t[16]; std::snprintf(t, sizeof t, "Rec %d", a + 1); centred(ix, iw, y + pad + (hdr_h - lh) * 0.5f, t, TC(MIX_HDR_TEXT)); }
+            y += pad + hdr_h + gap;
+
+            // input: the name of the device, click to pick another
+            {
+                const std::string cur = arec::input_name(a);
+                const char* nm = cur.empty() ? "Default input" : cur.c_str();
+                ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                if (ImGui::InvisibleButton("##ain", ImVec2(iw, name_h))) { arec::devices(true);  ImGui::OpenPopup("##ainp"); }
+                const bool ih = ImGui::IsItemHovered();
+                if (ih) ImGui::SetTooltip("Input of Rec %d: %s.\nClick to change it.", a + 1, cur.empty() ? "the system's default input" : cur.c_str());
+                const float arrow_w = 10.0f;
+                dl->PushClipRect(ImVec2(ix, y), ImVec2(ix + iw - arrow_w, y + name_h), true);
+                const float tw = ImGui::CalcTextSize(nm).x, avail = iw - arrow_w;
+                dl->AddText(ImVec2(tw < avail ? ix + (avail - tw) * 0.5f : ix, y + (name_h - lh) * 0.5f), ih ? TC(MIX_NAME) : TC(MIX_NAME_DIM), nm);
+                dl->PopClipRect();
+                const float ay = y + name_h * 0.5f, ax = ix + iw - 5.0f;
+                dl->AddTriangleFilled(ImVec2(ax - 3.0f, ay - 1.5f), ImVec2(ax + 3.0f, ay - 1.5f), ImVec2(ax, ay + 2.0f), ih ? TC(MIX_NAME) : TC(MIX_ARROW));
+                if (ImGui::BeginPopup("##ainp")) {
+                    if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+                    ImGui::TextDisabled("Input of Rec %d", a + 1);
+                    if (ImGui::Selectable("Default input", cur.empty())) arec::set_input(a, "");
+                    for (const CaptureDevice& d : arec::devices()) {
+                        const std::string lab = d.name + (d.is_monitor ? "  (sound of an output)" : "");
+                        if (ImGui::Selectable(lab.c_str(), d.name == cur)) arec::set_input(a, d.name);
+                    }
+                    if (arec::devices().empty()) ImGui::TextDisabled("No audio input found.");
+                    ImGui::EndPopup();
+                }
+            }
+            y += name_h + gap;
+
+            // balance (the take is stereo: this moves it between left and right)
+            {
+                float bal = ac.balance * 100.0f;
+                char txt[16];
+                if (std::fabs(bal) < 0.5f) std::snprintf(txt, sizeof txt, "C"); else std::snprintf(txt, sizeof txt, "%c%.0f", bal < 0 ? 'L' : 'R', std::fabs(bal));
+                ImGui::SetCursorScreenPos(ImVec2(std::floor(x0 + (strip_w - knob_d) * 0.5f), y));
+                if (Knob("##abal", "", &bal, -100.0f, 100.0f, 0.0f, txt, knob_d, true, 1.0f)) { ac.balance = bal / 100.0f;  audio_chan_mix(a, ac.level, ac.balance, ac.mute); }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Balance of Rec %d: L = left, C = centre, R = right.\nDouble-click to centre.", a + 1);
+            }
+            y += pan_h + gap;
+
+            // takes
+            {
+                char t[24];
+                if (recording) std::snprintf(t, sizeof t, "recording");
+                else if (arec::loading() && armed) std::snprintf(t, sizeof t, "loading...");
+                else std::snprintf(t, sizeof t, "%d take%s", (int)ac.takes.size(), ac.takes.size() == 1 ? "" : "s");
+                centred(ix, iw, y, t, recording ? TC(REC_ON) : TC(MIX_DB_TEXT));
+            }
+            y += db_h + gap;
+
+            // arm
+            {
+                ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                ImGui::BeginDisabled(arec::recording());
+                if (armed) { push_btn(TC(REC_ON)); }
+                if (ImGui::Button("Arm##arm", ImVec2(iw, ms_h))) {
+                    std::string e;
+                    if (!arec::arm(a, !armed, e)) ui_toast(e, true);
+                }
+                if (armed) ImGui::PopStyleColor(2);
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip(armed ? "Armed: the input is open and records when you press Rec (not while the loop is on). Click to close it."
+                                            : "Open the input of Rec %d. While it is armed, Rec records it together with the MIDI recording.", a + 1);
+            }
+            y += ms_h + gap;
+
+            // fader + meter: the input level while armed (to set the microphone), the take's level otherwise
+            const float afixed = 2.0f * pad + hdr_h + name_h + pan_h + db_h + ms_h + db_h + ms_h + 7.0f * gap;
+            const float afader_h = std::max(60.0f, SH - afixed);
+            {
+                float vol = std::min(1.0f, ac.level);
+                const float lv = armed ? arec::peak(a, 0) : g_audio_level[a][0].load(), rv = armed ? arec::peak(a, 1) : g_audio_level[a][1].load();
+                if (mixer_fader("##avol", ImVec2(ix, y), iw, afader_h, &vol, 1.0f, fader_pos, 5, lv, rv, FADER_DB_LABELS)) { ac.level = vol;  audio_chan_mix(a, ac.level, ac.balance, ac.mute); }
+                if (ImGui::IsItemHovered()) {
+                    char t[16]; vol_db_text(ac.level, t, sizeof t, 1);
+                    ImGui::SetTooltip("Rec %d level: %s dB (the same scale as the channels).\nIt sets how loud the takes play; it does not change what is recorded.\nThe meter shows the input while the channel is armed.", a + 1, t);
+                }
+            }
+            y += afader_h + gap;
+            { char t[16]; vol_db_text(ac.level, t, sizeof t, 1); centred(ix, iw, y, t, TC(MIX_DB_TEXT)); }
+            y += db_h + gap;
+
+            // mute
+            {
+                const bool m = ac.mute, ico = icon_available(IC_CH_MUTE);
+                ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                if (m && !ico) { push_btn(TC(CH_MUTE)); }
+                if (ico ? IconSized("##am", IC_CH_MUTE, ImVec2(iw, ms_h), m, TC(CH_MUTE)) : ImGui::Button("Mute##am", ImVec2(iw, ms_h))) { ac.mute = !m;  audio_chan_mix(a, ac.level, ac.balance, ac.mute); }
+                if (m && !ico) ImGui::PopStyleColor(2);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mute the takes of Rec %d: silent, but they still play along.", a + 1);
+            }
+            ImGui::PopID();
+        }
         ImGui::SetCursorScreenPos(ImVec2(org.x, org.y + SH));
-        ImGui::Dummy(ImVec2(strip_w * N, 0.0f));                                      // the scrollable width
+        ImGui::Dummy(ImVec2(strip_w * (N + NA) + asep, 0.0f));                       // the scrollable width
     }
     ImGui::EndChild();
 }

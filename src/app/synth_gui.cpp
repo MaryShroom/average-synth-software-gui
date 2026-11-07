@@ -92,6 +92,7 @@
 #include "export_audio.h"
 #include "instance.h"
 #include "midi_in.h"
+#include "audiorec.h"
 #include "version.h"
 #include "frame.h"
 
@@ -534,6 +535,7 @@ int main(int argc, char* argv[]) {
                            ImGui::IsAnyMouseDown() ||          // dragging a slider or playing the piano
                            (synth.show_piano && synth.piano_recenter > 0) ||
                            meters_active() ||                  // bars still moving
+                           arec::loading() || arec::input_active() ||   // an audio take is being read; an armed input has a level to show
                            ui_peak_holds_active() ||           // a peak line still falling
                            !g_prefs.power_save ||              // Power save off: keep drawing at the frame rate even when nothing happens
                            synth.muted ||                      // the Master Mute button pulses
@@ -618,6 +620,11 @@ int main(int argc, char* argv[]) {
         }
         if (g_tb_double.exchange(false)) {    // double-click on the custom title bar: maximize / restore, like a normal window's bar
             if (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) SDL_RestoreWindow(window); else SDL_MaximizeWindow(window);
+        }
+        {   // a finished audio take is added and starts to play with the song
+            bool took = false;
+            const std::string m = arec::poll(took);
+            if (!m.empty()) { synth.status = m;  active_until = SDL_GetTicks() + ACTIVE_MS; }
         }
         midi_pump(synth);                     // MIDI keyboard messages that arrived (and the saved device, when it appears)
         if (synth.quit_now) running = false;  // the UI's "Save" / "Don't save"

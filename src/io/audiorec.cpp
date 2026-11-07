@@ -1,0 +1,287 @@
+#include "audiorec.h"
+#include "prefs.h"
+#include "samplefolder.h"
+#include "miniaudio.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <ctime>
+#include <future>
+#include <iomanip>
+#include <sstream>
+
+namespace arec {
+
+Chan g_chan[CHANNELS];
+
+namespace {
+constexpr int MAX_TAKE_SECONDS = 600;                   // a take is read into memory (stereo float: 10 minutes are about 210 MB); longer ones are cut when loaded
+
+struct Active { bool on = false;  std::string file;  int64_t start_frame = 0; };
+AudioCapture g_cap[CHANNELS];
+Active g_active[CHANNELS];
+struct Pending { int ch;  std::string file;  int64_t start;  std::future<std::shared_ptr<smp::Data>> fut;  std::string warn; };
+std::vector<Pending> g_pending;
+std::vector<CaptureDevice> g_devices;
+bool g_devices_read = false;
+
+std::string chan_name(int ch) { return "Rec " + std::to_string(ch + 1); }
+
+std::shared_ptr<smp::Data> read_wav(const std::string& path, std::string* warn) {
+    ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 2, (ma_uint32)g_sample_rate);
+    ma_decoder dec;
+    if (ma_decoder_init_file(path.c_str(), &cfg, &dec) != MA_SUCCESS) return nullptr;
+    auto d = std::make_shared<smp::Data>();
+    const ma_uint64 cap = (ma_uint64)g_sample_rate * MAX_TAKE_SECONDS;
+    std::vector<float> chunk(2 * 8192);
+    ma_uint64 total = 0;
+    for (;;) {
+        ma_uint64 got = 0;
+        const ma_result r = ma_decoder_read_pcm_frames(&dec, chunk.data(), 8192, &got);
+        if (got > 0) {
+            if (total + got > cap) { got = cap - total;  if (warn) *warn = "only the first 10 minutes were loaded"; }
+            d->pcm.insert(d->pcm.end(), chunk.begin(), chunk.begin() + 2 * (size_t)got);
+            total += got;
+        }
+        if (got == 0 || r != MA_SUCCESS || total >= cap) break;
+    }
+    ma_decoder_uninit(&dec);
+    if (total == 0) return nullptr;
+    return d;
+}
+
+// Moves the take earlier by `frames` (the recording lagged behind the song); what would start before the song's start is cut off.
+void shift_earlier(smp::Data& d, int64_t frames, int64_t& start) {
+    start -= frames;
+    if (start < 0) {
+        const size_t cut = std::min<size_t>((size_t)(-start), d.frames());
+        d.pcm.erase(d.pcm.begin(), d.pcm.begin() + 2 * cut);
+        start = 0;
+    }
+}
+
+std::string stamp() {
+    const std::time_t t = std::time(nullptr);
+    std::tm tm{};
+    localtime_r(&t, &tm);
+    char b[40];
+    std::strftime(b, sizeof b, "%Y-%m-%d %H-%M-%S", &tm);
+    return b;
+}
+}
+
+// ---------------------------------------------------------------- inputs
+const std::vector<CaptureDevice>& devices(bool refresh) {
+    if (refresh || !g_devices_read) { g_devices = capture_devices();  g_devices_read = true; }
+    return g_devices;
+}
+
+int device_index(const std::string& name) {
+    const auto& d = devices();
+    if (name.empty()) { for (size_t i = 0; i < d.size(); ++i) if (d[i].is_default) return (int)i;  return d.empty() ? -1 : -2; }   // -2: let the system choose
+    for (size_t i = 0; i < d.size(); ++i) if (d[i].name == name) return (int)i;
+    return -1;
+}
+
+std::string input_name(int ch) { return ch >= 0 && ch < CHANNELS ? g_prefs.audio_in[ch] : std::string(); }
+
+bool arm(int ch, bool on, std::string& err) {
+    if (ch < 0 || ch >= CHANNELS) return false;
+    Chan& c = g_chan[ch];
+    if (!on) { g_cap[ch].close();  c.armed = false;  return true; }
+    if (recording()) { err = "Stop the recording first";  return false; }
+    if (folder().empty()) { err = "No samples folder (there is no $HOME)";  return false; }
+    int idx = device_index(input_name(ch));
+    if (idx == -1 && !input_name(ch).empty()) { err = "The input \"" + input_name(ch) + "\" is not there any more: pick another";  return false; }
+    if (idx == -2) idx = -1;
+    if (!g_cap[ch].open(idx, g_sample_rate, err)) { c.armed = false;  return false; }
+    c.armed = true;
+    return true;
+}
+
+void set_input(int ch, const std::string& name) {
+    if (ch < 0 || ch >= CHANNELS) return;
+    g_prefs.audio_in[ch] = name;
+    if (g_chan[ch].armed && !g_cap[ch].recording()) { std::string e;  arm(ch, true, e); }
+}
+
+bool is_open(int ch) { return ch >= 0 && ch < CHANNELS && g_cap[ch].is_open(); }
+float peak(int ch, int side) { return ch >= 0 && ch < CHANNELS ? g_cap[ch].peak(side) : 0.0f; }
+std::string input_info(int ch) { return is_open(ch) ? g_cap[ch].device_name() + " - " + g_cap[ch].info() : std::string(); }
+
+double compensation_ms(int ch) {
+    const double in = ch >= 0 && ch < CHANNELS && g_cap[ch].is_open() ? g_cap[ch].input_latency_ms() : 0.0;
+    return (double)g_latency_ms.load() + in + (double)g_prefs.arec_offset_ms;
+}
+
+// ---------------------------------------------------------------- recording
+bool any_armed() { for (const Chan& c : g_chan) if (c.armed) return true;  return false; }
+bool input_active() { for (int i = 0; i < CHANNELS; ++i) if (g_chan[i].armed && (g_cap[i].peak(0) > 0.0005f || g_cap[i].peak(1) > 0.0005f)) return true;  return false; }
+bool recording() { for (int i = 0; i < CHANNELS; ++i) if (g_cap[i].recording()) return true;  return false; }
+bool loading() { return !g_pending.empty(); }
+
+std::string folder() {
+    const std::filesystem::path d = smpdir::dir();
+    if (d.empty()) return "";
+    std::error_code ec;
+    std::filesystem::create_directories(d, ec);
+    return ec ? std::string() : d.string();
+}
+
+std::string begin(int64_t start_frame, bool loop_on) {
+    std::string msg;
+    for (int ch = 0; ch < CHANNELS; ++ch) {
+        if (!g_chan[ch].armed || !g_cap[ch].is_open()) continue;
+        if (loop_on) { msg += (msg.empty() ? "" : "; ") + chan_name(ch) + " is not recorded while the loop is on";  continue; }
+        const std::filesystem::path dir = folder();
+        const std::string name = smpdir::free_name(dir, chan_name(ch) + " " + stamp() + ".wav");
+        std::string err;
+        if (!g_cap[ch].start_file((dir / name).string(), err)) { msg += (msg.empty() ? "" : "; ") + chan_name(ch) + ": " + err;  continue; }
+        g_active[ch].on = true;  g_active[ch].file = name;  g_active[ch].start_frame = start_frame;
+    }
+    return msg;
+}
+
+void stop_files() {
+    for (int ch = 0; ch < CHANNELS; ++ch) {
+        if (!g_active[ch].on) continue;
+        g_active[ch].on = false;
+        const double comp_ms = compensation_ms(ch);
+        bool ok = true;
+        const int64_t frames = g_cap[ch].stop_file(&ok);
+        const int64_t dropped = g_cap[ch].frames_dropped();
+        if (frames <= 0) continue;
+        Pending p;
+        p.ch = ch;  p.file = g_active[ch].file;
+        p.start = g_active[ch].start_frame - (int64_t)std::llround(comp_ms * g_sample_rate / 1000.0);   // earlier by what the sound lagged behind the song
+        if (!ok) p.warn = "the disk write failed on the way";
+        else if (dropped > 0) p.warn = std::to_string(dropped) + " frames were lost (the disk was too slow)";
+        const std::string path = (std::filesystem::path(folder()) / p.file).string();
+        p.fut = std::async(std::launch::async, [path]() { return read_wav(path, nullptr); });
+        g_pending.push_back(std::move(p));
+    }
+}
+
+std::string poll(bool& changed) {
+    std::string msg;
+    for (size_t i = 0; i < g_pending.size();) {
+        Pending& p = g_pending[i];
+        if (p.fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) { ++i;  continue; }
+        std::shared_ptr<smp::Data> d = p.fut.get();
+        if (!d) msg += (msg.empty() ? "" : "; ") + chan_name(p.ch) + ": the recorded file could not be read (" + p.file + ")";
+        else {
+            Take t;
+            t.file = p.file;  t.start = p.start;
+            shift_earlier(*d, 0, t.start);                                   // (the shift is already in p.start: this only trims a negative start)
+            t.frames = (int64_t)d->frames();
+            t.data = d;
+            g_chan[p.ch].takes.push_back(std::move(t));
+            changed = true;
+            char b[160];
+            std::snprintf(b, sizeof b, "%s: take recorded (%.1f s)", chan_name(p.ch).c_str(), (double)d->frames() / g_sample_rate);
+            msg += (msg.empty() ? "" : "; ") + std::string(b) + (p.warn.empty() ? "" : " - " + p.warn);
+        }
+        g_pending.erase(g_pending.begin() + (long)i);
+        push();
+    }
+    return msg;
+}
+
+// ---------------------------------------------------------------- takes and the project
+void push() {
+    for (int ch = 0; ch < CHANNELS; ++ch) {
+        std::vector<AudioTake> v;
+        for (const Take& t : g_chan[ch].takes) if (t.data) v.push_back({ t.start, t.data });
+        audio_takes_set(ch, v);
+        audio_chan_mix(ch, g_chan[ch].level, g_chan[ch].balance, g_chan[ch].mute);
+    }
+}
+
+void delete_takes(int ch) {
+    if (ch < 0 || ch >= CHANNELS || recording()) return;
+    g_chan[ch].takes.clear();
+    push();
+}
+
+void clear_all() {
+    for (int ch = 0; ch < CHANNELS; ++ch) { g_chan[ch].takes.clear();  g_chan[ch].level = 1.0f;  g_chan[ch].balance = 0.0f;  g_chan[ch].mute = false; }
+    push();
+}
+
+std::string to_text() {
+    std::ostringstream o;
+    o << std::setprecision(9);
+    for (int ch = 0; ch < CHANNELS; ++ch) {
+        const Chan& c = g_chan[ch];
+        if (c.takes.empty() && c.level == 1.0f && c.balance == 0.0f && !c.mute) continue;       // nothing to say: older versions skip these lines anyway
+        o << "arec " << ch << " level=" << c.level << " balance=" << c.balance << " mute=" << (c.mute ? 1 : 0) << "\n";
+        for (const Take& t : c.takes) o << "atake " << ch << ' ' << t.start << ' ' << t.file << "\n";
+    }
+    return o.str();
+}
+
+void parse_line(const std::string& key, std::istream& in, Parsed& p) {
+    int ch = -1;
+    if (!(in >> ch) || ch < 0 || ch >= CHANNELS) return;
+    if (key == "arec") {
+        std::string kv;
+        while (in >> kv) {
+            const size_t e = kv.find('=');
+            if (e == std::string::npos) continue;
+            const std::string k = kv.substr(0, e);
+            double v = 0;
+            try { v = std::stod(kv.substr(e + 1)); } catch (...) { continue; }
+            if (!std::isfinite(v)) continue;
+            if (k == "level") p.level[ch] = (float)std::clamp(v, 0.0, 2.0);
+            else if (k == "balance") p.balance[ch] = (float)std::clamp(v, -1.0, 1.0);
+            else if (k == "mute") p.mute[ch] = v != 0;
+        }
+    } else if (key == "atake") {
+        int64_t start = 0;
+        std::string file;
+        if (!(in >> start)) return;
+        std::getline(in >> std::ws, file);
+        while (!file.empty() && (file.back() == '\r' || file.back() == ' ')) file.pop_back();
+        if (file.empty() || file.size() > 200 || file.find('/') != std::string::npos || file.find('\\') != std::string::npos) return;   // a name, never a path
+        if (start < 0 || start > (int64_t)1 << 40) return;
+        Take t;  t.file = file;  t.start = start;
+        p.takes[ch].push_back(std::move(t));
+    }
+}
+
+std::string apply(Parsed& p) {
+    std::string warn;
+    for (int ch = 0; ch < CHANNELS; ++ch) {
+        Chan& c = g_chan[ch];
+        c.level = p.level[ch];  c.balance = p.balance[ch];  c.mute = p.mute[ch];
+        c.takes.clear();
+        for (Take& t : p.takes[ch]) {
+            const std::string path = (std::filesystem::path(folder()) / t.file).string();
+            std::string w;
+            t.data = read_wav(path, &w);
+            if (!t.data) warn += (warn.empty() ? "" : "; ") + t.file + " is missing or unreadable";
+            else { t.frames = (int64_t)t.data->frames();  if (!w.empty()) warn += (warn.empty() ? "" : "; ") + t.file + ": " + w; }
+            c.takes.push_back(std::move(t));                         // a missing file stays in the list, so saving again keeps the line
+        }
+    }
+    push();
+    if (!warn.empty()) warn = "Audio takes: " + warn;
+    return warn;
+}
+
+uint64_t fingerprint() {
+    uint64_t h = 0xA5A5A5A5DEADBEEFull;
+    auto mix = [&h](uint64_t v) { h = (h ^ v) * 0xFF51AFD7ED558CCDull;  h ^= h >> 32; };
+    auto bits = [](float v) { uint32_t u;  std::memcpy(&u, &v, 4);  return (uint64_t)u; };
+    for (int ch = 0; ch < CHANNELS; ++ch) {
+        const Chan& c = g_chan[ch];
+        if (c.takes.empty() && c.level == 1.0f && c.balance == 0.0f && !c.mute) continue;
+        mix(0xA00000000ull + (uint64_t)ch);  mix(bits(c.level));  mix(bits(c.balance));  mix(c.mute ? 1 : 0);
+        for (const Take& t : c.takes) { mix((uint64_t)t.start);  for (unsigned char x : t.file) mix(x); }
+    }
+    return h;
+}
+
+}  // namespace arec

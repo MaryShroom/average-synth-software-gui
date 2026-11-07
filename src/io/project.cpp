@@ -3,6 +3,7 @@
 
 #include "audio.h"
 #include "prefs.h"
+#include "audiorec.h"
 #include "tsf.h"
 
 #include <algorithm>
@@ -48,6 +49,7 @@ struct ProjectData {
     float delay_start = 0.0f, delay_end = 0.0f;        // seconds of silence the .wav export adds before and after the song
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS]; // only notes that are long enough to be saved
     std::vector<CtlEvent>  ctl[Synth::NUM_CHANNELS][CTL_COUNT];   // bend, modulation, sustain
+    std::string arec;                                  // the audio recording channels: "arec" / "atake" lines (see audiorec.h)
     std::string origin;                                // autosave only: the project file this work belongs to
 };
 
@@ -69,6 +71,7 @@ static ProjectData take_snapshot(const Synth& s) {
     fx_get(d.fx);
     d.delay_start = g_export_delay_start.load();  d.delay_end = g_export_delay_end.load();
     d.notenames = notenames::g_proj;
+    d.arec = arec::to_text();
     return d;
 }
 
@@ -158,6 +161,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
         for (int t = 0; t < CTL_COUNT; ++t)
             for (const CtlEvent& e : d.ctl[c][t]) f << "cc " << c << ' ' << CTL_NAME[t] << ' ' << e.tick << ' ' << e.value << "\n";
+    f << d.arec;                                                   // "arec <ch> level= balance= mute=" / "atake <ch> <start frame> <file>"; older versions skip these lines
     f << "end\n";
 }
 
@@ -197,6 +201,7 @@ uint64_t project_fingerprint(const Synth& s) {
         mix(0x700000000ull + s.ch[c].name.size());  for (unsigned char ch : s.ch[c].name) mix(ch);
     }
     mix(0x600000000ull);  mix(bits(g_export_delay_start.load()));  mix(bits(g_export_delay_end.load()));
+    mix(arec::fingerprint());
     for (const auto& kv : notenames::g_proj) { mix(0x800000000ull + (uint64_t)kv.first);  for (unsigned char ch : kv.second) mix(ch); }
     {
         FxSettings f;  fx_get(f);
@@ -353,6 +358,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     float delay_start = 0.0f, delay_end = 0.0f;                      // "delay" line (older files have none)
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS];
     std::vector<CtlEvent>  ctl[Synth::NUM_CHANNELS][CTL_COUNT];     // "cc" lines (files from before controller recording have none)
+    arec::Parsed audio;                                              // "arec" / "atake" lines (older files have none)
     bool complete = false;
 
     constexpr int64_t MAX_TICK = 1'000'000'000'000;      // far beyond any real song; keeps start + length from overflowing
@@ -493,6 +499,8 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
             if (t < 0) continue;                                      // a controller this version does not know: skipped
             e.value = t == CTL_BEND ? std::clamp(e.value, 0, BEND_MAX) : t == CTL_SUSTAIN ? (e.value >= 64 ? 127 : 0) : std::clamp(e.value, 0, 127);
             ctl[c][t].push_back(e);
+        } else if (key == "arec" || key == "atake") {
+            arec::parse_line(key, in, audio);
         } else if (key == "end") {
             complete = true;
             break;
@@ -590,6 +598,10 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         std::stable_sort(s.tracks[c].notes.begin(), s.tracks[c].notes.end(),
                          [](const NoteEvent& a, const NoteEvent& b) { return a.start < b.start; });
         total += s.tracks[c].notes.size();
+    }
+    {
+        const std::string w = arec::apply(audio);                    // the recorded takes (read from the samples folder)
+        if (!w.empty()) extra += " - " + w;
     }
     s.clear_history();                                              // a new project starts with a clean undo history
     s.play_from = 0;
@@ -746,6 +758,7 @@ bool new_project(Synth& s, std::string& msg) {
     }
     s.refresh_preset_name();
     s.scan_missing_instruments();
+    arec::clear_all();                                           // the audio takes of the old project
     s.clear_history();
     s.play_from = 0;
     s.project_path.clear();

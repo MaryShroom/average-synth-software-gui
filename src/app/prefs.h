@@ -55,6 +55,8 @@ struct Prefs {
     bool  metronome  = false;
     int   latency_ms = -1;       // -1 = keep the value measured from the audio device
     std::vector<int> midi_bind;  // MIDI learn: for each function the control that moves it (-1 = none, -2 or missing = the default), see midi_in.h
+    std::string audio_in[2];     // the input of Rec 1 / Rec 2 ("" = the system's default input), see arec in io/audiorec.h
+    int   arec_offset_ms = 0;    // Settings > Audio recording: an extra shift (-250..250 ms) of recorded takes, for a sound system whose latency is not what it says
     std::string midi_device;     // the MIDI keyboard to open at start and when it is plugged in ("" = none), see midi_in.h
     int   metro_sound = 0;       // metronome sound: 0 beep, 1 wood block, 2 click, 3 hi-hat
     int   octave_start = 0;      // the keyboard octave at start (-5..5)

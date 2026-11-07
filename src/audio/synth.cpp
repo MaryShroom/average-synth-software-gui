@@ -1,5 +1,6 @@
 #include "synth.h"
 #include "prefs.h"
+#include "audiorec.h"
 
 #include "audio.h"
 #include "tsf.h"
@@ -707,6 +708,8 @@ void Synth::start_recording() {
     }
     sync_loop();
     const int64_t start_frame = ticks_to_frames(play_from);
+    std::string audio_msg;                                  // the armed audio channels (Rec 1 / Rec 2) start their files together with this recording
+    if (arec::any_armed()) audio_msg = arec::begin(fresh ? start_frame : g_song_pos.load(), loop_on);
     std::lock_guard<std::mutex> lock(g_mutex);
     g_late_blocks = 0;  g_stalls = 0;  g_cb_stats_clear = true;
     if (fresh) {
@@ -721,10 +724,11 @@ void Synth::start_recording() {
     recording = true;
     for (int c = 0; c < NUM_CHANNELS; ++c)                 // sustain already down when recording starts: the recording begins with it on
         if (sustain_active(c)) record_ctl_locked(c, CTL_SUSTAIN, 127);
-    status = "Recording...";
+    status = audio_msg.empty() ? "Recording..." : "Recording... (" + audio_msg + ")";
 }
 
 void Synth::stop_transport() {
+    if (arec::recording()) arec::stop_files();             // the audio files are finished first (a few milliseconds); the takes load in the background
     std::lock_guard<std::mutex> lock(g_mutex);
     const bool was_recording = recording;
     const int64_t stop_tick = frames_to_ticks(record_pos_frames());               // before the clock stops

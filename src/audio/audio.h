@@ -235,6 +235,11 @@ extern std::atomic<float> g_ch_mod[AUDIO_CHANNELS];         // modulation (vibra
 extern std::atomic<bool>  g_ch_pitchfx[AUDIO_CHANNELS];     // false for drum kits: bend and modulation are ignored there
 extern std::atomic<int>  g_ch_transpose[AUDIO_CHANNELS];   // semitones added to every note this channel sounds (0 for drum kits)
 
+// Recorded audio takes (the audio channels Rec 1 and Rec 2): a take is stereo float audio at the engine's rate, placed at a song-clock frame.
+struct AudioTake { int64_t start = 0;  std::shared_ptr<const smp::Data> data; };
+void audio_takes_set(int ch, const std::vector<AudioTake>& takes);                     // replaces the takes of audio channel ch (0 or 1)
+void audio_chan_mix(int ch, float level, float balance, bool mute);                    // level 0..2, balance -1..1
+extern std::atomic<float> g_audio_level[2][2];                                         // meter of each audio channel and side (0..1)
 extern std::atomic<int> g_latency_ms;                  // output-latency compensation for recorded notes
 extern std::atomic<uint16_t> g_playing[128];           // per MIDI note: bit c set while playback sounds it on channel c
 void clear_play_marks();

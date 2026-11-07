@@ -1,0 +1,74 @@
+// The audio recording channels (Rec 1, Rec 2): the input of each, arming, recording takes beside the MIDI recording, the takes that play with
+// the song, and what a project file keeps of them. GUI thread only (the audio thread plays the takes through audio_takes_set()).
+//
+//   - Arm a channel: its input opens and the level meter works. Rec (the transport's) then starts MIDI and audio together.
+//   - A take is a .wav in the samples folder (24-bit stereo). It is placed on the song clock minus the latency: the output latency
+//     (Settings > Latency compensation), the input's own buffering and the extra offset (Settings > Audio recording).
+//   - Project file lines:  arec <ch> level=<0..2> balance=<-1..1> mute=<0/1>     atake <ch> <start frame> <file name, to the end of the line>
+#pragma once
+
+#include <cstdint>
+#include <iosfwd>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "audio.h"
+#include "capture.h"
+
+namespace arec {
+
+constexpr int CHANNELS = 2;
+
+struct Take {
+    std::string file;                                   // a name inside the samples folder
+    int64_t start = 0;                                  // song-clock frame of the first sample
+    int64_t frames = 0;
+    std::shared_ptr<const smp::Data> data;              // null when the file is missing or can't be read
+};
+struct Chan {
+    bool  armed = false;
+    float level = 1.0f, balance = 0.0f;
+    bool  mute = false;
+    std::vector<Take> takes;
+};
+extern Chan g_chan[CHANNELS];
+
+// ---- inputs
+const std::vector<CaptureDevice>& devices(bool refresh = false);
+int  device_index(const std::string& name);                     // index in devices() of a saved name (-1 = none found; "" is the default input)
+std::string input_name(int ch);                                 // the saved choice ("" = the system's default input)
+void set_input(int ch, const std::string& name);                // saves the choice; reopens the input when armed
+bool arm(int ch, bool on, std::string& err);                    // false (with err) when the input can't be opened; not while recording
+bool is_open(int ch);
+float peak(int ch, int side);                                   // the input level, 0..1
+std::string input_info(int ch);                                 // "PulseAudio, 4 x 256 frames at 44100 Hz, 2 channels" ("" when closed)
+double compensation_ms(int ch);                                 // what a take is moved earlier by: output latency + input buffering + the extra offset
+
+// ---- recording (called by the transport)
+bool any_armed();
+bool input_active();                                            // an armed input has a level to show (keeps the window redrawing)
+bool recording();
+// Starts the files of the armed channels at the same moment the MIDI recording starts (start_frame = the song clock then). Returns a message to
+// show ("" = nothing to say), e.g. when a channel could not start. Armed channels are skipped (with a message) while the loop is on.
+std::string begin(int64_t start_frame, bool loop_on);
+void stop_files();                                              // the transport stopped: the files are finished, the takes are loaded in the background
+// Every frame: takes whose file has been read are added and start to play. Returns a message to show ("" = none); `changed` = the project changed.
+std::string poll(bool& changed);
+bool loading();
+
+// ---- takes and the project
+void push();                                                    // sends the takes and the channel mix to the audio engine
+void delete_takes(int ch);                                      // the files stay on disk (they are in the samples folder)
+void clear_all();                                               // new project
+std::string to_text();                                          // the project file lines
+struct Parsed {
+    float level[CHANNELS] = { 1, 1 }, balance[CHANNELS] = { 0, 0 };  bool mute[CHANNELS] = { false, false };
+    std::vector<Take> takes[CHANNELS];
+};
+void parse_line(const std::string& key, std::istream& in, Parsed& p);   // "arec" / "atake" lines (others are ignored)
+std::string apply(Parsed& p);                                   // reads the take files and puts them in place; returns a warning ("" = fine)
+uint64_t fingerprint();                                         // for the "unsaved changes" check
+std::string folder();                                           // where the takes are written ("" = no folder)
+
+}  // namespace arec

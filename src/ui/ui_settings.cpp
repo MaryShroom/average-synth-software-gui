@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include "audiorec.h"
 
 // Picks a theme and says so in a pop-up note (and says when its font is not installed: the automatic font is used then)
 static void pick_theme(const std::string& n) {
@@ -505,6 +506,68 @@ void draw_settings_tab(Synth& s) {
                       "Own names replace the pitch of single notes everywhere, for example 36 = Kick (up to 16 characters); they are saved in the project, "
                       "or in the app as the default list that projects without names of their own use. "
                       "Pick a note under Name another note, then type its name; clear the box or press Remove to go back to the pitch.");
+    }
+
+    // ---- Audio recording (a first panel: the Mixer strips of Rec 1 and Rec 2 come next)
+    ImGui::Spacing();
+    ImGui::SeparatorText("Audio recording");
+    {
+        static std::string arm_err[2];
+        const auto& devs = arec::devices();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("%s", devs.empty() ? "No audio input found." : (std::to_string(devs.size()) + " input(s) found.").c_str());
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Refresh list##arec")) arec::devices(true);
+        for (int ch = 0; ch < arec::CHANNELS; ++ch) {
+            ImGui::PushID(ch);
+            arec::Chan& c = arec::g_chan[ch];
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("Rec %d input:", ch + 1);
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(300.0f);
+            const std::string cur = arec::input_name(ch);
+            if (ImGui::BeginCombo("##in", cur.empty() ? "Default input" : cur.c_str())) {
+                if (ImGui::Selectable("Default input", cur.empty())) arec::set_input(ch, "");
+                for (const CaptureDevice& d : devs) {
+                    const std::string lab = d.name + (d.is_monitor ? "  (sound of an output)" : "");
+                    if (ImGui::Selectable(lab.c_str(), d.name == cur)) arec::set_input(ch, d.name);
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            bool armed = c.armed;
+            if (ImGui::Checkbox("Arm", &armed)) {
+                std::string e;
+                arm_err[ch].clear();
+                if (!arec::arm(ch, armed, e)) { arm_err[ch] = e;  ui_toast(e, true); }
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Open this input. While it is armed, Rec records it together with the MIDI recording.");
+            if (c.armed) {
+                ImGui::SameLine();
+                ImGui::ProgressBar(std::min(1.0f, std::max(arec::peak(ch, 0), arec::peak(ch, 1))), ImVec2(120.0f, ImGui::GetFrameHeight() * 0.6f), "");
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("%d take%s", (int)c.takes.size(), c.takes.size() == 1 ? "" : "s");
+            if (!c.takes.empty() && !g_transport_running.load()) {
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Delete takes")) arec::delete_takes(ch);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove the takes of this channel from the project (the .wav files stay in the samples folder).");
+            }
+            if (!arm_err[ch].empty()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TC(PAD_WARN)), "%s", arm_err[ch].c_str());
+            else if (c.armed) ImGui::TextDisabled("%s", arec::input_info(ch).c_str());
+            ImGui::PopID();
+        }
+        ImGui::SetNextItemWidth(160.0f);
+        ImGui::SliderInt("Extra shift##arec", &g_prefs.arec_offset_ms, -250, 250, "%d ms");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Reset##arecoff")) g_prefs.arec_offset_ms = 0;
+        ImGui::TextDisabled("A take is moved earlier by %d ms (output latency %d ms + the input's buffering + the extra shift).",
+                            (int)std::lround(arec::compensation_ms(0)), g_latency_ms.load());
+        settings_note("Arm a channel to open its input (a microphone, a line-in, or a \"sound of an output\" input that records another program's sound). "
+                      "When you press Rec, the armed channels record together with the MIDI recording, into .wav files in the samples folder; when you stop, the takes join the song "
+                      "and play with it (they are saved in the project, the files stay in the samples folder). Not while the loop is on. "
+                      "Latency: the sound you record reaches the program a little late (the sound system's input buffer), and you also hear the song late (the output latency above, "
+                      "under Recording), so a take is moved earlier by both. If takes still sit early or late, move them with Extra shift: a positive value moves later takes earlier.");
     }
 
     // ---- MIDI keyboard

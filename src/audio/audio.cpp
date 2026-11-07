@@ -2,6 +2,7 @@
 #include "limiter.h"
 #include "underrun.h"
 #include "loudness.h"
+#include "audiotrack.h"
 
 #include <chrono>
 #include <cmath>
@@ -26,6 +27,21 @@ std::atomic<bool>  g_limiter_on{true};
 
 // ---------------------------------------------------------------- sample pads
 static smp::Sampler g_sampler;                          // guarded by g_mutex (the audio thread renders it)
+static atrk::Player g_atrk;                             // the recorded audio takes (Rec 1, Rec 2); guarded by g_mutex too
+std::atomic<float> g_audio_level[2][2];                 // their meters (loudest sample of the last block, falling)
+
+void audio_takes_set(int ch, const std::vector<AudioTake>& takes) {
+    if (ch < 0 || ch >= atrk::CHANNELS) return;
+    std::vector<atrk::TakeView> v;
+    for (const AudioTake& t : takes) { atrk::TakeView tv;  tv.start = t.start;  tv.data = t.data;  v.push_back(std::move(tv)); }
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_atrk.set_takes(ch, std::move(v));
+}
+void audio_chan_mix(int ch, float level, float balance, bool mute) {
+    if (ch < 0 || ch >= atrk::CHANNELS) return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_atrk.set_mix(ch, level, balance, mute);
+}
 constexpr int SAMPLE_PEAKS = 192;                       // the waveform overview of a sample: this many loudness values
 struct SampleSlotInfo { std::string path; int status = 0; std::string msg; double seconds = 0.0; std::vector<float> peaks; };
 static SampleSlotInfo g_sinfo[smp::SLOTS];              // GUI thread only
@@ -767,6 +783,16 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
 
         g_sampler.render(out, (int)frameCount, base, running,           // the pads' samples join the mix here: they get the master volume, the EQ and the limiter,
                          fxc.reverb_on ? rev_bus.data() : nullptr, fxc.chorus_on ? cho_bus.data() : nullptr, &rev_fed, &cho_fed);   // and their reverb / chorus send
+
+        {   // the recorded audio takes play with the song clock (they follow a loop jump), into the same mix
+            float apk[atrk::CHANNELS][2] = {};
+            g_atrk.render(out, (int)frameCount, base, running, wrap_index, wrap_to, apk);
+            for (int c = 0; c < atrk::CHANNELS; ++c)
+                for (int k = 0; k < 2; ++k) {
+                    const float v = std::max(apk[c][k], g_audio_level[c][k].load() * 0.92f);
+                    g_audio_level[c][k] = v < 0.0005f ? 0.0f : v;
+                }
+        }
 
         // Effects: the sends' wet sound is added, then the equalizer shapes the whole mix (the metronome is added later, so it stays dry).
         // A reverb keeps ringing after its input stops, so it keeps running for a while (its tail), then is emptied.

@@ -75,6 +75,14 @@ void prefs_load() {
             if (name.size() <= 200) g_prefs.midi_device = name;
             continue;
         }
+        if (key == "audio_in0" || key == "audio_in1") {                 // the rest of the line (a device name has spaces)
+            std::string name;
+            std::getline(in, name);
+            while (!name.empty() && (name.front() == ' ' || name.front() == '\t')) name.erase(name.begin());
+            while (!name.empty() && (name.back() == '\r' || name.back() == ' ')) name.pop_back();
+            if (name.size() <= 200) g_prefs.audio_in[key == "audio_in1" ? 1 : 0] = name;
+            continue;
+        }
         if (key == "notename") {                                      // a default custom note name: the pitch, then the name (rest of the line)
             int n = -1;  std::string name;
             if (in >> n) { std::getline(in >> std::ws, name);  while (!name.empty() && (name.back() == '\r' || name.back() == ' ')) name.pop_back(); }
@@ -120,6 +128,7 @@ void prefs_load() {
         else if (key == "max_voices") g_prefs.max_voices = (int)std::clamp(v, (double)MAX_VOICES_MIN, (double)MAX_VOICES_MAX);
         else if (key == "metro_vol")  g_prefs.metro_vol  = std::clamp(v, 0.0, 1.0);
         else if (key == "metronome")  g_prefs.metronome  = v != 0;
+        else if (key == "arec_offset") g_prefs.arec_offset_ms = (int)std::clamp(v, -250.0, 250.0);
         else if (key == "latency_ms") g_prefs.latency_ms = (int)std::clamp(v, -1.0, 250.0);
         else if (key == "keys")       g_prefs.keys       = v != 0;
         else if (key == "pads_on")    g_prefs.pads.enabled = v != 0;
@@ -231,6 +240,8 @@ void prefs_save(const Synth& s) {
         f << "ghost "      << (g_prefs.ghost ? 1 : 0) << "\n";
         f << "follow "     << g_prefs.follow_mode << "\n";
         f << "render_driver " << g_prefs.render_driver << "\n";
+        for (int i = 0; i < 2; ++i) if (!g_prefs.audio_in[i].empty()) f << "audio_in" << i << " " << g_prefs.audio_in[i] << "\n";
+        f << "arec_offset " << g_prefs.arec_offset_ms << "\n";
         if (!g_prefs.midi_device.empty()) f << "midi_device " << g_prefs.midi_device << "\n";
         for (size_t i = 0; i < g_prefs.midi_bind.size(); ++i) if (g_prefs.midi_bind[i] != -2) f << "midi_map " << i << " " << g_prefs.midi_bind[i] << "\n";
         f << "ui_scale "   << g_prefs.ui_scale << "\n";

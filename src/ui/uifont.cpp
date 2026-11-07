@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "imgui.h"
+#include "prefs.h"
 
 namespace fs = std::filesystem;
 
@@ -17,7 +18,7 @@ namespace {
 
 // Size of the text in pixels at 100% UI scale: the built-in font is 13 px, and the same line height keeps every row and button of the layout as it is.
 constexpr float UI_FONT_PX = 13.0f;
-constexpr float UI_BIG_PX  = 21.0f;               // the large font: the time readout beside the Play / Rec pill
+constexpr float UI_BIG_RATIO = 21.0f / 13.0f;     // the large font (the time readout beside the Play / Rec pill) stays this much larger than the text
 ImFont* g_big = nullptr;
 
 struct Candidate { const char* file; const char* name; };
@@ -33,6 +34,11 @@ std::vector<unsigned char> g_data;     // the font file (the atlas reads it whil
 std::string g_found;                   // the name of the font in g_data
 std::string g_in_use;                  // the name of the font the atlas was built with ("" = built-in)
 bool        g_searched = false;
+std::vector<unsigned char> g_main;     // the font the theme asked for (when it is not the automatic one)
+std::string g_main_name;
+bool        g_want_missing = false;
+std::vector<UiFontEntry> g_list;
+bool        g_listed = false;
 
 uint32_t be32(const unsigned char* p) { return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
 uint16_t be16(const unsigned char* p) { return (uint16_t)((p[0] << 8) | p[1]); }
@@ -105,37 +111,128 @@ void search() {
     g_data.clear();
 }
 
+// The glyphs the automatic font adds when the chosen font has none of its own: Latin (with accents), general punctuation, arrows.
+const ImWchar FALLBACK_RANGES[] = { 0x0020, 0x017F, 0x2010, 0x2027, 0x2190, 0x21FF, 0 };
+
+bool is_ttf_name(const std::string& fn) {
+    if (fn.size() < 5) return false;
+    std::string e = fn.substr(fn.size() - 4);
+    for (char& c : e) c = (char)std::tolower((unsigned char)c);
+    return e == ".ttf";
+}
+
+fs::path fonts_dir() { return prefs_config_dir() / "fonts"; }
+
+void list_fonts() {
+    g_list.clear();  g_listed = true;
+    std::vector<fs::path> roots = { fonts_dir(), "/usr/share/fonts", "/usr/local/share/fonts" };
+    if (const char* h = std::getenv("HOME")) { roots.push_back(fs::path(h) / ".local/share/fonts");  roots.push_back(fs::path(h) / ".fonts"); }
+    if (const char* x = std::getenv("XDG_DATA_HOME")) roots.push_back(fs::path(x) / "fonts");
+    for (size_t r = 0; r < roots.size(); ++r) {
+        std::error_code ec;
+        if (!fs::is_directory(roots[r], ec)) continue;
+        fs::recursive_directory_iterator it(roots[r], fs::directory_options::follow_directory_symlink | fs::directory_options::skip_permission_denied, ec);
+        const fs::recursive_directory_iterator end;
+        for (; !ec && it != end; it.increment(ec)) {
+            if (it.depth() > 6) { it.disable_recursion_pending();  continue; }
+            const std::string fn = it->path().filename().string();
+            if (!is_ttf_name(fn) || fn.size() > 120) continue;
+            std::error_code e2;
+            if (!it->is_regular_file(e2)) continue;
+            bool dup = false;
+            for (const UiFontEntry& e : g_list) if (e.file == fn) { dup = true;  break; }
+            if (dup || g_list.size() >= 6000) continue;
+            g_list.push_back({ it->path().stem().string(), fn, it->path().string(), r == 0 });
+        }
+    }
+    std::stable_sort(g_list.begin(), g_list.end(), [](const UiFontEntry& a, const UiFontEntry& b) {
+        auto low = [](std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c);  return s; };
+        return low(a.label) < low(b.label);
+    });
+}
+
+// The wanted font: the program's own folder first, then whatever the system has under that file name.
+bool load_wanted(const std::string& file) {
+    g_main.clear();  g_main_name.clear();
+    if (file.empty()) return false;
+    if (!g_listed) list_fonts();
+    for (const UiFontEntry& e : g_list)
+        if (e.file == file && read_font(e.path, g_main)) { g_main_name = e.label;  return true; }
+    return false;
+}
+
 } // namespace
+
+const std::vector<UiFontEntry>& ui_font_list() { if (!g_listed) list_fonts();  return g_list; }
+void ui_font_rescan() { list_fonts(); }
+std::string ui_fonts_dir() { return fonts_dir().string(); }
+bool ui_font_want_missing() { return g_want_missing; }
+
+bool ui_font_install(const std::string& src_path, std::string& out) {
+    std::vector<unsigned char> d;
+    const fs::path src(src_path);
+    if (!read_font(src, d)) { out = "That is not a TrueType font (.ttf) this program can read.";  return false; }
+    std::string fn = src.filename().string();
+    for (char& c : fn) if (c == '/' || c == '\\' || (unsigned char)c < 32) c = '_';
+    if (!is_ttf_name(fn) || fn.size() > 120) { out = "The file name must end in .ttf (at most 120 characters).";  return false; }
+    std::error_code ec;
+    fs::create_directories(fonts_dir(), ec);
+    fs::copy_file(src, fonts_dir() / fn, fs::copy_options::overwrite_existing, ec);
+    if (ec) { out = "Could not copy the font: " + ec.message();  return false; }
+    list_fonts();
+    out = fn;
+    return true;
+}
 
 ImFont* ui_font_big() { return g_big; }
 bool ui_font_available() { search();  return !g_data.empty(); }
 const std::string& ui_font_found_name()  { search();  return g_found; }
 const std::string& ui_font_in_use_name() { return g_in_use; }
 
-bool ui_fonts_build(ImFontAtlas* atlas, float scale, bool smooth) {
+bool ui_fonts_build(ImFontAtlas* atlas, float scale, bool smooth, const std::string& want, float px) {
     atlas->Clear();
     g_big = nullptr;
+    g_want_missing = false;
     search();
-    if (smooth && !g_data.empty()) {
-        ImFontConfig cfg;
-        cfg.FontDataOwnedByAtlas = false;                 // g_data stays ours
-        cfg.OversampleH = 2;  cfg.OversampleV = 1;
-        cfg.PixelSnapH = false;
-        std::snprintf(cfg.Name, sizeof cfg.Name, "%s", g_found.c_str());
-        if (atlas->AddFontFromMemoryTTF(g_data.data(), (int)g_data.size(), UI_FONT_PX * scale, &cfg)) {
-            g_in_use = g_found;
-            g_big = atlas->AddFontFromMemoryTTF(g_data.data(), (int)g_data.size(), UI_BIG_PX * scale, &cfg);   // (the first font stays the default)
-            return true;
+    px = std::clamp(px, 9.0f, 22.0f);
+    if (smooth) {
+        const std::vector<unsigned char>* data = nullptr;
+        std::string name;
+        if (!want.empty()) {
+            if (load_wanted(want)) { data = &g_main;  name = g_main_name; } else g_want_missing = true;
         }
-        atlas->Clear();
+        if (!data && !g_data.empty()) { data = &g_data;  name = g_found; }
+        if (data) {
+            auto add = [&](float size) -> ImFont* {
+                ImFontConfig cfg;
+                cfg.FontDataOwnedByAtlas = false;                 // the data stays ours
+                cfg.OversampleH = 2;  cfg.OversampleV = 1;
+                cfg.PixelSnapH = false;
+                std::snprintf(cfg.Name, sizeof cfg.Name, "%s", name.c_str());
+                ImFont* f = atlas->AddFontFromMemoryTTF(const_cast<unsigned char*>(data->data()), (int)data->size(), size, &cfg);
+                if (f && data != &g_data && !g_data.empty()) {    // a chosen font: the automatic one supplies what it lacks
+                    ImFontConfig m;
+                    m.FontDataOwnedByAtlas = false;  m.MergeMode = true;  m.OversampleH = 2;  m.OversampleV = 1;  m.PixelSnapH = false;
+                    m.GlyphRanges = FALLBACK_RANGES;
+                    atlas->AddFontFromMemoryTTF(g_data.data(), (int)g_data.size(), size, &m);
+                }
+                return f;
+            };
+            if (add(px * scale)) {
+                g_in_use = name;
+                g_big = add(px * UI_BIG_RATIO * scale);           // (the first font stays the default)
+                return true;
+            }
+            atlas->Clear();
+        }
     }
     ImFontConfig cfg;                                      // the built-in font, at the scaled size
-    cfg.SizePixels = 13.0f * scale;
+    cfg.SizePixels = UI_FONT_PX * scale;
     cfg.OversampleH = cfg.OversampleV = 1;
     cfg.PixelSnapH = true;
     atlas->AddFontDefault(&cfg);
     ImFontConfig big;
-    big.SizePixels = UI_BIG_PX * scale;
+    big.SizePixels = UI_FONT_PX * UI_BIG_RATIO * scale;
     big.OversampleH = big.OversampleV = 1;
     big.PixelSnapH = true;
     g_big = atlas->AddFontDefault(&big);

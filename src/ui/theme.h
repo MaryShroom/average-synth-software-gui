@@ -396,10 +396,11 @@ inline const Def* defs() {
 
 struct Theme {
     std::string name = "Dark";
+    std::string font;                                // the interface font: a file name (a .ttf in the program's fonts folder or in the system's), "" = automatic
     bool light = false;                              // the ImGui colours the table does not name start from ImGui's Light (else Dark) colours
     uint32_t c[COUNT];
     Theme() { for (int i = 0; i < COUNT; ++i) c[i] = defs()[i].def; }
-    bool operator==(const Theme& o) const { return light == o.light && std::equal(c, c + COUNT, o.c); }
+    bool operator==(const Theme& o) const { return light == o.light && font == o.font && std::equal(c, c + COUNT, o.c); }
     bool operator!=(const Theme& o) const { return !(*this == o); }
 };
 
@@ -484,7 +485,7 @@ inline std::string clean_name(const std::string& in) {
 
 inline std::string to_text(const Theme& t) {
     std::ostringstream o;
-    o << "# Average Synth Software theme\ntheme 1\nbase " << (t.light ? "light" : "dark") << "\n";
+    o << "# Average Synth Software theme\ntheme 1\nbase " << (t.light ? "light" : "dark") << "\nfont " << t.font << "\n";
     for (int i = 0; i < COUNT; ++i) {
         const uint32_t v = t.c[i];
         char b[16];
@@ -506,6 +507,12 @@ inline bool from_text(const std::string& text, Theme& t, std::string* base_light
         std::string key;
         ls >> key;
         if (key == "theme") { header = true;  continue; }
+        if (key == "font") {                                                  // a file name: the rest of the line (may hold spaces; empty = automatic)
+            std::string v;  std::getline(ls, v);
+            const size_t a = v.find_first_not_of(' ');  v = a == std::string::npos ? "" : v.substr(a);
+            if (v.size() > 120 || v.find('/') != std::string::npos || v.find('\\') != std::string::npos) v.clear();   // a name, never a path
+            t.font = v;  continue;
+        }
         if (key == "base") { std::string v; ls >> v;  if (base_light_seen) *base_light_seen = v;  t.light = v == "light";  continue; }
         std::string eq, hex;
         ls >> eq >> hex;

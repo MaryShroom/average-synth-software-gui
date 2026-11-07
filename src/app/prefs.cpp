@@ -95,6 +95,7 @@ void prefs_load() {
         else if (key == "win_max")    g_prefs.win_max    = v != 0;
         else if (key == "native_frame") g_prefs.native_frame = v != 0;
         else if (key == "smooth_text") g_prefs.smooth_text = v != 0;
+        else if (key == "font_px")    g_prefs.font_px    = (int)std::clamp(v, 9.0, 22.0);
         else if (key == "follow")     g_prefs.follow_mode = (int)std::clamp(v, 0.0, 2.0);
         else if (key == "follow_pos") g_prefs.follow_pos  = (int)std::clamp(v, 0.0, 100.0);
         else if (key == "pencil")     g_prefs.pencil     = v != 0;
@@ -241,6 +242,7 @@ void prefs_save(const Synth& s) {
         padsio::write(f, s.pads);
         f << "native_frame " << (g_prefs.native_frame ? 1 : 0) << "\n";
         f << "smooth_text " << (g_prefs.smooth_text ? 1 : 0) << "\n";
+        f << "font_px " << g_prefs.font_px << "\n";
         f << "follow_pos " << g_prefs.follow_pos << "\n";
         f << "pencil "     << (g_prefs.pencil ? 1 : 0) << "\n";
         f << "mid_font "   << (g_prefs.copy_font ? 1 : 0) << "\n";

@@ -84,6 +84,21 @@ void draw_settings_tab(Synth& s) {
                           "built-in pixel font. It takes effect at once and costs nothing while the program runs. If no such font is installed, "
                           "or one fails to load, the built-in font is used.");
         }
+        {
+            const bool smooth_on = !ui_font_in_use_name().empty();
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("Text size:");
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!smooth_on);
+            ImGui::SetNextItemWidth(160.0f);
+            int px = g_prefs.font_px;
+            if (ImGui::SliderInt("##fontpx", &px, 9, 22, "%d px")) g_prefs.font_px = px;
+            ImGui::SameLine();
+            if (ImGui::Button("Reset##fontpx")) g_prefs.font_px = 13;
+            ImGui::EndDisabled();
+            settings_note("The size of the text at 100% UI scale (13 px is the original size). The rows and buttons grow and shrink with it. "
+                          "It applies to the smooth text only; the built-in pixel font has one size. Use UI scale to make the whole window larger.");
+        }
         settings_note("How the window is drawn. Auto uses a GPU driver and only falls back to the software (CPU) renderer when none starts. "
                       "A different choice is used the next time the program starts; if it can't start, the program falls back to Auto and says so. "
                       "Software drawing uses more CPU, which can matter while a lot of notes are playing.");
@@ -305,6 +320,36 @@ void draw_settings_tab(Synth& s) {
             }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Delete the saved theme file of this theme.");
         }
+        {
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("Font:");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(260.0f);
+            const auto& fonts = ui_font_list();
+            std::string shown = "Automatic";
+            if (!th::g_theme.font.empty()) {
+                shown = th::g_theme.font;
+                for (const UiFontEntry& e : fonts) if (e.file == th::g_theme.font) { shown = e.label;  break; }
+            }
+            if (ImGui::BeginCombo("##themefont", shown.c_str())) {
+                static ImGuiTextFilter filt;
+                if (ImGui::IsWindowAppearing()) { filt.Clear();  ImGui::SetKeyboardFocusHere(); }
+                filt.Draw("##fontfilt", -FLT_MIN);
+                if (filt.PassFilter("Automatic") && ImGui::Selectable("Automatic", th::g_theme.font.empty())) { th::g_theme.font.clear();  th::touch(); }
+                for (const UiFontEntry& e : fonts) {
+                    if (!filt.PassFilter(e.label.c_str())) continue;
+                    const std::string lab = e.label + (e.mine ? "  (yours)" : "");
+                    if (ImGui::Selectable(lab.c_str(), th::g_theme.font == e.file)) { th::g_theme.font = e.file;  th::touch(); }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Add font file...")) ui_font_browser_open();
+            if (th::g_theme.font != th::g_saved.font) { ImGui::SameLine();  if (ImGui::SmallButton("Undo##font")) { th::g_theme.font = th::g_saved.font;  th::touch(); } }
+            if (!th::g_theme.font.empty() && ui_font_want_missing()) ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TC(PAD_WARN)), "This font was not found or can't be read: the automatic font is used.");
+            else if (!ui_font_in_use_name().empty()) ImGui::TextDisabled("(using %s)", ui_font_in_use_name().c_str());
+            else ImGui::TextDisabled("(Smooth text is off or no font was found: the built-in font is used)");
+        }
         if (ImGui::CollapsingHeader("Colours")) {
             ImGui::TextDisabled("Click a colour to change it. Changes apply at once; use Save to keep them as a theme of your own.");
             for (int g = 0; g < th::GROUP_COUNT; ++g) {
@@ -331,7 +376,7 @@ void draw_settings_tab(Synth& s) {
                 ImGui::PopID();
             }
         }
-        settings_note(("Theme: the colours of the whole program: the interface, the title bar, the piano keyboard, the piano roll and Control tab, the ruler, the Channels tab and the colour of each channel. "
+        settings_note(("Theme: the font and the colours of the whole program: the interface, the title bar, the piano keyboard, the piano roll and Control tab, the ruler, the Channels tab and the colour of each channel. "
                       "Dark is the original look. Your own themes are saved as files in " + th::dir().string() + std::string(" (a .theme file copied there shows up in the list; send the file to share a theme). ") +
                       "Colours you change and do not save are kept for the next start.").c_str());
     }

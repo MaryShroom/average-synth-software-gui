@@ -4,6 +4,7 @@
 
 static ImGui::FileBrowser fb_open(ImGuiFileBrowserFlags_CloseOnEsc);
 static ImGui::FileBrowser fb_import(ImGuiFileBrowserFlags_CloseOnEsc);
+static ImGui::FileBrowser fb_font(ImGuiFileBrowserFlags_CloseOnEsc);
 static ImGui::FileBrowser fb_save(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir |
 ImGuiFileBrowserFlags_CloseOnEsc);
 static ImGui::FileBrowser fb_midi(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir |
@@ -416,9 +417,16 @@ static void draw_export_modal(Synth& s) {
 }
 
 // Call once per frame at the top level of the window (not inside a child).
+void ui_font_browser_open() {
+    std::error_code ec;
+    open_browser(fb_font, "Add a font (.ttf)", ".ttf", fs::is_directory("/usr/share/fonts", ec) ? fs::path("/usr/share/fonts") : project_dir());
+    fb_font.SetTypeFilters({ ".ttf", ".TTF" });
+}
+
 void draw_file_dialogs(Synth& s) {
     fb_open.Display();
     fb_import.Display();
+    fb_font.Display();
     fb_save.Display();
     fb_midi.Display();
     fb_wav.Display();
@@ -474,6 +482,13 @@ void draw_file_dialogs(Synth& s) {
         project_tick(s, true);                                        // are there unsaved changes right now?
         if (s.dirty) { pending_open = p;  pending_new = false;  pending_midi = false;  pending_pkg = false;  ImGui::OpenPopup("Discard changes?"); }
         else open_project(s, p);
+    }
+    if (fb_font.HasSelected()) {                                  // Settings > Theme > Add font file...
+        const std::string p = fb_font.GetSelected().string();
+        fb_font.ClearSelected();
+        std::string r;
+        if (ui_font_install(p, r)) { theme::g_theme.font = r;  theme::touch();  ui_toast("Font added: " + r, false); }
+        else ui_toast(r, true);
     }
     if (fb_import.HasSelected()) {
         const fs::path p = fb_import.GetSelected();

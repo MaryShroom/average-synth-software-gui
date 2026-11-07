@@ -180,7 +180,7 @@ inline void push_btn(ImU32 base) {
     auto k = [&](float f) { return ImVec4(std::min(1.0f, v.x * f), std::min(1.0f, v.y * f), std::min(1.0f, v.z * f), 1.0f); };
     ImGui::PushStyleColor(ImGuiCol_Button, k(0.8f));  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, k(0.95f));
 }
-bool  IconButton(const char* id, Icon ic, const char* fallback, bool active = false, ImU32 active_col = IM_COL32(120, 200, 255, 255));;
+bool  IconButton(const char* id, Icon ic, const char* fallback, bool active = false, ImU32 active_col = 0);   // 0 = the theme's "icon button, on" colour
 bool IconSized(const char* id, Icon ic, ImVec2 sz, bool active, ImU32 active_col);
 bool IconLabelButton(Icon ic, const char* label);
 bool TextButton(const char* label, bool active);
@@ -242,6 +242,7 @@ void ui_toast(const std::string& text, bool error);
 void status_to_toast(const Synth& s);
 void draw_toast();
 void draw_file_dialogs(Synth& s);
+void ui_font_browser_open();             // Settings > Theme > Add font file...: the browser (its result is handled in draw_file_dialogs)
 void draw_project_tab(Synth& s);
 void settings_note(const char* text);
 void draw_pads_tab(Synth& s);

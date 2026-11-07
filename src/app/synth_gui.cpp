@@ -315,11 +315,12 @@ int main(int argc, char* argv[]) {
         }
         return (float)std::clamp(pct, 75, 200) / 100.0f;
     };
-    bool font_pref = false;                   // the "Smooth text" setting the fonts were last built for
+    std::string font_key;                     // Smooth text, the theme's font and the text size the fonts were last built for
+    auto make_font_key = [&]() { return std::string(g_prefs.smooth_text ? "1" : "0") + '|' + std::to_string(g_prefs.font_px) + '|' + theme::g_theme.font; };
     auto build_fonts = [&](float s) {
         ImGuiIO& fio = ImGui::GetIO();
-        font_pref = g_prefs.smooth_text;
-        ui_fonts_build(fio.Fonts, s, font_pref);                          // a system font (Smooth text) or the built-in one, at the scaled size
+        font_key = make_font_key();
+        ui_fonts_build(fio.Fonts, s, g_prefs.smooth_text, theme::g_theme.font, (float)g_prefs.font_px);   // the theme's font or a system one (Smooth text), or the built-in one, at the scaled size
         fio.FontGlobalScale = 1.0f / s;
         ImGui_ImplSDLRenderer2_DestroyDeviceObjects();                    // the font texture is made again in the next NewFrame
         icons_upload(renderer, s);                                        // the icons are drawn again at this size (none: the buttons show text)
@@ -484,7 +485,7 @@ int main(int argc, char* argv[]) {
             if (!custom) { g_tb_h = 0;  g_tb_nodrag_x = 0;  g_tb_logical_h = 0.0f; }
         }
         if (const float want = wanted_scale(); std::fabs(want - ui_scale) > 0.001f) apply_scale(want);   // Settings > UI scale (or the DPI changed)
-        else if (g_prefs.smooth_text != font_pref) build_fonts(ui_scale);                                // Settings > Smooth text
+        else if (make_font_key() != font_key) build_fonts(ui_scale);                                     // Settings > Smooth text / Text size / the theme's font
         {
             const Uint32 wf = SDL_GetWindowFlags(window);
             if (!(wf & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)))

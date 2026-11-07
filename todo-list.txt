@@ -11,8 +11,9 @@
 // Major
 
 // Minor
-* Window manager reports (0.8.0 tests): xfce (own title bar) redraws late while the window is resized (motion trail); xfce and Ubuntu GNOME on X11 (much worse there) redraw late while
-  the window is resized (not on Wayland)
+* Resize redraw delay: gone on xfce, smaller on Ubuntu GNOME X11 (a little left; resize1 stopped the temporary V-sync). Not on Wayland.
+  Ideas if it still bothers: draw only one frame per size change (the event watch and the main loop both draw), check the render driver (software
+  vs GPU) on that machine, SDL 2.x does not answer the X11 _NET_WM_SYNC_REQUEST that mutter uses to pace resizes (SDL3 does)  [Minor]
 * MIDI import / export gaps:
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
     our own soundfont player

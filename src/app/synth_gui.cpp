@@ -470,8 +470,9 @@ int main(int argc, char* argv[]) {
     std::string last_title;
 
     Uint32 last_draw = 0;
-    Uint32 resize_until = 0;                  // the window size is changing: follow the display's refresh (vsync) instead of the 60 fps cap
+    Uint32 resize_until = 0;                  // the window size is changing: the frame rate cap does not hold the redraw back
     bool   vsync_on = false, vsync_failed = false;
+    const bool resize_vsync = std::getenv("ASS_RESIZE_VSYNC") != nullptr;
     Uint32 last_raise_check = 0;
     // One whole frame: state, UI, draw, present. Also called from the event watch below while the window is being resized.
     bool in_frame = false;
@@ -625,7 +626,7 @@ int main(int argc, char* argv[]) {
         {   // While the window is being resized, Present waits for the display's refresh (vsync): a new frame per refresh, no more, no busy loop.
             const bool resizing = !SDL_TICKS_PASSED(SDL_GetTicks(), resize_until);
 #if SDL_VERSION_ATLEAST(2, 0, 18)
-            const bool want_vsync = resizing || g_prefs.vsync;                  // the V-sync setting, or just while the window is resized
+            const bool want_vsync = (resizing && resize_vsync) || g_prefs.vsync;  // the V-sync setting (turning it on just for a resize made the redraw late on XFCE / GNOME X11: off now; ASS_RESIZE_VSYNC=1 brings it back for testing)
             if (want_vsync && !vsync_on && !vsync_failed) { if (SDL_RenderSetVSync(renderer, 1) == 0) vsync_on = true; else vsync_failed = true; }
             else if (!want_vsync && vsync_on)             { SDL_RenderSetVSync(renderer, 0);  vsync_on = false; }
 #endif

@@ -36,10 +36,10 @@ inline bool Toggle(const char* id, bool* value, const char* text_on, const char*
         dl->AddCircleFilled(c, r * 1.7f, rgba(cr, cg, cb, 55));              // soft glow
         dl->AddCircleFilled(c, r,        rgba(cr, cg, cb, 255));
     } else {
-        dl->AddCircleFilled(c, r, rgba(85, 85, 92, 255));                    // dull grey
+        dl->AddCircleFilled(c, r, TCA(TOGGLE_OFF, (int)(255 * fade)));                    // dull grey
     }
     const ImU32 col_text = *value ? rgba(cr + (255 - cr) * 7 / 10, cg + (255 - cg) * 7 / 10, cb + (255 - cb) * 7 / 10, 255)
-                                  : rgba(140, 140, 150, 255);
+                                  : TCA(TOGGLE_OFF_TEXT, (int)(255 * fade));
     dl->AddText(ImVec2(p0.x + fh * 0.8f, p0.y + (fh - ImGui::GetTextLineHeight()) * 0.5f), col_text, text);
     return clicked;
 }

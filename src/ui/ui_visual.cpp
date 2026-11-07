@@ -85,10 +85,12 @@ static void draw_spectrum_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const floa
         return v;
     };
     ImVec2 prev(0, 0);
+    const ImVec4 bar_lo = ImGui::ColorConvertU32ToFloat4(TC(VIS_SPEC_LOW)), bar_hi = ImGui::ColorConvertU32ToFloat4(TC(VIS_SPEC_HIGH));
     for (int i = 0; i < cols; ++i) {
         const float v = std::clamp((level(sm, i) + 80.0f) / 80.0f, 0.0f, 1.0f);
         const float x = p0.x + (float)i + 0.5f;
-        const ImU32 c = ImGui::ColorConvertFloat4ToU32(ImVec4(0.25f + 0.65f * v, 0.75f - 0.35f * v, 0.95f - 0.6f * v, 0.85f));     // blue when low, warmer when loud
+        const ImU32 c = ImGui::ColorConvertFloat4ToU32(ImVec4(bar_lo.x + (bar_hi.x - bar_lo.x) * v, bar_lo.y + (bar_hi.y - bar_lo.y) * v,
+                                                                    bar_lo.z + (bar_hi.z - bar_lo.z) * v, bar_lo.w + (bar_hi.w - bar_lo.w) * v));     // quiet to loud
         if (v > 0.002f) dl->AddRectFilled(ImVec2(x - 0.5f, p1.y - v * H), ImVec2(x + 0.5f, p1.y), c);
         const float pv = std::clamp((level(pk, i) + 80.0f) / 80.0f, 0.0f, 1.0f), py = p1.y - pv * H;
         if (i > 0) dl->AddLine(prev, ImVec2(x, py), TC(VIS_PEAK_LINE));
@@ -177,8 +179,24 @@ static float sg_span = 10.0f;                                                // 
 static SDL_Texture* sg_tex = nullptr;
 static bool sg_dirty = true;
 
+static float  sg_stops[8][3];                                                // the eight colours of the scale (the theme's), kept as numbers
+static ImU32  sg_stops_src[8];
+static bool   sg_stops_ready = false;
+static void sg_colour(int db, unsigned char* out);
+static void sg_recolour();
+static void sg_sync_stops() {                                                // the theme may have changed: take the new colours and redo the picture
+    bool changed = false;
+    for (int i = 0; i < 8; ++i) {
+        const ImU32 c = theme::col((theme::Id)(theme::VIS_SG_0 + i));
+        if (sg_stops_ready && c == sg_stops_src[i]) continue;
+        sg_stops_src[i] = c;  changed = true;
+        sg_stops[i][0] = (float)((c >> IM_COL32_R_SHIFT) & 255);  sg_stops[i][1] = (float)((c >> IM_COL32_G_SHIFT) & 255);  sg_stops[i][2] = (float)((c >> IM_COL32_B_SHIFT) & 255);
+    }
+    sg_stops_ready = true;
+    if (changed) sg_recolour();
+}
 static void sg_colour(int db, unsigned char* out) {                          // black -> purple -> red -> orange -> yellow -> white
-    static const float ST[][3] = { { 0, 0, 4 }, { 40, 11, 84 }, { 101, 21, 110 }, { 159, 42, 99 }, { 212, 72, 66 }, { 245, 125, 21 }, { 250, 193, 39 }, { 252, 255, 164 } };
+    const float (*ST)[3] = sg_stops;
     const float v = std::clamp(((float)db + (float)sg_range) / (float)sg_range, 0.0f, 1.0f) * 7.0f;
     const int i = std::min(6, (int)v);
     const float t = v - (float)i;
@@ -190,6 +208,7 @@ static void sg_recolour() {
     sg_dirty = true;
 }
 static void sg_clear() {
+    sg_sync_stops();
     for (int y = 0; y < SG_ROWS; ++y) for (int x = 0; x < SG_COLS; ++x) sg_db[y][x] = -127;
     sg_recolour();  sg_head = 0;  sg_acc = 0.0f;
 }
@@ -233,6 +252,7 @@ static ImTextureID sg_texture() {
 }
 
 static void draw_spectrogram_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
+    sg_sync_stops();
     const float W = p1.x - p0.x, H = p1.y - p0.y;
     dl->AddRectFilled(p0, p1, TC(VIS_SPEC_BG), 4.0f);
     const ImTextureID tex = sg_texture();

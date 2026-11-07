@@ -11,9 +11,8 @@
 // Major
 
 // Minor
-* Window manager reports (0.8.0 tests): xfce (own title bar) redraws late while the window is resized (motion trail); the two-clicks-after-fullscreen
-  bug on GNOME / KDE / Cinnamon / MATE / XFCE is not reproduced here, read the ASS_DEBUG_WM log first; Cinnamon Wayland repeats it when fullscreen
-  starts from a restored (not maximized) window
+* Window manager reports (0.8.0 tests): xfce (own title bar) redraws late while the window is resized (motion trail); xfce and Ubuntu GNOME on X11 (much worse there) redraw late while
+  the window is resized (not on Wayland)
 * MIDI import / export gaps:
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
     our own soundfont player

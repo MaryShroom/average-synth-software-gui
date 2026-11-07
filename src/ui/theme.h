@@ -237,6 +237,8 @@ inline const char* GROUP_NAMES[GROUP_COUNT] = { "Interface (windows, buttons, ta
     X(VIS_HOT, "vis_hot", "Too loud, clipping", G_VISUAL, rgba(235, 90, 80, 255)) \
     X(VIS_BAR_OK, "vis_bar_ok", "Level bar", G_VISUAL, rgba(90, 170, 240, 255)) \
     X(VIS_BAR_WARN, "vis_bar_warn", "Level bar, loud", G_VISUAL, rgba(230, 200, 70, 255)) \
+    X(VIS_SPEC_LOW,    "vis_spec_low",       "Spectrum bars, quiet",      G_VISUAL,    rgba(64, 191, 242, 217)) \
+    X(VIS_SPEC_HIGH,   "vis_spec_high",      "Spectrum bars, loud",       G_VISUAL,    rgba(230, 102, 89, 217)) \
     X(VIS_SPEC_BG, "vis_spec_bg", "Spectrogram background", G_VISUAL, rgba(0, 0, 4, 255)) \
     X(VIS_SPEC_LINE, "vis_spec_line", "Spectrogram grid and cursor", G_VISUAL, rgba(255, 255, 255, 255)) \
     X(VIS_SPEC_LABEL_BG, "vis_spec_label_bg", "Spectrogram label backing", G_VISUAL, rgba(0, 0, 0, 120)) \
@@ -271,6 +273,16 @@ inline const char* GROUP_NAMES[GROUP_COUNT] = { "Interface (windows, buttons, ta
     X(HELP_CAT_13, "help_cat_13", "Keyboard map: Fullscreen on / off", G_VISUAL, rgba(90, 130, 200, 255)) \
     X(HELP_CAT_14, "help_cat_14", "Keyboard map: Hold Ctrl: piano roll shortcuts", G_VISUAL, rgba(205, 95, 140, 255)) \
     X(HELP_CAT_15, "help_cat_15", "Keyboard map: Performance pads (Numpad 1-9; 0 = next bank)", G_VISUAL, rgba(215, 110, 65, 255)) \
+    X(VIS_SG_0, "vis_sg_0", "Spectrogram colour 1 of 8, quietest", G_VISUAL, rgba(0, 0, 4, 255)) \
+    X(VIS_SG_1, "vis_sg_1", "Spectrogram colour 2 of 8", G_VISUAL, rgba(40, 11, 84, 255)) \
+    X(VIS_SG_2, "vis_sg_2", "Spectrogram colour 3 of 8", G_VISUAL, rgba(101, 21, 110, 255)) \
+    X(VIS_SG_3, "vis_sg_3", "Spectrogram colour 4 of 8", G_VISUAL, rgba(159, 42, 99, 255)) \
+    X(VIS_SG_4, "vis_sg_4", "Spectrogram colour 5 of 8", G_VISUAL, rgba(212, 72, 66, 255)) \
+    X(VIS_SG_5, "vis_sg_5", "Spectrogram colour 6 of 8", G_VISUAL, rgba(245, 125, 21, 255)) \
+    X(VIS_SG_6, "vis_sg_6", "Spectrogram colour 7 of 8", G_VISUAL, rgba(250, 193, 39, 255)) \
+    X(VIS_SG_7, "vis_sg_7", "Spectrogram colour 8 of 8, loudest", G_VISUAL, rgba(252, 255, 164, 255)) \
+    X(TOGGLE_OFF,      "toggle_off",         "On / off dot, off",         G_UI,        rgba(85, 85, 92, 255)) \
+    X(TOGGLE_OFF_TEXT, "toggle_off_text",    "On / off label, off",       G_UI,        rgba(140, 140, 150, 255)) \
     X(PIANO_BLACK,     "piano_black",        "Black key",                 G_PIANO,     rgba(30, 30, 34, 255)) \
     X(PIANO_BLACK_RANGE, "piano_black_range", "Black key, computer keyboard range", G_PIANO, rgba(48, 56, 84, 255)) \
     X(PIANO_BLACK_HOVER, "piano_black_hover", "Black key, under the mouse", G_PIANO,   rgba(70, 70, 84, 255)) \

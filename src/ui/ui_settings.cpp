@@ -1,5 +1,18 @@
 #include "ui_internal.h"
 
+// Picks a theme and says so in a pop-up note (and says when its font is not installed: the automatic font is used then)
+static void pick_theme(const std::string& n) {
+    namespace th = theme;
+    th::select(n);  g_prefs.theme = th::g_current;
+    bool missing = false;
+    if (!th::g_theme.font.empty()) {
+        missing = true;
+        for (const UiFontEntry& e : ui_font_list()) if (e.file == th::g_theme.font) { missing = false;  break; }
+    }
+    if (missing) ui_toast("Theme \"" + n + "\" loaded, but its font (" + th::g_theme.font + ") is not installed: the automatic font is used", true);
+    else         ui_toast("Theme \"" + n + "\" loaded", false);
+}
+
 void draw_settings_tab(Synth& s) {
     // ---- Recording
     ImGui::SeparatorText("Recording");
@@ -257,11 +270,11 @@ void draw_settings_tab(Synth& s) {
         const std::string cur = th::g_current + (edited ? " (edited)" : "");
         if (ImGui::BeginCombo("##theme", cur.c_str())) {
             for (const std::string& n : th::builtin_names())
-                if (ImGui::Selectable(n.c_str(), n == th::g_current && !edited)) { th::select(n);  g_prefs.theme = th::g_current; }
+                if (ImGui::Selectable(n.c_str(), n == th::g_current && !edited)) { pick_theme(n); }
             if (!mine.empty()) { ImGui::Separator();  ImGui::TextDisabled("Saved themes"); }
             for (const std::string& n : mine) {
                 ImGui::PushID(n.c_str());
-                if (ImGui::Selectable(n.c_str(), n == th::g_current && !edited)) { th::select(n);  g_prefs.theme = th::g_current; }
+                if (ImGui::Selectable(n.c_str(), n == th::g_current && !edited)) { pick_theme(n); }
                 ImGui::PopID();
             }
             ImGui::EndCombo();
@@ -269,7 +282,7 @@ void draw_settings_tab(Synth& s) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pick a theme: it applies at once.");
         if (edited) {
             ImGui::SameLine();
-            if (ImGui::Button("Revert")) th::select(th::g_current);
+            if (ImGui::Button("Revert")) { th::select(th::g_current);  ui_toast("Theme \"" + th::g_current + "\": the changes were thrown away", false); }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Throw the colour changes away and go back to the theme as it is saved.");
         }
         ImGui::AlignTextToFramePadding();

@@ -130,6 +130,7 @@ add_executable(AverageSynthSoftwareGUI
     src/ui/ui_roll.cpp
     src/ui/ui_control.cpp
     src/ui/ui_mixer.cpp
+    src/ui/ui_takes.cpp
     src/ui/ui_rack.cpp
     src/ui/ui_project.cpp
     src/ui/ui_pads.cpp

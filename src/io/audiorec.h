@@ -63,6 +63,8 @@ bool loading();
 
 // ---- takes and the project
 void push();                                                    // sends the takes and the channel mix to the audio engine
+int  remove_take(int ch, int idx);                              // takes one out of the project (its file stays on disk); returns the index to select next (-1 = none)
+int  move_take(int ch, int idx, int64_t start);                 // new start frame (>= 0); the list stays sorted, returns the take's new index
 void delete_takes(int ch);                                      // the files stay on disk (they are in the samples folder)
 void clear_all();                                               // new project
 std::string to_text();                                          // the project file lines

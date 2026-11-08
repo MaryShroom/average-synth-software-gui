@@ -146,7 +146,7 @@ void prefs_load() {
         else if (key == "metro_sound") g_prefs.metro_sound = (int)std::clamp(v, 0.0, 3.0);
         else if (key == "export_speed") g_prefs.export_speed = (int)std::clamp(v, 25.0, 200.0);
         else if (key == "knob_scale")  g_prefs.knob_scale = (int)std::clamp(v, 75.0, 150.0);
-        else if (key == "start_tab")   g_prefs.start_tab = (int)std::clamp(v, 0.0, 9.0);
+        else if (key == "start_tab")   g_prefs.start_tab = (int)std::clamp(v, 0.0, 10.0);
         else if (key == "show_seeker") g_prefs.show_seeker = v != 0;
         else if (key == "scale_shade") g_prefs.scale_shade = v != 0;
         else if (key == "seeker_size") g_prefs.seeker_size = (int)std::clamp(v, 0.0, 2.0);

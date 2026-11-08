@@ -231,6 +231,8 @@ void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, float ti
 bool begin_fixed_child(const char* id, const ImVec2& size, ImGuiChildFlags cflags = 0, ImGuiWindowFlags wflags = 0);
 bool send_bar(const char* id, ImVec2 p, float w, float h, float* v, const char* name, ImU32 col, bool enabled);
 void draw_mixer_tab(Synth& s);
+void draw_takes_tab(Synth& s);
+extern int g_take_ch, g_take_idx;                // the take picked in the Takes tab or the Audio lane (-1 = none)
 void draw_rack_tab(Synth& s);
 void draw_control_tab(Synth& s);
 bool sample_extension_ok(const fs::path& p);

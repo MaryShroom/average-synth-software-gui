@@ -225,6 +225,24 @@ void push() {
     }
 }
 
+int remove_take(int ch, int idx) {
+    if (ch < 0 || ch >= CHANNELS || recording() || idx < 0 || idx >= (int)g_chan[ch].takes.size()) return -1;
+    g_chan[ch].takes.erase(g_chan[ch].takes.begin() + idx);
+    push();
+    return g_chan[ch].takes.empty() ? -1 : std::min(idx, (int)g_chan[ch].takes.size() - 1);
+}
+
+int move_take(int ch, int idx, int64_t start) {
+    if (ch < 0 || ch >= CHANNELS || recording() || idx < 0 || idx >= (int)g_chan[ch].takes.size()) return idx;
+    std::vector<Take>& v = g_chan[ch].takes;
+    v[idx].start = std::max<int64_t>(0, start);
+    const Take moved = v[idx];
+    std::stable_sort(v.begin(), v.end(), [](const Take& a, const Take& b) { return a.start < b.start; });
+    for (int i = 0; i < (int)v.size(); ++i) if (v[i].file == moved.file && v[i].start == moved.start) idx = i;
+    push();
+    return idx;
+}
+
 void delete_takes(int ch) {
     if (ch < 0 || ch >= CHANNELS || recording()) return;
     g_chan[ch].takes.clear();

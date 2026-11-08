@@ -211,12 +211,12 @@ void draw_settings_tab(Synth& s) {
     ImGui::Spacing();
     ImGui::SeparatorText("Interface");
     {
-        static const char* TABS[] = { "Channels", "Mixer", "Effects", "Rack", "Piano Roll", "Control", "Notes", "Pads", "Project", "Settings" };
+        static const char* TABS[] = { "Channels", "Mixer", "Effects", "Rack", "Piano Roll", "Control", "Notes", "Pads", "Project", "Settings", "Takes" };
         ImGui::AlignTextToFramePadding();
         ImGui::Text("Start with tab:");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(140.0f);
-        ImGui::Combo("##starttab", &g_prefs.start_tab, TABS, 10);
+        ImGui::Combo("##starttab", &g_prefs.start_tab, TABS, 11);
         ImGui::SameLine(0.0f, 20.0f);
         ImGui::Checkbox("Reopen the last project", &g_prefs.reopen_last);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("At start, open the project that was open when the program was closed (if its file is still there).");

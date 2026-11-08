@@ -204,13 +204,16 @@ static void draw_audio_strip(float key_w, float tick_px, float canvas_w, float v
                 dl->AddLine(ImVec2((float)x + 0.5f, yl), ImVec2((float)x + 0.5f, std::max(yh, yl + 1.0f)), col);
                 (void)prev;
             }
-            dl->AddRect(ImVec2(xa, top + 1.0f), ImVec2(xb, top + half - 1.0f), TCA(REC_ON, 128));
+            const bool sel = g_take_ch == ch && g_take_idx == (int)(&tk - c.takes.data());
+            if (sel) dl->AddRectFilled(ImVec2(std::max(xa, (float)x0), top + 1.0f), ImVec2(std::min(xb, (float)x1), top + half - 1.0f), TCA(REC_ON, 36));
+            dl->AddRect(ImVec2(xa, top + 1.0f), ImVec2(xb, top + half - 1.0f), TCA(REC_ON, sel ? 255 : 128), 0.0f, 0, sel ? 2.0f : 1.0f);
         }
     }
     dl->PopClipRect();
+    if (tip && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { g_take_ch = tip_ch;  g_take_idx = (int)(tip - arec::g_chan[tip_ch].takes.data()); }
     if (tip) {
         const double sec = (double)tip->frames / std::max(1, g_sample_rate);
-        ImGui::SetTooltip("Rec %d: %s\n%.1f s", tip_ch + 1, tip->file.c_str(), sec);
+        ImGui::SetTooltip("Rec %d: %s\n%.1f s\nClick: select it (move or delete it in the Takes tab)", tip_ch + 1, tip->file.c_str(), sec);
     }
     strip_labels(dl, view_min, view_max, x_l, hovered && mp.x <= x_l, t);
     ImGui::EndChild();

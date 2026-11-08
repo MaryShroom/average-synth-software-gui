@@ -1,4 +1,5 @@
 #include "soundfonts.h"
+#include "prefs.h"
 
 #include <SDL.h>
 
@@ -23,21 +24,27 @@ static std::vector<fs::path> local_bases() {
     return bases;
 }
 
-// SoundFont finder: system folders first, then the local "sf2" folder(s) where users can drop their own
-std::vector<fs::path> find_soundfonts() {
-    std::vector<fs::path> dirs = {
-        "/usr/share/sounds/sf2", "/usr/share/soundfonts", "/usr/local/share/soundfonts"
-    };
+std::vector<std::string> default_soundfont_dirs() {
+    std::vector<std::string> dirs = { "/usr/share/sounds/sf2", "/usr/share/soundfonts", "/usr/local/share/soundfonts" };
     if (const char* home = std::getenv("HOME")) {
-        dirs.push_back(fs::path(home) / ".local/share/soundfonts");
-        dirs.push_back(fs::path(home) / ".soundfonts");
+        dirs.push_back((fs::path(home) / ".local/share/soundfonts").string());
+        dirs.push_back((fs::path(home) / ".soundfonts").string());
     }
-    for (const auto& b : local_bases()) dirs.push_back(b / "sf2");
+    for (const auto& b : local_bases()) {
+        const std::string d = (b / "sf2").lexically_normal().string();
+        if (std::find(dirs.begin(), dirs.end(), d) == dirs.end()) dirs.push_back(d);       // the working directory is often the executable's
+    }
+    return dirs;
+}
 
+std::vector<std::string> soundfont_dirs() { return g_prefs.sf_custom ? g_prefs.sf_dirs : default_soundfont_dirs(); }
+
+// SoundFont finder: the folders in order (system folders first, then the local "sf2" folder(s) where users can drop their own)
+std::vector<fs::path> find_soundfonts(const std::vector<std::string>& dirs) {
     std::vector<fs::path> found;
     std::error_code ec;
     for (const auto& d : dirs) {
-        if (!fs::is_directory(d, ec)) continue;
+        if (d.empty() || !fs::is_directory(d, ec)) continue;
         std::vector<fs::path> here;
         for (const auto& e : fs::directory_iterator(d, ec)) {
             if (e.is_regular_file(ec) && lower(e.path().extension().string()) == ".sf2")

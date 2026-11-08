@@ -56,6 +56,8 @@ struct Prefs {
     int   latency_ms = -1;       // -1 = keep the value measured from the audio device
     std::vector<int> midi_bind;  // MIDI learn: for each function the control that moves it (-1 = none, -2 or missing = the default), see midi_in.h
     std::string audio_in[2];     // the input of Rec 1 / Rec 2 ("" = the system's default input), see arec in io/audiorec.h
+    bool  sf_custom      = false;  // false = search the default SoundFont folders; true = search sf_dirs (Settings > SoundFonts)
+    std::vector<std::string> sf_dirs;   // the folders searched for .sf2 files when sf_custom is on (the list may be empty)
     int   arec_arm_mask  = 1;    // which audio channels the R1 / R2 buttons last had armed (bit 0 = Rec 1, bit 1 = Rec 2)
     int   arec_format    = 1;    // the file format of audio takes: 0 = 16-bit, 1 = 24-bit, 2 = 32-bit float (as in the .wav export)
     int   arec_offset_ms = 0;    // Settings > Audio recording: an extra shift (-250..250 ms) of recorded takes, for a sound system whose latency is not what it says

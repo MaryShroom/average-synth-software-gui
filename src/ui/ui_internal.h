@@ -141,6 +141,7 @@ inline std::string g_pads_export_name;                    // the preset the file
 inline ImGui::FileBrowser fb_sample(ImGuiFileBrowserFlags_CloseOnEsc);       // the sample for a pad
 inline int      g_sample_bank = 0, g_sample_idx = 0;                          // the pad it is for
 inline ImGui::FileBrowser fb_relink(ImGuiFileBrowserFlags_CloseOnEsc);     // Takes tab: the file for a take that has none
+inline ImGui::FileBrowser fb_sfdir(ImGuiFileBrowserFlags_SelectDirectory | ImGuiFileBrowserFlags_CloseOnEsc);   // Settings > SoundFonts: a folder to add
 inline int g_relink_ch = -1, g_relink_idx = -1;                                // ... and which take it is for
 inline fs::path g_sample_dir;                                                 // where the browser opens (where the last sample came from)
 inline std::string g_drop_path;                                               // a file dropped on the window, waiting for the Pads tab
@@ -246,6 +247,8 @@ void collect_start(Synth& s);
 void apply_pad_set(Synth& s, PadSet np);
 void open_browser(ImGui::FileBrowser& fb, const char* title, const std::string& ext,
                          const fs::path& dir, const std::string& name = "");
+void soundfonts_rescan(Synth& s);                       // the SoundFont list again from the folders (the loaded font stays selected)
+void soundfont_dirs_edit_begin();                       // the first edit of the folder list turns the default list into the user's own
 void ui_toast(const std::string& text, bool error);
 void status_to_toast(const Synth& s);
 void draw_toast();

@@ -213,7 +213,7 @@ int main(int argc, char* argv[]) {
 
     // SoundFont: everything found on the system is listed in the GUI dropdown
     Synth synth;
-    synth.fonts = find_soundfonts();          // system folders, then the local sf2 folder
+    synth.fonts = find_soundfonts();          // the folders in Settings > SoundFonts (by default the system folders, then the local sf2 folder)
     if (synth.fonts.empty()) {
         fs::path fallback = find_default_soundfont();
         if (!fallback.empty()) {

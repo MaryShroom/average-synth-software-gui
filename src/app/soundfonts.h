@@ -7,8 +7,14 @@
 
 namespace fs = std::filesystem;
 
-// System folders first, then the local "sf2" folder(s); duplicates removed
-std::vector<fs::path> find_soundfonts();
+// The folders searched by default: system folders first, then the local "sf2" folder(s)
+std::vector<std::string> default_soundfont_dirs();
+// The folders searched now: the default ones, or the user's own list (Settings > SoundFonts)
+std::vector<std::string> soundfont_dirs();
+
+// The .sf2 files in these folders, in that order (sorted within a folder); duplicates removed
+std::vector<fs::path> find_soundfonts(const std::vector<std::string>& dirs);
+inline std::vector<fs::path> find_soundfonts() { return find_soundfonts(soundfont_dirs()); }
 
 // Bundled fallback (TimGM6mb.sf2 next to the sources), used only when nothing else was found
 fs::path find_default_soundfont();

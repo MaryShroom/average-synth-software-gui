@@ -440,6 +440,14 @@ void draw_file_dialogs(Synth& s) {
     fb_pads_save.Display();
     fb_pads_open.Display();
     fb_relink.Display();
+    fb_sfdir.Display();
+    if (fb_sfdir.HasSelected()) {                                  // Settings > SoundFonts: a folder to search too
+        const std::string d = fb_sfdir.GetSelected().string();
+        fb_sfdir.ClearSelected();
+        soundfont_dirs_edit_begin();
+        if (std::find(g_prefs.sf_dirs.begin(), g_prefs.sf_dirs.end(), d) == g_prefs.sf_dirs.end()) g_prefs.sf_dirs.push_back(d);
+        soundfonts_rescan(s);
+    }
     if (fb_relink.HasSelected()) {                                 // Takes tab: a file for a take that lost its own
         const fs::path p = fb_relink.GetSelected();
         fb_relink.ClearSelected();

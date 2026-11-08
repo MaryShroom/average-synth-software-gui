@@ -1,5 +1,6 @@
 #include "ui_internal.h"
 #include "audiorec.h"
+#include "soundfonts.h"
 
 // Picks a theme and says so in a pop-up note (and says when its font is not installed: the automatic font is used then)
 static void pick_theme(const std::string& n) {
@@ -12,6 +13,22 @@ static void pick_theme(const std::string& n) {
     }
     if (missing) ui_toast("Theme \"" + n + "\" loaded, but its font (" + th::g_theme.font + ") is not installed: the automatic font is used", true);
     else         ui_toast("Theme \"" + n + "\" loaded", false);
+}
+
+void soundfont_dirs_edit_begin() {
+    if (!g_prefs.sf_custom) { g_prefs.sf_dirs = default_soundfont_dirs();  g_prefs.sf_custom = true; }
+}
+
+void soundfonts_rescan(Synth& s) {
+    if (s.pending_font >= 0) return;                                          // a font is being loaded: not now
+    fs::path cur;
+    if (s.font_index >= 0 && s.font_index < (int)s.fonts.size()) cur = s.fonts[(size_t)s.font_index];
+    s.fonts = find_soundfonts();
+    if (s.fonts.empty()) { const fs::path fb = find_default_soundfont();  if (!fb.empty()) s.fonts.push_back(fb); }
+    s.font_index = -1;
+    std::error_code ec;
+    for (size_t i = 0; i < s.fonts.size(); ++i) if (!cur.empty() && fs::equivalent(s.fonts[i], cur, ec)) { s.font_index = (int)i;  break; }
+    if (s.font_index < 0 && !cur.empty()) { s.fonts.push_back(cur);  s.font_index = (int)s.fonts.size() - 1; }      // the loaded font stays in the list
 }
 
 void draw_settings_tab(Synth& s) {
@@ -728,6 +745,52 @@ void draw_settings_tab(Synth& s) {
         settings_note("Frames per audio period. A small buffer plays with less delay; a bigger one survives CPU spikes (another program starting or closing) "
                       "without crackle. If you hear dropouts, try the next size. The status bar counts \"late blocks\" (the program was too slow) and \"stalls\" "
                       "(the system did not run the audio in time). Takes effect the next time the program starts. The .wav export does not use it.");
+    }
+
+    // ---- SoundFonts
+    ImGui::Spacing();
+    ImGui::SeparatorText("SoundFonts");
+    {
+        const std::vector<std::string> dirs = soundfont_dirs();
+        int del = -1;
+        for (int i = 0; i < (int)dirs.size(); ++i) {
+            ImGui::PushID(i);
+            std::error_code ec;
+            const bool ok = fs::is_directory(dirs[(size_t)i], ec);
+            if (ImGui::SmallButton("Remove")) del = i;
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Stop searching this folder (the files stay where they are).");
+            ImGui::SameLine();
+            if (ok) ImGui::TextUnformatted(dirs[(size_t)i].c_str());
+            else    ImGui::TextDisabled("%s  (not found)", dirs[(size_t)i].c_str());
+            ImGui::PopID();
+        }
+        if (dirs.empty()) ImGui::TextDisabled("No folder: no soundfont is searched for (the bundled one is used when there is nothing else).");
+        if (del >= 0) {
+            soundfont_dirs_edit_begin();
+            g_prefs.sf_dirs.erase(g_prefs.sf_dirs.begin() + del);
+            soundfonts_rescan(s);
+        }
+        if (ImGui::Button("Add folder...")) {
+            fb_sfdir.SetTitle("Add a folder with SoundFont (.sf2) files");
+            fb_sfdir.SetWindowSize(520, 330);
+            std::error_code ec;
+            fs::path start = g_prefs.sf_custom && !g_prefs.sf_dirs.empty() ? fs::path(g_prefs.sf_dirs.back()) : fs::path();
+            if (start.empty() || !fs::is_directory(start, ec)) { const char* h = std::getenv("HOME");  start = h ? fs::path(h) : fs::path("/"); }
+            fb_sfdir.SetDirectory(start);
+            fb_sfdir.Open();
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!g_prefs.sf_custom);
+        if (ImGui::Button("Reset to default")) {
+            g_prefs.sf_custom = false;  g_prefs.sf_dirs.clear();
+            soundfonts_rescan(s);
+        }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Search the default folders again (the ones you removed come back, the ones you added go).");
+        ImGui::SameLine();
+        ImGui::TextDisabled("%d soundfont%s found", (int)s.fonts.size(), s.fonts.size() == 1 ? "" : "s");
+        settings_note("The folders searched for .sf2 files, in this order; the Soundfont list in the main window shows what was found. Any folder can be removed, including "
+                      "the default ones. The soundfont that is loaded stays in the list until another one is picked.");
     }
 
     // ---- Sample pads

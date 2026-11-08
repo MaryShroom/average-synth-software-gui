@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include "audiorec.h"
 
 // ---------------------------------------------------------------- start-up screen and "Loading ..." box
 // Cuts the end off and adds "..." until the text is no wider than max_w.
@@ -519,6 +520,45 @@ void draw_ui(Synth& s, const Stats& st) {
             if (IconButton("metronome", IC_METRONOME, "Metronome", met, TC(ON_ORANGE))) g_metronome = !met;
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Metronome: %s", met ? "on (click to turn off)" : "off (click to turn on)");
         } else if (ImGui::Checkbox("Metronome", &met)) g_metronome = met;
+
+        // audio: arms the audio channels (Rec 1 / Rec 2) so the next Rec records them together with the MIDI; right-click picks which and shows the inputs
+        ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
+        {
+            const bool any = arec::any_armed();
+            ImGui::BeginDisabled(arec::recording());
+            if (any) push_btn(TC(REC_ON));
+            if (ImGui::Button("Audio##armall")) {
+                std::string e;
+                if (any) { const int keep = g_prefs.arec_arm_mask;  for (int a = 0; a < arec::CHANNELS; ++a) arec::arm(a, false, e);  g_prefs.arec_arm_mask = keep; }
+                else {
+                    int mask = g_prefs.arec_arm_mask & 3;
+                    if (!mask) mask = 1;
+                    for (int a = 0; a < arec::CHANNELS; ++a) if ((mask >> a) & 1) { e.clear();  if (!arec::arm(a, true, e)) ui_toast(e, true); }
+                }
+            }
+            if (any) ImGui::PopStyleColor(2);
+            ImGui::EndDisabled();
+            const bool hov = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !arec::recording()) ImGui::OpenPopup("##armpop");
+            if (hov) ImGui::SetTooltip(any ? "Audio armed: Rec records the armed audio channels together with the MIDI (not while the loop is on).\nClick to disarm, right-click to choose the channels."
+                                           : "Arm the audio channels: then Rec records an input together with the MIDI.\nClick to arm, right-click to choose the channels and see their inputs.");
+            if (ImGui::BeginPopup("##armpop")) {
+                if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+                ImGui::TextDisabled("Audio channels");
+                for (int a = 0; a < arec::CHANNELS; ++a) {
+                    arec::Chan& c = arec::g_chan[a];
+                    bool on = c.armed;
+                    const std::string in = arec::input_name(a);
+                    const std::string lab = "Rec " + std::to_string(a + 1) + "   " + (in.empty() ? "default input" : in) + "##arm" + std::to_string(a);
+                    if (ImGui::Checkbox(lab.c_str(), &on)) {
+                        std::string e;
+                        if (!arec::arm(a, on, e)) ui_toast(e, true);
+                    }
+                }
+                ImGui::TextDisabled("The inputs are set on the Mixer tab.");
+                ImGui::EndPopup();
+            }
+        }
 
         // time signature: a button that opens a small menu (locked while playing or recording). It shows the signature at the play position;
         // the menu sets a signature from a bar on (bar 1 = the start of the song) and lists the changes

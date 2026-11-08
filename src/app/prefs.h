@@ -56,6 +56,7 @@ struct Prefs {
     int   latency_ms = -1;       // -1 = keep the value measured from the audio device
     std::vector<int> midi_bind;  // MIDI learn: for each function the control that moves it (-1 = none, -2 or missing = the default), see midi_in.h
     std::string audio_in[2];     // the input of Rec 1 / Rec 2 ("" = the system's default input), see arec in io/audiorec.h
+    int   arec_arm_mask  = 1;    // which audio channels the transport's Audio button arms (bit 0 = Rec 1, bit 1 = Rec 2)
     int   arec_format    = 1;    // the file format of audio takes: 0 = 16-bit, 1 = 24-bit, 2 = 32-bit float (as in the .wav export)
     int   arec_offset_ms = 0;    // Settings > Audio recording: an extra shift (-250..250 ms) of recorded takes, for a sound system whose latency is not what it says
     std::string midi_device;     // the MIDI keyboard to open at start and when it is plugged in ("" = none), see midi_in.h

@@ -137,6 +137,12 @@ double compensation_ms(int ch) {
 }
 
 // ---------------------------------------------------------------- recording
+int64_t end_frame() {
+    int64_t e = 0;
+    for (const Chan& c : g_chan) for (const Take& t : c.takes) e = std::max(e, t.start + t.frames);
+    return e;
+}
+
 bool any_armed() { for (const Chan& c : g_chan) if (c.armed) return true;  return false; }
 bool input_active() { for (int i = 0; i < CHANNELS; ++i) if (g_chan[i].armed && (g_cap[i].peak(0) > 0.0005f || g_cap[i].peak(1) > 0.0005f)) return true;  return false; }
 bool recording() { for (int i = 0; i < CHANNELS; ++i) if (g_cap[i].recording()) return true;  return false; }

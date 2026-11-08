@@ -678,12 +678,13 @@ void draw_ui(Synth& s, const Stats& st) {
         // ---- Seeker: the song position under the readout; click or drag to jump (while playing it jumps, stopped it sets the start position) ----
         if (show_seek) {
             static int64_t song_end = 0;  static int song_end_age = 1000000;
-            if (++song_end_age > 30) {                                 // the song's length: the last note or controller change, refreshed twice a second
+            if (++song_end_age > 30) {                                 // the song's length: the last note, controller change or audio take, refreshed twice a second
                 song_end_age = 0;  song_end = 0;
                 for (const Track& t : s.tracks) {
                     for (const NoteEvent& n : t.notes) song_end = std::max(song_end, n.start + std::max<int64_t>(n.length, 0));
                     for (const auto& l : t.ctl) if (!l.empty()) song_end = std::max(song_end, l.back().tick);
                 }
+                song_end = std::max(song_end, frames_to_ticks(arec::end_frame()));          // ... or the end of the last audio take
             }
             const int64_t cur = frames_to_ticks(g_song_pos.load());
             const int64_t total = std::max<int64_t>({ song_end, cur, (int64_t)g_tsmap.bar_ticks_at(0) });

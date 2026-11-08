@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include "audiorec.h"
 float meter_pos(float peak) {                  // linear peak -> 0..1 on a -60..0 dB scale
     if (peak <= 0.001f) return 0.0f;
     return std::clamp((20.0f * std::log10(peak) + 60.0f) / 60.0f, 0.0f, 1.0f);
@@ -185,6 +186,7 @@ bool IconButton(const char* id, Icon ic, const char* fallback, bool active, ImU3
     const bool clicked = ImGui::InvisibleButton(id, sz);
     const bool hov = ImGui::IsItemHovered(), down = ImGui::IsItemActive();
     ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (!active_col) active_col = TC(ICON_BTN_ACTIVE);
     ImU32 col = active ? active_col : (hov || down) ? TC(UI_ICON_HOVER) : TC(UI_ICON);   // only the icon lights up
     col = ImGui::GetColorU32(ImGui::ColorConvertU32ToFloat4(col));       // the style alpha (disabled)
     const float is = std::min((float)ICON_LOGICAL_PX, h - 2.0f);
@@ -463,6 +465,7 @@ int64_t canvas_ticks(const Track& t, bool running, int64_t cur_tick, float tick_
     int64_t end_tick = running ? cur_tick + (int64_t)(std::max(g_roll_view_w, 100.0f) / tick_px) : 0;
     for (const NoteEvent& n : t.notes) end_tick = std::max(end_tick, n.start + std::max<int64_t>(n.length, 0));
     for (const auto& l : t.ctl) if (!l.empty()) end_tick = std::max(end_tick, l.back().tick);
+    end_tick = std::max(end_tick, frames_to_ticks(arec::end_frame()));          // the audio takes count too
     return std::max<int64_t>(g_tsmap.bar_to_tick(8), g_tsmap.bar_to_tick(g_tsmap.pos(end_tick).bar + 3));      // 8+ bars
 }
 

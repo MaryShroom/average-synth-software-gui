@@ -196,7 +196,8 @@ inline int   pan_to_value(float p)   { p = std::clamp(p, -1.0f, 1.0f);  return s
 inline float pan_from_value(int v)   { v = std::clamp(v, 0, 127);  return v <= 64 ? (float)(v - 64) / 64.0f : (float)(v - 64) / 63.0f; }
 
 // One thing for the audio thread to do at a frame: a note on / off, or (ctl >= 0) a controller change: then `note` is the value.
-struct PlayEvent { int64_t frame; int channel; int note; int velocity; bool on; int ctl = -1; };
+struct PlayEvent { int64_t frame; int channel; int note; int velocity; bool on; int ctl = -1; };   // ctl: -1 a note, 0.. a controller, PLAY_END_MARK = does nothing (marks where the last audio take ends, so playback runs that long)
+constexpr int PLAY_END_MARK = -2;
 extern std::vector<PlayEvent> g_events;           // sorted by frame; guarded by g_mutex
 extern size_t g_next_event;                       // next event to fire; guarded by g_mutex
 extern std::atomic<bool> g_playback_finished;     // the audio thread fired the last event

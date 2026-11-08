@@ -50,6 +50,7 @@ double compensation_ms(int ch);                                 // what a take i
 
 // ---- recording (called by the transport)
 bool any_armed();
+int64_t end_frame();                                            // the frame where the last take ends (0 without takes)
 bool input_active();                                            // an armed input has a level to show (keeps the window redrawing)
 bool recording();
 // Starts the files of the armed channels at the same moment the MIDI recording starts (start_frame = the song clock then). Returns a message to

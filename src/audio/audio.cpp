@@ -706,7 +706,9 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 }
                 while (g_next_event < g_events.size() && g_events[g_next_event].frame <= pos) {
                     const PlayEvent& e = g_events[g_next_event++];
-                    if (e.ctl >= 0) {
+                    if (e.ctl == PLAY_END_MARK) {
+                        // nothing to fire: it only keeps the song going until the audio takes have played
+                    } else if (e.ctl >= 0) {
                         apply_controller_locked(e.channel, e.ctl, e.note);       // `note` carries the value
                     } else if (e.on) {
                         const int tr  = g_ch_transpose[e.channel].load(std::memory_order_relaxed);

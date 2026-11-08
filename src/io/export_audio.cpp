@@ -483,6 +483,7 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
 
     auto snap = std::make_unique<Snapshot>();
     snap->events = s.build_events();
+    snap->events.erase(std::remove_if(snap->events.begin(), snap->events.end(), [](const PlayEvent& e) { return e.ctl == PLAY_END_MARK; }), snap->events.end());   // the export places the takes itself
     {   // the audio takes: only at the song's own speed (a take can't be stretched without changing its pitch)
         bool any_take = false;
         for (int ch = 0; ch < arec::CHANNELS; ++ch) {

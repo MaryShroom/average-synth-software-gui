@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include "audiorec.h"
 
 // One preview of a channel's notes inside a table cell: p0 = top-left, size = w x h.
 // pv_start = first tick shown, tick_px = pixels per tick, cur_tick = transport position (< 0: not running).
@@ -145,6 +146,7 @@ void draw_channel_list(Synth& s) {
     // ---- controls: zoom, and where the previews start (while stopped) ----
     int64_t end_tick = 0;
     for (const Track& t : s.tracks) for (const NoteEvent& n : t.notes) end_tick = std::max(end_tick, n.start + std::max<int64_t>(n.length, 0));
+    end_tick = std::max(end_tick, frames_to_ticks(arec::end_frame()));
     LabelIcon(IC_ZOOM, "Zoom:", "Zoom: how many pixels one beat takes in the previews.");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(120.0f);

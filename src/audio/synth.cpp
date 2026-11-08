@@ -786,6 +786,9 @@ std::vector<PlayEvent> Synth::build_events() {
             for (const CtlEvent& e : tracks[c].ctl[t])
                 ev.push_back({ ticks_to_frames(e.tick), c, e.value, 0, false, t });
 
+    if (const int64_t take_end = arec::end_frame(); take_end > 0)       // the song lasts until the last audio take has played
+        ev.push_back({ take_end, 0, 0, 0, false, PLAY_END_MARK });
+
     std::stable_sort(ev.begin(), ev.end(), [](const PlayEvent& a, const PlayEvent& b) {
         return a.frame != b.frame ? a.frame < b.frame : a.on < b.on;      // offs first, so repeated notes retrigger
     });

@@ -140,6 +140,8 @@ inline std::string g_preset_current;                      // the preset loaded o
 inline std::string g_pads_export_name;                    // the preset the file browser saves ("" = the pads as they are now)
 inline ImGui::FileBrowser fb_sample(ImGuiFileBrowserFlags_CloseOnEsc);       // the sample for a pad
 inline int      g_sample_bank = 0, g_sample_idx = 0;                          // the pad it is for
+inline ImGui::FileBrowser fb_relink(ImGuiFileBrowserFlags_CloseOnEsc);     // Takes tab: the file for a take that has none
+inline int g_relink_ch = -1, g_relink_idx = -1;                                // ... and which take it is for
 inline fs::path g_sample_dir;                                                 // where the browser opens (where the last sample came from)
 inline std::string g_drop_path;                                               // a file dropped on the window, waiting for the Pads tab
 inline int      g_drop_x = 0, g_drop_y = 0;
@@ -209,7 +211,7 @@ const char* drum_name(int n);
 int64_t snap_floor(int64_t v, int step);
 int64_t snap_round(int64_t v, int step);
 void draw_beat_lines(ImDrawList* dl, int64_t t_first, int64_t t_last, float tick_px, float x_tick0, float y0, float y1);
-void draw_bar_numbers(ImDrawList* dl, int64_t t_first, int64_t t_last, float tick_px, float x_tick0, float y_top);;
+void draw_bar_numbers(ImDrawList* dl, int64_t t_first, int64_t t_last, float tick_px, float x_tick0, float y_top, float x_min = -1e30f);   // x_min: skip what starts left of it (for a ruler in a scrolled table, where the clip rectangle is not honoured)
 float tempo_label_dx(int64_t tick);;
 void draw_grid_lines(ImDrawList* dl, int64_t t_first, int64_t t_last, int grid, float tick_px, float x_tick0, float y0, float y1);
 void sort_track(Track& t);
@@ -220,7 +222,7 @@ void loop_ruler_mouse(Synth& s, bool in_ruler, int64_t m_tick);;
 void draw_loop_band(ImDrawList* dl, const Synth& s, bool ruler, float x_tick0, float tick_px, float x_l, float x_r, float y0, float y1);;
 bool in_marker_row(ImVec2 mp, float ruler_top, float x_l, bool hovered);;
 void draw_marker_lines(ImDrawList* dl, const Synth& s, float x_tick0, float tick_px, float x_l, float x_r, float y0, float y1);;
-void draw_marker_flags(ImDrawList* dl, const Synth& s, float x_tick0, float tick_px, float x_l, float x_r, float ruler_top);;
+void draw_marker_flags(ImDrawList* dl, const Synth& s, float x_tick0, float tick_px, float x_l, float x_r, float ruler_top, bool whole_only = false);   // whole_only: skip a flag that starts left of x_l (see draw_bar_numbers)
 void marker_ruler_ui(Synth& s, bool in_mrow, ImVec2 mp, float x_tick0, float tick_px, int64_t m_tick);;
 void center_next_window();
 int ctl_draw_step(int snap_ticks, float tick_px);

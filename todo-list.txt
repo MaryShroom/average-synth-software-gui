@@ -22,7 +22,6 @@
   into the .wav export (level, mute, a latency compensation of its own). Needs an audio input in the engine (today output only).
   A Sample / sound channel to go with it: records which pads were pressed during a recording and how (once / hold / loop), so the pad
   performance replays with the song                                                                                     [future version]
-* Takes tab: "Missing project copy fix" (a take whose .wav is gone: offer to find or relink it, instead of only removing it)
 * Takes: dragging in the Channels tab rows too (today only the Piano Roll Audio lane drags; there a drag scrolls), an undo for moves and removed takes
 * Visual tab: the sound of the takes playing as a source (the live input is done)
 * Copy tsf.h (TinySoundFont) into the repo (third_party/tsf/) with the README licence note, so it can be read and patched. Skipped

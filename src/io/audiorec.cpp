@@ -23,7 +23,7 @@ constexpr int MAX_TAKE_SECONDS = 600;                   // a take is read into m
 struct Active { bool on = false;  std::string file;  int64_t start_frame = 0; };
 AudioCapture g_cap[CHANNELS];
 Active g_active[CHANNELS];
-struct Pending { int ch;  std::string file;  int64_t start;  std::future<std::shared_ptr<smp::Data>> fut;  std::string warn; };
+struct Pending { int ch;  std::string file;  int64_t start;  std::future<std::shared_ptr<smp::Data>> fut;  std::string warn;  bool replace = false; };   // replace: fills a take that is in the list but has no sound (relinked or reloaded)
 std::vector<Pending> g_pending;
 std::vector<CaptureDevice> g_devices;
 bool g_devices_read = false;
@@ -238,7 +238,19 @@ std::string poll(bool& changed) {
         Pending& p = g_pending[i];
         if (p.fut.wait_for(std::chrono::seconds(0)) != std::future_status::ready) { ++i;  continue; }
         std::shared_ptr<smp::Data> d = p.fut.get();
-        if (!d) msg += (msg.empty() ? "" : "; ") + chan_name(p.ch) + ": the recorded file could not be read (" + p.file + ")";
+        if (p.replace) {                                                       // a missing take that was relinked / reloaded
+            Take* hit = nullptr;
+            for (Take& t : g_chan[p.ch].takes) if (t.file == p.file && !t.data) { hit = &t;  break; }
+            if (!d) msg += (msg.empty() ? "" : "; ") + chan_name(p.ch) + ": " + p.file + " is still missing or unreadable";
+            else if (hit) {
+                hit->frames = (int64_t)d->frames();  hit->peaks = make_peaks(*d);  hit->data = d;
+                changed = true;
+                char b[160];
+                std::snprintf(b, sizeof b, "%s: %s found (%.1f s)", chan_name(p.ch).c_str(), p.file.c_str(), (double)d->frames() / g_sample_rate);
+                msg += (msg.empty() ? "" : "; ") + std::string(b);
+            }
+        }
+        else if (!d) msg += (msg.empty() ? "" : "; ") + chan_name(p.ch) + ": the recorded file could not be read (" + p.file + ")";
         else {
             Take t;
             t.file = p.file;  t.start = p.start;
@@ -255,6 +267,55 @@ std::string poll(bool& changed) {
         push();
     }
     return msg;
+}
+
+// ---------------------------------------------------------------- takes without their file
+bool take_missing(int ch, int idx) { return ch >= 0 && ch < CHANNELS && idx >= 0 && idx < (int)g_chan[ch].takes.size() && !g_chan[ch].takes[idx].data; }
+
+int missing_count() {
+    int n = 0;
+    for (const Chan& c : g_chan) for (const Take& t : c.takes) if (!t.data) ++n;
+    return n;
+}
+
+int reload_missing() {
+    int n = 0;
+    const std::string dir = folder();
+    if (dir.empty()) return 0;
+    for (int ch = 0; ch < CHANNELS; ++ch)
+        for (const Take& t : g_chan[ch].takes) {
+            if (t.data) continue;
+            bool queued = false;
+            for (const Pending& p : g_pending) queued = queued || (p.replace && p.ch == ch && p.file == t.file);
+            if (queued) continue;
+            Pending p;  p.ch = ch;  p.file = t.file;  p.start = t.start;  p.replace = true;
+            const std::string path = (std::filesystem::path(dir) / t.file).string();
+            p.fut = std::async(std::launch::async, [path]() { return read_wav(path, nullptr); });
+            g_pending.push_back(std::move(p));
+            ++n;
+        }
+    return n;
+}
+
+std::string relink_take(int ch, int idx, const std::filesystem::path& src) {
+    if (recording()) return "Not while recording";
+    if (ch < 0 || ch >= CHANNELS || idx < 0 || idx >= (int)g_chan[ch].takes.size()) return "That take is gone";
+    const std::string dir = folder();
+    if (dir.empty()) return "The samples folder is not available";
+    std::error_code ec;
+    const bool inside = std::filesystem::equivalent(src.parent_path(), std::filesystem::path(dir), ec) && !ec;
+    const std::string name = inside ? src.filename().string() : smpdir::free_name(dir, src.filename().string());   // a file from elsewhere is copied into the samples folder
+    if (name.empty() || name.size() > 200 || name.find('/') != std::string::npos || name.find('\\') != std::string::npos) return "That file name can not be used";
+    Take& t = g_chan[ch].takes[idx];
+    t.file = name;  t.data.reset();  t.peaks.reset();  t.frames = 0;
+    Pending p;  p.ch = ch;  p.file = name;  p.start = t.start;  p.replace = true;
+    const std::string dst = (std::filesystem::path(dir) / name).string();
+    p.fut = std::async(std::launch::async, [src, dst, inside]() -> std::shared_ptr<smp::Data> {
+        if (!inside) { std::error_code e;  std::filesystem::copy_file(src, dst, std::filesystem::copy_options::skip_existing, e);  if (e) return nullptr; }
+        return read_wav(dst, nullptr);
+    });
+    g_pending.push_back(std::move(p));
+    return "";
 }
 
 // ---------------------------------------------------------------- takes and the project

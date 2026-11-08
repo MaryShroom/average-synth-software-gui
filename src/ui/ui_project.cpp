@@ -439,6 +439,16 @@ void draw_file_dialogs(Synth& s) {
     fb_pkg_open.Display();
     fb_pads_save.Display();
     fb_pads_open.Display();
+    fb_relink.Display();
+    if (fb_relink.HasSelected()) {                                 // Takes tab: a file for a take that lost its own
+        const fs::path p = fb_relink.GetSelected();
+        fb_relink.ClearSelected();
+        if (!sample_extension_ok(p)) ui_toast("Use a WAV, FLAC or MP3 file", true);
+        else {
+            const std::string err = arec::relink_take(g_relink_ch, g_relink_idx, p);
+            if (!err.empty()) ui_toast(err, true);
+        }
+    }
     fb_sample.Display();
     if (fb_sample.HasSelected()) {
         const fs::path p = fb_sample.GetSelected();

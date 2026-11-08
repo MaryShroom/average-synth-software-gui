@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <iosfwd>
 #include <memory>
 #include <string>
@@ -71,6 +72,10 @@ void push();                                                    // sends the tak
 int  remove_take(int ch, int idx);                              // takes one out of the project (its file stays on disk); returns the index to select next (-1 = none)
 int  move_take(int ch, int idx, int64_t start);                 // new start frame (>= 0); the list stays sorted, returns the take's new index
 void delete_takes(int ch);                                      // the files stay on disk (they are in the samples folder)
+bool take_missing(int ch, int idx);                             // a take of the project whose file has no sound (not found / unreadable / still loading)
+int  missing_count();
+int  reload_missing();                                          // reads the files of the missing takes again (e.g. after the .wav was put back); returns how many were queued. The result comes through poll()
+std::string relink_take(int ch, int idx, const std::filesystem::path& src);   // points a take at another file (one from elsewhere is copied into the samples folder); "" or the reason it failed
 void set_solo(int ch, bool on);                                 // Rec 1 / Rec 2 solo (shared with the channels: the engine hears only the soloed ones)
 bool any_solo();
 void clear_all();                                               // new project

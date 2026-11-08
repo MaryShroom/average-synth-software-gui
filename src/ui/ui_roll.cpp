@@ -165,7 +165,15 @@ const arec::Take* draw_take_waves(ImDrawList* dl, int ch, float x_tick0, float t
     const arec::Take* tip = nullptr;
     dl->AddLine(ImVec2(x_l, mid), ImVec2(x_r, mid), TCA(LANE_TEXT, 46));
     for (const arec::Take& tk : c.takes) {
-        if (!tk.peaks || tk.peaks->empty()) continue;
+        if (!tk.peaks || tk.peaks->empty()) {                                   // no sound file: a red flag at its start, so the take is not invisible
+            const float xm = x_tick0 + (float)(tempo_ticks_d((double)tk.start) * tick_px);
+            if (xm < x0 - 80.0f || xm > x1) continue;
+            const ImU32 red = IM_COL32(230, 90, 75, 255);
+            dl->AddLine(ImVec2(xm, top + 1.0f), ImVec2(xm, top + h - 1.0f), red, 2.0f);
+            dl->AddText(ImVec2(xm + 4.0f, top + 2.0f), red, "file missing");
+            if (mouse.x >= xm - 3.0f && mouse.x <= xm + 80.0f && mouse.y >= top && mouse.y < top + h) tip = &tk;
+            continue;
+        }
         const std::vector<float>& pk = *tk.peaks;
         const double f0 = (double)tk.start, f1 = f0 + (double)tk.frames;
         const float xa = x_tick0 + (float)(tempo_ticks_d(f0) * tick_px), xb = x_tick0 + (float)(tempo_ticks_d(f1) * tick_px);
@@ -210,7 +218,7 @@ static void draw_audio_strip(float key_w, float tick_px, float canvas_w, float v
     const ImVec2 view_max(view_min.x + ImGui::GetWindowWidth(), view_min.y + lane_h);
     const float x_tick0 = origin.x + key_w, x_l = view_min.x + key_w;
     const ImVec2 mp = ImGui::GetMousePos();
-    dl->PushClipRect(ImVec2(x_l, view_min.y), view_max, true);
+    dl->PushClipRect(ImVec2(x_l, view_min.y), ImVec2(view_max.x - vbar, view_max.y), true);          // not under the roll's scrollbar column
     const float half = (lane_h - 4.0f) * 0.5f;
     const arec::Take* tip = nullptr;  int tip_ch = 0;
     for (int ch = 0; ch < arec::CHANNELS; ++ch) {
@@ -245,7 +253,10 @@ static void draw_audio_strip(float key_w, float tick_px, float canvas_w, float v
             ImGui::SetTooltip("Rec %d: starts at %s", d_ch + 1, pb);
         }
     }
-    if (tip && !moving) {
+    if (tip && !moving && !tip->data) {
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        ImGui::SetTooltip("Rec %d: %s\nThe sound file is missing: put it back in the samples folder, or relink it in the Takes tab.", tip_ch + 1, tip->file.c_str());
+    } else if (tip && !moving) {
         const double sec = (double)tip->frames / std::max(1, g_sample_rate);
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         ImGui::SetTooltip("Rec %d: %s\n%.1f s\nClick: select it | drag: move it (snaps to the roll's Snap) | Esc while dragging: put it back", tip_ch + 1, tip->file.c_str(), sec);

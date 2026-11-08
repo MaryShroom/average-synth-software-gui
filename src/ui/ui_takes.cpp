@@ -22,16 +22,26 @@ void draw_takes_tab(Synth& s) {
     if (busy) { ImGui::SameLine(0.0f, 20.0f);  ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TC(REC_ON)), "Recording: the list is locked"); }
 
     const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp;
+    if (const int miss = arec::missing_count(); miss > 0) {
+        ImGui::TextColored(ImVec4(0.9f, 0.35f, 0.3f, 1.0f), "%d take%s without %s sound file.", miss, miss == 1 ? "" : "s", miss == 1 ? "its" : "their");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(arec::loading());
+        if (ImGui::SmallButton("Look again")) { const int n = arec::reload_missing();  if (n == 0) ui_toast("The samples folder is not available", true); }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Read the files of the missing takes again from the samples folder (e.g. after you put the .wav back).");
+        ImGui::SameLine();
+        ImGui::TextDisabled("Relink points one take at another file (a file from elsewhere is copied into the samples folder).");
+    }
     ImGui::BeginDisabled(busy);
     if (ImGui::BeginTable("##takes", 7, tf, ImVec2(0, 0))) {
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn("Channel", ImGuiTableColumnFlags_WidthFixed, 80.0f);
+        ImGui::TableSetupColumn("Channel", ImGuiTableColumnFlags_WidthFixed, 72.0f);
         ImGui::TableSetupColumn("File", ImGuiTableColumnFlags_WidthStretch, 3.0f);
-        ImGui::TableSetupColumn("Bar.Beat.Tick", ImGuiTableColumnFlags_WidthFixed, 100.0f);
-        ImGui::TableSetupColumn("Start (ms)", ImGuiTableColumnFlags_WidthFixed, 110.0f);
-        ImGui::TableSetupColumn("Time", ImGuiTableColumnFlags_WidthFixed, 80.0f);
-        ImGui::TableSetupColumn("Length", ImGuiTableColumnFlags_WidthFixed, 80.0f);
-        ImGui::TableSetupColumn("##act", ImGuiTableColumnFlags_WidthFixed, 150.0f);
+        ImGui::TableSetupColumn("Bar.Beat.Tick", ImGuiTableColumnFlags_WidthFixed, 92.0f);
+        ImGui::TableSetupColumn("Start (ms)", ImGuiTableColumnFlags_WidthFixed, 84.0f);
+        ImGui::TableSetupColumn("Time", ImGuiTableColumnFlags_WidthFixed, 66.0f);
+        ImGui::TableSetupColumn("Length", ImGuiTableColumnFlags_WidthFixed, 66.0f);
+        ImGui::TableSetupColumn("##act", ImGuiTableColumnFlags_WidthFixed, 236.0f);
         ImGui::TableHeadersRow();
 
         int del_ch = -1, del_idx = -1;
@@ -46,7 +56,8 @@ void draw_takes_tab(Synth& s) {
                 char lab[24];  std::snprintf(lab, sizeof lab, "Rec %d  #%d", ch + 1, i + 1);
                 if (ImGui::Selectable(lab, sel, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) { g_take_ch = ch;  g_take_idx = i; }
                 ImGui::TableNextColumn();
-                if (!t.data) ImGui::TextColored(ImVec4(0.9f, 0.35f, 0.3f, 1.0f), "%s (missing)", t.file.c_str());
+                if (!t.data && arec::loading()) ImGui::TextDisabled("%s (loading...)", t.file.c_str());
+                else if (!t.data) ImGui::TextColored(ImVec4(0.9f, 0.35f, 0.3f, 1.0f), "%s (missing)", t.file.c_str());
                 else         ImGui::TextUnformatted(t.file.c_str());
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n(in the samples folder)", t.file.c_str());
 
@@ -73,6 +84,16 @@ void draw_takes_tab(Synth& s) {
                 ImGui::SameLine();
                 if (ImGui::SmallButton("Zero")) { const int ni = arec::move_take(ch, i, 0);  g_take_ch = ch;  g_take_idx = ni; }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Move the take to the very start of the song");
+                if (!t.data && !arec::loading()) {
+                    ImGui::SameLine();
+                    if (ImGui::SmallButton("Relink...")) {
+                        g_relink_ch = ch;  g_relink_idx = i;
+                        const std::string dir = arec::folder();
+                        open_browser(fb_relink, "Find the sound file of this take (WAV, FLAC, MP3)", ".wav", !dir.empty() ? fs::path(dir) : g_sample_dir);
+                        fb_relink.SetTypeFilters({ ".wav", ".flac", ".mp3" });
+                    }
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pick the .wav of this take. A file from another folder is copied into the samples folder.");
+                }
                 ImGui::SameLine();
                 if (ImGui::SmallButton("Delete")) { del_ch = ch;  del_idx = i; }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Take it out of the project. The .wav stays in the samples folder.");

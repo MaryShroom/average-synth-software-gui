@@ -411,10 +411,11 @@ void draw_beat_lines(ImDrawList* dl, int64_t t_first, int64_t t_last, float tick
 }
 
 // The bar lines of a ruler with their numbers; a bar where the signature changes also shows the new one ("3/4").
-void draw_bar_numbers(ImDrawList* dl, int64_t t_first, int64_t t_last, float tick_px, float x_tick0, float y_top) {
+void draw_bar_numbers(ImDrawList* dl, int64_t t_first, int64_t t_last, float tick_px, float x_tick0, float y_top, float x_min) {
     g_tsmap.for_each_beat(g_tsmap.bar_start(t_first), t_last, [&](int64_t k, bool bar) {
         if (!bar) return;
         const float x = std::floor(x_tick0 + k * tick_px);
+        if (x < x_min) return;
         char b[16];  std::snprintf(b, sizeof b, "%d", (int)g_tsmap.pos(k).bar + 1);
         dl->AddLine(ImVec2(x, y_top), ImVec2(x, y_top + ROLL_RULER_H), TC(RULER_BAR_LINE));
         dl->AddText(ImVec2(x + 4.0f, y_top + 2.0f), TC(RULER_BAR_TEXT), b);
@@ -549,10 +550,10 @@ void draw_marker_lines(ImDrawList* dl, const Synth& s, float x_tick0, float tick
         dl->AddLine(ImVec2(x, y0), ImVec2(x, y1), TCA(MARKER_LINE, 60), 1.0f);
     }
 }
-void draw_marker_flags(ImDrawList* dl, const Synth& s, float x_tick0, float tick_px, float x_l, float x_r, float ruler_top) {
+void draw_marker_flags(ImDrawList* dl, const Synth& s, float x_tick0, float tick_px, float x_l, float x_r, float ruler_top, bool whole_only) {
     for (const SongMarker& m : s.markers) {
         const float x = std::floor(x_tick0 + m.tick * tick_px), w = marker_tab_w(m.name);
-        if (x > x_r || x + w < x_l) continue;
+        if (x > x_r || x + w < x_l || (whole_only && x < x_l)) continue;
         dl->AddLine(ImVec2(x, ruler_top), ImVec2(x, ruler_top + ROLL_RULER_H), TC(MARKER_LINE), 1.0f);
         dl->AddRectFilled(ImVec2(x, ruler_top + MARK_Y0), ImVec2(x + w, ruler_top + MARK_Y1), TCA(MARKER_FLAG, 235), 2.0f);
         dl->AddText(ImVec2(x + 4.0f, ruler_top + MARK_Y0 + (MARK_Y1 - MARK_Y0 - ImGui::GetFontSize()) * 0.5f), TC(MARKER_TEXT), m.name.c_str());

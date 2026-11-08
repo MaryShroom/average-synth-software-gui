@@ -77,7 +77,7 @@ static void draw_channel_preview(const Synth& s, int c, ImVec2 p0, float w, floa
 
     if (cur_tick >= 0) {                                                   // playhead
         const float x = std::floor(p0.x + (cur_tick - pv_start) * tick_px);
-        dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), TC(PLAYHEAD), 2.0f);
+        if (x >= p0.x && x <= p1.x) dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), TC(PLAYHEAD), 2.0f);
     }
     if (c == s.channel) dl->AddRect(p0, p1, TC(CH_CURRENT));
     dl->PopClipRect();
@@ -262,18 +262,21 @@ void draw_channel_list(Synth& s) {
         dl->PushClipRect(p0, ImVec2(x_r, p0.y + ROLL_RULER_H), true);
         dl->AddRectFilled(p0, ImVec2(x_r, p0.y + ROLL_RULER_H), TC(RULER_BG));
         draw_loop_band(dl, s, true, x_tick0, tick_px, p0.x, x_r, p0.y, p0.y + ROLL_RULER_H);
-        draw_marker_flags(dl, s, x_tick0, tick_px, p0.x, x_r, p0.y);
-        draw_bar_numbers(dl, t_first, t_last, tick_px, x_tick0, p0.y);
+        draw_marker_flags(dl, s, x_tick0, tick_px, p0.x, x_r, p0.y, true);     // (a table scrolled down by even one pixel ignores the clip rectangle:
+        draw_bar_numbers(dl, t_first, t_last, tick_px, x_tick0, p0.y, p0.x);   //  so nothing that starts left of the ruler is drawn at all)
         for (const TempoPoint& tp : g_tempo) {
             const float x = std::floor(x_tick0 + tp.tick * tick_px);
-            if (x < p0.x - 60.0f || x > x_r) continue;
+            if (x < p0.x || x > x_r) continue;                               // (not clipped when the table is scrolled: see below)
             char b[16];  std::snprintf(b, sizeof b, "%.4g", tp.bpm);
             dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p0.y + ROLL_RULER_H), TC(RULER_TEMPO), 2.0f);
-            dl->AddText(ImVec2(x + tempo_label_dx(tp.tick), p0.y + 2.0f), TC(RULER_TEMPO), b);
+            const float lx = x + tempo_label_dx(tp.tick);
+            if (lx >= p0.x) dl->AddText(ImVec2(lx, p0.y + 2.0f), TC(RULER_TEMPO), b);
         }
         {                                                                  // start position
             const float x = x_tick0 + s.play_from * tick_px, y = p0.y + ROLL_RULER_H;
-            dl->AddTriangleFilled(ImVec2(x - 5.0f, y - 10.0f), ImVec2(x + 5.0f, y - 10.0f), ImVec2(x, y - 1.0f), TC(RULER_START));
+            // (the clip rectangle alone is not enough: a table that is scrolled down by even one pixel merges its draw commands and drops it,
+            // so what lies left of the ruler would show above the buttons; skip what is outside)
+            if (x >= p0.x && x <= x_r) dl->AddTriangleFilled(ImVec2(x - 5.0f, y - 10.0f), ImVec2(x + 5.0f, y - 10.0f), ImVec2(x, y - 1.0f), TC(RULER_START));
         }
         dl->PopClipRect();
     }
@@ -447,12 +450,12 @@ void draw_channel_list(Synth& s) {
             const arec::Take* hit = draw_take_waves(dl, a, p0.x - pv_start * tick_px, tick_px, p0.x, p1.x, p0.y + 2.0f, row_h - 4.0f, pv_hov ? ImGui::GetMousePos() : ImVec2(-1e9f, -1e9f));
             if (cur_tick >= 0) {
                 const float x = std::floor(p0.x + (cur_tick - pv_start) * tick_px);
-                dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), TC(PLAYHEAD), 2.0f);
+                if (x >= p0.x && x <= p1.x) dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), TC(PLAYHEAD), 2.0f);
             }
             dl->PopClipRect();
             if (hit) {
                 if (clicked && !pv_dragging) { g_take_ch = a;  g_take_idx = (int)(hit - ac.takes.data()); }
-                ImGui::SetTooltip("Rec %d: %s\nClick: select it (move or delete it in the Takes tab)", a + 1, hit->file.c_str());
+                ImGui::SetTooltip(hit->data ? "Rec %d: %s\nClick: select it (move or delete it in the Takes tab)" : "Rec %d: %s\nThe sound file is missing (relink it in the Takes tab)", a + 1, hit->file.c_str());
             }
         }
         ImGui::PopID();

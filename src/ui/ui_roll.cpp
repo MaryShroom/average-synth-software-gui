@@ -218,10 +218,37 @@ static void draw_audio_strip(float key_w, float tick_px, float canvas_w, float v
         if (hit) { tip = hit;  tip_ch = ch; }
     }
     dl->PopClipRect();
-    if (tip && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { g_take_ch = tip_ch;  g_take_idx = (int)(tip - arec::g_chan[tip_ch].takes.data()); }
-    if (tip) {
+    // Click selects a take; a drag moves it along the time line, snapping its start to the roll's Snap step (Esc puts it back).
+    static int d_ch = -1, d_idx = -1;  static double d_grab = 0.0;  static int64_t d_orig = 0;  static bool d_moved = false;
+    if (tip && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        g_take_ch = tip_ch;  g_take_idx = (int)(tip - arec::g_chan[tip_ch].takes.data());
+        if (!arec::recording()) {
+            d_ch = g_take_ch;  d_idx = g_take_idx;  d_orig = tip->start;  d_moved = false;
+            d_grab = (double)(mp.x - x_tick0) / tick_px - tempo_ticks_d((double)tip->start);       // where in the take the mouse took hold
+        }
+    }
+    bool moving = false;
+    if (d_ch >= 0) {
+        const std::vector<arec::Take>& tv = arec::g_chan[d_ch].takes;
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || d_idx >= (int)tv.size()) d_ch = -1;
+        else if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { arec::move_take(d_ch, d_idx, d_orig);  d_ch = -1; }
+        else if (d_moved || ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {
+            d_moved = true;  moving = true;
+            double tk = (double)(mp.x - x_tick0) / tick_px - d_grab;
+            const int step = roll_snap_step();
+            if (step > 1) tk = (double)snap_round((int64_t)std::llround(tk), step);
+            const int64_t f = std::max<int64_t>(0, (int64_t)std::llround(tempo_frames_d(std::max(0.0, tk))));
+            if (f != tv[d_idx].start) { d_idx = arec::move_take(d_ch, d_idx, f);  g_take_ch = d_ch;  g_take_idx = d_idx; }
+            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+            const arec::Take& mt = arec::g_chan[d_ch].takes[d_idx];
+            char pb[40];  fmt_pos(pb, sizeof pb, frames_to_ticks(mt.start));
+            ImGui::SetTooltip("Rec %d: starts at %s", d_ch + 1, pb);
+        }
+    }
+    if (tip && !moving) {
         const double sec = (double)tip->frames / std::max(1, g_sample_rate);
-        ImGui::SetTooltip("Rec %d: %s\n%.1f s\nClick: select it (move or delete it in the Takes tab)", tip_ch + 1, tip->file.c_str(), sec);
+        ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        ImGui::SetTooltip("Rec %d: %s\n%.1f s\nClick: select it | drag: move it (snaps to the roll's Snap) | Esc while dragging: put it back", tip_ch + 1, tip->file.c_str(), sec);
     }
     strip_labels(dl, view_min, view_max, x_l, hovered && mp.x <= x_l, t);
     ImGui::EndChild();

@@ -35,14 +35,18 @@ public:
 
     // out: interleaved stereo, `frames` frames. block_start = the clock at the first frame. If the clock jumped inside the block
     // (loop), wrap_index is the frame where it did (else -1) and wrap_to the clock there. peak: loudest sample per channel and side.
+    void set_silent(int ch, bool silent) { chan_[ch].silent = silent; }     // another channel is soloed: this one is not heard (mute and solo fade over one block)
     void render(float* out, int frames, int64_t block_start, bool running, int wrap_index, int64_t wrap_to, float peak[CHANNELS][2]) {
-        if (!running) { since_ = 0;  return; }                                    // stopped: the next start ramps in
+        if (!running) { since_ = 0;  for (C& c : chan_) c.pgl = c.pgr = -1.0f;  return; }                                    // stopped: the next start ramps in
         const bool jump = wrap_index >= 0 && wrap_index < frames;
         for (int ch = 0; ch < CHANNELS; ++ch) {
-            const C& c = chan_[ch];
+            C& c = chan_[ch];
             if (c.takes.empty()) continue;
-            const float gl = c.mute ? 0.0f : c.level * (c.bal > 0.0f ? 1.0f - c.bal : 1.0f);
-            const float gr = c.mute ? 0.0f : c.level * (c.bal < 0.0f ? 1.0f + c.bal : 1.0f);
+            const bool off = c.mute || c.silent;
+            const float gl = off ? 0.0f : c.level * (c.bal > 0.0f ? 1.0f - c.bal : 1.0f);
+            const float gr = off ? 0.0f : c.level * (c.bal < 0.0f ? 1.0f + c.bal : 1.0f);
+            const float g0l = c.pgl < 0.0f ? gl : c.pgl, g0r = c.pgr < 0.0f ? gr : c.pgr;     // the gain of the last block: ramp to the new one, so a mute or solo never clicks
+            c.pgl = gl;  c.pgr = gr;
             for (const TakeView& t : c.takes) {
                 if (!t.data) continue;
                 const int64_t n = (int64_t)t.data->frames();
@@ -56,7 +60,8 @@ public:
                     else if (n - 1 - k < EDGE) g = (float)(n - 1 - k) / (float)EDGE;
                     const int64_t since = after ? (int64_t)(i - wrap_index) : (int64_t)since_ + i;     // frames since the start or the jump
                     if (since < FADE) g *= (float)since / (float)FADE;
-                    const float l = pcm[2 * k] * gl * g, r = pcm[2 * k + 1] * gr * g;
+                    const float ramp = (float)i / (float)frames;
+                    const float l = pcm[2 * k] * (g0l + (gl - g0l) * ramp) * g, r = pcm[2 * k + 1] * (g0r + (gr - g0r) * ramp) * g;
                     out[2 * i] += l;  out[2 * i + 1] += r;
                     peak[ch][0] = std::max(peak[ch][0], std::fabs(l));
                     peak[ch][1] = std::max(peak[ch][1], std::fabs(r));
@@ -69,7 +74,7 @@ public:
 private:
     static constexpr int EDGE = 96;                     // frames (about 2 ms) of fade at a take's start and end
     static constexpr int FADE = 220;                    // the ramp after a start or a jump (5 ms)
-    struct C { std::vector<TakeView> takes;  float level = 1.0f, bal = 0.0f;  bool mute = false; };
+    struct C { std::vector<TakeView> takes;  float level = 1.0f, bal = 0.0f;  bool mute = false, silent = false;  float pgl = -1.0f, pgr = -1.0f; };
     C chan_[CHANNELS];
     int  since_ = 0;                                    // frames since the clock started or jumped (saturates at FADE)
 };

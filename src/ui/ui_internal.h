@@ -232,6 +232,9 @@ bool begin_fixed_child(const char* id, const ImVec2& size, ImGuiChildFlags cflag
 bool send_bar(const char* id, ImVec2 p, float w, float h, float* v, const char* name, ImU32 col, bool enabled);
 void draw_mixer_tab(Synth& s);
 void draw_takes_tab(Synth& s);
+struct ImDrawList;
+namespace arec { struct Take; }
+const arec::Take* draw_take_waves(ImDrawList* dl, int ch, float x_tick0, float tick_px, float x_l, float x_r, float top, float h, ImVec2 mouse);   // the waveforms of audio channel ch; returns the take under `mouse`
 extern int g_take_ch, g_take_idx;                // the take picked in the Takes tab or the Audio lane (-1 = none)
 void draw_rack_tab(Synth& s);
 void draw_control_tab(Synth& s);

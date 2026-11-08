@@ -132,6 +132,7 @@ void Synth::clear_mutes() {
 void Synth::clear_solos() {
     int n = 0;
     for (int c = 0; c < NUM_CHANNELS; ++c) { if (ch[c].solo) ++n;  ch[c].solo = false;  g_ch_solo[c] = false; }
+    for (int a = 0; a < arec::CHANNELS; ++a) { if (arec::g_chan[a].solo) ++n;  arec::set_solo(a, false); }
     status = n ? "All solos off" : "No channel is soloed";
 }
 

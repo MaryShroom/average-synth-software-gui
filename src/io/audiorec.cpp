@@ -291,8 +291,15 @@ void delete_takes(int ch) {
     push();
 }
 
+void set_solo(int ch, bool on) {
+    if (ch < 0 || ch >= CHANNELS) return;
+    g_chan[ch].solo = on;  g_rec_solo[ch] = on;
+}
+
+bool any_solo() { for (const Chan& c : g_chan) if (c.solo) return true;  return false; }
+
 void clear_all() {
-    for (int ch = 0; ch < CHANNELS; ++ch) { g_chan[ch].takes.clear();  g_chan[ch].level = 1.0f;  g_chan[ch].balance = 0.0f;  g_chan[ch].mute = false; }
+    for (int ch = 0; ch < CHANNELS; ++ch) { set_solo(ch, false);  g_chan[ch].takes.clear();  g_chan[ch].level = 1.0f;  g_chan[ch].balance = 0.0f;  g_chan[ch].mute = false; }
     push();
 }
 

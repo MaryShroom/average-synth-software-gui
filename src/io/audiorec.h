@@ -33,6 +33,7 @@ struct Chan {
     bool  armed = false;
     float level = 1.0f, balance = 0.0f;
     bool  mute = false;
+    bool  solo = false;                                 // not saved (as the solo of the 16 channels)
     std::vector<Take> takes;
 };
 extern Chan g_chan[CHANNELS];
@@ -70,6 +71,8 @@ void push();                                                    // sends the tak
 int  remove_take(int ch, int idx);                              // takes one out of the project (its file stays on disk); returns the index to select next (-1 = none)
 int  move_take(int ch, int idx, int64_t start);                 // new start frame (>= 0); the list stays sorted, returns the take's new index
 void delete_takes(int ch);                                      // the files stay on disk (they are in the samples folder)
+void set_solo(int ch, bool on);                                 // Rec 1 / Rec 2 solo (shared with the channels: the engine hears only the soloed ones)
+bool any_solo();
 void clear_all();                                               // new project
 std::string to_text();                                          // the project file lines
 struct Parsed {

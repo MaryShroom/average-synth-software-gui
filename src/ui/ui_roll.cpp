@@ -154,6 +154,43 @@ static void draw_velocity_lane(Synth& s, Track& t, bool can_edit, float key_w, f
     ImGui::EndChild();
 }
 
+// The waveforms of the takes of audio channel `ch` in the box x_l..x_r, top..top+h (the caller sets the clip rectangle); x_tick0 is the screen x of tick 0.
+// The selected take (the Takes tab) is outlined thicker. Returns the take under `mouse`, if any. A muted channel is dimmed.
+const arec::Take* draw_take_waves(ImDrawList* dl, int ch, float x_tick0, float tick_px, float x_l, float x_r, float top, float h, ImVec2 mouse) {
+    const arec::Chan& c = arec::g_chan[ch];
+    const int x0 = (int)std::floor(x_l), x1 = (int)std::ceil(x_r);
+    const float mid = top + h * 0.5f;
+    const bool quiet = c.mute || (arec::any_solo() && !c.solo);                // not heard now: dimmed
+    const ImU32 col = quiet ? TCA(REC_OFF, 115) : TCA(REC_ON, 217);
+    const arec::Take* tip = nullptr;
+    dl->AddLine(ImVec2(x_l, mid), ImVec2(x_r, mid), TCA(LANE_TEXT, 46));
+    for (const arec::Take& tk : c.takes) {
+        if (!tk.peaks || tk.peaks->empty()) continue;
+        const std::vector<float>& pk = *tk.peaks;
+        const double f0 = (double)tk.start, f1 = f0 + (double)tk.frames;
+        const float xa = x_tick0 + (float)(tempo_ticks_d(f0) * tick_px), xb = x_tick0 + (float)(tempo_ticks_d(f1) * tick_px);
+        if (xb < x0 || xa > x1) continue;
+        dl->AddRectFilled(ImVec2(std::max(xa, (float)x0), top + 1.0f), ImVec2(std::min(xb, (float)x1), top + h - 1.0f), TCA(REC_ON, 20));
+        if (mouse.x >= xa && mouse.x <= xb && mouse.y >= top && mouse.y < top + h) tip = &tk;
+        for (int x = std::max(x0, (int)std::floor(xa)); x <= std::min(x1, (int)std::ceil(xb)); ++x) {
+            const double fa = std::max(f0, tempo_frames_d((double)(x - x_tick0) / tick_px)) - f0;
+            const double fb = std::min(f1, tempo_frames_d((double)(x + 1 - x_tick0) / tick_px)) - f0;
+            if (fb <= fa) continue;
+            size_t b0 = (size_t)(fa / arec::PEAK_BLOCK), b1 = (size_t)(fb / arec::PEAK_BLOCK);
+            b1 = std::min(b1, pk.size() / 2 - 1);  b0 = std::min(b0, b1);
+            float lo = 0.0f, hi = 0.0f;
+            for (size_t b = b0; b <= b1; ++b) { lo = std::min(lo, pk[2 * b]);  hi = std::max(hi, pk[2 * b + 1]); }
+            const float amp = h * 0.5f - 2.0f;
+            const float yl = mid - std::clamp(hi, -1.0f, 1.0f) * amp, yh = mid - std::clamp(lo, -1.0f, 1.0f) * amp;
+            dl->AddLine(ImVec2((float)x + 0.5f, yl), ImVec2((float)x + 0.5f, std::max(yh, yl + 1.0f)), col);
+        }
+        const bool sel = g_take_ch == ch && g_take_idx == (int)(&tk - c.takes.data());
+        if (sel) dl->AddRectFilled(ImVec2(std::max(xa, (float)x0), top + 1.0f), ImVec2(std::min(xb, (float)x1), top + h - 1.0f), TCA(REC_ON, 36));
+        dl->AddRect(ImVec2(xa, top + 1.0f), ImVec2(xb, top + h - 1.0f), TCA(REC_ON, sel ? 255 : 128), 0.0f, 0, sel ? 2.0f : 1.0f);
+    }
+    return tip;
+}
+
 // The waveforms of the recorded audio takes, Rec 1 on top and Rec 2 below, on the same time line as the roll (view only: the takes are
 // moved in the file list, not here). Each pixel column draws the min..max of the peak blocks it covers, so zooming never costs more
 // than one pass over the visible part of a take.
@@ -175,39 +212,10 @@ static void draw_audio_strip(float key_w, float tick_px, float canvas_w, float v
     const ImVec2 mp = ImGui::GetMousePos();
     dl->PushClipRect(ImVec2(x_l, view_min.y), view_max, true);
     const float half = (lane_h - 4.0f) * 0.5f;
-    const int x0 = (int)std::floor(x_l), x1 = (int)std::ceil(view_max.x - vbar);
     const arec::Take* tip = nullptr;  int tip_ch = 0;
     for (int ch = 0; ch < arec::CHANNELS; ++ch) {
-        const float top = view_min.y + 2.0f + half * ch, mid = top + half * 0.5f;
-        const arec::Chan& c = arec::g_chan[ch];
-        const ImU32 col = c.mute ? TCA(REC_OFF, 115) : TCA(REC_ON, 217);
-        dl->AddLine(ImVec2(x_l, mid), ImVec2(view_max.x, mid), TCA(LANE_TEXT, 46));
-        for (const arec::Take& tk : c.takes) {
-            if (!tk.peaks || tk.peaks->empty()) continue;
-            const std::vector<float>& pk = *tk.peaks;
-            const double f0 = (double)tk.start, f1 = f0 + (double)tk.frames;
-            const float xa = x_tick0 + (float)(tempo_ticks_d(f0) * tick_px), xb = x_tick0 + (float)(tempo_ticks_d(f1) * tick_px);
-            if (xb < x0 || xa > x1) continue;
-            dl->AddRectFilled(ImVec2(std::max(xa, (float)x0), top + 1.0f), ImVec2(std::min(xb, (float)x1), top + half - 1.0f), TCA(REC_ON, 20));
-            if (hovered && mp.x >= xa && mp.x <= xb && mp.y >= top && mp.y < top + half) { tip = &tk;  tip_ch = ch; }
-            double prev = -1.0;
-            for (int x = std::max(x0, (int)std::floor(xa)); x <= std::min(x1, (int)std::ceil(xb)); ++x) {
-                const double fa = std::max(f0, tempo_frames_d((double)(x - x_tick0) / tick_px)) - f0;
-                const double fb = std::min(f1, tempo_frames_d((double)(x + 1 - x_tick0) / tick_px)) - f0;
-                if (fb <= fa) continue;
-                size_t b0 = (size_t)(fa / arec::PEAK_BLOCK), b1 = (size_t)(fb / arec::PEAK_BLOCK);
-                b1 = std::min(b1, pk.size() / 2 - 1);  b0 = std::min(b0, b1);
-                float lo = 0.0f, hi = 0.0f;
-                for (size_t b = b0; b <= b1; ++b) { lo = std::min(lo, pk[2 * b]);  hi = std::max(hi, pk[2 * b + 1]); }
-                const float amp = half * 0.5f - 2.0f;
-                const float yl = mid - std::clamp(hi, -1.0f, 1.0f) * amp, yh = mid - std::clamp(lo, -1.0f, 1.0f) * amp;
-                dl->AddLine(ImVec2((float)x + 0.5f, yl), ImVec2((float)x + 0.5f, std::max(yh, yl + 1.0f)), col);
-                (void)prev;
-            }
-            const bool sel = g_take_ch == ch && g_take_idx == (int)(&tk - c.takes.data());
-            if (sel) dl->AddRectFilled(ImVec2(std::max(xa, (float)x0), top + 1.0f), ImVec2(std::min(xb, (float)x1), top + half - 1.0f), TCA(REC_ON, 36));
-            dl->AddRect(ImVec2(xa, top + 1.0f), ImVec2(xb, top + half - 1.0f), TCA(REC_ON, sel ? 255 : 128), 0.0f, 0, sel ? 2.0f : 1.0f);
-        }
+        const arec::Take* hit = draw_take_waves(dl, ch, x_tick0, tick_px, x_l, view_max.x - vbar, view_min.y + 2.0f + half * ch, half, hovered ? mp : ImVec2(-1e9f, -1e9f));
+        if (hit) { tip = hit;  tip_ch = ch; }
     }
     dl->PopClipRect();
     if (tip && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) { g_take_ch = tip_ch;  g_take_idx = (int)(tip - arec::g_chan[tip_ch].takes.data()); }

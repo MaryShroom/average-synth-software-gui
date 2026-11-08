@@ -28,6 +28,7 @@ std::atomic<bool>  g_limiter_on{true};
 // ---------------------------------------------------------------- sample pads
 static smp::Sampler g_sampler;                          // guarded by g_mutex (the audio thread renders it)
 static atrk::Player g_atrk;                             // the recorded audio takes (Rec 1, Rec 2); guarded by g_mutex too
+std::atomic<bool>  g_rec_solo[2];
 std::atomic<float> g_audio_level[2][2];                 // their meters (loudest sample of the last block, falling)
 
 void audio_takes_set(int ch, const std::vector<AudioTake>& takes) {
@@ -609,6 +610,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
     static float mute_gain[AUDIO_CHANNELS] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };   // 1 = heard, 0 = muted; fades between
     bool any_solo = false;                              // a soloed channel silences all the others
     for (int c = 0; c < AUDIO_CHANNELS; ++c) any_solo = any_solo || g_ch_solo[c].load(std::memory_order_relaxed);
+    for (int a = 0; a < 2; ++a) any_solo = any_solo || g_rec_solo[a].load(std::memory_order_relaxed);   // (Rec 1 / Rec 2 count too)
     const float MUTE_STEP = 1.0f / (0.005f * (float)g_sample_rate);                              // per sample: a 5 ms fade
     bool running = false;
     int64_t base = 0;
@@ -763,6 +765,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
 
         {   // the recorded audio takes play with the song clock (they follow a loop jump), into the same mix
             float apk[atrk::CHANNELS][2] = {};
+            for (int a = 0; a < atrk::CHANNELS; ++a) g_atrk.set_silent(a, any_solo && !g_rec_solo[a].load(std::memory_order_relaxed));
             g_atrk.render(out, (int)frameCount, base, running, wrap_index, wrap_to, apk);
             for (int c = 0; c < atrk::CHANNELS; ++c)
                 for (int k = 0; k < 2; ++k) {

@@ -12,24 +12,26 @@ static void preview_range(const std::vector<NoteEvent>& notes, int& lo, int& hi)
     if (hi - lo < 12) { const int mid = (lo + hi) / 2; lo = mid - 6; hi = lo + 12; }
 }
 
-static void draw_channel_preview(const Synth& s, int c, ImVec2 p0, float w, float h,
-                                 int64_t pv_start, float tick_px, int64_t cur_tick) {
-    ImDrawList* dl = ImGui::GetWindowDrawList();
+// The backdrop of a preview row (the notes of a channel, or the waveforms of Rec 1 / Rec 2): colour, beat and bar lines, markers and loop region.
+static void draw_preview_backdrop(const Synth& s, ImDrawList* dl, ImVec2 p0, float w, float h, int64_t pv_start, float tick_px) {
     const ImVec2 p1(p0.x + w, p0.y + h);
-    dl->PushClipRect(p0, p1, true);
     dl->AddRectFilled(p0, p1, TC(CH_BG));
-
-    // beat and bar lines
     const int64_t t_end = pv_start + (int64_t)std::ceil(w / tick_px);
     g_tsmap.for_each_beat(pv_start, t_end, [&](int64_t k, bool bar) {
         const float x = std::floor(p0.x + (k - pv_start) * tick_px);
         dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), bar ? TC(CH_GRID_BAR) : TC(CH_GRID_BEAT));
     });
-    {                                                                      // the loop region and the markers of the ruler, faintly
-        const float x0 = p0.x - pv_start * tick_px;
-        draw_marker_lines(dl, s, x0, tick_px, p0.x, p1.x, p0.y, p1.y);
-        draw_loop_band(dl, s, false, x0, tick_px, p0.x, p1.x, p0.y, p1.y);
-    }
+    const float x0 = p0.x - pv_start * tick_px;
+    draw_marker_lines(dl, s, x0, tick_px, p0.x, p1.x, p0.y, p1.y);
+    draw_loop_band(dl, s, false, x0, tick_px, p0.x, p1.x, p0.y, p1.y);
+}
+
+static void draw_channel_preview(const Synth& s, int c, ImVec2 p0, float w, float h,
+                                 int64_t pv_start, float tick_px, int64_t cur_tick) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 p1(p0.x + w, p0.y + h);
+    dl->PushClipRect(p0, p1, true);
+    draw_preview_backdrop(s, dl, p0, w, h, pv_start, tick_px);
 
     // vertical range: this channel's lowest..highest note. The note height is this channel's own: as thick as the range allows (up to 40 px),
     // so only a channel with a wide pitch range gets thin notes.
@@ -122,6 +124,7 @@ void mutes_off_button(Synth& s) {
 void solos_off_button(Synth& s) {
     bool any = false;
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) any = any || s.ch[c].solo;
+    any = any || arec::any_solo();
     ImGui::BeginDisabled(!any);
     if (ImGui::Button("Solos off")) s.clear_solos();
     ImGui::EndDisabled();
@@ -371,6 +374,87 @@ void draw_channel_list(Synth& s) {
             instrument_popup(s, c);
         }
 
+        ImGui::PopID();
+    }
+
+    // ---- Rec 1 and Rec 2: the waveforms of the audio takes on the same time line, with their own Mute / Solo and level bars
+    for (int a = 0; a < arec::CHANNELS; ++a) {
+        arec::Chan& ac = arec::g_chan[a];
+        ImGui::PushID(1000 + a);
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, TCA(REC_ON, 50));
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_HeaderActive,  ImVec4(0, 0, 0, 0));
+        ImGui::SetNextItemAllowOverlap();
+        ImGui::Selectable("##recrow", false, ImGuiSelectableFlags_None, ImVec2(0, row_h));
+        ImGui::PopStyleColor(2);
+        const ImVec2 rmin = ImGui::GetItemRectMin(), rmax = ImGui::GetItemRectMax();
+        {
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const float cy = (rmin.y + rmax.y) * 0.5f, lh = ImGui::GetTextLineHeight();
+            char nm[16], sub_t[40];
+            std::snprintf(nm, sizeof nm, "Rec %d", a + 1);
+            const int nt = (int)ac.takes.size();
+            if (ac.armed) std::snprintf(sub_t, sizeof sub_t, "armed, %d take%s", nt, nt == 1 ? "" : "s");
+            else          std::snprintf(sub_t, sizeof sub_t, "%d take%s", nt, nt == 1 ? "" : "s");
+            dl->PushClipRect(ImVec2(rmin.x, rmin.y), ImVec2(rmax.x - BARS_W - 8.0f - 10.0f - ms_w - 8.0f, rmax.y), true);
+            dl->AddText(ImVec2(rmin.x + 14.0f, cy - lh), ac.armed ? TC(REC_ON) : ImGui::GetColorU32(ImGuiCol_Text), nm);
+            dl->AddText(ImVec2(rmin.x + 14.0f, cy + 1.0f), TC(CH_NUMBER), sub_t);
+            dl->PopClipRect();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Audio channel Rec %d: its takes play with the song (record them with the Audio button and Record; arm and input in the Mixer).", a + 1);
+        draw_level_bars(ImVec2(rmax.x - BARS_W - 8.0f, rmin.y), g_audio_level[a][0].load(), g_audio_level[a][1].load(), rmax.y - rmin.y);
+        {
+            const float fh = ImGui::GetFrameHeight();
+            const float sx = rmax.x - BARS_W - 8.0f - 10.0f - ms_w;
+            const float sy = rmin.y + (rmax.y - rmin.y - 2.0f * fh) * 0.5f;
+            ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(sx - 5.0f, sy - 3.0f), ImVec2(sx + ms_w + 5.0f, sy + 2.0f * fh + 3.0f), TC(CH_LABEL_BACK), 4.0f);
+            ImGui::SetCursorScreenPos(ImVec2(sx, sy));
+            bool m = ac.mute;
+            if (icon_available(IC_CH_MUTE) ? IconSized("##mute", IC_CH_MUTE, ImVec2(ms_w, fh), m, TC(CH_MUTE)) && (m = !m, true)
+                                           : Toggle("##mute", &m, "M", nullptr, TC(CH_MUTE))) { ac.mute = m;  audio_chan_mix(a, ac.level, ac.balance, ac.mute); }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mute the takes of Rec %d: silent, but they still play along.", a + 1);
+            ImGui::SetCursorScreenPos(ImVec2(sx, sy + fh));
+            bool so = ac.solo;
+            if (icon_available(IC_CH_SOLO) ? IconSized("##solo", IC_CH_SOLO, ImVec2(ms_w, fh), so, TC(CH_SOLO)) && (so = !so, true)
+                                           : Toggle("##solo", &so, "S", nullptr, TC(CH_SOLO))) arec::set_solo(a, so);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Solo Rec %d: while anything is soloed (a channel or Rec 1 / Rec 2), only the soloed ones are heard.", a + 1);
+        }
+
+        ImGui::TableNextColumn();
+        const ImVec2 p0 = ImGui::GetCursorScreenPos();
+        const float  w  = ImGui::GetContentRegionAvail().x;
+        pv_w = w;
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_HeaderActive,  ImVec4(0, 0, 0, 0));
+        const bool clicked = ImGui::Selectable("##audiopv", false, ImGuiSelectableFlags_None, ImVec2(0, row_h));
+        ImGui::PopStyleColor(2);
+        if (ImGui::IsItemActivated()) pv_origin = pv_start;
+        if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) { pv_dragging = true;  if (running) g_follow_paused = true; }
+        const bool pv_hov = ImGui::IsItemHovered();
+        if (pv_hov) {
+            ui_hint("Click a take: select it (Takes tab: move or delete it) | drag: scroll the previews | Shift+wheel: scroll sideways");
+            const ImGuiIO& io = ImGui::GetIO();
+            const float wheel = io.MouseWheelH != 0.0f ? io.MouseWheelH : (io.KeyShift ? io.MouseWheel : 0.0f);
+            if (wheel != 0.0f) pv_wheel += wheel;
+        }
+        {
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImVec2 p1(p0.x + w, p0.y + row_h);
+            dl->PushClipRect(p0, p1, true);
+            draw_preview_backdrop(s, dl, p0, w, row_h, pv_start, tick_px);
+            const arec::Take* hit = draw_take_waves(dl, a, p0.x - pv_start * tick_px, tick_px, p0.x, p1.x, p0.y + 2.0f, row_h - 4.0f, pv_hov ? ImGui::GetMousePos() : ImVec2(-1e9f, -1e9f));
+            if (cur_tick >= 0) {
+                const float x = std::floor(p0.x + (cur_tick - pv_start) * tick_px);
+                dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), TC(PLAYHEAD), 2.0f);
+            }
+            dl->PopClipRect();
+            if (hit) {
+                if (clicked && !pv_dragging) { g_take_ch = a;  g_take_idx = (int)(hit - ac.takes.data()); }
+                ImGui::SetTooltip("Rec %d: %s\nClick: select it (move or delete it in the Takes tab)", a + 1, hit->file.c_str());
+            }
+        }
         ImGui::PopID();
     }
     ImGui::EndTable();

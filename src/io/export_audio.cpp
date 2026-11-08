@@ -46,6 +46,7 @@ struct Snapshot {
     int   take_rate = 44100;                                // the rate the takes were read at (the playback rate)
     float take_level[2] = { 1.0f, 1.0f }, take_bal[2] = { 0.0f, 0.0f };
     bool  take_mute[2] = { false, false };
+    bool  rec_solo_any = false;                             // Rec 1 / Rec 2 soloed: the 16 channels that are not soloed are silent too
     struct TakePrep { int64_t start = 0;  std::vector<float> pcm;  int channel = 0; };
     std::vector<TakePrep> prep;                             // made by the worker, read by render_pass
     int64_t take_end = 0;                                   // export frame where the last take ends
@@ -209,6 +210,7 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
         apply_sustain(c);
         any_solo = any_solo || k.solo;
     }
+    any_solo = any_solo || S.rec_solo_any;
     constexpr float MUTE_STEP = 1.0f / (0.005f * (float)EXPORT_ENGINE_RATE);
 
     const std::vector<PlayEvent>& ev = S.events;
@@ -486,8 +488,12 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
     snap->events.erase(std::remove_if(snap->events.begin(), snap->events.end(), [](const PlayEvent& e) { return e.ctl == PLAY_END_MARK; }), snap->events.end());   // the export places the takes itself
     {   // the audio takes: only at the song's own speed (a take can't be stretched without changing its pitch)
         bool any_take = false;
+        snap->rec_solo_any = arec::any_solo();
+        bool any_solo_all = snap->rec_solo_any;                                   // a solo anywhere (a channel or Rec 1 / Rec 2) silences what is not soloed
+        for (int c = 0; c < AUDIO_CHANNELS; ++c) any_solo_all = any_solo_all || g_ch_solo[c].load();
         for (int ch = 0; ch < arec::CHANNELS; ++ch) {
-            snap->take_level[ch] = arec::g_chan[ch].level;  snap->take_bal[ch] = arec::g_chan[ch].balance;  snap->take_mute[ch] = arec::g_chan[ch].mute;
+            snap->take_level[ch] = arec::g_chan[ch].level;  snap->take_bal[ch] = arec::g_chan[ch].balance;
+            snap->take_mute[ch] = arec::g_chan[ch].mute || (any_solo_all && !arec::g_chan[ch].solo);
             for (const arec::Take& t : arec::g_chan[ch].takes) if (t.data) any_take = true;
         }
         if (any_take && std::fabs(opt.speed - 1.0) > 1.0e-6) snap->note = " (the audio takes are not in it: they can't follow a song speed other than 100%)";

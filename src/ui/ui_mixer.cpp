@@ -568,14 +568,20 @@ void draw_mixer_tab(Synth& s) {
             { char t[16]; vol_db_text(ac.level, t, sizeof t, 1); centred(ix, iw, y, t, TC(MIX_DB_TEXT)); }
             y += db_h + gap;
 
-            // mute
+            // mute / solo (the solo is shared with the 16 channels)
             {
-                const bool m = ac.mute, ico = icon_available(IC_CH_MUTE);
+                const float bw = std::floor((iw - 2.0f) * 0.5f);
+                const bool m = ac.mute, so = ac.solo, ico = icon_available(IC_CH_MUTE) && icon_available(IC_CH_SOLO);
                 ImGui::SetCursorScreenPos(ImVec2(ix, y));
                 if (m && !ico) { push_btn(TC(CH_MUTE)); }
-                if (ico ? IconSized("##am", IC_CH_MUTE, ImVec2(iw, ms_h), m, TC(CH_MUTE)) : ImGui::Button("Mute##am", ImVec2(iw, ms_h))) { ac.mute = !m;  audio_chan_mix(a, ac.level, ac.balance, ac.mute); }
+                if (ico ? IconSized("##am", IC_CH_MUTE, ImVec2(bw, ms_h), m, TC(CH_MUTE)) : ImGui::Button("M##am", ImVec2(bw, ms_h))) { ac.mute = !m;  audio_chan_mix(a, ac.level, ac.balance, ac.mute); }
                 if (m && !ico) ImGui::PopStyleColor(2);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mute the takes of Rec %d: silent, but they still play along.", a + 1);
+                ImGui::SetCursorScreenPos(ImVec2(ix + bw + 2.0f, y));
+                if (so && !ico) { push_btn(TC(CH_SOLO)); ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1)); }
+                if (ico ? IconSized("##as", IC_CH_SOLO, ImVec2(bw, ms_h), so, TC(CH_SOLO)) : ImGui::Button("S##as", ImVec2(bw, ms_h))) arec::set_solo(a, !so);
+                if (so && !ico) ImGui::PopStyleColor(3);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Solo Rec %d: while anything is soloed (a channel or Rec 1 / Rec 2), only the soloed ones are heard.", a + 1);
             }
             ImGui::PopID();
         }

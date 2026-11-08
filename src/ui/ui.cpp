@@ -524,27 +524,27 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Metronome: %s", met ? "on (click to turn off)" : "off (click to turn on)");
         } else if (ImGui::Checkbox("Metronome", &met)) g_metronome = met;
 
-        // audio: arms the audio channels (Rec 1 / Rec 2) so the next Rec records them together with the MIDI; right-click picks which and shows the inputs
+        // R1 / R2: arm the audio channels (Rec 1 / Rec 2) so the next Rec records them together with the MIDI; right-click shows the inputs
         ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
         {
-            const bool any = arec::any_armed();
             ImGui::BeginDisabled(arec::recording());
-            if (any) push_btn(TC(REC_ON));
-            if (ImGui::Button("Audio##armall")) {
-                std::string e;
-                if (any) { const int keep = g_prefs.arec_arm_mask;  for (int a = 0; a < arec::CHANNELS; ++a) arec::arm(a, false, e);  g_prefs.arec_arm_mask = keep; }
-                else {
-                    int mask = g_prefs.arec_arm_mask & 3;
-                    if (!mask) mask = 1;
-                    for (int a = 0; a < arec::CHANNELS; ++a) if ((mask >> a) & 1) { e.clear();  if (!arec::arm(a, true, e)) ui_toast(e, true); }
+            bool pop_open = false;
+            for (int a = 0; a < arec::CHANNELS; ++a) {
+                if (a) ImGui::SameLine();
+                const bool armed = arec::g_chan[a].armed;
+                char id[16], fb[8];
+                std::snprintf(id, sizeof id, "arm%d", a + 1);  std::snprintf(fb, sizeof fb, "R%d", a + 1);
+                if (IconButton(id, a == 0 ? IC_ARM1 : IC_ARM2, fb, armed, TC(REC_ON))) {
+                    std::string e;
+                    if (!arec::arm(a, !armed, e)) ui_toast(e, true);
                 }
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip(armed ? "Audio channel Rec %d armed: Rec records its input together with the MIDI (not while the loop is on).\nClick to disarm, right-click to see the inputs."
+                                            : "Arm audio channel Rec %d: then Rec records its input together with the MIDI.\nClick to arm, right-click to see the inputs.", a + 1);
+                if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !arec::recording()) pop_open = true;
             }
-            if (any) ImGui::PopStyleColor(2);
             ImGui::EndDisabled();
-            const bool hov = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
-            if (ImGui::IsItemClicked(ImGuiMouseButton_Right) && !arec::recording()) ImGui::OpenPopup("##armpop");
-            if (hov) ImGui::SetTooltip(any ? "Audio armed: Rec records the armed audio channels together with the MIDI (not while the loop is on).\nClick to disarm, right-click to choose the channels."
-                                           : "Arm the audio channels: then Rec records an input together with the MIDI.\nClick to arm, right-click to choose the channels and see their inputs.");
+            if (pop_open) ImGui::OpenPopup("##armpop");
             if (ImGui::BeginPopup("##armpop")) {
                 if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
                 ImGui::TextDisabled("Audio channels");

@@ -406,7 +406,7 @@ void draw_channel_list(Synth& s) {
             dl->AddText(ImVec2(rmin.x + 14.0f, cy + 1.0f), TC(CH_NUMBER), sub_t);
             dl->PopClipRect();
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Audio channel Rec %d: its takes play with the song (record them with the Audio button and Record; arm and input in the Mixer).", a + 1);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Audio channel Rec %d: its takes play with the song (record them with its R button and Record; arm and input in the Mixer).", a + 1);
         draw_level_bars(ImVec2(rmax.x - BARS_W - 8.0f, rmin.y), g_audio_level[a][0].load(), g_audio_level[a][1].load(), rmax.y - rmin.y);
         {
             const float fh = ImGui::GetFrameHeight();

@@ -17,7 +17,7 @@ void draw_takes_tab(Synth& s) {
     for (const arec::Chan& c : arec::g_chan) total += (int)c.takes.size();
 
     ImGui::AlignTextToFramePadding();
-    if (total == 0) ImGui::TextDisabled("No audio takes yet. Arm Rec 1 or Rec 2 (the Audio button beside the metronome), then press Record: the take is listed here.");
+    if (total == 0) ImGui::TextDisabled("No audio takes yet. Arm Rec 1 or Rec 2 (the R1 / R2 buttons beside the metronome), then press Record: the take is listed here.");
     else            ImGui::TextDisabled("Click a row to select the take (it is outlined in the Piano Roll's Audio lane). Start is in milliseconds on the song clock.");
     if (busy) { ImGui::SameLine(0.0f, 20.0f);  ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TC(REC_ON)), "Recording: the list is locked"); }
 

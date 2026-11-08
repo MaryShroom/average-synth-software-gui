@@ -686,7 +686,7 @@ void draw_visual_tab(Synth& s) {
     if (vis_is_rec(src)) {                                                  // the live input: what comes in before and while recording
         ImGui::AlignTextToFramePadding();
         if (arec::is_open(src - VIS_REC0)) ImGui::TextDisabled("Live input: %s", arec::input_info(src - VIS_REC0).c_str());
-        else ImGui::TextDisabled("Rec %d is not armed: arm it (Audio button, or its Mixer strip) to see its input.", src - VIS_REC0 + 1);
+        else ImGui::TextDisabled("Rec %d is not armed: arm it (its R button, or its Mixer strip) to see its input.", src - VIS_REC0 + 1);
     }
     if (vis_is_take(src)) {                                                 // the recorded takes: they sound only while the song plays
         ImGui::AlignTextToFramePadding();

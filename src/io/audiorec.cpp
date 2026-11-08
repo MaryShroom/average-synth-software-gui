@@ -118,7 +118,7 @@ bool arm(int ch, bool on, std::string& err) {
     if (idx == -2) idx = -1;
     if (!g_cap[ch].open(idx, g_sample_rate, err)) { c.armed = false;  return false; }
     c.armed = true;
-    g_prefs.arec_arm_mask |= 1 << ch;                       // the transport's Audio button arms the channels that were armed last
+    g_prefs.arec_arm_mask |= 1 << ch;                       // remembers which channels were armed last
     return true;
 }
 

@@ -39,7 +39,7 @@ const Name NAMES[] = {
     { IC_LINE, "line" }, { IC_MAXIMIZE, "maximize" }, { IC_MINIMIZE, "minimize" }, { IC_RESTORE, "restore" }, { IC_RAMP, "ramp" }, { IC_RANDOM, "random" },
     { IC_RESET_PADS, "reset_pads" }, { IC_SAW, "saw" }, { IC_SINE, "sine" }, { IC_SQUARE, "square" }, { IC_TRIANGLE, "triangle" },
     { IC_HEIGHT, "height" }, { IC_ZOOM, "zoom" }, { IC_SNAP, "snap" }, { IC_SNAP, "grid_snap" }, { IC_RESOLUTION, "resolution" },
-    { IC_ADD, "add" }, { IC_REMOVE, "remove" }, { IC_TEMPO_POINTS, "tempo_points" }, { IC_NUMPAD, "numpad" }, { IC_KEYBOARD, "keyboard" }, { IC_VELOCITY, "velocity" },
+    { IC_ADD, "add" }, { IC_REMOVE, "remove" }, { IC_TEMPO_POINTS, "tempo_points" }, { IC_NUMPAD, "numpad" }, { IC_KEYBOARD, "keyboard" }, { IC_VELOCITY, "velocity" }, { IC_ARM1, "r1" }, { IC_ARM2, "r2" },
 };
 
 SDL_Texture* g_tex = nullptr;

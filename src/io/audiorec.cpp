@@ -1,6 +1,7 @@
 #include "audiorec.h"
 #include "prefs.h"
 #include "samplefolder.h"
+#include "loudness.h"
 #include "miniaudio.h"
 
 #include <algorithm>
@@ -125,6 +126,47 @@ void set_input(int ch, const std::string& name) {
     if (ch < 0 || ch >= CHANNELS) return;
     g_prefs.audio_in[ch] = name;
     if (g_chan[ch].armed && !g_cap[ch].recording()) { std::string e;  arm(ch, true, e); }
+}
+
+void tap_get(int ch, float* left, float* right, int n) {
+    if (ch >= 0 && ch < CHANNELS && g_cap[ch].is_open()) { g_cap[ch].tap_get(left, right, n);  return; }
+    for (int i = 0; i < n; ++i) left[i] = right[i] = 0.0f;
+}
+
+namespace {
+struct LiveLoud {                                           // the loudness measurement of one input, the same maths as the audio thread's
+    uint32_t cursor = 0xFFFFFFFFu;
+    loud::KWeight kw[2];
+    loud::TruePeak tp[2];
+    int rate = 0, blk_n = 0;
+    double sum[2] = { 0, 0 };
+    float pk = 0, tpk = 0;
+    void reset() { kw[0].reset();  kw[1].reset();  tp[0].reset();  tp[1].reset();  blk_n = 0;  sum[0] = sum[1] = 0.0;  pk = tpk = 0.0f; }
+} g_live[CHANNELS];
+}
+
+void tap_loudness(int ch, std::vector<LoudBlock>& out) {
+    if (ch < 0 || ch >= CHANNELS || !g_cap[ch].is_open()) return;
+    LiveLoud& L = g_live[ch];
+    if (L.rate != g_sample_rate) { L.rate = g_sample_rate;  L.kw[0].design(L.rate);  L.kw[1].design(L.rate);  L.reset();  L.cursor = 0xFFFFFFFFu; }
+    static float l[4096], r[4096];
+    const int blk_len = std::max(1, L.rate / 10);
+    for (int guard = 0; guard < 8; ++guard) {                  // 8 x 4096 frames a call is far more than a display frame brings
+        bool gap = false;
+        const int n = g_cap[ch].tap_since(L.cursor, l, r, 4096, gap);
+        if (gap) L.reset();
+        for (int i = 0; i < n; ++i) {
+            const double a = L.kw[0].run(l[i]), b = L.kw[1].run(r[i]);
+            L.sum[0] += a * a;  L.sum[1] += b * b;
+            L.pk = std::max(L.pk, std::max(std::fabs(l[i]), std::fabs(r[i])));
+            L.tpk = std::max(L.tpk, std::max(L.tp[0].push(l[i]), L.tp[1].push(r[i])));
+            if (++L.blk_n >= blk_len) {
+                out.push_back({ (float)(L.sum[0] / L.blk_n), (float)(L.sum[1] / L.blk_n), L.pk, L.tpk });
+                L.blk_n = 0;  L.sum[0] = L.sum[1] = 0.0;  L.pk = L.tpk = 0.0f;
+            }
+        }
+        if (n < 4096) break;
+    }
 }
 
 bool is_open(int ch) { return ch >= 0 && ch < CHANNELS && g_cap[ch].is_open(); }

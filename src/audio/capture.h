@@ -47,6 +47,13 @@ public:
     double  input_latency_ms() const;                   // the device's buffering: for the latency compensation of a recording
     std::string device_name() const;
 
+    // A live tap for the Visual tab (a display of the input before and during a recording). The device callback keeps the last samples only while
+    // somebody asks (as the spectrum of the output does), so it costs nothing when nobody looks.
+    void tap_get(float* left, float* right, int n);     // the last n frames (n <= 8192), oldest first; zeros until the first ones arrive
+    // Copies the frames that came in since `cursor` (at most maxn); a cursor of 0xFFFFFFFF starts at the present. `gap` = frames were missed (too long since the last call).
+    int  tap_since(uint32_t& cursor, float* left, float* right, int maxn, bool& gap);
+    void tap_feed(const float* interleaved, uint32_t frames);   // what the device callback calls; a test may call it too
+
 private:
     std::unique_ptr<CaptureImpl> p_;
 };

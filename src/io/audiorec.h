@@ -48,6 +48,10 @@ float peak(int ch, int side);                                   // the input lev
 std::string input_info(int ch);                                 // "PulseAudio, 4 x 256 frames at 44100 Hz, 2 channels" ("" when closed)
 double compensation_ms(int ch);                                 // what a take is moved earlier by: output latency + input buffering + the extra offset
 
+// ---- the live input, for the Visual tab (a channel that is not armed gives silence)
+void tap_get(int ch, float* left, float* right, int n);        // the last n frames (n <= 8192), left and right apart, oldest first
+void tap_loudness(int ch, std::vector<LoudBlock>& out);        // the 100 ms blocks measured since the last call (as audio.h's loudness_poll)
+
 // ---- recording (called by the transport)
 bool any_armed();
 int64_t end_frame();                                            // the frame where the last take ends (0 without takes)

@@ -2,6 +2,25 @@
 #include "ui_internal.h"
 #include "fx.h"
 #include "loudness.h"
+#include "audiorec.h"
+
+// The sources of the Visual tab: -1 = the final output, 0..15 = a channel (after its equalizer), 16 / 17 = the live input of Rec 1 / Rec 2.
+constexpr int VIS_REC0 = 16;
+static bool vis_is_rec(int src) { return src >= VIS_REC0 && src < VIS_REC0 + arec::CHANNELS; }
+static void vis_spectrum_get(float* raw, int src) {
+    if (!vis_is_rec(src)) { spectrum_get(raw, src);  return; }
+    static float l[fx::SPECTRUM_N], r[fx::SPECTRUM_N];
+    arec::tap_get(src - VIS_REC0, l, r, fx::SPECTRUM_N);
+    for (int i = 0; i < fx::SPECTRUM_N; ++i) raw[i] = 0.5f * (l[i] + r[i]);
+}
+static void vis_stereo_get(float* l, float* r, int n, int src) {
+    if (vis_is_rec(src)) arec::tap_get(src - VIS_REC0, l, r, n);
+    else stereo_get(l, r, n, src);
+}
+static void vis_loudness_poll(uint32_t& cursor, std::vector<LoudBlock>& out, int src) {
+    if (vis_is_rec(src)) arec::tap_loudness(src - VIS_REC0, out);
+    else loudness_poll(cursor, out, src);
+}
 
 SDL_Renderer* g_ui_renderer = nullptr;          // set by the start-up code: the Visual tab's spectrogram is a texture
 
@@ -311,7 +330,7 @@ static void loudness_feed(int src) {
     }
     last = now;
     got.clear();
-    loudness_poll(cursor, got, src);
+    vis_loudness_poll(cursor, got, src);
     for (const LoudBlock& b : got) g_meter.push(b.ms_l, b.ms_r, b.peak, b.tpeak);
 }
 
@@ -421,7 +440,7 @@ static void phase_feed(int src) {
     static int last_src = -2;
     if (src != last_src) { last_src = src;  phase_reset();  g_ph_corr = 0.0f;  g_ph_bal = 0.0f;  g_ph_peak = 0.5f; }
     const float dt = std::min(ImGui::GetIO().DeltaTime, 0.1f);
-    stereo_get(g_ph_l, g_ph_r, N, src);
+    vis_stereo_get(g_ph_l, g_ph_r, N, src);
     double ll = 0, rr = 0, lr = 0;  float pk = 0.0f;
     for (int i = 0; i < N; ++i) {
         const double l = g_ph_l[i], r = g_ph_r[i];
@@ -565,8 +584,10 @@ static void draw_phase_view(ImVec2 o, float w, float h) {
     }
 }
 
+static int g_vis_src = -1;                                                  // the source picked (see VIS_REC0)
+
 void draw_visual_tab(Synth& s) {
-    static int src = -1;                                                    // -1 = the final output, 0..15 = a channel (after its equalizer)
+    int& src = g_vis_src;                                                    // -1 = the final output, 0..15 = a channel (after its equalizer), 16 / 17 = Rec 1 / Rec 2 input
     static float win_ms = 15.0f;                                            // the oscilloscope's window
     static int last_src = -2;
     static int view = 0;                                                    // 0 = Overview (spectrum, oscilloscope, waveform), 1 = Spectrogram, 2 = Loudness, 3 = Phase
@@ -576,12 +597,19 @@ void draw_visual_tab(Synth& s) {
     ImGui::TextUnformatted("Source");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(220.0f);
-    const std::string cur = src < 0 ? "Master (the final output)" : ch_text(s, src);
+    auto rec_text = [](int c) { return "Rec " + std::to_string(c + 1) + " input" + (arec::is_open(c) ? " (live)" : " (not armed)"); };
+    const std::string cur = src < 0 ? "Master (the final output)" : vis_is_rec(src) ? rec_text(src - VIS_REC0) : ch_text(s, src);
     if (ImGui::BeginCombo("##vsrc", cur.c_str())) {
         if (ImGui::Selectable("Master (the final output)", src < 0)) src = -1;
         for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
             ImGui::PushID(c);
             if (ImGui::Selectable(ch_text(s, c).c_str(), src == c)) src = c;
+            ImGui::PopID();
+        }
+        ImGui::Separator();
+        for (int c = 0; c < arec::CHANNELS; ++c) {
+            ImGui::PushID(100 + c);
+            if (ImGui::Selectable(rec_text(c).c_str(), src == VIS_REC0 + c)) src = VIS_REC0 + c;
             ImGui::PopID();
         }
         ImGui::EndCombo();
@@ -616,7 +644,8 @@ void draw_visual_tab(Synth& s) {
         if (ImGui::Button("Reset")) g_meter.reset();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Start the integrated loudness, the maximums and the graph afresh.");
         ImGui::SameLine();
-        ImGui::TextDisabled("Measured while this view is open. A channel is measured after its equalizer, before mute, pan, sends and the master.");
+        ImGui::TextDisabled(vis_is_rec(src) ? "Measured while this view is open. An input is measured as it comes in, before the level and balance of its strip."
+                                                      : "Measured while this view is open. A channel is measured after its equalizer, before mute, pan, sends and the master.");
     } else if (view == 0) {
         ImGui::TextUnformatted("Scope window");
         ImGui::SameLine();
@@ -645,6 +674,11 @@ void draw_visual_tab(Synth& s) {
         if (ImGui::Button("Clear")) sg_clear();
     }
 
+    if (vis_is_rec(src)) {                                                  // the live input: what comes in before and while recording
+        ImGui::AlignTextToFramePadding();
+        if (arec::is_open(src - VIS_REC0)) ImGui::TextDisabled("Live input: %s", arec::input_info(src - VIS_REC0).c_str());
+        else ImGui::TextDisabled("Rec %d is not armed: arm it (Audio button, or its Mixer strip) to see its input.", src - VIS_REC0 + 1);
+    }
     if (view == 2) {
         loudness_feed(src);
         const ImVec2 o2 = ImGui::GetCursorScreenPos(), av2 = ImGui::GetContentRegionAvail();
@@ -662,7 +696,7 @@ void draw_visual_tab(Synth& s) {
         return;
     }
     static float raw[fx::SPECTRUM_N], db[fx::SPECTRUM_N / 2];
-    spectrum_get(raw, src);
+    vis_spectrum_get(raw, src);
     fx::spectrum_db(raw, db);
     const bool changed = src != last_src;
     last_src = src;

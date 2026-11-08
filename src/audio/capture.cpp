@@ -85,10 +85,26 @@ struct CaptureImpl {
     double latency_ms = 0.0;
     int rate = 44100;
     int format = 1;                                 // of the file being written: 0 = 16-bit, 1 = 24-bit, 2 = 32-bit float
-    CaptureImpl() { peak[0] = peak[1] = 0.0f; }
+    static constexpr uint32_t TAP_RING = 16384;     // frames of the live tap (a power of two)
+    std::atomic<float> tap_l[TAP_RING], tap_r[TAP_RING];
+    std::atomic<uint32_t> tap_w{0};
+    std::atomic<int> tap_idle{1 << 20};             // callbacks since somebody last asked for the tap
+    CaptureImpl() { peak[0] = peak[1] = 0.0f;  for (uint32_t i = 0; i < TAP_RING; ++i) { tap_l[i] = 0.0f;  tap_r[i] = 0.0f; } }
 };
 
 namespace {
+// Keeps the newest frames for the Visual tab, but only while it asks for them (tap_get / tap_since set tap_idle back to 0).
+void tap_write(CaptureImpl* p, const float* x, ma_uint32 frames) {
+    if (p->tap_idle.load(std::memory_order_relaxed) >= 400) return;
+    p->tap_idle.fetch_add(1, std::memory_order_relaxed);
+    uint32_t w = p->tap_w.load(std::memory_order_relaxed);
+    for (ma_uint32 i = 0; i < frames; ++i, ++w) {
+        p->tap_l[w & (CaptureImpl::TAP_RING - 1)].store(x[2 * i], std::memory_order_relaxed);
+        p->tap_r[w & (CaptureImpl::TAP_RING - 1)].store(x[2 * i + 1], std::memory_order_relaxed);
+    }
+    p->tap_w.store(w, std::memory_order_release);
+}
+
 void on_data(ma_device* d, void*, const void* in, ma_uint32 frames) {
     auto* p = static_cast<CaptureImpl*>(d->pUserData);
     const float* x = static_cast<const float*>(in);
@@ -100,6 +116,7 @@ void on_data(ma_device* d, void*, const void* in, ma_uint32 frames) {
     }
     const float fall = std::pow(0.5f, (float)frames / (float)std::max<ma_uint32>(1, d->sampleRate) / 0.25f);   // halves in a quarter second
     for (int k = 0; k < 2; ++k) p->peak[k] = std::max(pk[k], p->peak[k].load() * fall);
+    tap_write(p, x, frames);
     if (!p->rec.load()) return;
     ma_uint32 left = frames;
     while (left) {
@@ -147,6 +164,32 @@ bool AudioCapture::is_open() const { return p_->dev_ok; }
 bool AudioCapture::recording() const { return p_->rec.load(); }
 int64_t AudioCapture::frames_written() const { return p_->written.load(); }
 int64_t AudioCapture::frames_dropped() const { return p_->dropped.load(); }
+void AudioCapture::tap_feed(const float* interleaved, uint32_t frames) { tap_write(p_.get(), interleaved, frames); }
+
+void AudioCapture::tap_get(float* left, float* right, int n) {
+    n = std::clamp(n, 1, 8192);
+    p_->tap_idle.store(0, std::memory_order_relaxed);
+    const uint32_t w = p_->tap_w.load(std::memory_order_acquire);
+    for (int i = 0; i < n; ++i) {
+        const uint32_t k = (w - (uint32_t)n + (uint32_t)i) & (CaptureImpl::TAP_RING - 1);
+        left[i] = p_->tap_l[k].load(std::memory_order_relaxed);  right[i] = p_->tap_r[k].load(std::memory_order_relaxed);
+    }
+}
+
+int AudioCapture::tap_since(uint32_t& cursor, float* left, float* right, int maxn, bool& gap) {
+    p_->tap_idle.store(0, std::memory_order_relaxed);
+    const uint32_t w = p_->tap_w.load(std::memory_order_acquire);
+    gap = false;
+    if (cursor == 0xFFFFFFFFu) { cursor = w;  return 0; }
+    if ((uint32_t)(w - cursor) > CaptureImpl::TAP_RING - 256) { cursor = w;  gap = true;  return 0; }   // too long since the last call: the ring was overwritten
+    int n = 0;
+    for (; cursor != w && n < maxn; ++cursor, ++n) {
+        const uint32_t k = cursor & (CaptureImpl::TAP_RING - 1);
+        left[n] = p_->tap_l[k].load(std::memory_order_relaxed);  right[n] = p_->tap_r[k].load(std::memory_order_relaxed);
+    }
+    return n;
+}
+
 float AudioCapture::peak(int side) const { return p_->peak[side & 1].load(); }
 std::string AudioCapture::info() const { return p_->info; }
 double AudioCapture::input_latency_ms() const { return p_->latency_ms; }

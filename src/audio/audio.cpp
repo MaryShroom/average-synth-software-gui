@@ -241,31 +241,6 @@ void loudness_poll(uint32_t& cursor, std::vector<LoudBlock>& out, int source) {
         out.push_back({ g_loud_l[i].load(std::memory_order_relaxed), g_loud_r[i].load(std::memory_order_relaxed), g_loud_pk[i].load(std::memory_order_relaxed), g_loud_tp[i].load(std::memory_order_relaxed) });
     }
 }
-namespace {
-struct KWeight {                                                     // the two filters of BS.1770 for one channel (any sample rate), in double
-    double sb0, sb1, sb2, sa1, sa2, hb0, hb1, hb2, ha1, ha2;         // high shelf (+4 dB above ~1.7 kHz), then a high pass at 38 Hz
-    double s1 = 0, s2 = 0, h1 = 0, h2 = 0;
-    void design(double fs) {
-        const double PI = 3.14159265358979323846;
-        double f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
-        double K = std::tan(PI * f0 / fs), Vh = std::pow(10.0, G / 20.0), Vb = std::pow(Vh, 0.4996667741545416);
-        double a0 = 1.0 + K / Q + K * K;
-        sb0 = (Vh + Vb * K / Q + K * K) / a0;  sb1 = 2.0 * (K * K - Vh) / a0;  sb2 = (Vh - Vb * K / Q + K * K) / a0;
-        sa1 = 2.0 * (K * K - 1.0) / a0;  sa2 = (1.0 - K / Q + K * K) / a0;
-        f0 = 38.13547087602444;  Q = 0.5003270373238773;
-        K = std::tan(PI * f0 / fs);
-        a0 = 1.0 + K / Q + K * K;
-        hb0 = 1.0;  hb1 = -2.0;  hb2 = 1.0;
-        ha1 = 2.0 * (K * K - 1.0) / a0;  ha2 = (1.0 - K / Q + K * K) / a0;
-    }
-    void reset() { s1 = s2 = h1 = h2 = 0; }
-    double run(double x) {
-        const double y = sb0 * x + s1;  s1 = sb1 * x - sa1 * y + s2;  s2 = sb2 * x - sa2 * y;          // transposed direct form II
-        const double z = hb0 * y + h1;  h1 = hb1 * y - ha1 * z + h2;  h2 = hb2 * y - ha2 * z;
-        return z;
-    }
-};
-}
 std::atomic<int>   g_vel_curve{1};
 std::atomic<int>   g_voices{0};
 std::atomic<int>   g_max_voices{MAX_VOICES_DEFAULT};
@@ -837,7 +812,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             g_st_w.store(w, std::memory_order_release);
         }
 
-        static KWeight kw[2];
+        static loud::KWeight kw[2];
         static int kw_rate = 0, blk_n = 0;
         static double sum[2] = { 0, 0 };
         static float pk = 0.0f, tpk = 0.0f;

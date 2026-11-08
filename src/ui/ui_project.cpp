@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include "audiorec.h"
 
 // ---------------------------------------------------------------- project tab (in-app file browser)
 
@@ -272,6 +273,8 @@ static void do_save(Synth& s, const fs::path& p, SaveKind kind) {
         es.project_name = (s.project_path.empty() ? p.stem() : s.project_path.stem()).string() + ".asproj";
         es.project_text = project_to_text(s);
         es.pads = s.pads;
+        for (int ch = 0; ch < arec::CHANNELS; ++ch) for (const arec::Take& t : arec::g_chan[ch].takes) es.take_files.push_back(t.file);   // the audio takes
+        es.take_dir = smpdir::dir();
         if (g_prefs.pkg_font && s.font_index >= 0 && s.font_index < (int)s.fonts.size()) es.font = s.fonts[(size_t)s.font_index];
         if (!g_pkg.start_export(es, m)) ui_toast(m, true);
         else { g_pkg_open_popup = true;  g_sample_copy_busy = true; }

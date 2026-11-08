@@ -1,6 +1,7 @@
 #include "export_audio.h"
 
 #include "audio.h"
+#include "audiorec.h"
 #include "flacenc.h"
 #include "lossy.h"
 #include "limiter.h"
@@ -38,6 +39,17 @@ struct Snapshot {
         int preset = 0;  float vol = 1.0f, pan = 0.0f;  bool mono = false;  int transpose = 0;  bool pitchfx = true;
         int tune = 0;  int bend_range = 2;  float mod = 0.0f;  float expr = 1.0f;  bool latch = false;  bool muted = false;  bool solo = false;
     } ch[AUDIO_CHANNELS];
+    // The recorded audio takes (Rec 1, Rec 2). They are copied when the export starts (the data is shared, not copied) and resampled to the export
+    // engine's rate by the worker (prep); they are added to the mix after the instruments, so they get the effects' equalizer, the master gain and the limiter.
+    struct TakeIn { int64_t start = 0;  std::shared_ptr<const smp::Data> data; };
+    std::vector<TakeIn> takes_in[2];
+    int   take_rate = 44100;                                // the rate the takes were read at (the playback rate)
+    float take_level[2] = { 1.0f, 1.0f }, take_bal[2] = { 0.0f, 0.0f };
+    bool  take_mute[2] = { false, false };
+    struct TakePrep { int64_t start = 0;  std::vector<float> pcm;  int channel = 0; };
+    std::vector<TakePrep> prep;                             // made by the worker, read by render_pass
+    int64_t take_end = 0;                                   // export frame where the last take ends
+    std::string note;                                       // added to the "Exported ..." message
     float master_gain = 1.0f;
     int64_t lead_frames = 0, tail_frames = 0;               // silence added before the song and after its end (the project's delay start / end)
     FxSettings fx;                                          // reverb, chorus, equalizer (see audio.h)
@@ -127,6 +139,51 @@ struct Sink {
     virtual bool put(const float* interleaved, int frames) = 0;     // false: stop (error)
 };
 
+// Converts the takes to the export engine's rate and places them on the export clock.
+void prepare_takes(Snapshot& S) {
+    S.prep.clear();  S.take_end = 0;
+    for (int ch = 0; ch < 2; ++ch)
+        for (const Snapshot::TakeIn& t : S.takes_in[ch]) {
+            if (!t.data || t.data->frames() == 0) continue;
+            Snapshot::TakePrep p;
+            p.channel = ch;
+            p.start = (int64_t)std::llround((double)t.start * (double)EXPORT_ENGINE_RATE / (double)S.take_rate);
+            if (S.take_rate == EXPORT_ENGINE_RATE) p.pcm = t.data->pcm;
+            else {
+                Resampler rs;
+                rs.init(S.take_rate, EXPORT_ENGINE_RATE);
+                p.pcm.reserve((size_t)((double)t.data->pcm.size() * (double)EXPORT_ENGINE_RATE / (double)S.take_rate) + 4096);
+                auto emit = [&p](const float* o, int n) { p.pcm.insert(p.pcm.end(), o, o + 2 * (size_t)n);  return true; };
+                rs.push(t.data->pcm.data(), (int)t.data->frames(), emit);
+                rs.finish(emit);
+            }
+            S.take_end = std::max(S.take_end, p.start + (int64_t)(p.pcm.size() / 2));
+            S.prep.push_back(std::move(p));
+        }
+}
+
+// Adds the takes' part of the block [pos0, pos0 + BLOCK) to `block`.
+void mix_takes(const Snapshot& S, int64_t pos0, float* block) {
+    constexpr int EDGE = 96;                                 // frames of fade at a take's start and end (as in the live engine)
+    for (const Snapshot::TakePrep& t : S.prep) {
+        const int ch = t.channel;
+        if (S.take_mute[ch]) continue;
+        const int64_t n = (int64_t)(t.pcm.size() / 2);
+        if (pos0 + BLOCK <= t.start || pos0 >= t.start + n) continue;
+        const float gl = S.take_level[ch] * (S.take_bal[ch] > 0.0f ? 1.0f - S.take_bal[ch] : 1.0f);
+        const float gr = S.take_level[ch] * (S.take_bal[ch] < 0.0f ? 1.0f + S.take_bal[ch] : 1.0f);
+        for (int i = 0; i < BLOCK; ++i) {
+            const int64_t k = pos0 + i - t.start;
+            if (k < 0 || k >= n) continue;
+            float g = 1.0f;
+            if (k < EDGE) g = (float)k / (float)EDGE;
+            else if (n - 1 - k < EDGE) g = (float)(n - 1 - k) / (float)EDGE;
+            block[2 * i]     += t.pcm[2 * (size_t)k]     * gl * g;
+            block[2 * i + 1] += t.pcm[2 * (size_t)k + 1] * gr * g;
+        }
+    }
+}
+
 // Renders the whole song with the working copies in `sf`. Returns false when cancelled or when the sink failed.
 bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& cancel, std::atomic<float>& progress, float p0, float p1) {
     float vol[AUDIO_CHANNELS], pan[AUDIO_CHANNELS], bend[AUDIO_CHANNELS], mod[AUDIO_CHANNELS];
@@ -155,7 +212,7 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
     constexpr float MUTE_STEP = 1.0f / (0.005f * (float)EXPORT_ENGINE_RATE);
 
     const std::vector<PlayEvent>& ev = S.events;
-    const int64_t last_event = ev.empty() ? 0 : ev.back().frame;
+    const int64_t last_event = std::max(ev.empty() ? (int64_t)0 : ev.back().frame, S.take_end);      // (a take can go on after the last note)
     const int64_t cap_end = last_event + MAX_TAIL;
     size_t next = 0;
     float vib_phase = 0.0f;
@@ -254,6 +311,7 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
             }
             done += n;
         }
+        if (!S.prep.empty()) mix_takes(S, pos0, block);                           // the audio takes: dry, like in the live engine
         if (reverb_used) reverb.process(rev_bus, block, BLOCK);                 // the effects' sound is added, then the equalizer, then the master gain
         if (chorus_used) chorus.process(cho_bus, block, BLOCK);
         eq.process(block, BLOCK);
@@ -271,7 +329,7 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
         progress = p0 + (p1 - p0) * (float)std::min(0.99, (double)end / (double)(last_event + EXPORT_ENGINE_RATE));
         silent_run = peak < SILENCE ? silent_run + BLOCK : 0;
         if (wind_down) { if (++wind_blocks >= 3) break; continue; }
-        if (next >= ev.size()) {
+        if (next >= ev.size() && end >= S.take_end) {
             int voices = 0;
             for (int c = 0; c < AUDIO_CHANNELS; ++c) voices += tsf_active_voice_count(sf[c]);
             const bool tails = reverb_used;                  // a reverb rings on after the last note: wait until it is quiet (the chorus' tail is shorter than the silence below)
@@ -343,6 +401,7 @@ fs::path part_path(const fs::path& p) { fs::path q = p; q += ".part"; return q; 
 void worker() {
     (void)setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 10);          // the live audio thread always goes first
     Snapshot& S = *g_snap;
+    prepare_takes(S);
     const fs::path part = part_path(S.path);
     std::string msg;
     bool ok = false;
@@ -395,7 +454,7 @@ void worker() {
             if (ec) { ok = false; msg = "Could not write " + S.path.filename().string(); }
         }
         if (!ok) fs::remove(part, ec);
-        if (ok) msg = "Exported " + S.path.filename().string();
+        if (ok) msg = "Exported " + S.path.filename().string() + S.note;
         else if (g_cancel.load()) msg = "Export cancelled";
     }
     g_result = msg;
@@ -415,6 +474,7 @@ void release_job() {
 
 bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOptions& opt, std::string& msg) {
     if (g_snap) { msg = "An export is already running"; return false; }
+    const int play_rate = g_sample_rate;                    // the rate the audio takes were read at
     RateScope export_rate(EXPORT_ENGINE_RATE);             // frames here are frames of the export engine, whatever the playback rate is
     SpeedScope file_speed(opt.speed);                      // the file follows its own song speed, never the practice speed of the box next to the BPM
     fs::path path = path_in;
@@ -423,7 +483,20 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
 
     auto snap = std::make_unique<Snapshot>();
     snap->events = s.build_events();
-    if (snap->events.empty()) { msg = "Nothing recorded yet"; return false; }
+    {   // the audio takes: only at the song's own speed (a take can't be stretched without changing its pitch)
+        bool any_take = false;
+        for (int ch = 0; ch < arec::CHANNELS; ++ch) {
+            snap->take_level[ch] = arec::g_chan[ch].level;  snap->take_bal[ch] = arec::g_chan[ch].balance;  snap->take_mute[ch] = arec::g_chan[ch].mute;
+            for (const arec::Take& t : arec::g_chan[ch].takes) if (t.data) any_take = true;
+        }
+        if (any_take && std::fabs(opt.speed - 1.0) > 1.0e-6) snap->note = " (the audio takes are not in it: they can't follow a song speed other than 100%)";
+        else if (any_take) {
+            snap->take_rate = play_rate;
+            for (int ch = 0; ch < arec::CHANNELS; ++ch)
+                for (const arec::Take& t : arec::g_chan[ch].takes) if (t.data) snap->takes_in[ch].push_back({ t.start, t.data });
+        }
+    }
+    if (snap->events.empty() && snap->takes_in[0].empty() && snap->takes_in[1].empty()) { msg = "Nothing recorded yet" + snap->note; return false; }
     if (s.master_db <= Synth::MASTER_DB_MIN) { msg = "The master volume is -inf dB: the file would be silent"; return false; }
     snap->master_gain = std::pow(10.0f, s.master_db / 20.0f);
     snap->limiter = g_limiter_on.load();

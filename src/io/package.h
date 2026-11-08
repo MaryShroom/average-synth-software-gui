@@ -5,13 +5,15 @@
 //   <name>.asproj      the project
 //   pads.txt           the pad layout; sample paths are "samples/<file>"
 //   samples/<file>     the samples the pads use
+//   takes/<file>       the audio takes of Rec 1 / Rec 2 (the project's "atake" lines name them)
 //   soundfont/<file>   the soundfont (optional)
 //
-// Importing puts the samples into the samples folder (a file that is already there with the same content is reused, otherwise a free
-// name is taken), the project and the soundfont into <projects>/packages/<name>/, and hands back the pads with their new paths.
+// Importing puts the samples and the takes into the samples folder (a file that is already there with the same content is reused, otherwise a free
+// name is taken; the project's "atake" lines follow a renamed take), the project and the soundfont into <projects>/packages/<name>/, and hands back the pads with their new paths.
 #pragma once
 
 #include <atomic>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <set>
@@ -33,6 +35,8 @@ struct ExportSpec {
     std::string project_text;
     PadSet pads;
     fs::path font;                  // empty: no soundfont in the package
+    std::vector<std::string> take_files;   // the audio takes: names of files in take_dir (the samples folder)
+    fs::path take_dir;
 };
 
 struct ImportSpec {
@@ -101,7 +105,7 @@ private:
         std::vector<std::pair<std::string, fs::path>> files;           // zip name, file
         std::map<std::string, std::string> zip_of;                      // pad path -> zip name
         std::set<std::string> used;
-        int missing = 0;
+        int missing = 0, takes_n = 0;
         for (int b = 0; b < PAD_BANKS; ++b)
             for (int i = 0; i < PAD_COUNT; ++i) {
                 const Pad& p = spec.pads.pad[b][i];
@@ -114,6 +118,17 @@ private:
                 zip_of[p.path] = "samples/" + name;
                 files.push_back({ "samples/" + name, src });
             }
+        int missing_takes = 0;
+        {   // the audio takes (Rec 1 / Rec 2): plain files from the samples folder
+            std::set<std::string> seen;
+            for (const std::string& n : spec.take_files) {
+                if (!safe_name(n) || !seen.insert(n).second) continue;
+                const fs::path src = spec.take_dir / n;
+                if (!fs::is_regular_file(src, ec)) { ++missing_takes;  continue; }
+                files.push_back({ "takes/" + n, src });
+                ++takes_n;
+            }
+        }
         uint64_t total = spec.project_text.size() + 4096;
         for (auto& f : files) total += fs::file_size(f.second, ec);
         const bool with_font = !spec.font.empty() && fs::is_regular_file(spec.font, ec);
@@ -135,8 +150,9 @@ private:
         if (ok && with_font) { set_what(spec.font.filename().string());  ok = w.add_file("soundfont/" + spec.font.filename().string(), spec.font, &done_, &cancel_, err); }
         if (ok) ok = w.finish(err);
         if (!ok) { w.abort();  end(cancel_ ? CANCELLED : FAILED, cancel_ ? std::string("Package cancelled") : err);  return; }
-        std::string m = "Package " + spec.zip.filename().string() + ": " + std::to_string(files.size()) + " sample(s)" + (with_font ? ", soundfont" : "");
+        std::string m = "Package " + spec.zip.filename().string() + ": " + std::to_string(files.size() - (size_t)takes_n) + " sample(s)" + (takes_n ? ", " + std::to_string(takes_n) + " audio take(s)" : std::string()) + (with_font ? ", soundfont" : "");
         if (missing) m += ", " + std::to_string(missing) + " sample file(s) not found";
+        if (missing_takes) m += ", " + std::to_string(missing_takes) + " take file(s) not found";
         end(DONE, m);
     }
 
@@ -180,24 +196,51 @@ private:
         // the samples
         fs::create_directories(spec.samples_dir, ec);
         std::map<std::string, std::string> path_of;                      // "samples/x.wav" -> the file now in the samples folder
+        std::map<std::string, std::string> take_name;                    // a take's name in the package -> its name in the samples folder
         for (const zipstore::Entry& e : r.entries()) {
-            if (e.name.rfind("samples/", 0) != 0) continue;
-            const std::string name = e.name.substr(8);
+            const bool is_take = e.name.rfind("takes/", 0) == 0;
+            if (e.name.rfind("samples/", 0) != 0 && !is_take) continue;
+            const std::string name = e.name.substr(is_take ? 6 : 8);
             if (!safe_name(name)) continue;
             set_what(name);
             const fs::path tmp = spec.samples_dir / (".pkg-" + name + ".tmp");
             if (!r.extract(e, tmp, &done_, &cancel_, err)) { fs::remove(tmp, ec);  fail(err);  return; }
             const fs::path same = smpdir::find_identical(spec.samples_dir, tmp);
-            if (!same.empty()) { fs::remove(tmp, ec);  path_of[e.name] = same.string();  ++res_.samples_reused;  continue; }
+            if (!same.empty()) { fs::remove(tmp, ec);  path_of[e.name] = same.string();  if (is_take) take_name[name] = same.filename().string();  ++res_.samples_reused;  continue; }
             const fs::path fin = spec.samples_dir / smpdir::free_name(spec.samples_dir, name);
             fs::rename(tmp, fin, ec);
             if (ec) { fs::remove(tmp, ec);  fail("Can't write " + fin.filename().string());  return; }
-            path_of[e.name] = fin.string();  ++res_.samples_new;
+            path_of[e.name] = fin.string();  if (is_take) take_name[name] = fin.filename().string();  ++res_.samples_new;
         }
         // the project and the soundfont
         res_.project = dest / project;
         set_what(project);
         if (!r.extract(*r.find(project), res_.project, &done_, &cancel_, err)) { fail(err);  return; }
+        {   // a take that got another name here: the project's "atake" lines follow it
+            bool renamed = false;
+            for (const auto& kv : take_name) if (kv.first != kv.second) renamed = true;
+            if (renamed) {
+                std::ifstream in(res_.project, std::ios::binary);
+                std::stringstream all;  all << in.rdbuf();
+                in.close();
+                std::istringstream is(all.str());
+                std::string line, out;
+                while (std::getline(is, line)) {
+                    if (line.rfind("atake ", 0) == 0) {
+                        std::istringstream ls(line);  std::string key;  int ch = 0;  long long start = 0;
+                        if (ls >> key >> ch >> start) {
+                            std::string fn;  std::getline(ls >> std::ws, fn);
+                            while (!fn.empty() && (fn.back() == '\r' || fn.back() == ' ')) fn.pop_back();
+                            auto it = take_name.find(fn);
+                            if (it != take_name.end() && it->second != fn) line = "atake " + std::to_string(ch) + " " + std::to_string(start) + " " + it->second;
+                        }
+                    }
+                    out += line + "\n";
+                }
+                std::ofstream o(res_.project, std::ios::binary | std::ios::trunc);
+                o << out;
+            }
+        }
         if (!font.empty()) {
             set_what(font);
             if (!r.extract(*r.find("soundfont/" + font), dest / font, &done_, &cancel_, err)) { fail(err);  return; }

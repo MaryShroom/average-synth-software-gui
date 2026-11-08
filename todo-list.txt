@@ -16,7 +16,7 @@
 * App theme: own svg glyphs, a nicer way to share a theme  [0.8.0]
 * Aux sends and returns for reverb and chorus (like a mixing desk: the effects become return channels with their own level and
   pan, and the sends feed them). Discuss first how to add it, or whether to add it at all                          [later]
-* Audio recording channels (0.8.0; steps 1 to 3 done: input engine, recording, playback, project, Mixer strips; next: .wav export and packages with the takes, a take list with delete / move, a record-arm button in the transport): channels that only record audio, from any source: a microphone / line input, or another program's
+* Audio recording channels (0.8.0; all four steps done: input engine, recording, playback, project, Mixer strips, .wav export and packages; left: a take list with delete / move (today: delete all takes of a channel), a record-arm button in the transport, no Solo buttons for Rec 1 and Rec 2 yet (a solo of an audio channel has to decide what it does to the MIDI channels and to the other Rec strip), recording the program's own output as a bounce): channels that only record audio, from any source: a microphone / line input, or another program's
   sound (a monitor / loopback input), picked per channel in the audio input list. Two of them (Rec 1, Rec 2): one for a voice and one for an
   instrument, or the mic and the other program's sound at the same time; the recording sits on a track that plays back with the song and goes
   into the .wav export (level, mute, a latency compensation of its own). Needs an audio input in the engine (today output only).

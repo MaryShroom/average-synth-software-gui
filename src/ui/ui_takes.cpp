@@ -52,9 +52,10 @@ void draw_takes_tab(Synth& s) {
                 ImGui::PushID(ch * 10000 + i);
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding();
                 const bool sel = g_take_ch == ch && g_take_idx == i;
                 char lab[24];  std::snprintf(lab, sizeof lab, "Rec %d  #%d", ch + 1, i + 1);
-                if (ImGui::Selectable(lab, sel, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)) { g_take_ch = ch;  g_take_idx = i; }
+                if (ImGui::Selectable(lab, sel, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap, ImVec2(0, ImGui::GetFrameHeight()))) { g_take_ch = ch;  g_take_idx = i; }
                 ImGui::TableNextColumn();
                 if (!t.data && arec::loading()) ImGui::TextDisabled("%s (loading...)", t.file.c_str());
                 else if (!t.data) ImGui::TextColored(ImVec4(0.9f, 0.35f, 0.3f, 1.0f), "%s (missing)", t.file.c_str());

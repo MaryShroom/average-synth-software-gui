@@ -531,6 +531,7 @@ void draw_ui(Synth& s, const Stats& st) {
             bool pop_open = false;
             for (int a = 0; a < arec::CHANNELS; ++a) {
                 if (a) ImGui::SameLine();
+                ImGui::SetCursorPosY(row_cy);
                 const bool armed = arec::g_chan[a].armed;
                 char id[16], fb[8];
                 std::snprintf(id, sizeof id, "arm%d", a + 1);  std::snprintf(fb, sizeof fb, "R%d", a + 1);

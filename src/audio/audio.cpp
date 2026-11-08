@@ -173,6 +173,7 @@ void fx_reset() {
     for (auto& s : g_ch_send) { s[0] = 0.0f; s[1] = 0.0f; }
 }
 
+static bool is_tap_src(int s) { return (s >= 0 && s < AUDIO_CHANNELS) || (s >= TAKE_SRC0 && s < TAKE_SRC0 + atrk::CHANNELS); }
 constexpr int SPEC_RING = 16384;                        // a power of two, larger than fx::SPECTRUM_N
 static std::atomic<float>    g_spec_ring[SPEC_RING];
 static std::atomic<uint32_t> g_spec_w{0};
@@ -184,7 +185,7 @@ static std::atomic<int>      g_st_src{-1}, g_loud_src{-1};              // what 
 static std::atomic<int>      g_cspec_src{-1};
 static std::atomic<int>      g_cspec_idle{1 << 20};
 void spectrum_get(float* out, int source) {
-    if (source >= 0 && source < AUDIO_CHANNELS) {
+    if (is_tap_src(source)) {
         g_cspec_src.store(source, std::memory_order_relaxed);
         g_cspec_idle.store(0, std::memory_order_relaxed);
         const uint32_t w = g_cspec_w.load(std::memory_order_acquire);
@@ -204,7 +205,7 @@ static std::atomic<uint32_t> g_st_w{0};
 static std::atomic<int>      g_st_idle{1 << 20};
 void stereo_get(float* left, float* right, int n, int source) {
     n = std::clamp(n, 1, 8192);
-    if (source >= 0 && source < AUDIO_CHANNELS) {
+    if (is_tap_src(source)) {
         g_st_src.store(source, std::memory_order_relaxed);
         g_cspec_src.store(source, std::memory_order_relaxed);
         g_cspec_idle.store(0, std::memory_order_relaxed);
@@ -230,7 +231,7 @@ static std::atomic<uint32_t> g_loud_w{0};
 static std::atomic<int>      g_loud_idle{1 << 20};                   // callbacks since the GUI last asked
 void loudness_poll(uint32_t& cursor, std::vector<LoudBlock>& out, int source) {
     g_loud_idle.store(0, std::memory_order_relaxed);
-    if (source >= 0 && source < AUDIO_CHANNELS) {                       // one channel: the audio thread taps it (the same tap the spectrum uses)
+    if (is_tap_src(source)) {                       // one channel: the audio thread taps it (the same tap the spectrum uses)
         g_loud_src.store(source, std::memory_order_relaxed);
         g_cspec_src.store(source, std::memory_order_relaxed);
         g_cspec_idle.store(0, std::memory_order_relaxed);
@@ -706,7 +707,8 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             }
 
             float* dst = out + 2 * (size_t)done;
-            const int cspec = g_cspec_idle.load(std::memory_order_relaxed) < 400 ? g_cspec_src.load(std::memory_order_relaxed) : -1;   // the channel the display wants
+            const int cwant = g_cspec_idle.load(std::memory_order_relaxed) < 400 ? g_cspec_src.load(std::memory_order_relaxed) : -1;
+            const int cspec = cwant < AUDIO_CHANNELS ? cwant : -1;   // the channel the display wants (the takes' tap is written after they render)
             const uint32_t cspec_w = g_cspec_w.load(std::memory_order_relaxed);
             if (cspec >= 0) for (ma_uint32 i = 0; i < n; ++i) { const uint32_t k = (cspec_w + i) & (SPEC_RING - 1);  g_cspec_ring[k].store(0.0f, std::memory_order_relaxed);  g_cst_l[k].store(0.0f, std::memory_order_relaxed);  g_cst_r[k].store(0.0f, std::memory_order_relaxed); }   // silence unless it sounds
             for (int c = 0; c < AUDIO_CHANNELS; ++c) {
@@ -766,7 +768,20 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
         {   // the recorded audio takes play with the song clock (they follow a loop jump), into the same mix
             float apk[atrk::CHANNELS][2] = {};
             for (int a = 0; a < atrk::CHANNELS; ++a) g_atrk.set_silent(a, any_solo && !g_rec_solo[a].load(std::memory_order_relaxed));
-            g_atrk.render(out, (int)frameCount, base, running, wrap_index, wrap_to, apk);
+            const int twant = g_cspec_idle.load(std::memory_order_relaxed) < 400 ? g_cspec_src.load(std::memory_order_relaxed) : -1;
+            static float tbuf[2 * 8192];
+            const bool ttap = twant >= TAKE_SRC0 && twant < TAKE_SRC0 + atrk::CHANNELS && frameCount <= 8192;
+            if (ttap) std::fill(tbuf, tbuf + 2 * (size_t)frameCount, 0.0f);
+            g_atrk.render(out, (int)frameCount, base, running, wrap_index, wrap_to, apk, ttap ? twant - TAKE_SRC0 : -1, tbuf);
+            if (ttap) {
+                const uint32_t w0 = g_cspec_w.load(std::memory_order_relaxed);
+                for (ma_uint32 i = 0; i < frameCount; ++i) {
+                    const uint32_t k = (w0 + i) & (SPEC_RING - 1);
+                    g_cspec_ring[k].store(0.5f * (tbuf[2 * i] + tbuf[2 * i + 1]), std::memory_order_relaxed);
+                    g_cst_l[k].store(tbuf[2 * i], std::memory_order_relaxed);  g_cst_r[k].store(tbuf[2 * i + 1], std::memory_order_relaxed);
+                }
+                g_cspec_w.store(w0 + frameCount, std::memory_order_release);
+            }
             for (int c = 0; c < atrk::CHANNELS; ++c)
                 for (int k = 0; k < 2; ++k) {
                     const float v = std::max(apk[c][k], g_audio_level[c][k].load() * 0.92f);

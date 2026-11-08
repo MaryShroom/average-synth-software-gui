@@ -23,7 +23,6 @@
   A Sample / sound channel to go with it: records which pads were pressed during a recording and how (once / hold / loop), so the pad
   performance replays with the song                                                                                     [future version]
 * Takes: dragging in the Channels tab rows too (today only the Piano Roll Audio lane drags; there a drag scrolls), an undo for moves and removed takes
-* Visual tab: the sound of the takes playing as a source (the live input is done)
 * Copy tsf.h (TinySoundFont) into the repo (third_party/tsf/) with the README licence note, so it can be read and patched. Skipped
   for now, the build downloads it                                                                                    [later]
 * Own soundfont player (replace TSF's voice rendering, keep its file loading): would allow the SoundFont's own reverb / chorus

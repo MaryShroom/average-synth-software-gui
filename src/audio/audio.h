@@ -113,6 +113,7 @@ inline int64_t frames_to_ticks(int64_t frames) { return (int64_t)std::llround(te
 
 // Shared with the audio thread: g_sf must only be touched while holding g_mutex
 constexpr int AUDIO_CHANNELS = 16;
+constexpr int TAKE_SRC0 = AUDIO_CHANNELS + 2;      // Visual sources 18 / 19: what the Rec 1 / Rec 2 takes sound like while they play (after level, balance, mute, solo)
 extern tsf* g_sf[AUDIO_CHANNELS];
 extern std::atomic<float> g_level[AUDIO_CHANNELS][2];
 extern std::atomic<float> g_master_level[2];       // left / right peak of the final output (after master volume, limiter and metronome)
@@ -149,11 +150,11 @@ void spectrum_get(float* out_samples, int source = -1);   // the last fx::SPECTR
 // K-weighted left and right channel, and the largest sample. The GUI turns them into momentary / short-term / integrated loudness.
 struct LoudBlock { float ms_l, ms_r, peak, tpeak; };      // mean squares after K-weighting, the sample peak and the true peak (4x oversampled)
 // Appends the blocks measured since `cursor` to `out` and moves the cursor on. A cursor of 0xFFFFFFFF starts at the present; one that fell too far behind skips ahead.
-// source -1 = the final output, 0..15 = that channel after its own equalizer (before mute, pan, sends and the master), as for the spectrum.
+// source -1 = the final output, TAKE_SRC0 + n = the takes of Rec n + 1, 0..15 = that channel after its own equalizer (before mute, pan, sends and the master), as for the spectrum.
 void loudness_poll(uint32_t& cursor, std::vector<LoudBlock>& out, int source = -1);
 // ---- stereo scope (the Visual tab's phase view) ----
 // The last n samples of the final output, left and right apart, oldest first (n <= 8192). Like the spectrum, the audio thread records only while the GUI asks.
-// source as for spectrum_get: -1 = the final output, 0..15 = one channel (after its equalizer).
+// source as for spectrum_get: -1 = the final output, 0..15 = one channel (after its equalizer), TAKE_SRC0 + n = the takes of Rec n + 1.
 void stereo_get(float* left, float* right, int n, int source = -1);
 // ---- sample pads (see sampler.h) ----
 // A slot is bank * 9 + pad. All of these are called from the GUI thread.

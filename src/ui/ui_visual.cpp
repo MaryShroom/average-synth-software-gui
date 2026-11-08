@@ -6,6 +6,8 @@
 
 // The sources of the Visual tab: -1 = the final output, 0..15 = a channel (after its equalizer), 16 / 17 = the live input of Rec 1 / Rec 2.
 constexpr int VIS_REC0 = 16;
+constexpr int VIS_TAKE0 = VIS_REC0 + arec::CHANNELS;        // 18, 19: the takes of Rec 1 / Rec 2 as they play (the audio thread taps them)
+static bool vis_is_take(int src) { return src >= VIS_TAKE0 && src < VIS_TAKE0 + arec::CHANNELS; }
 static bool vis_is_rec(int src) { return src >= VIS_REC0 && src < VIS_REC0 + arec::CHANNELS; }
 static void vis_spectrum_get(float* raw, int src) {
     if (!vis_is_rec(src)) { spectrum_get(raw, src);  return; }
@@ -598,7 +600,8 @@ void draw_visual_tab(Synth& s) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(220.0f);
     auto rec_text = [](int c) { return "Rec " + std::to_string(c + 1) + " input" + (arec::is_open(c) ? " (live)" : " (not armed)"); };
-    const std::string cur = src < 0 ? "Master (the final output)" : vis_is_rec(src) ? rec_text(src - VIS_REC0) : ch_text(s, src);
+    auto take_text = [](int c) { return "Rec " + std::to_string(c + 1) + " takes (playing)"; };
+    const std::string cur = src < 0 ? "Master (the final output)" : vis_is_rec(src) ? rec_text(src - VIS_REC0) : vis_is_take(src) ? take_text(src - VIS_TAKE0) : ch_text(s, src);
     if (ImGui::BeginCombo("##vsrc", cur.c_str())) {
         if (ImGui::Selectable("Master (the final output)", src < 0)) src = -1;
         for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
@@ -610,6 +613,11 @@ void draw_visual_tab(Synth& s) {
         for (int c = 0; c < arec::CHANNELS; ++c) {
             ImGui::PushID(100 + c);
             if (ImGui::Selectable(rec_text(c).c_str(), src == VIS_REC0 + c)) src = VIS_REC0 + c;
+            ImGui::PopID();
+        }
+        for (int c = 0; c < arec::CHANNELS; ++c) {
+            ImGui::PushID(200 + c);
+            if (ImGui::Selectable(take_text(c).c_str(), src == VIS_TAKE0 + c)) src = VIS_TAKE0 + c;
             ImGui::PopID();
         }
         ImGui::EndCombo();
@@ -645,6 +653,7 @@ void draw_visual_tab(Synth& s) {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Start the integrated loudness, the maximums and the graph afresh.");
         ImGui::SameLine();
         ImGui::TextDisabled(vis_is_rec(src) ? "Measured while this view is open. An input is measured as it comes in, before the level and balance of its strip."
+                                                      : vis_is_take(src) ? "Measured while this view is open. The takes are measured as they play, after their level, balance, mute and solo."
                                                       : "Measured while this view is open. A channel is measured after its equalizer, before mute, pan, sends and the master.");
     } else if (view == 0) {
         ImGui::TextUnformatted("Scope window");
@@ -678,6 +687,10 @@ void draw_visual_tab(Synth& s) {
         ImGui::AlignTextToFramePadding();
         if (arec::is_open(src - VIS_REC0)) ImGui::TextDisabled("Live input: %s", arec::input_info(src - VIS_REC0).c_str());
         else ImGui::TextDisabled("Rec %d is not armed: arm it (Audio button, or its Mixer strip) to see its input.", src - VIS_REC0 + 1);
+    }
+    if (vis_is_take(src)) {                                                 // the recorded takes: they sound only while the song plays
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("Rec %d takes: shown while the song plays and a take sounds.", src - VIS_TAKE0 + 1);
     }
     if (view == 2) {
         loudness_feed(src);

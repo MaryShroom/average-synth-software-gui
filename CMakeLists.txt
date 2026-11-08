@@ -31,6 +31,15 @@ FetchContent_Declare(
     USES_TERMINAL_DOWNLOAD  TRUE
 )
 
+# stb_vorbis (Ogg Vorbis decoder, public domain / MIT): TinySoundFont uses it to read compressed SoundFont 3 (.sf3) files
+FetchContent_Declare(
+    stb
+    GIT_REPOSITORY  https://github.com/nothings/stb.git
+    GIT_TAG         master
+    GIT_SHALLOW     TRUE
+    USES_TERMINAL_DOWNLOAD  TRUE
+)
+
 # Dear ImGui (GUI). It has no CMake build of its own, so we compile the files we need below.
 FetchContent_Declare(
     imgui
@@ -50,7 +59,7 @@ FetchContent_Declare(
     USES_TERMINAL_DOWNLOAD  TRUE
 )
 
-FetchContent_MakeAvailable(miniaudio tinysoundfont imgui nanosvg)
+FetchContent_MakeAvailable(miniaudio tinysoundfont imgui nanosvg stb)
 
 # RtMidi (MIDI keyboard input through ALSA). Optional: it needs the ALSA development files (sudo apt install libasound2-dev);
 # without them the program still builds, just without MIDI input (Settings says so).
@@ -95,6 +104,11 @@ else()
     target_include_directories(imgui PUBLIC ${SDL2_INCLUDE_DIRS})
     target_link_libraries(imgui PUBLIC ${SDL2_LIBRARIES})
 endif()
+
+# stb_vorbis.c is a C file (its implementation is built here, audio.cpp only includes its declarations)
+add_library(stbvorbis STATIC ${stb_SOURCE_DIR}/stb_vorbis.c)
+target_compile_options(stbvorbis PRIVATE -w)
+target_include_directories(stbvorbis PUBLIC ${stb_SOURCE_DIR})
 
 # The icons: every icons/*.svg is written into icons_data.cpp (a string per file) so the program needs no files next to it.
 # Add or change an svg and run cmake again (or just build: the folder is watched).
@@ -177,6 +191,7 @@ endif()
 
 target_link_libraries(AverageSynthSoftwareGUI PRIVATE
     imgui
+    stbvorbis
     Threads::Threads
     ${CMAKE_DL_LIBS}
     m

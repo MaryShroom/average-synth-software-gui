@@ -1,4 +1,4 @@
-// Finding .sf2 files on disk and choosing the one to start with
+// Finding .sf2 / .sf3 files on disk and choosing the one to start with
 #pragma once
 
 #include <filesystem>
@@ -12,7 +12,7 @@ std::vector<std::string> default_soundfont_dirs();
 // The folders searched now: the default ones, or the user's own list (Settings > SoundFonts)
 std::vector<std::string> soundfont_dirs();
 
-// The .sf2 files in these folders, in that order (sorted within a folder); duplicates removed
+// The .sf2 / .sf3 files in these folders, in that order (sorted within a folder); duplicates removed
 std::vector<fs::path> find_soundfonts(const std::vector<std::string>& dirs);
 inline std::vector<fs::path> find_soundfonts() { return find_soundfonts(soundfont_dirs()); }
 

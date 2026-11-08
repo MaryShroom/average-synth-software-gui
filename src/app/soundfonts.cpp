@@ -47,7 +47,7 @@ std::vector<fs::path> find_soundfonts(const std::vector<std::string>& dirs) {
         if (d.empty() || !fs::is_directory(d, ec)) continue;
         std::vector<fs::path> here;
         for (const auto& e : fs::directory_iterator(d, ec)) {
-            if (e.is_regular_file(ec) && lower(e.path().extension().string()) == ".sf2")
+            if (e.is_regular_file(ec) && (lower(e.path().extension().string()) == ".sf2" || lower(e.path().extension().string()) == ".sf3"))
                 here.push_back(e.path());
         }
         std::sort(here.begin(), here.end());               // sorted per folder, so system fonts stay first

@@ -771,7 +771,7 @@ void draw_settings_tab(Synth& s) {
             soundfonts_rescan(s);
         }
         if (ImGui::Button("Add folder...")) {
-            fb_sfdir.SetTitle("Add a folder with SoundFont (.sf2) files");
+            fb_sfdir.SetTitle("Add a folder with SoundFont (.sf2 / .sf3) files");
             fb_sfdir.SetWindowSize(520, 330);
             std::error_code ec;
             fs::path start = g_prefs.sf_custom && !g_prefs.sf_dirs.empty() ? fs::path(g_prefs.sf_dirs.back()) : fs::path();
@@ -789,7 +789,7 @@ void draw_settings_tab(Synth& s) {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Search the default folders again (the ones you removed come back, the ones you added go).");
         ImGui::SameLine();
         ImGui::TextDisabled("%d soundfont%s found", (int)s.fonts.size(), s.fonts.size() == 1 ? "" : "s");
-        settings_note("The folders searched for .sf2 files, in this order; the Soundfont list in the main window shows what was found. Any folder can be removed, including "
+        settings_note("The folders searched for .sf2 and .sf3 files, in this order; the Soundfont list in the main window shows what was found. Any folder can be removed, including "
                       "the default ones. The soundfont that is loaded stays in the list until another one is picked.");
     }
 

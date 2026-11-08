@@ -36,7 +36,7 @@ Details of each feature are in the tooltips and the `F1` help window; every chan
 
 ## Dependencies & Prerequisites
 
-You need a C++17 compiler, CMake and the SDL2 development library. For MIDI keyboard input also the ALSA development files (`libasound2-dev` on Debian / Ubuntu, `alsa-lib-devel` on Fedora, `alsa-lib` on Arch; optional: without them the program builds, just without MIDI input). `miniaudio`, `TinySoundFont`, `Dear ImGui`, `nanosvg` and `RtMidi` are fetched by CMake during configuration, so the first build needs internet access.
+You need a C++17 compiler, CMake and the SDL2 development library. For MIDI keyboard input also the ALSA development files (`libasound2-dev` on Debian / Ubuntu, `alsa-lib-devel` on Fedora, `alsa-lib` on Arch; optional: without them the program builds, just without MIDI input). `miniaudio`, `TinySoundFont`, `stb_vorbis`, `Dear ImGui`, `nanosvg` and `RtMidi` are fetched by CMake during configuration, so the first build needs internet access.
 
 ### Ubuntu / Debian
 ```bash
@@ -172,7 +172,8 @@ This project is built on these open-source libraries and resources:
 | :--- | :--- | :--- |
 | SDL2 | Window and keyboard/mouse input | https://github.com/libsdl-org/SDL |
 | Dear ImGui (v1.91.9) | User interface | https://github.com/ocornut/imgui |
-| TinySoundFont | SoundFont (`.sf2`) rendering | https://github.com/schellingb/TinySoundFont |
+| TinySoundFont | SoundFont (`.sf2` / `.sf3`) rendering | https://github.com/schellingb/TinySoundFont |
+| stb_vorbis | Ogg Vorbis decoding for compressed `.sf3` SoundFonts (public domain / MIT) | https://github.com/nothings/stb |
 | miniaudio | Audio output | https://github.com/mackron/miniaudio |
 | imgui-filebrowser (`imfilebrowser.h`) | File open/save dialog | https://github.com/AirGuanZ/imgui-filebrowser |
 | nanosvg | Drawing the SVG icons | https://github.com/memononen/nanosvg |

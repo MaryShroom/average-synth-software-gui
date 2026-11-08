@@ -13,7 +13,6 @@
 * MIDI import / export gaps:
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
     our own soundfont player
-* SF3 support (compressed SoundFont files)
 * App theme: own svg glyphs, a nicer way to share a theme  [0.8.0]
 * Aux sends and returns for reverb and chorus (like a mixing desk: the effects become return channels with their own level and
   pan, and the sends feed them). Discuss first how to add it, or whether to add it at all                          [later]

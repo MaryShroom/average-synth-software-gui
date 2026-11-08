@@ -223,7 +223,7 @@ int main(int argc, char* argv[]) {
     }
     std::string sf_path = pick_startup_soundfont(argc, argv, synth.fonts);
     if (sf_path.empty()) {
-        const char* msg = "No .sf2 files found in the usual soundfont folders\n"
+        const char* msg = "No .sf2 / .sf3 files found in the usual soundfont folders\n"
                           "(/usr/share/sounds/sf2, /usr/share/soundfonts, ~/.local/share/soundfonts, ~/.soundfonts)\n"
                           "or in an sf2 folder next to synth_gui.cpp, and the bundled TimGM6mb.sf2\n"
                           "(also next to synth_gui.cpp) is missing.\n"

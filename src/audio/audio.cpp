@@ -13,6 +13,9 @@
 // tsf recomputes envelopes and LFOs once per block of samples and holds them constant inside it: the default 64 samples turns every fast
 // release or attack into a staircase (small clicks, heard as crackle). 16 is four times finer for a few per cent more CPU.
 #define TSF_RENDER_EFFECTSAMPLEBLOCK 16
+// With stb_vorbis declared before the implementation, tsf also reads compressed SoundFont 3 (.sf3) files (stb_vorbis.c itself is built as its own library).
+#define STB_VORBIS_HEADER_ONLY
+#include "stb_vorbis.c"
 #define TSF_IMPLEMENTATION
 #include "tsf.h"
 
@@ -461,6 +464,9 @@ static uint32_t rd32(const unsigned char* p) { return p[0] | (p[1] << 8) | (p[2]
 
 static std::vector<std::pair<uint32_t, std::string>> read_sample_names(const std::string& path) {
     std::vector<std::pair<uint32_t, std::string>> out;
+    std::vector<uint32_t> sf3_start, sf3_end, sf3_type;
+    bool compressed = false;
+    long smpl_pos = -1;  uint32_t smpl_size = 0;
     FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return out;
     unsigned char h[12];
@@ -481,6 +487,9 @@ static std::vector<std::pair<uint32_t, std::string>> read_sample_names(const std
                             std::string name(nm);
                             while (!name.empty() && (name.back() == ' ' || name.back() == '\t')) name.pop_back();
                             out.emplace_back(rd32(&buf[o + 20]), name);
+                            const uint32_t type = buf[o + 44] | (buf[o + 45] << 8);
+                            sf3_start.push_back(rd32(&buf[o + 20]));  sf3_end.push_back(rd32(&buf[o + 24]));  sf3_type.push_back(type);
+                            if (type & 0x30) compressed = true;
                         }
                         break;
                     }
@@ -489,7 +498,31 @@ static std::vector<std::pair<uint32_t, std::string>> read_sample_names(const std
                 }
                 break;
             }
-            if (std::fseek(f, (long)(padded - (!std::memcmp(c, "LIST", 4) && size >= 4 ? 4 : 0)), SEEK_CUR) != 0) break;
+            const bool was_list = !std::memcmp(c, "LIST", 4) && size >= 4;
+            long skip = (long)(padded - (was_list ? 4 : 0));
+            if (was_list && !std::memcmp(c + 8, "sdta", 4) && skip >= 8) {         // the sample data: note where the "smpl" chunk is (SoundFont 3 needs it)
+                unsigned char sh[8];
+                if (std::fread(sh, 1, 8, f) == 8) {
+                    skip -= 8;
+                    if (!std::memcmp(sh, "smpl", 4)) { smpl_pos = std::ftell(f);  smpl_size = rd32(sh + 4); }
+                }
+            }
+            if (std::fseek(f, skip, SEEK_CUR) != 0) break;
+        }
+        if (compressed && smpl_pos >= 0 && !out.empty()) {                // SoundFont 3: tsf decodes the Ogg Vorbis samples one after the other; the start of a sample is
+            std::vector<unsigned char> smpl(smpl_size);                    // then its position in the decoded stream, so measure each one the same way
+            if (std::fseek(f, smpl_pos, SEEK_SET) == 0 && std::fread(smpl.data(), 1, smpl_size, f) == smpl_size) {
+                uint32_t pos = 0;
+                for (size_t i = 0; i < out.size(); ++i) {
+                    const uint32_t a = sf3_start[i], b = sf3_end[i];
+                    out[i].first = pos;
+                    if ((sf3_type[i] & 0x30) && a < b && b <= smpl_size) {
+                        int err = 0;
+                        stb_vorbis* v = stb_vorbis_open_memory(smpl.data() + a, (int)(b - a), &err, nullptr);
+                        if (v) { pos += stb_vorbis_stream_length_in_samples(v);  stb_vorbis_close(v); }
+                    } else if (b > a) pos += b - a;
+                }
+            } else out.clear();
         }
     }
     std::fclose(f);

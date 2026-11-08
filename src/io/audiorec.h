@@ -25,7 +25,10 @@ struct Take {
     int64_t start = 0;                                  // song-clock frame of the first sample
     int64_t frames = 0;
     std::shared_ptr<const smp::Data> data;              // null when the file is missing or can't be read
+    std::shared_ptr<const std::vector<float>> peaks;    // min, max (left + right) of each PEAK_BLOCK frames: the waveform lane draws from it
 };
+constexpr int PEAK_BLOCK = 128;
+std::shared_ptr<const std::vector<float>> make_peaks(const smp::Data& d);   // min / max per PEAK_BLOCK frames, for the waveform lane
 struct Chan {
     bool  armed = false;
     float level = 1.0f, balance = 0.0f;

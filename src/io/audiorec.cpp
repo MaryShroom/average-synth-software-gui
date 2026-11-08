@@ -52,6 +52,25 @@ std::shared_ptr<smp::Data> read_wav(const std::string& path, std::string* warn) 
     return d;
 }
 
+}  // namespace
+
+std::shared_ptr<const std::vector<float>> make_peaks(const smp::Data& d) {
+    auto v = std::make_shared<std::vector<float>>();
+    const size_t n = d.frames(), blocks = (n + PEAK_BLOCK - 1) / PEAK_BLOCK;
+    v->resize(blocks * 2);
+    for (size_t b = 0; b < blocks; ++b) {
+        float lo = 0.0f, hi = 0.0f;
+        const size_t e = std::min(n, (b + 1) * PEAK_BLOCK);
+        for (size_t i = b * PEAK_BLOCK; i < e; ++i) {
+            const float m = 0.5f * (d.pcm[2 * i] + d.pcm[2 * i + 1]);
+            lo = std::min(lo, m);  hi = std::max(hi, m);
+        }
+        (*v)[2 * b] = lo;  (*v)[2 * b + 1] = hi;
+    }
+    return v;
+}
+
+namespace {
 // Moves the take earlier by `frames` (the recording lagged behind the song); what would start before the song's start is cut off.
 void shift_earlier(smp::Data& d, int64_t frames, int64_t& start) {
     start -= frames;
@@ -177,7 +196,7 @@ std::string poll(bool& changed) {
             t.file = p.file;  t.start = p.start;
             shift_earlier(*d, 0, t.start);                                   // (the shift is already in p.start: this only trims a negative start)
             t.frames = (int64_t)d->frames();
-            t.data = d;
+            t.data = d;  t.peaks = make_peaks(*d);
             g_chan[p.ch].takes.push_back(std::move(t));
             changed = true;
             char b[160];
@@ -263,7 +282,7 @@ std::string apply(Parsed& p) {
             std::string w;
             t.data = read_wav(path, &w);
             if (!t.data) warn += (warn.empty() ? "" : "; ") + t.file + " is missing or unreadable";
-            else { t.frames = (int64_t)t.data->frames();  if (!w.empty()) warn += (warn.empty() ? "" : "; ") + t.file + ": " + w; }
+            else { t.frames = (int64_t)t.data->frames();  t.peaks = make_peaks(*t.data);  if (!w.empty()) warn += (warn.empty() ? "" : "; ") + t.file + ": " + w; }
             c.takes.push_back(std::move(t));                         // a missing file stays in the list, so saving again keeps the line
         }
     }

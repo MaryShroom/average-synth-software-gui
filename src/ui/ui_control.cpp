@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include "audiorec.h"
 
 // ---------------------------------------------------------------- control tab
 
@@ -101,21 +102,22 @@ void strip_labels(ImDrawList* dl, ImVec2 view_min, ImVec2 view_max, float x_l, b
     const int row = in_label ? (int)std::floor((mp.y - view_min.y - 2.0f) / row_h) : -1;
     if (row >= 0 && row < STRIP_ROWS) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        ui_hint("Strip under the roll: click a name to pick the lane (Velocity, or a controller lane: the same data as the Control tab)");
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) g_strip_lane = row == 0 ? STRIP_VEL : row - 1;
+        ui_hint("Strip under the roll: click a name to pick the lane (Velocity, a controller lane: the same data as the Control tab, or Audio: the waveforms of the recorded takes)");
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) g_strip_lane = row == 0 ? STRIP_VEL : row == STRIP_ROWS - 1 ? STRIP_AUDIO : row - 1;
     }
     dl->PushClipRect(view_min, ImVec2(x_l, view_max.y), true);
     dl->AddRectFilled(view_min, ImVec2(x_l, view_max.y), TC(RULER_BG));
     for (int r = 0; r < STRIP_ROWS; ++r) {
-        const int ln = r == 0 ? STRIP_VEL : r - 1;
-        const char* name = ln == STRIP_VEL ? "Velocity" : lane_info(ln).name;
-        const ImU32 col  = ln == STRIP_VEL ? TC(CTL_VEL_NAME) : lane_col(lane_info(ln));
+        const int ln = r == 0 ? STRIP_VEL : r == STRIP_ROWS - 1 ? STRIP_AUDIO : r - 1;
+        const char* name = ln == STRIP_VEL ? "Velocity" : ln == STRIP_AUDIO ? "Audio" : lane_info(ln).name;
+        const ImU32 col  = ln == STRIP_VEL ? TC(CTL_VEL_NAME) : ln == STRIP_AUDIO ? TC(REC_ON) : lane_col(lane_info(ln));
         const float y0 = view_min.y + 2.0f + r * row_h;
         const bool on = ln == g_strip_lane, hot = r == row;
         if (on) dl->AddRectFilled(ImVec2(view_min.x + 1.0f, y0), ImVec2(x_l - 1.0f, y0 + row_h), (col & 0x00FFFFFF) | (50u << 24));
         else if (hot) dl->AddRectFilled(ImVec2(view_min.x + 1.0f, y0), ImVec2(x_l - 1.0f, y0 + row_h), TCA(LANE_GUIDE, 18));
         dl->AddText(ImVec2(view_min.x + 5.0f, y0 + (row_h - ImGui::GetTextLineHeight()) * 0.5f), on ? col : TC(CTL_NAME_DIM), name);
-        if (ln != STRIP_VEL && (ln == CTL_COUNT ? g_tempo.size() > 1 : !t.ctl[ln].empty()))
+        if (ln == STRIP_AUDIO ? (!arec::g_chan[0].takes.empty() || !arec::g_chan[1].takes.empty())
+            : ln != STRIP_VEL && (ln == CTL_COUNT ? g_tempo.size() > 1 : !t.ctl[ln].empty()))
             dl->AddCircleFilled(ImVec2(x_l - 6.0f, y0 + row_h * 0.5f), 2.0f, col);
     }
     dl->PopClipRect();

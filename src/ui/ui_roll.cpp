@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include "audiorec.h"
 
 // ---------------------------------------------------------------- piano roll
 
@@ -150,6 +151,68 @@ static void draw_velocity_lane(Synth& s, Track& t, bool can_edit, float key_w, f
     dl->AddText(ImVec2(x_l + 4.0f, yb - ImGui::GetTextLineHeight()), TC(LANE_TEXT), "0");
     strip_labels(dl, view_min, view_max, x_l, in_label, t);                // the lane names on the left
     (void)io;
+    ImGui::EndChild();
+}
+
+// The waveforms of the recorded audio takes, Rec 1 on top and Rec 2 below, on the same time line as the roll (view only: the takes are
+// moved in the file list, not here). Each pixel column draws the min..max of the peak blocks it covers, so zooming never costs more
+// than one pass over the visible part of a take.
+static void draw_audio_strip(float key_w, float tick_px, float canvas_w, float vbar, Track& t) {
+    ImGui::SetNextWindowScroll(ImVec2(g_roll_scroll_x, -1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    const bool ok = ImGui::BeginChild("##ctlstrip", ImVec2(0, VEL_LANE_H), ImGuiChildFlags_Borders,
+                                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_HorizontalScrollbar);
+    ImGui::PopStyleVar();
+    if (!ok) { ImGui::EndChild(); return; }
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    const float  lane_h = ImGui::GetContentRegionAvail().y;
+    ImGui::InvisibleButton("##audiocanvas", ImVec2(canvas_w + vbar, lane_h));
+    const bool hovered = ImGui::IsItemHovered();
+    const ImVec2 view_min(origin.x + ImGui::GetScrollX(), origin.y);
+    const ImVec2 view_max(view_min.x + ImGui::GetWindowWidth(), view_min.y + lane_h);
+    const float x_tick0 = origin.x + key_w, x_l = view_min.x + key_w;
+    const ImVec2 mp = ImGui::GetMousePos();
+    dl->PushClipRect(ImVec2(x_l, view_min.y), view_max, true);
+    const float half = (lane_h - 4.0f) * 0.5f;
+    const int x0 = (int)std::floor(x_l), x1 = (int)std::ceil(view_max.x - vbar);
+    const arec::Take* tip = nullptr;  int tip_ch = 0;
+    for (int ch = 0; ch < arec::CHANNELS; ++ch) {
+        const float top = view_min.y + 2.0f + half * ch, mid = top + half * 0.5f;
+        const arec::Chan& c = arec::g_chan[ch];
+        const ImU32 col = c.mute ? TCA(REC_OFF, 115) : TCA(REC_ON, 217);
+        dl->AddLine(ImVec2(x_l, mid), ImVec2(view_max.x, mid), TCA(LANE_TEXT, 46));
+        for (const arec::Take& tk : c.takes) {
+            if (!tk.peaks || tk.peaks->empty()) continue;
+            const std::vector<float>& pk = *tk.peaks;
+            const double f0 = (double)tk.start, f1 = f0 + (double)tk.frames;
+            const float xa = x_tick0 + (float)(tempo_ticks_d(f0) * tick_px), xb = x_tick0 + (float)(tempo_ticks_d(f1) * tick_px);
+            if (xb < x0 || xa > x1) continue;
+            dl->AddRectFilled(ImVec2(std::max(xa, (float)x0), top + 1.0f), ImVec2(std::min(xb, (float)x1), top + half - 1.0f), TCA(REC_ON, 20));
+            if (hovered && mp.x >= xa && mp.x <= xb && mp.y >= top && mp.y < top + half) { tip = &tk;  tip_ch = ch; }
+            double prev = -1.0;
+            for (int x = std::max(x0, (int)std::floor(xa)); x <= std::min(x1, (int)std::ceil(xb)); ++x) {
+                const double fa = std::max(f0, tempo_frames_d((double)(x - x_tick0) / tick_px)) - f0;
+                const double fb = std::min(f1, tempo_frames_d((double)(x + 1 - x_tick0) / tick_px)) - f0;
+                if (fb <= fa) continue;
+                size_t b0 = (size_t)(fa / arec::PEAK_BLOCK), b1 = (size_t)(fb / arec::PEAK_BLOCK);
+                b1 = std::min(b1, pk.size() / 2 - 1);  b0 = std::min(b0, b1);
+                float lo = 0.0f, hi = 0.0f;
+                for (size_t b = b0; b <= b1; ++b) { lo = std::min(lo, pk[2 * b]);  hi = std::max(hi, pk[2 * b + 1]); }
+                const float amp = half * 0.5f - 2.0f;
+                const float yl = mid - std::clamp(hi, -1.0f, 1.0f) * amp, yh = mid - std::clamp(lo, -1.0f, 1.0f) * amp;
+                dl->AddLine(ImVec2((float)x + 0.5f, yl), ImVec2((float)x + 0.5f, std::max(yh, yl + 1.0f)), col);
+                (void)prev;
+            }
+            dl->AddRect(ImVec2(xa, top + 1.0f), ImVec2(xb, top + half - 1.0f), TCA(REC_ON, 128));
+        }
+    }
+    dl->PopClipRect();
+    if (tip) {
+        const double sec = (double)tip->frames / std::max(1, g_sample_rate);
+        ImGui::SetTooltip("Rec %d: %s\n%.1f s", tip_ch + 1, tip->file.c_str(), sec);
+    }
+    strip_labels(dl, view_min, view_max, x_l, hovered && mp.x <= x_l, t);
     ImGui::EndChild();
 }
 
@@ -889,6 +952,7 @@ void draw_piano_roll(Synth& s) {
     ImGui::EndChild();
     if (show_strip) {
         if (g_strip_lane == STRIP_VEL) draw_velocity_lane(s, t, can_edit, key_w, tick_px, canvas_w, roll_vbar, chn);
+        else if (g_strip_lane == STRIP_AUDIO) draw_audio_strip(key_w, tick_px, canvas_w, roll_vbar, t);
         else                           draw_control_strip(s, t, can_edit && !s.recording, key_w, tick_px, canvas_w, roll_vbar, ctl_draw_step(step, tick_px));
     }
 }

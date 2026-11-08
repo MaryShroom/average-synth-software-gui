@@ -114,12 +114,13 @@ inline float g_view_req_x  = -1.0f;        // the view bar asks the roll / Contr
 
 // ---------------------------------------------------------------- velocity lane (under the piano roll)
 
-constexpr float VEL_LANE_H = 112.0f;       // height of the strip under the roll (seven lane names), border included
+constexpr float VEL_LANE_H = 128.0f;       // height of the strip under the roll (eight lane names), border included
 
 // The strip under the roll shows one lane at a time: the velocity of the notes, or a controller lane of the channel (the Control tab's data).
 // Its names sit in a column on the left (strip_labels, drawn by whichever lane is on show); a click picks the lane.
 constexpr int STRIP_VEL  = -1;             // g_strip_lane: the velocity of the notes (otherwise a CtlType: CTL_BEND ...)
-constexpr int STRIP_ROWS = CTL_COUNT + 2;  // Velocity, the controller lanes, then Tempo (lane index CTL_COUNT, as in the Control tab)
+constexpr int STRIP_AUDIO = -2;           // g_strip_lane: the waveforms of the audio takes (Rec 1 / Rec 2)
+constexpr int STRIP_ROWS = CTL_COUNT + 3;  // Velocity, the controller lanes, Tempo (lane index CTL_COUNT, as in the Control tab), then Audio
 inline int  g_strip_lane  = STRIP_VEL;
 inline bool g_strip_hover = false;         // the mouse is over a controller lane of the strip (last frame): Ctrl+Z then undoes controller edits
 inline bool g_strip_drag  = false;         // a controller lane of the strip is being drawn on (last frame)

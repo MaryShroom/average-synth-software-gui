@@ -448,6 +448,7 @@ void draw_ui(Synth& s, const Stats& st) {
         static bool read_bars = true;                                  // the readout shows one of the two, a click switches (bar.beat.tick first)
         if (read_bars) std::snprintf(pos, sizeof pos, "%d.%d.%03d", (int)cur_pos.bar + 1, cur_pos.beat + 1, (int)cur_pos.sub);
         else           std::snprintf(pos, sizeof pos, "%d:%06.3f", (int)(secs / 60.0), std::fmod(secs, 60.0));
+        bool hov_pos = false;
         ImFont* big = ui_font_big();                                   // the readout is as tall as the pill
         if (big) ImGui::PushFont(big);
         const bool  show_seek = g_prefs.show_seeker;
@@ -460,10 +461,12 @@ void draw_ui(Synth& s, const Stats& st) {
             ImGui::PushClipRect(tp, ImVec2(tp.x + pos_w - gs.ItemSpacing.x, tp.y + ImGui::GetTextLineHeight() + 2.0f), true);
             ImGui::TextUnformatted(pos);
             ImGui::PopClipRect();
-            if (ImGui::IsItemHovered()) { ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);  ImGui::SetTooltip("Click: %s", read_bars ? "show the time" : "show bar.beat.tick"); }
+            if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            hov_pos = ImGui::IsItemHovered();
             if (ImGui::IsItemClicked()) read_bars = !read_bars;
         }
         if (big) ImGui::PopFont();
+        if (hov_pos) ImGui::SetTooltip("Click: %s", read_bars ? "show the time" : "show bar.beat.tick");   // after PopFont: a tooltip in the big font was too large
         ImGui::SameLine(x0 + pos_w);
         const float row_cy = row_y + std::max(0.0f, (ph - ImGui::GetFrameHeight()) * 0.5f);   // where a normal-height item sits in the pill's row
         ImGui::SetCursorPosY(row_cy);

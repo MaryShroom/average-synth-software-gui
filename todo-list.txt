@@ -13,6 +13,7 @@
 * MIDI import / export gaps:
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
     our own soundfont player
+* Move recorded / imported audio to Rec 1 or Rec 2 (a take from one audio channel to the other)
 * Reverb, chorus and EQ for Rec 1 and Rec 2 (to discuss how this should work)
 * App theme: own svg glyphs, a nicer way to share a theme  [0.8.0]
 * Aux sends and returns for reverb and chorus (like a mixing desk: the effects become return channels with their own level and
@@ -23,7 +24,6 @@
   into the .wav export (level, mute, a latency compensation of its own). Needs an audio input in the engine (today output only).
   A Sample / sound channel to go with it: records which pads were pressed during a recording and how (once / hold / loop), so the pad
   performance replays with the song                                                                                     [future version]
-* Takes: dragging in the Channels tab rows too (today only the Piano Roll Audio lane drags; there a drag scrolls)
 * Copy tsf.h (TinySoundFont) into the repo (third_party/tsf/) with the README licence note, so it can be read and patched. Skipped
   for now, the build downloads it                                                                                    [later]
 * Own soundfont player (replace TSF's voice rendering, keep its file loading): would allow the SoundFont's own reverb / chorus

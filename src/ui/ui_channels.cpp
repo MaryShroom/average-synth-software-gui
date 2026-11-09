@@ -137,6 +137,11 @@ void draw_channel_list(Synth& s) {
     static bool    was_running = false;
     static bool    pv_dragging = false;    // a drag started on a preview: pan instead of selecting
     static int64_t pv_origin   = 0;        // pv_start when the mouse went down on a preview
+    static int     td_ch = -1, td_idx = -1;  // a take of a Rec row is being dragged (instead of the previews: the mouse went down on it)
+    static double  td_grab = 0.0;          // ... where in the take (in ticks) the mouse took hold
+    static int64_t td_orig = 0;            // ... its start frame before the drag (Esc puts it back)
+    static bool    td_moved = false;       // ... it has moved
+    static int     hit_ch = -1, hit_idx = -1;   // the take under the mouse in the last frame (what a press takes hold of)
     static float   pv_wheel    = 0.0f;     // Shift+wheel seen over a preview in the last frame, applied before the rows are drawn
     static float   pv_w        = 0.0f;     // width of a preview in pixels (last frame): how much of the song is on screen
 
@@ -433,11 +438,35 @@ void draw_channel_list(Synth& s) {
         ImGui::PushStyleColor(ImGuiCol_HeaderActive,  ImVec4(0, 0, 0, 0));
         const bool clicked = ImGui::Selectable("##audiopv", false, ImGuiSelectableFlags_None, ImVec2(0, row_h));
         ImGui::PopStyleColor(2);
-        if (ImGui::IsItemActivated()) pv_origin = pv_start;
-        if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) { pv_dragging = true;  if (running) g_follow_paused = true; }
+        if (ImGui::IsItemActivated()) {
+            pv_origin = pv_start;
+            if (hit_ch == a && hit_idx >= 0 && hit_idx < (int)ac.takes.size() && !arec::recording()) {       // the press is on a take: it is the one to drag
+                td_ch = a;  td_idx = hit_idx;  td_moved = false;  td_orig = ac.takes[(size_t)td_idx].start;
+                g_take_ch = a;  g_take_idx = td_idx;
+                td_grab = (double)pv_start + (double)(ImGui::GetMousePos().x - p0.x) / tick_px - tempo_ticks_d((double)td_orig);
+            }
+        }
+        bool td_here = false;                                              // this row is moving a take now
+        if (td_ch == a) {
+            if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || td_idx >= (int)ac.takes.size()) td_ch = -1;
+            else if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { arec::move_take(a, td_idx, td_orig);  if (td_moved) arec::undo_drop_last();  td_ch = -1;  td_moved = false; }
+            else if (td_moved || ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {
+                if (!td_moved) arec::undo_mark();                          // the whole drag is one undo step (Takes tab: Ctrl+Z)
+                td_moved = true;  td_here = true;
+                double tk = (double)pv_start + (double)(ImGui::GetMousePos().x - p0.x) / tick_px - td_grab;
+                const int step = ruler_step(roll_snap_step());
+                if (step > 1) tk = (double)snap_round((int64_t)std::llround(tk), step);
+                const int64_t f = std::max<int64_t>(0, (int64_t)std::llround(tempo_frames_d(std::max(0.0, tk))));
+                if (f != ac.takes[(size_t)td_idx].start) { td_idx = arec::move_take(a, td_idx, f);  g_take_idx = td_idx; }
+                ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+                char pb[40];  fmt_pos(pb, sizeof pb, frames_to_ticks(ac.takes[(size_t)td_idx].start));
+                ImGui::SetTooltip("Rec %d: starts at %s", a + 1, pb);
+            }
+        }
+        if (!td_here && td_ch != a && ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) { pv_dragging = true;  if (running) g_follow_paused = true; }
         const bool pv_hov = ImGui::IsItemHovered();
         if (pv_hov) {
-            ui_hint("Click a take: select it (Takes tab: move or delete it) | drag: scroll the previews | Shift+wheel: scroll sideways");
+            ui_hint("Click a take: select it | drag a take: move it (snaps to the ruler snap; Esc puts it back) | drag empty space: scroll the previews | Shift+wheel: scroll sideways");
             const ImGuiIO& io = ImGui::GetIO();
             const float wheel = io.MouseWheelH != 0.0f ? io.MouseWheelH : (io.KeyShift ? io.MouseWheel : 0.0f);
             if (wheel != 0.0f) pv_wheel += wheel;
@@ -453,9 +482,10 @@ void draw_channel_list(Synth& s) {
                 if (x >= p0.x && x <= p1.x) dl->AddLine(ImVec2(x, p0.y), ImVec2(x, p1.y), TC(PLAYHEAD), 2.0f);
             }
             dl->PopClipRect();
-            if (hit) {
-                if (clicked && !pv_dragging) { g_take_ch = a;  g_take_idx = (int)(hit - ac.takes.data()); }
-                ImGui::SetTooltip(hit->data ? "Rec %d: %s\nClick: select it (move or delete it in the Takes tab)" : "Rec %d: %s\nThe sound file is missing (relink it in the Takes tab)", a + 1, hit->file.c_str());
+            if (pv_hov) { hit_ch = hit ? a : -1;  hit_idx = hit ? (int)(hit - ac.takes.data()) : -1; }
+            if (hit && !td_here) {
+                if (clicked && !pv_dragging && !td_moved) { g_take_ch = a;  g_take_idx = (int)(hit - ac.takes.data()); }
+                ImGui::SetTooltip(hit->data ? "Rec %d: %s\nClick: select it | drag: move it (Takes tab: undo, rename, cut)" : "Rec %d: %s\nThe sound file is missing (relink it in the Takes tab)", a + 1, hit->file.c_str());
             }
         }
         ImGui::PopID();

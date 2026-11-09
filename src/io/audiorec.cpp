@@ -30,6 +30,16 @@ bool g_devices_read = false;
 
 std::string chan_name(int ch) { return "Rec " + std::to_string(ch + 1); }
 
+std::atomic<bool> g_virt[CHANNELS];                      // the channel's input is the program's output (bounce): the audio callback feeds it
+void out_sink(const float* x, int frames, bool running) {
+    for (int c = 0; c < CHANNELS; ++c) if (g_virt[c].load(std::memory_order_relaxed)) g_cap[c].feed(x, (uint32_t)frames, running);
+}
+void update_sink() {
+    bool any = false;
+    for (int c = 0; c < CHANNELS; ++c) any = any || g_virt[c].load();
+    audio_set_output_sink(any ? out_sink : nullptr);
+}
+
 // The length that plays, from the file's length and the trim of the take
 void fit(Take& t, size_t file_frames) {
     const int64_t avail = std::max<int64_t>(0, (int64_t)file_frames - t.offset);
@@ -99,6 +109,10 @@ std::string stamp() {
 }
 
 // ---------------------------------------------------------------- inputs
+const char* const BOUNCE_INPUT = "@bounce";
+std::string input_label(const std::string& name) { return name.empty() ? "Default input" : name == BOUNCE_INPUT ? "Program output (bounce)" : name; }
+bool is_bounce(int ch) { return ch >= 0 && ch < CHANNELS && g_prefs.audio_in[ch] == BOUNCE_INPUT; }
+
 const std::vector<CaptureDevice>& devices(bool refresh) {
     if (refresh || !g_devices_read) { g_devices = capture_devices();  g_devices_read = true; }
     return g_devices;
@@ -116,9 +130,18 @@ std::string input_name(int ch) { return ch >= 0 && ch < CHANNELS ? g_prefs.audio
 bool arm(int ch, bool on, std::string& err) {
     if (ch < 0 || ch >= CHANNELS) return false;
     Chan& c = g_chan[ch];
-    if (!on) { g_cap[ch].close();  c.armed = false;  g_prefs.arec_arm_mask &= ~(1 << ch);  return true; }
+    if (!on) { g_virt[ch] = false;  update_sink();  g_cap[ch].close();  c.armed = false;  g_prefs.arec_arm_mask &= ~(1 << ch);  return true; }
     if (recording()) { err = "Stop the recording first";  return false; }
     if (folder().empty()) { err = "No samples folder (there is no $HOME)";  return false; }
+    if (is_bounce(ch)) {                                    // the program's own output: no device to open
+        g_virt[ch] = false;  update_sink();
+        if (!g_cap[ch].open_virtual(g_sample_rate, err)) { c.armed = false;  return false; }
+        g_virt[ch] = true;  update_sink();
+        c.armed = true;
+        g_prefs.arec_arm_mask |= 1 << ch;
+        return true;
+    }
+    g_virt[ch] = false;  update_sink();
     int idx = device_index(input_name(ch));
     if (idx == -1 && !input_name(ch).empty()) { err = "The input \"" + input_name(ch) + "\" is not there any more: pick another";  return false; }
     if (idx == -2) idx = -1;
@@ -180,6 +203,7 @@ float peak(int ch, int side) { return ch >= 0 && ch < CHANNELS ? g_cap[ch].peak(
 std::string input_info(int ch) { return is_open(ch) ? g_cap[ch].device_name() + " - " + g_cap[ch].info() : std::string(); }
 
 double compensation_ms(int ch) {
+    if (is_bounce(ch)) return 0.0;                          // the output is taken inside the program, on the song clock: nothing lags
     const double in = ch >= 0 && ch < CHANNELS && g_cap[ch].is_open() ? g_cap[ch].input_latency_ms() : 0.0;
     return (double)g_latency_ms.load() + in + (double)g_prefs.arec_offset_ms;
 }

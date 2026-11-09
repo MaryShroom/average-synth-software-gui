@@ -495,11 +495,12 @@ void draw_mixer_tab(Synth& s) {
             // input: the name of the device, click to pick another
             {
                 const std::string cur = arec::input_name(a);
-                const char* nm = cur.empty() ? "Default input" : cur.c_str();
+                const std::string curlab = arec::input_label(cur);
+                const char* nm = curlab.c_str();
                 ImGui::SetCursorScreenPos(ImVec2(ix, y));
                 if (ImGui::InvisibleButton("##ain", ImVec2(iw, name_h))) { arec::devices(true);  ImGui::OpenPopup("##ainp"); }
                 const bool ih = ImGui::IsItemHovered();
-                if (ih) ImGui::SetTooltip("Input of Rec %d: %s.\nClick to change it.", a + 1, cur.empty() ? "the system's default input" : cur.c_str());
+                if (ih) ImGui::SetTooltip("Input of Rec %d: %s.\nClick to change it.", a + 1, cur.empty() ? "the system's default input" : curlab.c_str());
                 const float arrow_w = 10.0f;
                 dl->PushClipRect(ImVec2(ix, y), ImVec2(ix + iw - arrow_w, y + name_h), true);
                 const float tw = ImGui::CalcTextSize(nm).x, avail = iw - arrow_w;
@@ -511,6 +512,8 @@ void draw_mixer_tab(Synth& s) {
                     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
                     ImGui::TextDisabled("Input of Rec %d", a + 1);
                     if (ImGui::Selectable("Default input", cur.empty())) arec::set_input(a, "");
+                    if (ImGui::Selectable("Program output (bounce)", cur == arec::BOUNCE_INPUT)) arec::set_input(a, arec::BOUNCE_INPUT);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Records what the program plays: the song with its effects, the other takes and the pads,\nafter the master volume and the limiter (not the metronome). Arm, press Rec, and play.");
                     for (const CaptureDevice& d : arec::devices()) {
                         const std::string lab = d.name + (d.is_monitor ? "  (sound of an output)" : "");
                         if (ImGui::Selectable(lab.c_str(), d.name == cur)) arec::set_input(a, d.name);

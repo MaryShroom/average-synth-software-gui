@@ -282,6 +282,8 @@ void audio_reset_time_sig(int num, int den) {
 }
 std::atomic<float>   g_metro_vol{0.8f};
 std::atomic<int>     g_metro_sound{0};
+static std::atomic<void (*)(const float*, int, bool)> g_out_sink{nullptr};
+void audio_set_output_sink(void (*fn)(const float*, int, bool)) { g_out_sink.store(fn); }
 static std::atomic<float> g_master{0.63f};           // master gain, applied in the callback (see audio_set_master_volume)
 
 // ---------------------------------------------------------------- tempo map
@@ -847,6 +849,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
         // Safety limiter: after the master gain, so turning the master up never clips. Before the metronome, which stays untouched.
         static Limiter limiter;
         const float lowest = limiter.process(out, (int)frameCount, g_limiter_on.load(), g_sample_rate);
+        if (auto sink = g_out_sink.load()) sink(out, (int)frameCount, running);       // the bounce input: exactly what goes to the speakers (without the metronome)
 
         if (g_spec_idle.load(std::memory_order_relaxed) < 400) {          // the spectrum display is open: record the output (mono)
             g_spec_idle.fetch_add(1, std::memory_order_relaxed);

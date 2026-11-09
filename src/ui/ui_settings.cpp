@@ -543,8 +543,9 @@ void draw_settings_tab(Synth& s) {
             ImGui::SameLine();
             ImGui::SetNextItemWidth(300.0f);
             const std::string cur = arec::input_name(ch);
-            if (ImGui::BeginCombo("##in", cur.empty() ? "Default input" : cur.c_str())) {
+            if (ImGui::BeginCombo("##in", cur.empty() ? "Default input" : arec::input_label(cur).c_str())) {
                 if (ImGui::Selectable("Default input", cur.empty())) arec::set_input(ch, "");
+                if (ImGui::Selectable("Program output (bounce)", cur == arec::BOUNCE_INPUT)) arec::set_input(ch, arec::BOUNCE_INPUT);
                 for (const CaptureDevice& d : devs) {
                     const std::string lab = d.name + (d.is_monitor ? "  (sound of an output)" : "");
                     if (ImGui::Selectable(lab.c_str(), d.name == cur)) arec::set_input(ch, d.name);

@@ -237,7 +237,7 @@ bool begin_fixed_child(const char* id, const ImVec2& size, ImGuiChildFlags cflag
 bool send_bar(const char* id, ImVec2 p, float w, float h, float* v, const char* name, ImU32 col, bool enabled);
 void draw_mixer_tab(Synth& s);
 void draw_takes_tab(Synth& s);
-// The cut menu of a take (Audio lane right-click, Takes tab "Cut" button): split, trim, reset trim, move, delete. `at` = the song-clock frame the cut
+// The cut menu of a take (Audio lane right-click, Takes tab "Edit" button): split, trim, reset trim, move, delete. `at` = the song-clock frame the cut
 // is made at, `where` = how to call it ("here", "the start position"). Call it between BeginPopup and EndPopup.
 void take_cut_menu(int ch, int idx, int64_t at, const char* where, const char* start_pos_label);
 struct ImDrawList;

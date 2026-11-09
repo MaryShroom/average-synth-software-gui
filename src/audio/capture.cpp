@@ -79,6 +79,9 @@ struct CaptureImpl {
     bool enc_ok = false;
     std::thread writer;
     std::atomic<bool> stop_writer{false}, write_failed{false}, rec{false};
+    bool virt = false;                              // no device: fed by AudioCapture::feed
+    std::atomic<bool> virt_live{false};
+    std::atomic<int>  in_feed{0};
     std::atomic<int64_t> written{0}, dropped{0};
     std::atomic<float> peak[2];
     std::string info, name;
@@ -105,19 +108,22 @@ void tap_write(CaptureImpl* p, const float* x, ma_uint32 frames) {
     p->tap_w.store(w, std::memory_order_release);
 }
 
+void process(CaptureImpl* p, const float* x, ma_uint32 frames, ma_uint32 rate, bool record);
 void on_data(ma_device* d, void*, const void* in, ma_uint32 frames) {
-    auto* p = static_cast<CaptureImpl*>(d->pUserData);
-    const float* x = static_cast<const float*>(in);
+    process(static_cast<CaptureImpl*>(d->pUserData), static_cast<const float*>(in), frames, d->sampleRate, true);
+}
+
+void process(CaptureImpl* p, const float* x, ma_uint32 frames, ma_uint32 rate, bool record) {
     if (!x || !frames) return;
     float pk[2] = { 0.0f, 0.0f };
     for (ma_uint32 i = 0; i < frames; ++i) {
         pk[0] = std::max(pk[0], std::fabs(x[2 * i]));
         pk[1] = std::max(pk[1], std::fabs(x[2 * i + 1]));
     }
-    const float fall = std::pow(0.5f, (float)frames / (float)std::max<ma_uint32>(1, d->sampleRate) / 0.25f);   // halves in a quarter second
+    const float fall = std::pow(0.5f, (float)frames / (float)std::max<ma_uint32>(1, rate) / 0.25f);   // halves in a quarter second
     for (int k = 0; k < 2; ++k) p->peak[k] = std::max(pk[k], p->peak[k].load() * fall);
     tap_write(p, x, frames);
-    if (!p->rec.load()) return;
+    if (!record || !p->rec.load()) return;
     ma_uint32 left = frames;
     while (left) {
         ma_uint32 n = left;
@@ -161,6 +167,13 @@ void writer_loop(CaptureImpl* p) {
 AudioCapture::AudioCapture() : p_(new CaptureImpl) {}
 AudioCapture::~AudioCapture() { close(); }
 bool AudioCapture::is_open() const { return p_->dev_ok; }
+bool AudioCapture::is_virtual() const { return p_->dev_ok && p_->virt; }
+void AudioCapture::feed(const float* x, uint32_t frames, bool record) {
+    CaptureImpl* p = p_.get();
+    p->in_feed.fetch_add(1);
+    if (p->virt_live.load()) process(p, x, frames, (ma_uint32)p->rate, record);
+    p->in_feed.fetch_sub(1);
+}
 bool AudioCapture::recording() const { return p_->rec.load(); }
 int64_t AudioCapture::frames_written() const { return p_->written.load(); }
 int64_t AudioCapture::frames_dropped() const { return p_->dropped.load(); }
@@ -242,6 +255,19 @@ bool AudioCapture::open(int dev, int sample_rate, std::string& err) {
     return true;
 }
 
+bool AudioCapture::open_virtual(int sample_rate, std::string& err) {
+    close();
+    CaptureImpl& p = *p_;
+    p.rate = std::clamp(sample_rate, 8000, 192000);
+    if (ma_pcm_rb_init(ma_format_f32, 2, (ma_uint32)p.rate * 4, nullptr, nullptr, &p.rb) != MA_SUCCESS) { err = "Out of memory";  return false; }
+    p.rb_ok = true;
+    p.virt = true;  p.dev_ok = true;
+    p.name = "Program output (bounce)";  p.latency_ms = 0.0;
+    p.info = "the program's own output, after the master volume and the limiter";
+    p.virt_live = true;
+    return true;
+}
+
 bool AudioCapture::start_file(const std::string& path, std::string& err, int format) {
     CaptureImpl& p = *p_;
     if (!p.dev_ok) { err = "No input is open";  return false; }
@@ -273,7 +299,8 @@ int64_t AudioCapture::stop_file(bool* ok) {
 void AudioCapture::close() {
     CaptureImpl& p = *p_;
     if (p.enc_ok) stop_file();
-    if (p.dev_ok) { ma_device_uninit(&p.dev);  p.dev_ok = false; }
+    if (p.virt) { p.virt_live = false;  while (p.in_feed.load() > 0) std::this_thread::yield();  p.virt = false;  p.dev_ok = false; }   // (the audio callback is out of feed() before the buffer goes)
+    else if (p.dev_ok) { ma_device_uninit(&p.dev);  p.dev_ok = false; }
     if (p.rb_ok)  { ma_pcm_rb_uninit(&p.rb);   p.rb_ok = false; }
     p.peak[0] = p.peak[1] = 0.0f;
 }

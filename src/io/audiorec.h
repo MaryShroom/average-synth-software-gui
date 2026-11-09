@@ -42,6 +42,11 @@ struct Chan {
 extern Chan g_chan[CHANNELS];
 
 // ---- inputs
+// The input name "@bounce" is not a device: the channel records the program's own output (after the master volume, the equalizer and the limiter;
+// not the metronome), so a song with its effects, the other takes and the played pads can be recorded as a take. It starts and ends with the song.
+extern const char* const BOUNCE_INPUT;
+std::string input_label(const std::string& name);              // "Default input", "Program output (bounce)" or the device's name
+bool is_bounce(int ch);                                         // the input of the channel is the program's output
 const std::vector<CaptureDevice>& devices(bool refresh = false);
 int  device_index(const std::string& name);                     // index in devices() of a saved name (-1 = none found; "" is the default input)
 std::string input_name(int ch);                                 // the saved choice ("" = the system's default input)

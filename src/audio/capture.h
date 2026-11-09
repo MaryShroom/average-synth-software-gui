@@ -30,6 +30,10 @@ public:
 
     // Opens (and starts) a device: dev = index in capture_devices(), -1 = the system's default. Levels work from now on; nothing is written yet.
     bool open(int dev, int sample_rate, std::string& err);
+    // A "virtual" input: no device; the program's own output is fed in with feed() (the bounce). Levels, the tap and recording work as for a device.
+    bool open_virtual(int sample_rate, std::string& err);
+    bool is_virtual() const;
+    void feed(const float* interleaved, uint32_t frames, bool record);   // the audio callback calls it (no waiting, no allocation); `record` = write it to the file (when one is being recorded)
     void close();                                       // stops a recording too
     bool is_open() const;
 

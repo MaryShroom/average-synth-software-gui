@@ -156,12 +156,16 @@ struct Synth {
     bool    loop_on = false;
     int64_t loop_start = 0, loop_end = 0;      // loop_end <= loop_start: no region marked
     bool    has_loop() const { return loop_end > loop_start; }
+    bool    loop_follow = false;               // the loop end follows the song end (set when the Loop button marks the region to the song end; any other marking clears it; saved)
     std::vector<SongMarker> markers;           // sorted by tick (saved in the project)
     int     key_root = -1;  bool key_minor = false;   // the song's key (-1 = none; saved in the project)
     void    set_marker(int64_t tick, const std::string& name);   // adds one (a marker already at that tick is renamed); keeps the list sorted
     void    set_loop(int64_t start, int64_t end, bool on);   // marks a region (at least one beat long), and turns the loop on or off
     void    set_play_speed(double s);          // practice speed 0.25..2.0 (not saved, not exported); keeps the song position while playing
-    void    set_loop_on(bool on);              // turning it on without a region marks 4 bars at the start position
+    void    follow_loop_end();                 // while loop_follow: moves the loop end to the song end (notes, controller changes, audio takes); called twice a second
+    void    set_loop_follow(bool on);          // the loop end follows the song end (on: the end moves there now; a region is marked first when there is none)
+    void    set_loop_on(bool on);              // turning it on without a region marks the start position's bar to the song end (4 bars when that is shorter)
+    int64_t song_end_tick() const;             // the end of the song: the last note, controller change or audio take (0 = empty)
     void    sync_loop();                       // ticks -> frames for the audio thread (tempo changes move them; Play / Rec call it)
     void    install_audio_hooks();             // once, before the audio starts: lets the audio thread ask for controller states after a loop jump
     uint32_t loop_wraps_seen = 0;

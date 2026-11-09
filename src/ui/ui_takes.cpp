@@ -195,8 +195,8 @@ void draw_takes_tab(Synth& s) {
                 ImGui::EndDisabled();
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Rename the .wav in the samples folder (a take whose file is missing can not be renamed).");
                 ImGui::SameLine();
-                if (ImGui::SmallButton("Cut")) { cut_ch = ch;  cut_idx = i;  cut_open = true; }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Split or trim the take at the start position (the marker set by clicking the piano roll ruler).\nThe sound file is not changed: a take just plays a part of it, and the cut can be undone.");
+                if (ImGui::SmallButton("Edit")) { cut_ch = ch;  cut_idx = i;  cut_open = true; }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Edit menu: split or trim the take at the start position (the marker set by clicking the piano roll ruler), move it to the other channel.\nThe sound file is not changed: a take just plays a part of it, and a cut can be undone.");
                 ImGui::SameLine();
                 if (ImGui::SmallButton("Delete")) { del_ch = ch;  del_idx = i; }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Take it out of the project. The .wav stays in the samples folder.");

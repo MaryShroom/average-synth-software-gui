@@ -37,7 +37,7 @@ struct ProjectData {
     std::vector<TempoPoint> tempo;
     int ts_num = 4, ts_den = 4;                        // time signature at the start
     std::vector<tsig::Point> ts_changes;               // later changes (the first point of the map is the start)
-    int64_t loop_start = 0, loop_end = 0;  bool loop_on = false;     // loop region (loop_end <= loop_start: none)
+    int64_t loop_start = 0, loop_end = 0;  bool loop_on = false, loop_follow = false;     // loop region (loop_end <= loop_start: none)
     std::vector<SongMarker> markers;                   // ruler markers
     int key_root = -1;  bool key_minor = false;        // song key (-1 = none)
     notenames::CustomMap notenames;                    // the project's own note names (empty = the defaults of the app settings)
@@ -58,7 +58,7 @@ static ProjectData take_snapshot(const Synth& s) {
     d.tempo = g_tempo;
     d.ts_num = g_ts_num.load();  d.ts_den = g_ts_den.load();
     for (int i = 1; i < g_tsmap.size(); ++i) d.ts_changes.push_back(g_tsmap.at(i));
-    d.loop_start = s.loop_start;  d.loop_end = s.loop_end;  d.loop_on = s.loop_on;
+    d.loop_start = s.loop_start;  d.loop_end = s.loop_end;  d.loop_on = s.loop_on;  d.loop_follow = s.loop_follow;
     d.markers = s.markers;  d.key_root = s.key_root;  d.key_minor = s.key_minor;
     d.font  = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("-");
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
@@ -120,7 +120,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
         f << "tempo " << d.tempo[i].tick << ' ' << d.tempo[i].bpm << "\n";
     f << "timesig " << d.ts_num << ' ' << d.ts_den << "\n";       // older versions skip this line; older files have none (4/4)
     for (const tsig::Point& p : d.ts_changes) f << "tschange " << p.tick << ' ' << p.num << ' ' << p.den << "\n";   // later signatures (older versions skip them)
-    if (d.loop_end > d.loop_start) f << "loop " << (d.loop_on ? 1 : 0) << ' ' << d.loop_start << ' ' << d.loop_end << "\n";   // older versions skip it
+    if (d.loop_end > d.loop_start) f << "loop " << (d.loop_on ? 1 : 0) << ' ' << d.loop_start << ' ' << d.loop_end << ' ' << (d.loop_follow ? 1 : 0) << "\n";   // older versions skip it
     if (d.key_root >= 0) f << "key " << d.key_root << ' ' << (d.key_minor ? 1 : 0) << "\n";            // older versions skip it
     for (const auto& kv : d.notenames) f << "notename " << kv.first << ' ' << kv.second << "\n";   // custom note names; the name is the rest of the line; older versions skip it
     for (const SongMarker& m : d.markers) f << "marker " << m.tick << ' ' << m.name << "\n";        // the name is the rest of the line
@@ -175,7 +175,7 @@ uint64_t project_fingerprint(const Synth& s) {
     for (const TempoPoint& tp : g_tempo) { mix((uint64_t)tp.tick);  mix(bitsd(tp.bpm)); }
     mix(0x300000000ull + ((uint64_t)g_ts_num.load() << 8) + (uint64_t)g_ts_den.load());
     for (int i = 1; i < g_tsmap.size(); ++i) { mix(0x700000000ull + (uint64_t)g_tsmap.at(i).tick);  mix(((uint64_t)g_tsmap.at(i).num << 8) + (uint64_t)g_tsmap.at(i).den); }
-    mix(0x400000000ull + (s.loop_on ? 1 : 0));  mix((uint64_t)s.loop_start);  mix((uint64_t)s.loop_end);
+    mix(0x400000000ull + (s.loop_on ? 1 : 0) + (s.loop_follow ? 2 : 0));  mix((uint64_t)s.loop_start);  mix((uint64_t)s.loop_end);
     mix(0x500000000ull + (uint64_t)(s.key_root + 1) * 2 + (s.key_minor ? 1 : 0));
     for (const SongMarker& m : s.markers) { mix(0x600000000ull + (uint64_t)m.tick);  for (char ch : m.name) mix((unsigned char)ch); }
     if (s.font_index >= 0) for (char ch : s.fonts[s.font_index].filename().string()) mix((unsigned char)ch);
@@ -347,7 +347,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     double bpm = 120.0;
     int ts_num = 4, ts_den = 4;
     std::vector<tsig::Point> ts_changes;                             // "tschange" lines (older files have none)
-    int64_t loop_start = 0, loop_end = 0;  bool loop_on = false;
+    int64_t loop_start = 0, loop_end = 0;  bool loop_on = false, loop_follow = false;
     std::vector<SongMarker> markers;  int key_root = -1;  bool key_minor = false;   // "marker" / "key" lines (older files have none)
     notenames::CustomMap note_names;                                 // "notename" lines (older files have none)
     std::vector<TempoPoint> changes;                                 // "tempo <tick> <bpm>" lines (older files have none)
@@ -370,7 +370,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
             in >> bpm;
         } else if (key == "loop") {
             int on = 0;  int64_t a = 0, b = 0;
-            if (in >> on >> a >> b && a >= 0 && b > a && b <= MAX_TICK) { loop_on = on != 0;  loop_start = a;  loop_end = b; }
+            if (in >> on >> a >> b && a >= 0 && b > a && b <= MAX_TICK) { loop_on = on != 0;  loop_start = a;  loop_end = b;  int f = 0;  if (in >> f) loop_follow = f != 0; }
         } else if (key == "key") {
             int r = -1, mi = 0;
             if (in >> r >> mi && r >= 0 && r < 12) { key_root = r;  key_minor = mi != 0; }
@@ -551,7 +551,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         tsig::Map m;  m.assign(pts);
         audio_set_time_sig_map(m);
     }
-    s.loop_start = loop_start;  s.loop_end = loop_end;  s.loop_on = loop_on;  s.sync_loop();
+    s.loop_start = loop_start;  s.loop_end = loop_end;  s.loop_on = loop_on;  s.loop_follow = loop_follow;  s.sync_loop();
     std::stable_sort(markers.begin(), markers.end(), [](const SongMarker& a, const SongMarker& b) { return a.tick < b.tick; });
     s.markers = markers;  s.key_root = key_root;  s.key_minor = key_minor;
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
@@ -687,6 +687,7 @@ void project_tick(Synth& s, bool force) {
     const clk::time_point now = clk::now();
     if (!force && now - last_check < std::chrono::milliseconds(500)) return;
     last_check = now;
+    s.follow_loop_end();                                          // (the loop end that follows the song end)
 
     const uint64_t fp = project_fingerprint(s);
     s.dirty = fp != s.saved_fp;
@@ -742,7 +743,7 @@ bool new_project(Synth& s, std::string& msg) {
         tempo_reset(120.0);
         audio_reset_time_sig(4, 4);
     }
-    s.loop_start = s.loop_end = 0;  s.loop_on = false;  s.sync_loop();
+    s.loop_start = s.loop_end = 0;  s.loop_on = false;  s.loop_follow = false;  s.sync_loop();
     s.markers.clear();  s.key_root = -1;  s.key_minor = false;
     fx_reset();                                                  // effects: defaults, no sends
     g_export_delay_start = 0.0f;  g_export_delay_end = 0.0f;

@@ -647,10 +647,17 @@ void draw_ui(Synth& s, const Stats& st) {
             bool lp = s.loop_on && s.has_loop();
             const bool lp_icon = icon_available(IC_LOOP);
             if (lp_icon ? IconButton("loop", IC_LOOP, "Loop", lp, TC(ON_GREEN)) : ImGui::Checkbox("Loop", &lp)) s.set_loop_on(lp_icon ? !lp : lp);
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) ImGui::OpenPopup("##looppop");
+            if (ImGui::BeginPopup("##looppop")) {
+                bool fl = s.loop_follow;
+                if (ImGui::Checkbox("The loop end follows the song end", &fl)) s.set_loop_follow(fl);
+                ImGui::TextDisabled("Notes, controller changes and audio takes count. Marking the end by hand\n(right-drag on the ruler) turns this off.");
+                ImGui::EndPopup();
+            }
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("Loop: repeat the marked region while playing or recording.\n"
-                                  "Mark it with a right-drag on the ruler (Piano Roll or Control tab), or tick this to take 4 bars from the start position.\n"
-                                  "Right-click the ruler to clear it. Recording across the end adds a take every pass; notes from earlier passes are heard from the next pass.");
+                                  "Mark it with a right-drag on the ruler (Piano Roll or Control tab), or tick this to take the start position's bar up to the end of the song (notes and audio takes; 4 bars if the song is shorter).\n"
+                                  "Right-click this button: make the end follow the song end. Right-click the ruler to clear it. Recording across the end adds a take every pass; notes from earlier passes are heard from the next pass.");
         }
 
         // ---- Mark loop: press for the start, again for the end (the loop starts), a third time clears it ----
@@ -680,12 +687,8 @@ void draw_ui(Synth& s, const Stats& st) {
         if (show_seek) {
             static int64_t song_end = 0;  static int song_end_age = 1000000;
             if (++song_end_age > 30) {                                 // the song's length: the last note, controller change or audio take, refreshed twice a second
-                song_end_age = 0;  song_end = 0;
-                for (const Track& t : s.tracks) {
-                    for (const NoteEvent& n : t.notes) song_end = std::max(song_end, n.start + std::max<int64_t>(n.length, 0));
-                    for (const auto& l : t.ctl) if (!l.empty()) song_end = std::max(song_end, l.back().tick);
-                }
-                song_end = std::max(song_end, frames_to_ticks(arec::end_frame()));          // ... or the end of the last audio take
+                song_end_age = 0;
+                song_end = s.song_end_tick();
             }
             const int64_t cur = frames_to_ticks(g_song_pos.load());
             const int64_t total = std::max<int64_t>({ song_end, cur, (int64_t)g_tsmap.bar_ticks_at(0) });

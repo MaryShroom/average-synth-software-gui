@@ -649,7 +649,7 @@ void Synth::mark_loop() {
     auto nearest = [&]() { return g_tsmap.snap_round(frames_to_ticks(g_song_pos.load()), ruler_snap_ticks()); };   // the Ruler snap (Channels tab)
     auto name = [&](int64_t t) { return ts_pos_name(t); };
     if (has_loop()) {
-        loop_start = loop_end = 0;  loop_on = false;  loop_mark_start = -1;  sync_loop();
+        loop_start = loop_end = 0;  loop_on = false;  loop_follow = false;  loop_mark_start = -1;  sync_loop();
         status = "Loop cleared";
     } else if (loop_mark_start < 0) {
         loop_mark_start = nearest();
@@ -879,7 +879,7 @@ void Synth::set_loop(int64_t start, int64_t end, bool on) {
     start = std::max<int64_t>(0, start);
     loop_mark_start = -1;
     if (end - start < g_tsmap.beat_ticks_at(start)) end = start + g_tsmap.beat_ticks_at(start);   // at least one beat
-    loop_start = start;  loop_end = end;  loop_on = on;
+    loop_start = start;  loop_end = end;  loop_on = on;  loop_follow = false;          // a region marked by hand has the end where it was marked
     sync_loop();
     status = std::string("Loop ") + (on ? "on" : "off") + ": " + ts_pos_name(start) + " to " + ts_pos_name(end);
 }
@@ -911,10 +911,38 @@ void Synth::set_play_speed(double sp) {
     sync_loop();
 }
 
+int64_t Synth::song_end_tick() const {
+    int64_t e = 0;
+    for (const Track& t : tracks) {
+        for (const NoteEvent& n : t.notes) e = std::max(e, n.start + std::max<int64_t>(n.length, 0));
+        for (const auto& l : t.ctl) if (!l.empty()) e = std::max(e, l.back().tick);
+    }
+    return std::max(e, frames_to_ticks(arec::end_frame()));                           // ... or the end of the last audio take
+}
+
+void Synth::follow_loop_end() {
+    if (!loop_follow || !has_loop() || recording) return;
+    const int64_t e = song_end_tick();
+    if (e == loop_end || e < loop_start + g_tsmap.beat_ticks_at(loop_start)) return;       // (a song that got shorter than a beat past the start: leave it)
+    if (g_transport_running.load() && g_loop_on.load() && frames_to_ticks(g_song_pos.load()) > e) return;   // the playhead is past the new end: not while it plays there
+    loop_end = e;
+    sync_loop();
+}
+
+void Synth::set_loop_follow(bool on) {
+    if (!on) { loop_follow = false;  status = "The loop end stays where it is";  return; }
+    if (!has_loop()) { set_loop_on(true);  loop_follow = true;  return; }
+    const int64_t e = song_end_tick();
+    if (e >= loop_start + g_tsmap.beat_ticks_at(loop_start)) { loop_end = e;  sync_loop(); }
+    loop_follow = true;
+    status = "The loop end follows the song end";
+}
+
 void Synth::set_loop_on(bool on) {
-    if (on && !has_loop()) {                                                         // nothing marked yet: 4 bars from the start position
-        const int64_t s = g_tsmap.bar_start(play_from);
-        set_loop(s, g_tsmap.bar_to_tick(g_tsmap.pos(s).bar + 4), true);
+    if (on && !has_loop()) {                                                         // nothing marked yet: from the start position's bar to the song end
+        const int64_t s = g_tsmap.bar_start(play_from), e = song_end_tick();
+        if (e >= s + 4 * g_tsmap.beat_ticks_at(s)) { set_loop(s, e, true);  loop_follow = true;  status += " (the song end, it follows the song)";  return; }
+        set_loop(s, g_tsmap.bar_to_tick(g_tsmap.pos(s).bar + 4), true);              // the song ends sooner (or there is none): 4 bars
         return;
     }
     loop_on = on;

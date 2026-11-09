@@ -512,7 +512,7 @@ void loop_ruler_mouse(Synth& s, bool in_ruler, int64_t m_tick) {
         }
     } else {
         if (!moved) {
-            s.loop_start = s.loop_end = 0;  s.loop_on = false;  s.sync_loop();
+            s.loop_start = s.loop_end = 0;  s.loop_on = false;  s.loop_follow = false;  s.sync_loop();
             s.status = "Loop cleared";
         }
         drag = false;

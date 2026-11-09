@@ -2,7 +2,8 @@
 #include "audiorec.h"
 
 // The Takes tab: every recorded audio take of Rec 1 and Rec 2 as a list. Pick one (it is outlined in the Piano Roll's Audio lane), move it
-// (its start in milliseconds, or "Here" = the start position) or take it out of the project (the .wav stays in the samples folder).
+// (its start in milliseconds, or "Here" = the start position), rename its .wav, or take it out of the project (the .wav stays in the samples folder).
+// Undo / redo (the buttons, Ctrl+Z / Ctrl+Y here) cover every change of this list, also a drag in the Piano Roll's Audio lane.
 
 int g_take_ch = -1, g_take_idx = -1;
 
@@ -20,6 +21,29 @@ void draw_takes_tab(Synth& s) {
     if (total == 0) ImGui::TextDisabled("No audio takes yet. Arm Rec 1 or Rec 2 (the R1 / R2 buttons beside the metronome), then press Record: the take is listed here.");
     else            ImGui::TextDisabled("Click a row to select the take (it is outlined in the Piano Roll's Audio lane). Start is in milliseconds on the song clock.");
     if (busy) { ImGui::SameLine(0.0f, 20.0f);  ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TC(REC_ON)), "Recording: the list is locked"); }
+
+    {   // undo / redo of the list
+        auto run = [&](bool redo) {
+            const std::string m = redo ? arec::redo() : arec::undo();
+            if (!m.empty()) ui_toast(m, true);
+            const int n = g_take_ch >= 0 ? (int)arec::g_chan[g_take_ch].takes.size() : 0;
+            if (g_take_idx >= n) g_take_idx = n - 1;
+        };
+        ImGui::BeginDisabled(!arec::can_undo());
+        if (IconButton("tundo", IC_UNDO, "Undo")) run(false);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Undo (Ctrl+Z): the last change of the take list (move, delete, relink, rename).");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!arec::can_redo());
+        if (IconButton("tredo", IC_REDO, "Redo")) run(true);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Redo (Ctrl+Y or Ctrl+Shift+Z)");
+        const ImGuiIO& io = ImGui::GetIO();
+        if (!io.WantTextInput && io.KeyCtrl && !io.KeyAlt && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+            if (ImGui::IsKeyPressed(ImGuiKey_Z) && !io.KeyShift) run(false);
+            else if (ImGui::IsKeyPressed(ImGuiKey_Y) || (ImGui::IsKeyPressed(ImGuiKey_Z) && io.KeyShift)) run(true);
+        }
+    }
 
     const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp;
     if (const int miss = arec::missing_count(); miss > 0) {
@@ -41,10 +65,11 @@ void draw_takes_tab(Synth& s) {
         ImGui::TableSetupColumn("Start (ms)", ImGuiTableColumnFlags_WidthFixed, 84.0f);
         ImGui::TableSetupColumn("Time", ImGuiTableColumnFlags_WidthFixed, 66.0f);
         ImGui::TableSetupColumn("Length", ImGuiTableColumnFlags_WidthFixed, 66.0f);
-        ImGui::TableSetupColumn("##act", ImGuiTableColumnFlags_WidthFixed, 236.0f);
+        ImGui::TableSetupColumn("##act", ImGuiTableColumnFlags_WidthFixed, 300.0f);
         ImGui::TableHeadersRow();
 
         int del_ch = -1, del_idx = -1;
+        static int ren_ch = -1, ren_idx = -1;  static char ren_buf[200];  bool ren_open = false;
         for (int ch = 0; ch < arec::CHANNELS; ++ch) {
             const std::vector<arec::Take>& tk = arec::g_chan[ch].takes;
             for (int i = 0; i < (int)tk.size(); ++i) {
@@ -68,7 +93,9 @@ void draw_takes_tab(Synth& s) {
                 ImGui::TableNextColumn();
                 int ms = (int)(t.start * 1000 / std::max(1, g_sample_rate));
                 ImGui::SetNextItemWidth(-FLT_MIN);
-                if (ImGui::DragInt("##ms", &ms, 5.0f, 0, 36000000, "%d")) {
+                const bool ms_changed = ImGui::DragInt("##ms", &ms, 5.0f, 0, 36000000, "%d");
+                if (ImGui::IsItemActivated()) arec::undo_mark();                      // one undo step per drag / typed value
+                if (ms_changed) {
                     const int ni = arec::move_take(ch, i, (int64_t)ms * g_sample_rate / 1000);
                     g_take_ch = ch;  g_take_idx = ni;
                 }
@@ -77,13 +104,14 @@ void draw_takes_tab(Synth& s) {
                 ImGui::TableNextColumn();  fmt_len(buf, sizeof buf, t.frames);  ImGui::TextUnformatted(buf);
                 ImGui::TableNextColumn();
                 if (ImGui::SmallButton("Here")) {
+                    arec::undo_mark();
                     const int64_t at = s.paused() ? ticks_to_frames(s.paused_tick) : ticks_to_frames(s.play_from);
                     const int ni = arec::move_take(ch, i, at);
                     g_take_ch = ch;  g_take_idx = ni;
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Move the take to the start position (the marker set by clicking the piano roll ruler)");
                 ImGui::SameLine();
-                if (ImGui::SmallButton("Zero")) { const int ni = arec::move_take(ch, i, 0);  g_take_ch = ch;  g_take_idx = ni; }
+                if (ImGui::SmallButton("Zero")) { arec::undo_mark();  const int ni = arec::move_take(ch, i, 0);  g_take_ch = ch;  g_take_idx = ni; }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Move the take to the very start of the song");
                 if (!t.data && !arec::loading()) {
                     ImGui::SameLine();
@@ -96,6 +124,17 @@ void draw_takes_tab(Synth& s) {
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pick the .wav of this take. A file from another folder is copied into the samples folder.");
                 }
                 ImGui::SameLine();
+                ImGui::BeginDisabled(!t.data || arec::loading());
+                if (ImGui::SmallButton("Rename")) {
+                    ren_ch = ch;  ren_idx = i;
+                    const std::string ext = fs::path(t.file).extension().string();
+                    const std::string stem = ext.empty() ? t.file : t.file.substr(0, t.file.size() - ext.size());
+                    std::snprintf(ren_buf, sizeof ren_buf, "%s", stem.c_str());
+                    ren_open = true;
+                }
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Rename the .wav in the samples folder (a take whose file is missing can not be renamed).");
+                ImGui::SameLine();
                 if (ImGui::SmallButton("Delete")) { del_ch = ch;  del_idx = i; }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Take it out of the project. The .wav stays in the samples folder.");
                 ImGui::PopID();
@@ -105,6 +144,23 @@ void draw_takes_tab(Synth& s) {
             const int ni = arec::remove_take(del_ch, del_idx);
             if (g_take_ch == del_ch) g_take_idx = ni;
             ui_toast("Take removed from the project (the .wav is still in the samples folder)", false);
+        }
+        if (ren_open) ImGui::OpenPopup("##rename_take");
+        if (ImGui::BeginPopup("##rename_take")) {
+            static bool first = true;
+            if (ren_open) first = true;
+            ImGui::TextUnformatted("New file name (the extension stays):");
+            if (first) { ImGui::SetKeyboardFocusHere();  first = false; }
+            ImGui::SetNextItemWidth(280.0f);
+            const bool enter = ImGui::InputText("##ren", ren_buf, sizeof ren_buf, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+            if (enter || ImGui::Button("Rename")) {
+                const std::string m = arec::rename_take(ren_ch, ren_idx, ren_buf);
+                if (m.empty()) { ui_toast("Take renamed", false);  ImGui::CloseCurrentPopup(); }
+                else ui_toast(m, true);
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
         }
         ImGui::EndTable();
     }

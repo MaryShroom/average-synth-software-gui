@@ -232,6 +232,7 @@ void stop_files() {
     }
 }
 
+void undo_clear();
 std::string poll(bool& changed) {
     std::string msg;
     for (size_t i = 0; i < g_pending.size();) {
@@ -258,6 +259,7 @@ std::string poll(bool& changed) {
             t.frames = (int64_t)d->frames();
             t.data = d;  t.peaks = make_peaks(*d);
             g_chan[p.ch].takes.push_back(std::move(t));
+            undo_clear();                                                    // a step from before would lose this take
             changed = true;
             char b[160];
             std::snprintf(b, sizeof b, "%s: take recorded (%.1f s)", chan_name(p.ch).c_str(), (double)d->frames() / g_sample_rate);
@@ -306,6 +308,7 @@ std::string relink_take(int ch, int idx, const std::filesystem::path& src) {
     const bool inside = std::filesystem::equivalent(src.parent_path(), std::filesystem::path(dir), ec) && !ec;
     const std::string name = inside ? src.filename().string() : smpdir::free_name(dir, src.filename().string());   // a file from elsewhere is copied into the samples folder
     if (name.empty() || name.size() > 200 || name.find('/') != std::string::npos || name.find('\\') != std::string::npos) return "That file name can not be used";
+    undo_mark();
     Take& t = g_chan[ch].takes[idx];
     t.file = name;  t.data.reset();  t.peaks.reset();  t.frames = 0;
     Pending p;  p.ch = ch;  p.file = name;  p.start = t.start;  p.replace = true;
@@ -328,8 +331,97 @@ void push() {
     }
 }
 
+// ---------------------------------------------------------------- undo of the take list
+namespace {
+struct UndoStep {
+    std::vector<Take> takes[CHANNELS];
+    std::string from, to;                                       // this step renamed a file from -> to (empty = no rename)
+};
+std::vector<UndoStep> g_undo, g_redo;
+UndoStep capture() {
+    UndoStep u;
+    for (int ch = 0; ch < CHANNELS; ++ch) u.takes[ch] = g_chan[ch].takes;
+    return u;
+}
+void restore(const UndoStep& u) {
+    for (int ch = 0; ch < CHANNELS; ++ch) g_chan[ch].takes = u.takes[ch];
+    push();
+    for (const Chan& c : g_chan) for (const Take& t : c.takes) if (!t.data) { reload_missing();  return; }   // a take that was still loading when it was saved
+}
+bool rename_file(const std::string& a, const std::string& b, std::string& err) {
+    const std::string dir = folder();
+    if (dir.empty()) { err = "The samples folder is not available";  return false; }
+    std::error_code ec;
+    const std::filesystem::path pa = std::filesystem::path(dir) / a, pb = std::filesystem::path(dir) / b;
+    if (std::filesystem::exists(pb, ec)) { err = "A file named " + b + " is in the samples folder already";  return false; }
+    std::filesystem::rename(pa, pb, ec);
+    if (ec) { err = "The file could not be renamed (" + ec.message() + ")";  return false; }
+    return true;
+}
+void rename_in_lists(const std::string& a, const std::string& b) { for (Chan& c : g_chan) for (Take& t : c.takes) if (t.file == a) t.file = b; }
+}  // namespace
+
+void undo_clear() { g_undo.clear();  g_redo.clear(); }
+void undo_mark() {
+    g_undo.push_back(capture());
+    if (g_undo.size() > 100) g_undo.erase(g_undo.begin());
+    g_redo.clear();
+}
+void undo_drop_last() { if (!g_undo.empty()) g_undo.pop_back(); }
+bool can_undo() { return !g_undo.empty() && !recording(); }
+bool can_redo() { return !g_redo.empty() && !recording(); }
+
+std::string undo() {
+    if (!can_undo()) return "Nothing to undo";
+    UndoStep u = std::move(g_undo.back());
+    std::string err;
+    if (!u.from.empty() && !rename_file(u.to, u.from, err)) return err;              // the file gets its old name back first
+    g_undo.pop_back();
+    UndoStep now = capture();  now.from = u.from;  now.to = u.to;
+    g_redo.push_back(std::move(now));
+    restore(u);
+    return "";
+}
+
+std::string redo() {
+    if (!can_redo()) return "Nothing to redo";
+    UndoStep u = std::move(g_redo.back());
+    std::string err;
+    if (!u.from.empty() && !rename_file(u.from, u.to, err)) return err;
+    g_redo.pop_back();
+    UndoStep now = capture();  now.from = u.from;  now.to = u.to;
+    g_undo.push_back(std::move(now));
+    restore(u);
+    return "";
+}
+
+std::string rename_take(int ch, int idx, const std::string& stem_in) {
+    if (recording()) return "Not while recording";
+    if (loading()) return "Wait until the files are read";
+    if (ch < 0 || ch >= CHANNELS || idx < 0 || idx >= (int)g_chan[ch].takes.size()) return "That take is gone";
+    const Take& t = g_chan[ch].takes[idx];
+    if (!t.data) return "The file of this take is missing: relink it first";
+    std::string stem = stem_in;
+    while (!stem.empty() && (stem.front() == ' ' || stem.front() == '\t')) stem.erase(stem.begin());
+    while (!stem.empty() && (stem.back() == ' ' || stem.back() == '\t')) stem.pop_back();
+    const std::string ext = std::filesystem::path(t.file).extension().string();
+    if (stem.size() > ext.size() && stem.compare(stem.size() - ext.size(), ext.size(), ext) == 0) stem.resize(stem.size() - ext.size());   // "name.wav" typed: the extension stays
+    if (stem.empty() || stem.front() == '.' || stem.size() + ext.size() > 200) return "That name can not be used";
+    for (unsigned char ch2 : stem) if (ch2 < 32 || ch2 == '/' || ch2 == '\\' || ch2 == ':' || ch2 == '*' || ch2 == '?' || ch2 == '"' || ch2 == '<' || ch2 == '>' || ch2 == '|') return "A file name can not contain / \\ : * ? \" < > | or control characters";
+    const std::string name = stem + ext, old = t.file;
+    if (name == old) return "";
+    std::string err;
+    UndoStep u = capture();
+    if (!rename_file(old, name, err)) return err;
+    u.from = old;  u.to = name;
+    g_undo.push_back(std::move(u));  g_redo.clear();
+    rename_in_lists(old, name);
+    return "";
+}
+
 int remove_take(int ch, int idx) {
     if (ch < 0 || ch >= CHANNELS || recording() || idx < 0 || idx >= (int)g_chan[ch].takes.size()) return -1;
+    undo_mark();
     g_chan[ch].takes.erase(g_chan[ch].takes.begin() + idx);
     push();
     return g_chan[ch].takes.empty() ? -1 : std::min(idx, (int)g_chan[ch].takes.size() - 1);
@@ -348,6 +440,7 @@ int move_take(int ch, int idx, int64_t start) {
 
 void delete_takes(int ch) {
     if (ch < 0 || ch >= CHANNELS || recording()) return;
+    undo_mark();
     g_chan[ch].takes.clear();
     push();
 }
@@ -360,6 +453,7 @@ void set_solo(int ch, bool on) {
 bool any_solo() { for (const Chan& c : g_chan) if (c.solo) return true;  return false; }
 
 void clear_all() {
+    undo_clear();
     for (int ch = 0; ch < CHANNELS; ++ch) { set_solo(ch, false);  g_chan[ch].takes.clear();  g_chan[ch].level = 1.0f;  g_chan[ch].balance = 0.0f;  g_chan[ch].mute = false; }
     push();
 }
@@ -410,7 +504,7 @@ std::string apply(Parsed& p) {
     for (int ch = 0; ch < CHANNELS; ++ch) {
         Chan& c = g_chan[ch];
         c.level = p.level[ch];  c.balance = p.balance[ch];  c.mute = p.mute[ch];
-        c.takes.clear();
+        c.takes.clear();  undo_clear();
         for (Take& t : p.takes[ch]) {
             const std::string path = (std::filesystem::path(folder()) / t.file).string();
             std::string w;

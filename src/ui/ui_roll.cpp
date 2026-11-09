@@ -239,8 +239,9 @@ static void draw_audio_strip(float key_w, float tick_px, float canvas_w, float v
     if (d_ch >= 0) {
         const std::vector<arec::Take>& tv = arec::g_chan[d_ch].takes;
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || d_idx >= (int)tv.size()) d_ch = -1;
-        else if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { arec::move_take(d_ch, d_idx, d_orig);  d_ch = -1; }
+        else if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { arec::move_take(d_ch, d_idx, d_orig);  if (d_moved) arec::undo_drop_last();  d_ch = -1; }
         else if (d_moved || ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {
+            if (!d_moved) arec::undo_mark();                                                     // the whole drag is one undo step (Takes tab: Ctrl+Z)
             d_moved = true;  moving = true;
             double tk = (double)(mp.x - x_tick0) / tick_px - d_grab;
             const int step = roll_snap_step();

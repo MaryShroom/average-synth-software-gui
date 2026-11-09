@@ -71,6 +71,17 @@ bool loading();
 void push();                                                    // sends the takes and the channel mix to the audio engine
 int  remove_take(int ch, int idx);                              // takes one out of the project (its file stays on disk); returns the index to select next (-1 = none)
 int  move_take(int ch, int idx, int64_t start);                 // new start frame (>= 0); the list stays sorted, returns the take's new index
+// Undo / redo of the take list (moves, removals, relinks, renames): one step each. A step is saved by undo_mark() before the edit; remove_take,
+// delete_takes, relink_take and rename_take do it themselves, move_take does not (a drag moves a take many times: mark once when it starts).
+// A newly recorded take, a new project or an opened project empties both lists.
+void undo_mark();
+void undo_clear();
+void undo_drop_last();                                          // the edit that was marked did not happen (Esc during a drag)
+bool can_undo();
+bool can_redo();
+std::string undo();                                             // "" or the reason it could not be done
+std::string redo();
+std::string rename_take(int ch, int idx, const std::string& stem);   // renames the take's .wav in the samples folder (keeps the extension); "" or the reason it failed
 void delete_takes(int ch);                                      // the files stay on disk (they are in the samples folder)
 bool take_missing(int ch, int idx);                             // a take of the project whose file has no sound (not found / unreadable / still loading)
 int  missing_count();

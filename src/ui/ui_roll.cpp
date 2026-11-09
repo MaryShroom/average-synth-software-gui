@@ -184,7 +184,7 @@ const arec::Take* draw_take_waves(ImDrawList* dl, int ch, float x_tick0, float t
             const double fa = std::max(f0, tempo_frames_d((double)(x - x_tick0) / tick_px)) - f0;
             const double fb = std::min(f1, tempo_frames_d((double)(x + 1 - x_tick0) / tick_px)) - f0;
             if (fb <= fa) continue;
-            size_t b0 = (size_t)(fa / arec::PEAK_BLOCK), b1 = (size_t)(fb / arec::PEAK_BLOCK);
+            size_t b0 = (size_t)((fa + (double)tk.offset) / arec::PEAK_BLOCK), b1 = (size_t)((fb + (double)tk.offset) / arec::PEAK_BLOCK);      // (a trimmed take starts inside its file)
             b1 = std::min(b1, pk.size() / 2 - 1);  b0 = std::min(b0, b1);
             float lo = 0.0f, hi = 0.0f;
             for (size_t b = b0; b <= b1; ++b) { lo = std::min(lo, pk[2 * b]);  hi = std::max(hi, pk[2 * b + 1]); }
@@ -260,7 +260,23 @@ static void draw_audio_strip(float key_w, float tick_px, float canvas_w, float v
     } else if (tip && !moving) {
         const double sec = (double)tip->frames / std::max(1, g_sample_rate);
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        ImGui::SetTooltip("Rec %d: %s\n%.1f s\nClick: select it | drag: move it (snaps to the roll's Snap) | Esc while dragging: put it back", tip_ch + 1, tip->file.c_str(), sec);
+        ImGui::SetTooltip("Rec %d: %s\n%.1f s\nClick: select it | drag: move it (snaps to the roll's Snap) | Esc while dragging: put it back | right-click: split, trim, delete", tip_ch + 1, tip->file.c_str(), sec);
+    }
+    {   // right-click on a take: the cut menu, at the mouse position (snapped to the roll's Snap)
+        static int cm_ch = -1, cm_idx = -1;  static int64_t cm_at = 0;
+        if (tip && !moving && !arec::recording() && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+            cm_ch = tip_ch;  cm_idx = (int)(tip - arec::g_chan[tip_ch].takes.data());
+            g_take_ch = cm_ch;  g_take_idx = cm_idx;
+            double tk = (double)(mp.x - x_tick0) / tick_px;
+            const int step = roll_snap_step();
+            if (step > 1) tk = (double)snap_round((int64_t)std::llround(tk), step);
+            cm_at = std::max<int64_t>(0, (int64_t)std::llround(tempo_frames_d(std::max(0.0, tk))));
+            ImGui::OpenPopup("##takectx");
+        }
+        if (ImGui::BeginPopup("##takectx")) {
+            take_cut_menu(cm_ch, cm_idx, cm_at, "here", nullptr);
+            ImGui::EndPopup();
+        }
     }
     strip_labels(dl, view_min, view_max, x_l, hovered && mp.x <= x_l, t);
     ImGui::EndChild();

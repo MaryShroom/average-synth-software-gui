@@ -237,6 +237,9 @@ bool begin_fixed_child(const char* id, const ImVec2& size, ImGuiChildFlags cflag
 bool send_bar(const char* id, ImVec2 p, float w, float h, float* v, const char* name, ImU32 col, bool enabled);
 void draw_mixer_tab(Synth& s);
 void draw_takes_tab(Synth& s);
+// The cut menu of a take (Audio lane right-click, Takes tab "Cut" button): split, trim, reset trim, move, delete. `at` = the song-clock frame the cut
+// is made at, `where` = how to call it ("here", "the start position"). Call it between BeginPopup and EndPopup.
+void take_cut_menu(int ch, int idx, int64_t at, const char* where, const char* start_pos_label);
 struct ImDrawList;
 namespace arec { struct Take; }
 const arec::Take* draw_take_waves(ImDrawList* dl, int ch, float x_tick0, float tick_px, float x_l, float x_r, float top, float h, ImVec2 mouse);   // the waveforms of audio channel ch; returns the take under `mouse`

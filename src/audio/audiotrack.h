@@ -23,6 +23,8 @@ constexpr int CHANNELS = 2;
 struct TakeView {
     int64_t start = 0;                                  // clock frame of the first sample (never negative)
     std::shared_ptr<const smp::Data> data;
+    int64_t offset = 0;                                 // the first frame of data that plays
+    int64_t len = -1;                                   // frames that play (-1 = to the end of data)
 };
 
 class Player {
@@ -49,8 +51,9 @@ public:
             c.pgl = gl;  c.pgr = gr;
             for (const TakeView& t : c.takes) {
                 if (!t.data) continue;
-                const int64_t n = (int64_t)t.data->frames();
-                const float* pcm = t.data->pcm.data();
+                const int64_t dn = (int64_t)t.data->frames(), off = std::clamp<int64_t>(t.offset, 0, dn);
+                const int64_t n = t.len < 0 ? dn - off : std::clamp<int64_t>(t.len, 0, dn - off);
+                const float* pcm = t.data->pcm.data() + 2 * off;
                 for (int i = 0; i < frames; ++i) {
                     const bool after = jump && i >= wrap_index;
                     const int64_t k = (after ? wrap_to + (i - wrap_index) : block_start + i) - t.start;

@@ -30,6 +30,12 @@ bool g_devices_read = false;
 
 std::string chan_name(int ch) { return "Rec " + std::to_string(ch + 1); }
 
+// The length that plays, from the file's length and the trim of the take
+void fit(Take& t, size_t file_frames) {
+    const int64_t avail = std::max<int64_t>(0, (int64_t)file_frames - t.offset);
+    t.frames = t.length > 0 ? std::min(t.length, avail) : avail;
+}
+
 std::shared_ptr<smp::Data> read_wav(const std::string& path, std::string* warn) {
     ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 2, (ma_uint32)g_sample_rate);
     ma_decoder dec;
@@ -245,7 +251,7 @@ std::string poll(bool& changed) {
             for (Take& t : g_chan[p.ch].takes) if (t.file == p.file && !t.data) { hit = &t;  break; }
             if (!d) msg += (msg.empty() ? "" : "; ") + chan_name(p.ch) + ": " + p.file + " is still missing or unreadable";
             else if (hit) {
-                hit->frames = (int64_t)d->frames();  hit->peaks = make_peaks(*d);  hit->data = d;
+                fit(*hit, d->frames());  hit->peaks = make_peaks(*d);  hit->data = d;
                 changed = true;
                 char b[160];
                 std::snprintf(b, sizeof b, "%s: %s found (%.1f s)", chan_name(p.ch).c_str(), p.file.c_str(), (double)d->frames() / g_sample_rate);
@@ -256,7 +262,7 @@ std::string poll(bool& changed) {
         else if (p.added) {                                                    // a sound file the user put in as a take
             Take t;
             t.file = p.file;  t.start = std::max<int64_t>(0, p.start);
-            t.frames = (int64_t)d->frames();
+            fit(t, d->frames());
             t.data = d;  t.peaks = make_peaks(*d);
             undo_mark();                                                     // (the list as it was, without this take)
             std::vector<Take>& v = g_chan[p.ch].takes;
@@ -325,7 +331,7 @@ std::string relink_take(int ch, int idx, const std::filesystem::path& src) {
     if (name.empty() || name.size() > 200 || name.find('/') != std::string::npos || name.find('\\') != std::string::npos) return "That file name can not be used";
     undo_mark();
     Take& t = g_chan[ch].takes[idx];
-    t.file = name;  t.data.reset();  t.peaks.reset();  t.frames = 0;
+    t.file = name;  t.data.reset();  t.peaks.reset();  t.frames = 0;  t.offset = 0;  t.length = 0;
     Pending p;  p.ch = ch;  p.file = name;  p.start = t.start;  p.replace = true;
     const std::string dst = (std::filesystem::path(dir) / name).string();
     p.fut = std::async(std::launch::async, [src, dst, inside]() -> std::shared_ptr<smp::Data> {
@@ -359,7 +365,7 @@ std::string add_take(int ch, const std::filesystem::path& src, int64_t start) {
 void push() {
     for (int ch = 0; ch < CHANNELS; ++ch) {
         std::vector<AudioTake> v;
-        for (const Take& t : g_chan[ch].takes) if (t.data) v.push_back({ t.start, t.data });
+        for (const Take& t : g_chan[ch].takes) if (t.data) v.push_back({ t.start, t.data, t.offset, t.frames });
         audio_takes_set(ch, v);
         audio_chan_mix(ch, g_chan[ch].level, g_chan[ch].balance, g_chan[ch].mute);
     }
@@ -453,6 +459,69 @@ std::string rename_take(int ch, int idx, const std::string& stem_in) {
     return "";
 }
 
+namespace {
+constexpr int64_t MIN_TAKE = 256;                                // frames: a take can not be cut shorter than about 6 ms
+int index_of(const std::vector<Take>& v, int64_t start, int64_t offset) {
+    for (int i = 0; i < (int)v.size(); ++i) if (v[i].start == start && v[i].offset == offset) return i;
+    return -1;
+}
+void canonical(Take& t, size_t file_frames) {                    // no trim at all is stored as offset 0, length 0
+    if (t.offset == 0 && t.length >= (int64_t)file_frames) t.length = 0;
+    fit(t, file_frames);
+}
+}  // namespace
+
+std::string split_take(int ch, int idx, int64_t at, int* sel) {
+    if (recording()) return "Not while recording";
+    if (ch < 0 || ch >= CHANNELS || idx < 0 || idx >= (int)g_chan[ch].takes.size()) return "That take is gone";
+    Take a = g_chan[ch].takes[idx];
+    if (!a.data) return "The file of this take is missing";
+    if (at < a.start + MIN_TAKE || at > a.start + a.frames - MIN_TAKE) return "The cut has to be inside the take (not at its very edge)";
+    undo_mark();
+    Take b = a;
+    const int64_t first = at - a.start;
+    b.start = at;  b.offset = a.offset + first;  b.length = a.frames - first;
+    a.length = first;
+    canonical(a, a.data->frames());  canonical(b, b.data->frames());
+    std::vector<Take>& v = g_chan[ch].takes;
+    v[idx] = a;
+    v.push_back(b);
+    std::stable_sort(v.begin(), v.end(), [](const Take& x, const Take& y) { return x.start < y.start; });
+    if (sel) *sel = index_of(v, b.start, b.offset);
+    push();
+    return "";
+}
+
+std::string trim_take(int ch, int idx, int64_t new_start, int64_t new_end, int* sel) {
+    if (recording()) return "Not while recording";
+    if (ch < 0 || ch >= CHANNELS || idx < 0 || idx >= (int)g_chan[ch].takes.size()) return "That take is gone";
+    Take t = g_chan[ch].takes[idx];
+    if (!t.data) return "The file of this take is missing";
+    const int64_t file_start = t.start - t.offset, file_end = file_start + (int64_t)t.data->frames();     // where the whole file lies on the song clock
+    new_start = std::max<int64_t>(0, std::clamp(new_start, file_start, file_end));        // (a moved, trimmed take can have its file reach before 0: that part is not reachable)
+    new_end = std::clamp(new_end, file_start, file_end);
+    if (new_end - new_start < MIN_TAKE) return "That would leave almost nothing of the take";
+    if (new_start == t.start && new_end == t.start + t.frames) return "";
+    undo_mark();
+    t.offset = new_start - file_start;  t.length = new_end - new_start;  t.start = new_start;
+    canonical(t, t.data->frames());
+    std::vector<Take>& v = g_chan[ch].takes;
+    v[idx] = t;
+    std::stable_sort(v.begin(), v.end(), [](const Take& x, const Take& y) { return x.start < y.start; });
+    if (sel) *sel = index_of(v, t.start, t.offset);
+    push();
+    return "";
+}
+
+std::string reset_trim(int ch, int idx, int* sel) {
+    if (ch < 0 || ch >= CHANNELS || idx < 0 || idx >= (int)g_chan[ch].takes.size()) return "That take is gone";
+    const Take& t = g_chan[ch].takes[idx];
+    if (!t.data) return "The file of this take is missing";
+    if (t.offset == 0 && t.length == 0) return "";
+    const int64_t file_start = t.start - t.offset;
+    return trim_take(ch, idx, file_start, file_start + (int64_t)t.data->frames(), sel);
+}
+
 int remove_take(int ch, int idx) {
     if (ch < 0 || ch >= CHANNELS || recording() || idx < 0 || idx >= (int)g_chan[ch].takes.size()) return -1;
     undo_mark();
@@ -499,7 +568,10 @@ std::string to_text() {
         const Chan& c = g_chan[ch];
         if (c.takes.empty() && c.level == 1.0f && c.balance == 0.0f && !c.mute) continue;       // nothing to say: older versions skip these lines anyway
         o << "arec " << ch << " level=" << c.level << " balance=" << c.balance << " mute=" << (c.mute ? 1 : 0) << "\n";
-        for (const Take& t : c.takes) o << "atake " << ch << ' ' << t.start << ' ' << t.file << "\n";
+        for (const Take& t : c.takes) {
+            if (t.offset > 0 || t.length > 0) o << "atake2 " << ch << ' ' << t.start << ' ' << t.offset << ' ' << t.length << ' ' << t.file << "\n";       // a trimmed or split take (older versions skip this line)
+            else                              o << "atake " << ch << ' ' << t.start << ' ' << t.file << "\n";
+        }
     }
     return o.str();
 }
@@ -520,15 +592,16 @@ void parse_line(const std::string& key, std::istream& in, Parsed& p) {
             else if (k == "balance") p.balance[ch] = (float)std::clamp(v, -1.0, 1.0);
             else if (k == "mute") p.mute[ch] = v != 0;
         }
-    } else if (key == "atake") {
-        int64_t start = 0;
+    } else if (key == "atake" || key == "atake2") {
+        int64_t start = 0, offset = 0, length = 0;
         std::string file;
         if (!(in >> start)) return;
+        if (key == "atake2" && (!(in >> offset >> length) || offset < 0 || length < 0 || offset > (int64_t)1 << 40 || length > (int64_t)1 << 40)) return;
         std::getline(in >> std::ws, file);
         while (!file.empty() && (file.back() == '\r' || file.back() == ' ')) file.pop_back();
         if (file.empty() || file.size() > 200 || file.find('/') != std::string::npos || file.find('\\') != std::string::npos) return;   // a name, never a path
         if (start < 0 || start > (int64_t)1 << 40) return;
-        Take t;  t.file = file;  t.start = start;
+        Take t;  t.file = file;  t.start = start;  t.offset = offset;  t.length = length;
         p.takes[ch].push_back(std::move(t));
     }
 }
@@ -542,9 +615,12 @@ std::string apply(Parsed& p) {
         for (Take& t : p.takes[ch]) {
             const std::string path = (std::filesystem::path(folder()) / t.file).string();
             std::string w;
-            t.data = read_wav(path, &w);
+            const Take* same = nullptr;                                          // split takes share one file: read it once
+            for (const Chan& oc : g_chan) for (const Take& o : oc.takes) if (!same && o.file == t.file && o.data) same = &o;
+            if (same) { t.data = same->data;  t.peaks = same->peaks; }
+            else t.data = read_wav(path, &w);
             if (!t.data) warn += (warn.empty() ? "" : "; ") + t.file + " is missing or unreadable";
-            else { t.frames = (int64_t)t.data->frames();  t.peaks = make_peaks(*t.data);  if (!w.empty()) warn += (warn.empty() ? "" : "; ") + t.file + ": " + w; }
+            else { fit(t, t.data->frames());  if (!t.peaks) t.peaks = make_peaks(*t.data);  if (!w.empty()) warn += (warn.empty() ? "" : "; ") + t.file + ": " + w; }
             c.takes.push_back(std::move(t));                         // a missing file stays in the list, so saving again keeps the line
         }
     }
@@ -561,7 +637,7 @@ uint64_t fingerprint() {
         const Chan& c = g_chan[ch];
         if (c.takes.empty() && c.level == 1.0f && c.balance == 0.0f && !c.mute) continue;
         mix(0xA00000000ull + (uint64_t)ch);  mix(bits(c.level));  mix(bits(c.balance));  mix(c.mute ? 1 : 0);
-        for (const Take& t : c.takes) { mix((uint64_t)t.start);  for (unsigned char x : t.file) mix(x); }
+        for (const Take& t : c.takes) { mix((uint64_t)t.start);  mix((uint64_t)t.offset);  mix((uint64_t)t.length);  for (unsigned char x : t.file) mix(x); }
     }
     return h;
 }

@@ -241,7 +241,7 @@ extern std::atomic<bool>  g_ch_pitchfx[AUDIO_CHANNELS];     // false for drum ki
 extern std::atomic<int>  g_ch_transpose[AUDIO_CHANNELS];   // semitones added to every note this channel sounds (0 for drum kits)
 
 // Recorded audio takes (the audio channels Rec 1 and Rec 2): a take is stereo float audio at the engine's rate, placed at a song-clock frame.
-struct AudioTake { int64_t start = 0;  std::shared_ptr<const smp::Data> data; };
+struct AudioTake { int64_t start = 0;  std::shared_ptr<const smp::Data> data;  int64_t offset = 0, frames = 0; };   // plays `frames` frames of data from `offset`
 void audio_takes_set(int ch, const std::vector<AudioTake>& takes);                     // replaces the takes of audio channel ch (0 or 1)
 void audio_chan_mix(int ch, float level, float balance, bool mute);                    // level 0..2, balance -1..1
 extern std::atomic<bool>  g_rec_solo[2];                                              // Rec 1 / Rec 2 soloed: the solo is shared with the 16 channels (while anything is soloed, only the soloed ones are heard)

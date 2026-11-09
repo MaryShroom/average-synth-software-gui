@@ -37,7 +37,7 @@ std::atomic<float> g_audio_level[2][2];                 // their meters (loudest
 void audio_takes_set(int ch, const std::vector<AudioTake>& takes) {
     if (ch < 0 || ch >= atrk::CHANNELS) return;
     std::vector<atrk::TakeView> v;
-    for (const AudioTake& t : takes) { atrk::TakeView tv;  tv.start = t.start;  tv.data = t.data;  v.push_back(std::move(tv)); }
+    for (const AudioTake& t : takes) { atrk::TakeView tv;  tv.start = t.start;  tv.data = t.data;  tv.offset = t.offset;  tv.len = t.frames;  v.push_back(std::move(tv)); }
     std::lock_guard<std::mutex> lock(g_mutex);
     g_atrk.set_takes(ch, std::move(v));
 }

@@ -24,7 +24,9 @@ constexpr int CHANNELS = 2;
 struct Take {
     std::string file;                                   // a name inside the samples folder
     int64_t start = 0;                                  // song-clock frame of the first sample
-    int64_t frames = 0;
+    int64_t frames = 0;                                 // the length that plays (a trimmed take is shorter than its file)
+    int64_t offset = 0;                                 // frames of the file that are skipped at its start (a trimmed or split take)
+    int64_t length = 0;                                 // frames that play from the offset; 0 = to the end of the file
     std::shared_ptr<const smp::Data> data;              // null when the file is missing or can't be read
     std::shared_ptr<const std::vector<float>> peaks;    // min, max (left + right) of each PEAK_BLOCK frames: the waveform lane draws from it
 };
@@ -82,6 +84,11 @@ bool can_redo();
 std::string undo();                                             // "" or the reason it could not be done
 std::string redo();
 std::string rename_take(int ch, int idx, const std::string& stem);   // renames the take's .wav in the samples folder (keeps the extension); "" or the reason it failed
+// Cutting (non-destructive: the file is not touched, a take just plays a part of it; split takes share the one file in memory). Each is one undo step
+// and returns "" or the reason it could not be done; `*sel` gets the index of the take to select afterwards.
+std::string split_take(int ch, int idx, int64_t at, int* sel = nullptr);                  // at = a song-clock frame inside the take: it becomes two takes (the second selected)
+std::string trim_take(int ch, int idx, int64_t new_start, int64_t new_end, int* sel = nullptr);   // the part of the file that plays, as song-clock frames (it may reach back out to what was cut off)
+std::string reset_trim(int ch, int idx, int* sel = nullptr);                              // plays the whole file again, in place (the sound stays where it is on the song clock)
 void delete_takes(int ch);                                      // the files stay on disk (they are in the samples folder)
 bool take_missing(int ch, int idx);                             // a take of the project whose file has no sound (not found / unreadable / still loading)
 int  missing_count();

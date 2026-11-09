@@ -12,6 +12,38 @@ static void fmt_len(char* buf, size_t n, int64_t frames) {
     std::snprintf(buf, n, "%d:%06.3f", (int)(secs / 60.0), std::fmod(secs, 60.0));
 }
 
+void take_cut_menu(int ch, int idx, int64_t at, const char* where, const char* start_pos_label) {
+    if (ch < 0 || ch >= arec::CHANNELS || idx < 0 || idx >= (int)arec::g_chan[ch].takes.size()) return;
+    const arec::Take t = arec::g_chan[ch].takes[idx];
+    char tb[40];  fmt_time(tb, sizeof tb, frames_to_ticks(at));
+    ImGui::TextDisabled("Rec %d: %s", ch + 1, t.file.c_str());
+    ImGui::Separator();
+    auto act = [&](const std::string& m, int sel) {
+        if (!m.empty()) ui_toast(m, true);
+        else if (sel >= 0) { g_take_ch = ch;  g_take_idx = sel; }
+    };
+    char lab[96];
+    ImGui::BeginDisabled(!t.data);
+    std::snprintf(lab, sizeof lab, "Split %s  (%s)", where, tb);
+    if (ImGui::MenuItem(lab)) { int sel = -1;  act(arec::split_take(ch, idx, at, &sel), sel); }
+    std::snprintf(lab, sizeof lab, "Trim the start to %s", where);
+    if (ImGui::MenuItem(lab)) { int sel = -1;  act(arec::trim_take(ch, idx, at, t.start + t.frames, &sel), sel); }
+    std::snprintf(lab, sizeof lab, "Trim the end to %s", where);
+    if (ImGui::MenuItem(lab)) { int sel = -1;  act(arec::trim_take(ch, idx, t.start, at, &sel), sel); }
+    ImGui::BeginDisabled(t.offset == 0 && t.length == 0);
+    if (ImGui::MenuItem("Reset the trim (play the whole file)")) { int sel = -1;  act(arec::reset_trim(ch, idx, &sel), sel); }
+    ImGui::EndDisabled();
+    ImGui::EndDisabled();
+    ImGui::Separator();
+    if (ImGui::MenuItem("Move to the song start")) { arec::undo_mark();  const int ni = arec::move_take(ch, idx, 0);  g_take_ch = ch;  g_take_idx = ni; }
+    if (start_pos_label && ImGui::MenuItem(start_pos_label)) { arec::undo_mark();  const int ni = arec::move_take(ch, idx, at); g_take_ch = ch;  g_take_idx = ni; }
+    if (ImGui::MenuItem("Delete the take")) {
+        const int ni = arec::remove_take(ch, idx);
+        if (g_take_ch == ch) g_take_idx = ni;
+        ui_toast("Take removed from the project (the .wav is still in the samples folder)", false);
+    }
+}
+
 void draw_takes_tab(Synth& s) {
     const bool busy = arec::recording();
     int total = 0;
@@ -82,11 +114,12 @@ void draw_takes_tab(Synth& s) {
         ImGui::TableSetupColumn("Start (ms)", ImGuiTableColumnFlags_WidthFixed, 84.0f);
         ImGui::TableSetupColumn("Time", ImGuiTableColumnFlags_WidthFixed, 66.0f);
         ImGui::TableSetupColumn("Length", ImGuiTableColumnFlags_WidthFixed, 66.0f);
-        ImGui::TableSetupColumn("##act", ImGuiTableColumnFlags_WidthFixed, 300.0f);
+        ImGui::TableSetupColumn("##act", ImGuiTableColumnFlags_WidthFixed, 350.0f);
         ImGui::TableHeadersRow();
 
         int del_ch = -1, del_idx = -1;
         static int ren_ch = -1, ren_idx = -1;  static char ren_buf[200];  bool ren_open = false;
+        static int cut_ch = -1, cut_idx = -1;  bool cut_open = false;
         for (int ch = 0; ch < arec::CHANNELS; ++ch) {
             const std::vector<arec::Take>& tk = arec::g_chan[ch].takes;
             for (int i = 0; i < (int)tk.size(); ++i) {
@@ -101,6 +134,7 @@ void draw_takes_tab(Synth& s) {
                 ImGui::TableNextColumn();
                 if (!t.data && arec::loading()) ImGui::TextDisabled("%s (loading...)", t.file.c_str());
                 else if (!t.data) ImGui::TextColored(ImVec4(0.9f, 0.35f, 0.3f, 1.0f), "%s (missing)", t.file.c_str());
+                else if (t.offset > 0 || t.length > 0) ImGui::Text("%s  (cut)", t.file.c_str());
                 else         ImGui::TextUnformatted(t.file.c_str());
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n(in the samples folder)", t.file.c_str());
 
@@ -152,6 +186,9 @@ void draw_takes_tab(Synth& s) {
                 ImGui::EndDisabled();
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Rename the .wav in the samples folder (a take whose file is missing can not be renamed).");
                 ImGui::SameLine();
+                if (ImGui::SmallButton("Cut")) { cut_ch = ch;  cut_idx = i;  cut_open = true; }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Split or trim the take at the start position (the marker set by clicking the piano roll ruler).\nThe sound file is not changed: a take just plays a part of it, and the cut can be undone.");
+                ImGui::SameLine();
                 if (ImGui::SmallButton("Delete")) { del_ch = ch;  del_idx = i; }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Take it out of the project. The .wav stays in the samples folder.");
                 ImGui::PopID();
@@ -161,6 +198,12 @@ void draw_takes_tab(Synth& s) {
             const int ni = arec::remove_take(del_ch, del_idx);
             if (g_take_ch == del_ch) g_take_idx = ni;
             ui_toast("Take removed from the project (the .wav is still in the samples folder)", false);
+        }
+        if (cut_open) ImGui::OpenPopup("##cut_take");
+        if (ImGui::BeginPopup("##cut_take")) {
+            const int64_t at = s.paused() ? ticks_to_frames(s.paused_tick) : ticks_to_frames(s.play_from);
+            take_cut_menu(cut_ch, cut_idx, at, "at the start position", "Move to the start position");
+            ImGui::EndPopup();
         }
         if (ren_open) ImGui::OpenPopup("##rename_take");
         if (ImGui::BeginPopup("##rename_take")) {

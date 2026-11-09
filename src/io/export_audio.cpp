@@ -41,7 +41,7 @@ struct Snapshot {
     } ch[AUDIO_CHANNELS];
     // The recorded audio takes (Rec 1, Rec 2). They are copied when the export starts (the data is shared, not copied) and resampled to the export
     // engine's rate by the worker (prep); they are added to the mix after the instruments, so they get the effects' equalizer, the master gain and the limiter.
-    struct TakeIn { int64_t start = 0;  std::shared_ptr<const smp::Data> data; };
+    struct TakeIn { int64_t start = 0;  std::shared_ptr<const smp::Data> data;  int64_t offset = 0, frames = 0; };
     std::vector<TakeIn> takes_in[2];
     int   take_rate = 44100;                                // the rate the takes were read at (the playback rate)
     float take_level[2] = { 1.0f, 1.0f }, take_bal[2] = { 0.0f, 0.0f };
@@ -146,16 +146,19 @@ void prepare_takes(Snapshot& S) {
     for (int ch = 0; ch < 2; ++ch)
         for (const Snapshot::TakeIn& t : S.takes_in[ch]) {
             if (!t.data || t.data->frames() == 0) continue;
+            const int64_t dn = (int64_t)t.data->frames(), off = std::clamp<int64_t>(t.offset, 0, dn), len = std::clamp<int64_t>(t.frames, 0, dn - off);
+            if (len == 0) continue;
             Snapshot::TakePrep p;
             p.channel = ch;
             p.start = (int64_t)std::llround((double)t.start * (double)EXPORT_ENGINE_RATE / (double)S.take_rate);
-            if (S.take_rate == EXPORT_ENGINE_RATE) p.pcm = t.data->pcm;
+            const float* src = t.data->pcm.data() + 2 * off;
+            if (S.take_rate == EXPORT_ENGINE_RATE) p.pcm.assign(src, src + 2 * len);
             else {
                 Resampler rs;
                 rs.init(S.take_rate, EXPORT_ENGINE_RATE);
-                p.pcm.reserve((size_t)((double)t.data->pcm.size() * (double)EXPORT_ENGINE_RATE / (double)S.take_rate) + 4096);
+                p.pcm.reserve((size_t)((double)(2 * len) * (double)EXPORT_ENGINE_RATE / (double)S.take_rate) + 4096);
                 auto emit = [&p](const float* o, int n) { p.pcm.insert(p.pcm.end(), o, o + 2 * (size_t)n);  return true; };
-                rs.push(t.data->pcm.data(), (int)t.data->frames(), emit);
+                rs.push(src, (int)len, emit);
                 rs.finish(emit);
             }
             S.take_end = std::max(S.take_end, p.start + (int64_t)(p.pcm.size() / 2));
@@ -500,7 +503,7 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
         else if (any_take) {
             snap->take_rate = play_rate;
             for (int ch = 0; ch < arec::CHANNELS; ++ch)
-                for (const arec::Take& t : arec::g_chan[ch].takes) if (t.data) snap->takes_in[ch].push_back({ t.start, t.data });
+                for (const arec::Take& t : arec::g_chan[ch].takes) if (t.data) snap->takes_in[ch].push_back({ t.start, t.data, t.offset, t.frames });
         }
     }
     if (snap->events.empty() && snap->takes_in[0].empty() && snap->takes_in[1].empty()) { msg = "Nothing recorded yet" + snap->note; return false; }

@@ -5,6 +5,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Takes tab: "Add sound to Rec 1..." / "Add sound to Rec 2..." put a WAV, FLAC or MP3 file in as a take, at the start position (the marker on the piano roll ruler, like the Here button). A file from another folder is copied into the samples folder. The new take can be moved, renamed, muted with its channel and exported like a recorded one, and Undo takes it out again.
 - Takes tab: Undo / Redo (the two buttons on top, Ctrl+Z / Ctrl+Y while the tab has the focus) for every change of the take list: moving (a typed or dragged start, Here, Zero, and a drag in the Piano Roll's Audio lane: one step per drag), Delete, relink, and rename. A newly recorded take, a new project and an opened project empty the undo list.
 - Takes tab: Rename renames the take's .wav in the samples folder (the extension stays; a name that is taken, or one with / \ : * ? " < > |, is refused). Every take that uses the file follows, and Undo gives the file its old name back.
 - Mixer: a GAIN knob on every channel strip (below TUNE / EXP), -12 to +24 dB in 0.5 dB steps, double-click = 0 dB. It trims the whole channel before its fader and equalizer, for an instrument that a soundfont records quiet; the master limiter still catches what gets too loud. Saved in the project (`gain=`) and used by the audio export.

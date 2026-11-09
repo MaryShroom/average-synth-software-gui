@@ -140,6 +140,8 @@ inline std::string g_preset_current;                      // the preset loaded o
 inline std::string g_pads_export_name;                    // the preset the file browser saves ("" = the pads as they are now)
 inline ImGui::FileBrowser fb_sample(ImGuiFileBrowserFlags_CloseOnEsc);       // the sample for a pad
 inline int      g_sample_bank = 0, g_sample_idx = 0;                          // the pad it is for
+inline ImGui::FileBrowser fb_addtake(ImGuiFileBrowserFlags_CloseOnEsc);     // Takes tab: a sound file to put in as a take
+inline int g_addtake_ch = 0;                                                 // ... of this Rec channel
 inline ImGui::FileBrowser fb_relink(ImGuiFileBrowserFlags_CloseOnEsc);     // Takes tab: the file for a take that has none
 inline ImGui::FileBrowser fb_sfdir(ImGuiFileBrowserFlags_SelectDirectory | ImGuiFileBrowserFlags_CloseOnEsc);   // Settings > SoundFonts: a folder to add
 inline int g_relink_ch = -1, g_relink_idx = -1;                                // ... and which take it is for

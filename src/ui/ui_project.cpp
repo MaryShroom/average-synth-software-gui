@@ -439,6 +439,17 @@ void draw_file_dialogs(Synth& s) {
     fb_pkg_open.Display();
     fb_pads_save.Display();
     fb_pads_open.Display();
+    fb_addtake.Display();
+    if (fb_addtake.HasSelected()) {                                // Takes tab: a sound file as a take, at the start position
+        const fs::path p = fb_addtake.GetSelected();
+        fb_addtake.ClearSelected();
+        if (!sample_extension_ok(p)) ui_toast("Use a WAV, FLAC or MP3 file", true);
+        else {
+            const int64_t at = s.paused() ? ticks_to_frames(s.paused_tick) : ticks_to_frames(s.play_from);
+            const std::string err = arec::add_take(g_addtake_ch, p, at);
+            if (!err.empty()) ui_toast(err, true);
+        }
+    }
     fb_relink.Display();
     fb_sfdir.Display();
     if (fb_sfdir.HasSelected()) {                                  // Settings > SoundFonts: a folder to search too

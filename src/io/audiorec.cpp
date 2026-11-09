@@ -23,7 +23,7 @@ constexpr int MAX_TAKE_SECONDS = 600;                   // a take is read into m
 struct Active { bool on = false;  std::string file;  int64_t start_frame = 0; };
 AudioCapture g_cap[CHANNELS];
 Active g_active[CHANNELS];
-struct Pending { int ch;  std::string file;  int64_t start;  std::future<std::shared_ptr<smp::Data>> fut;  std::string warn;  bool replace = false; };   // replace: fills a take that is in the list but has no sound (relinked or reloaded)
+struct Pending { int ch;  std::string file;  int64_t start;  std::future<std::shared_ptr<smp::Data>> fut;  std::string warn;  bool replace = false;  bool added = false; };   // replace: fills a take that is in the list but has no sound (relinked or reloaded)
 std::vector<Pending> g_pending;
 std::vector<CaptureDevice> g_devices;
 bool g_devices_read = false;
@@ -233,6 +233,7 @@ void stop_files() {
 }
 
 void undo_clear();
+void undo_mark();
 std::string poll(bool& changed) {
     std::string msg;
     for (size_t i = 0; i < g_pending.size();) {
@@ -251,7 +252,21 @@ std::string poll(bool& changed) {
                 msg += (msg.empty() ? "" : "; ") + std::string(b);
             }
         }
-        else if (!d) msg += (msg.empty() ? "" : "; ") + chan_name(p.ch) + ": the recorded file could not be read (" + p.file + ")";
+        else if (!d) msg += (msg.empty() ? "" : "; ") + chan_name(p.ch) + (p.added ? ": that file could not be read (" : ": the recorded file could not be read (") + p.file + ")";
+        else if (p.added) {                                                    // a sound file the user put in as a take
+            Take t;
+            t.file = p.file;  t.start = std::max<int64_t>(0, p.start);
+            t.frames = (int64_t)d->frames();
+            t.data = d;  t.peaks = make_peaks(*d);
+            undo_mark();                                                     // (the list as it was, without this take)
+            std::vector<Take>& v = g_chan[p.ch].takes;
+            v.push_back(std::move(t));
+            std::stable_sort(v.begin(), v.end(), [](const Take& a, const Take& b) { return a.start < b.start; });
+            changed = true;
+            char b[160];
+            std::snprintf(b, sizeof b, "%s: %s added (%.1f s)", chan_name(p.ch).c_str(), p.file.c_str(), (double)d->frames() / g_sample_rate);
+            msg += (msg.empty() ? "" : "; ") + std::string(b);
+        }
         else {
             Take t;
             t.file = p.file;  t.start = p.start;
@@ -312,6 +327,25 @@ std::string relink_take(int ch, int idx, const std::filesystem::path& src) {
     Take& t = g_chan[ch].takes[idx];
     t.file = name;  t.data.reset();  t.peaks.reset();  t.frames = 0;
     Pending p;  p.ch = ch;  p.file = name;  p.start = t.start;  p.replace = true;
+    const std::string dst = (std::filesystem::path(dir) / name).string();
+    p.fut = std::async(std::launch::async, [src, dst, inside]() -> std::shared_ptr<smp::Data> {
+        if (!inside) { std::error_code e;  std::filesystem::copy_file(src, dst, std::filesystem::copy_options::skip_existing, e);  if (e) return nullptr; }
+        return read_wav(dst, nullptr);
+    });
+    g_pending.push_back(std::move(p));
+    return "";
+}
+
+std::string add_take(int ch, const std::filesystem::path& src, int64_t start) {
+    if (recording()) return "Not while recording";
+    if (ch < 0 || ch >= CHANNELS) return "That channel does not exist";
+    const std::string dir = folder();
+    if (dir.empty()) return "The samples folder is not available";
+    std::error_code ec;
+    const bool inside = std::filesystem::equivalent(src.parent_path(), std::filesystem::path(dir), ec) && !ec;
+    const std::string name = inside ? src.filename().string() : smpdir::free_name(dir, src.filename().string());   // a file from elsewhere is copied into the samples folder
+    if (name.empty() || name.size() > 200 || name.find('/') != std::string::npos || name.find('\\') != std::string::npos) return "That file name can not be used";
+    Pending p;  p.ch = ch;  p.file = name;  p.start = std::max<int64_t>(0, start);  p.added = true;
     const std::string dst = (std::filesystem::path(dir) / name).string();
     p.fut = std::async(std::launch::async, [src, dst, inside]() -> std::shared_ptr<smp::Data> {
         if (!inside) { std::error_code e;  std::filesystem::copy_file(src, dst, std::filesystem::copy_options::skip_existing, e);  if (e) return nullptr; }

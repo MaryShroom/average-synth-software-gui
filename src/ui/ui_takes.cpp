@@ -22,6 +22,23 @@ void draw_takes_tab(Synth& s) {
     else            ImGui::TextDisabled("Click a row to select the take (it is outlined in the Piano Roll's Audio lane). Start is in milliseconds on the song clock.");
     if (busy) { ImGui::SameLine(0.0f, 20.0f);  ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TC(REC_ON)), "Recording: the list is locked"); }
 
+    {   // a sound file as a take
+        for (int a = 0; a < arec::CHANNELS; ++a) {
+            if (a) ImGui::SameLine();
+            char lab[40];  std::snprintf(lab, sizeof lab, "Add sound to Rec %d...##add%d", a + 1, a);
+            ImGui::BeginDisabled(busy);
+            if (ImGui::Button(lab)) {
+                g_addtake_ch = a;
+                const std::string dir = arec::folder();
+                open_browser(fb_addtake, "Pick a sound file to put in as a take (WAV, FLAC, MP3)", ".wav", !dir.empty() ? fs::path(dir) : g_sample_dir);
+                fb_addtake.SetTypeFilters({ ".wav", ".flac", ".mp3" });
+            }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Put a sound file in as a take of Rec %d, at the start position (the marker set by clicking the piano roll ruler).\nA file from another folder is copied into the samples folder. Move it afterwards like any take.", a + 1);
+        }
+        ImGui::SameLine(0.0f, 24.0f);
+    }
     {   // undo / redo of the list
         auto run = [&](bool redo) {
             const std::string m = redo ? arec::redo() : arec::undo();

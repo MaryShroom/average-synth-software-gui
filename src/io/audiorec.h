@@ -86,6 +86,7 @@ void delete_takes(int ch);                                      // the files sta
 bool take_missing(int ch, int idx);                             // a take of the project whose file has no sound (not found / unreadable / still loading)
 int  missing_count();
 int  reload_missing();                                          // reads the files of the missing takes again (e.g. after the .wav was put back); returns how many were queued. The result comes through poll()
+std::string add_take(int ch, const std::filesystem::path& src, int64_t start);   // puts a sound file (WAV, FLAC, MP3) in as a take of Rec ch + 1 at this song-clock frame (one from elsewhere is copied into the samples folder); "" or the reason it failed. The take appears when the file is read (poll)
 std::string relink_take(int ch, int idx, const std::filesystem::path& src);   // points a take at another file (one from elsewhere is copied into the samples folder); "" or the reason it failed
 void set_solo(int ch, bool on);                                 // Rec 1 / Rec 2 solo (shared with the channels: the engine hears only the soloed ones)
 bool any_solo();

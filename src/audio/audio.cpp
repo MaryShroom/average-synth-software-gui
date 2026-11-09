@@ -404,12 +404,14 @@ std::atomic<float> g_ch_bend[AUDIO_CHANNELS];
 std::atomic<float> g_ch_mod[AUDIO_CHANNELS];
 std::atomic<float> g_ch_expr[AUDIO_CHANNELS];
 static const bool g_expr_init = [] { for (auto& e : g_ch_expr) e = 1.0f; return true; }();   // atomics start at 0: expression starts at full
+std::atomic<float> g_ch_gain[AUDIO_CHANNELS];
+static const bool g_gain_init = [] { for (auto& g : g_ch_gain) g = 1.0f; return true; }();
 std::atomic<float> g_ch_vol[AUDIO_CHANNELS];
 std::atomic<float> g_ch_pan[AUDIO_CHANNELS];
 
 void audio_apply_volume(int c) {
     const float v = g_ch_vol[c].load() * g_ch_expr[c].load();                                   // volume and expression multiply, like CC 7 and CC 11
-    if (g_sf[c]) tsf_channel_set_volume(g_sf[c], c, v * v);                                      // squared: a more natural curve
+    if (g_sf[c]) tsf_channel_set_volume(g_sf[c], c, v * v * g_ch_gain[c].load());                                      // squared: a more natural curve; the gain trim comes on top
 }
 
 void audio_apply_pan(int c) {

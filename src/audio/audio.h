@@ -232,6 +232,9 @@ extern std::atomic<float> g_ch_vol[AUDIO_CHANNELS];         // the channel volum
 extern std::atomic<float> g_ch_pan[AUDIO_CHANNELS];         // the pan that sounds now, -1..+1
 void audio_apply_volume(int c);                             // caller holds g_mutex: send g_ch_vol to the channel
 void audio_apply_pan(int c);                                // same for g_ch_pan (the centre while the channel is mono)
+constexpr float GAIN_DB_MIN = -12.0f, GAIN_DB_MAX = 24.0f;              // the GAIN knob of a channel
+inline float gain_from_db(float db) { return std::pow(10.0f, db / 20.0f); }
+extern std::atomic<float> g_ch_gain[AUDIO_CHANNELS];        // the channel's gain trim as a factor (1 = 0 dB), applied with the volume
 extern std::atomic<float> g_ch_expr[AUDIO_CHANNELS];        // expression: a second volume (MIDI CC 11), 0..1, multiplied with the channel volume
 extern std::atomic<float> g_ch_mod[AUDIO_CHANNELS];         // modulation (vibrato depth), 0..1
 extern std::atomic<bool>  g_ch_pitchfx[AUDIO_CHANNELS];     // false for drum kits: bend and modulation are ignored there

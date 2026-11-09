@@ -110,7 +110,7 @@ static bool step_bar(const char* id, ImVec2 p, float w, float h, int* v, int lo,
 
 // The master strip (left) and 16 channel strips side by side (they scroll sideways when the window is narrow).
 // Every channel strip: header (click = select the channel), instrument, pan knob, Rev / Cho sends, [the channel's settings: velocity, transpose, tune,
-// expression, Sustain and Mono, the bend / mod pad and the bend range bar], fader + meter, dB, Mute / Solo. "Hide knobs" folds the knob rows away (narrower strips).
+// expression, gain, Sustain and Mono, the bend / mod pad and the bend range bar], fader + meter, dB, Mute / Solo. "Hide knobs" folds the knob rows away (narrower strips).
 void draw_mixer_tab(Synth& s) {
     const ImGuiStyle& gs = ImGui::GetStyle();
     const float fh = ImGui::GetFrameHeight(), lh = ImGui::GetTextLineHeight();
@@ -119,7 +119,7 @@ void draw_mixer_tab(Synth& s) {
     ImGui::AlignTextToFramePadding();
     if (IconButton("cs", kn ? IC_HIDE_SETTINGS : IC_SHOW_SETTINGS, kn ? "Hide knobs" : "Show knobs")) s.show_mix = !s.show_mix;
     if (icon_available(kn ? IC_HIDE_SETTINGS : IC_SHOW_SETTINGS) && ImGui::IsItemHovered()) ImGui::SetTooltip(kn ? "Hide knobs" : "Show knobs");
-    if (ImGui::IsItemHovered()) ui_hint("Every strip has its own knobs: velocity, transpose, tune, bend range, expression, bend / mod pad, Sustain and Mono");
+    if (ImGui::IsItemHovered()) ui_hint("Every strip has its own knobs: velocity, transpose, tune, gain, expression, bend / mod pad, Sustain and Mono");
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("%s selected: click a strip's number to select another.", ch_text(s, s.channel).c_str());
@@ -147,7 +147,7 @@ void draw_mixer_tab(Synth& s) {
     const float pad_sz = std::min(strip_w - 2.0f * pad, 76.0f), pad_row_h = pad_sz + lh + 3.0f + 3.0f;   // the bend / mod pad: a square row of its own
     const float lock_h = lh + 4.0f + 2.0f;                                                       // the bend lock button under the pad
     static bool bend_lock[16] = {};                                                              // per channel: the bend stays where it was left
-    const float knobs_h = kn ? 2.0f * (kcell_h + 3.0f) + (fh + 3.0f) + 4.0f + pad_row_h + lock_h + (lh + 4.0f) + gap : 0.0f;   // 2 rows of knobs, a row of Sustain / Mono, the pad, then the bend range bar
+    const float knobs_h = kn ? 3.0f * (kcell_h + 3.0f) + (fh + 3.0f) + 4.0f + pad_row_h + lock_h + (lh + 4.0f) + gap : 0.0f;   // 3 rows of knobs (the last one holds GAIN alone), a row of Sustain / Mono, the pad, then the bend range bar
     const float send_h = lh + 4.0f, sends_h = 3.0f * send_h + 4.0f;                              // the reverb and chorus send bars and the EQ bar
     const float fixed_h = 2.0f * pad + hdr_h + name_h + pan_h + sends_h + db_h + ms_h + 6.0f * gap + (kn ? knobs_h + gap : 0.0f);   // everything but the fader, margins included
     const float fader_h = std::max(80.0f, H - fixed_h);
@@ -327,7 +327,7 @@ void draw_mixer_tab(Synth& s) {
             }
             y += gap;
 
-            // the channel's knobs: two columns, three rows, then Sustain / Mono
+            // the channel's knobs: two columns, two rows, GAIN on a row of its own, then Sustain / Mono
             if (kn) {
                 const Synth::ChannelCfg def{};
                 const bool drum = s.is_drum_channel(c);
@@ -337,7 +337,7 @@ void draw_mixer_tab(Synth& s) {
                     const float w = std::max(kd, ImGui::CalcTextSize(label).x);
                     ImGui::SetCursorScreenPos(ImVec2(std::floor(cx - w * 0.5f), row_y));
                 };
-                const float r0 = y, r1 = y + kcell_h + 3.0f, r2 = y + 2.0f * (kcell_h + 3.0f);        // r2: the row of Sustain / Mono buttons
+                const float r0 = y, r1 = y + kcell_h + 3.0f, rg = y + 2.0f * (kcell_h + 3.0f), r2 = y + 3.0f * (kcell_h + 3.0f);        // rg: the GAIN knob, r2: the row of Sustain / Mono buttons
 
                 place(cx0, r0, "VEL");
                 float vel = (float)s.ch[c].velocity;
@@ -367,6 +367,13 @@ void draw_mixer_tab(Synth& s) {
                 if (ImGui::IsItemHovered())
                     ImGui::SetTooltip("Expression (like MIDI CC 11): a second volume that multiplies the channel volume,\nfor balancing a channel without touching its fader (127 = full).\nSaved in the project and written to .mid and .wav. Double-click to reset to 127.");
 
+                place(0.5f * (cx0 + cx1), rg, "GAIN");
+                float gdb = s.ch[c].gain_db;
+                if (std::fabs(gdb) < 0.05f) std::snprintf(txt, sizeof txt, "0"); else if (std::fabs(gdb - std::round(gdb)) < 0.05f) std::snprintf(txt, sizeof txt, "%+.0f", gdb); else std::snprintf(txt, sizeof txt, "%+.1f", gdb);
+                if (Knob("##gain", "GAIN", &gdb, GAIN_DB_MIN, GAIN_DB_MAX, 0.0f, txt, kd, false, 0.5f)) s.set_gain_db(c, std::round(gdb * 2.0f) / 2.0f);
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Channel %d gain in dB (-12..+24): a trim before the fader, for an instrument that the soundfont records quiet.\nIt applies to everything on the channel. The master limiter catches what gets too loud.\nSaved in the project and used by the audio export. Double-click to reset to 0 dB.", c + 1);
+
                 // Sustain and Mono: side by side in a row of their own
                 {
                     const float bw = std::floor((iw - 2.0f) * 0.5f);
@@ -387,7 +394,7 @@ void draw_mixer_tab(Synth& s) {
                 }
 
                 // the bend / mod pad: a row of its own, as wide as the strip allows
-                y += 2.0f * (kcell_h + 3.0f) + fh + 3.0f + 4.0f;
+                y += 3.0f * (kcell_h + 3.0f) + fh + 3.0f + 4.0f;
                 ImGui::SetCursorScreenPos(ImVec2(ix + std::floor((iw - pad_sz) * 0.5f), y));
                 ImGui::BeginDisabled(drum);
                 float bend = g_ch_bend[c].load(), mod = g_ch_mod[c].load();           // live values: the pad follows the song while it plays

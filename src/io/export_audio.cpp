@@ -37,7 +37,7 @@ struct Snapshot {
     std::vector<PlayEvent> events;                          // the whole song, sorted by frame, as playback would fire them
     struct Ch {
         int preset = 0;  float vol = 1.0f, pan = 0.0f;  bool mono = false;  int transpose = 0;  bool pitchfx = true;
-        int tune = 0;  int bend_range = 2;  float mod = 0.0f;  float expr = 1.0f;  bool latch = false;  bool muted = false;  bool solo = false;
+        int tune = 0;  int bend_range = 2;  float mod = 0.0f;  float expr = 1.0f;  float gain = 1.0f;  bool latch = false;  bool muted = false;  bool solo = false;
     } ch[AUDIO_CHANNELS];
     // The recorded audio takes (Rec 1, Rec 2). They are copied when the export starts (the data is shared, not copied) and resampled to the export
     // engine's rate by the worker (prep); they are added to the mix after the instruments, so they get the effects' equalizer, the master gain and the limiter.
@@ -194,7 +194,7 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
     int8_t trans_applied[AUDIO_CHANNELS][128] = {};
     bool any_solo = false;
 
-    auto apply_volume = [&](int c) { const float v = vol[c] * S.ch[c].expr;  tsf_channel_set_volume(sf[c], c, v * v); };                      // squared, like the live engine
+    auto apply_volume = [&](int c) { const float v = vol[c] * S.ch[c].expr;  tsf_channel_set_volume(sf[c], c, v * v * S.ch[c].gain); };                      // squared, like the live engine
     auto apply_pan    = [&](int c) { tsf_channel_set_pan(sf[c], c, S.ch[c].mono ? 0.5f : 0.5f + 0.5f * pan[c]); };
     auto apply_sustain = [&](int c) { tsf_channel_set_sustain(sf[c], c, (play_sustain[c] || S.ch[c].latch) ? 1 : 0); };
 
@@ -527,7 +527,7 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
         const Synth::ChannelCfg& cfg = s.ch[c];
         k.preset = cfg.preset;  k.vol = cfg.volume;  k.pan = cfg.pan;  k.mono = g_ch_mono[c].load();
         k.transpose = g_ch_transpose[c].load();  k.pitchfx = g_ch_pitchfx[c].load();
-        k.tune = cfg.tune;  k.bend_range = cfg.bend_range;  k.mod = cfg.mod;  k.expr = cfg.expression;  k.latch = cfg.sustain;
+        k.tune = cfg.tune;  k.bend_range = cfg.bend_range;  k.mod = cfg.mod;  k.expr = cfg.expression;  k.gain = gain_from_db(cfg.gain_db);  k.latch = cfg.sustain;
         k.muted = g_ch_muted[c].load();  k.solo = g_ch_solo[c].load();
     }
     {

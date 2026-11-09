@@ -27,6 +27,7 @@ void Synth::apply_channels_locked() {
         tsf_channel_set_presetindex(g_sf[c], c, ch[c].preset);
         g_ch_vol[c] = ch[c].volume;
         g_ch_expr[c] = ch[c].expression;
+        g_ch_gain[c] = gain_from_db(ch[c].gain_db);
         audio_apply_volume(c);
         apply_pan_locked(c);
         tsf_channel_set_tuning(g_sf[c], c, ch[c].tune / 100.0f);       // TSF counts tuning in semitones
@@ -176,6 +177,14 @@ void Synth::set_volume(int c, float v) {
     g_ch_vol[c] = ch[c].volume;
     audio_apply_volume(c);
     record_ctl_locked(c, CTL_VOLUME, vol_to_value(ch[c].volume));
+}
+
+void Synth::set_gain_db(int c, float db) {
+    if (c < 0 || c >= NUM_CHANNELS) return;
+    ch[c].gain_db = std::clamp(db, GAIN_DB_MIN, GAIN_DB_MAX);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_ch_gain[c] = gain_from_db(ch[c].gain_db);
+    audio_apply_volume(c);
 }
 
 void Synth::set_expression(int c, float e) {

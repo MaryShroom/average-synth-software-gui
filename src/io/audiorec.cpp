@@ -513,6 +513,21 @@ std::string trim_take(int ch, int idx, int64_t new_start, int64_t new_end, int* 
     return "";
 }
 
+std::string move_take_to(int ch, int idx, int to, int* sel) {
+    if (recording()) return "Not while recording";
+    if (ch < 0 || ch >= CHANNELS || to < 0 || to >= CHANNELS || idx < 0 || idx >= (int)g_chan[ch].takes.size()) return "That take is gone";
+    if (to == ch) return "";
+    undo_mark();
+    Take t = g_chan[ch].takes[idx];
+    g_chan[ch].takes.erase(g_chan[ch].takes.begin() + idx);
+    std::vector<Take>& v = g_chan[to].takes;
+    v.push_back(t);
+    std::stable_sort(v.begin(), v.end(), [](const Take& x, const Take& y) { return x.start < y.start; });
+    if (sel) *sel = index_of(v, t.start, t.offset);
+    push();
+    return "";
+}
+
 std::string reset_trim(int ch, int idx, int* sel) {
     if (ch < 0 || ch >= CHANNELS || idx < 0 || idx >= (int)g_chan[ch].takes.size()) return "That take is gone";
     const Take& t = g_chan[ch].takes[idx];

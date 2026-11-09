@@ -243,6 +243,7 @@ void take_cut_menu(int ch, int idx, int64_t at, const char* where, const char* s
 struct ImDrawList;
 namespace arec { struct Take; }
 const arec::Take* draw_take_waves(ImDrawList* dl, int ch, float x_tick0, float tick_px, float x_l, float x_r, float top, float h, ImVec2 mouse);   // the waveforms of audio channel ch; returns the take under `mouse`
+inline int g_take_drag_frame = -1;               // the frame a take was last being dragged in the Audio lane (Del cancels the drag: it must not also delete notes)
 extern int g_take_ch, g_take_idx;                // the take picked in the Takes tab or the Audio lane (-1 = none)
 void draw_rack_tab(Synth& s);
 void draw_control_tab(Synth& s);

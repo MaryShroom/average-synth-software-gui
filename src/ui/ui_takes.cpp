@@ -35,6 +35,15 @@ void take_cut_menu(int ch, int idx, int64_t at, const char* where, const char* s
     ImGui::EndDisabled();
     ImGui::EndDisabled();
     ImGui::Separator();
+    {
+        const int to = 1 - ch;
+        std::snprintf(lab, sizeof lab, "Move to Rec %d (same time)", to + 1);
+        if (ImGui::MenuItem(lab)) {
+            int sel = -1;  const std::string m = arec::move_take_to(ch, idx, to, &sel);
+            if (!m.empty()) ui_toast(m, true);
+            else if (sel >= 0) { g_take_ch = to;  g_take_idx = sel; }
+        }
+    }
     if (ImGui::MenuItem("Move to the song start")) { arec::undo_mark();  const int ni = arec::move_take(ch, idx, 0);  g_take_ch = ch;  g_take_idx = ni; }
     if (start_pos_label && ImGui::MenuItem(start_pos_label)) { arec::undo_mark();  const int ni = arec::move_take(ch, idx, at); g_take_ch = ch;  g_take_idx = ni; }
     if (ImGui::MenuItem("Delete the take")) {

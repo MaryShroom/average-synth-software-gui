@@ -88,6 +88,7 @@ std::string rename_take(int ch, int idx, const std::string& stem);   // renames 
 // and returns "" or the reason it could not be done; `*sel` gets the index of the take to select afterwards.
 std::string split_take(int ch, int idx, int64_t at, int* sel = nullptr);                  // at = a song-clock frame inside the take: it becomes two takes (the second selected)
 std::string trim_take(int ch, int idx, int64_t new_start, int64_t new_end, int* sel = nullptr);   // the part of the file that plays, as song-clock frames (it may reach back out to what was cut off)
+std::string move_take_to(int ch, int idx, int to, int* sel = nullptr);                    // the take goes to the other audio channel (Rec 1 <-> Rec 2), at the same time; one undo step
 std::string reset_trim(int ch, int idx, int* sel = nullptr);                              // plays the whole file again, in place (the sound stays where it is on the song clock)
 void delete_takes(int ch);                                      // the files stay on disk (they are in the samples folder)
 bool take_missing(int ch, int idx);                             // a take of the project whose file has no sound (not found / unreadable / still loading)

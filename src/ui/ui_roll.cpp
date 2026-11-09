@@ -226,7 +226,7 @@ static void draw_audio_strip(float key_w, float tick_px, float canvas_w, float v
         if (hit) { tip = hit;  tip_ch = ch; }
     }
     dl->PopClipRect();
-    // Click selects a take; a drag moves it along the time line, snapping its start to the roll's Snap step (Esc puts it back).
+    // Click selects a take; a drag moves it along the time line, snapping its start to the roll's Snap step (Del puts it back).
     static int d_ch = -1, d_idx = -1;  static double d_grab = 0.0;  static int64_t d_orig = 0;  static bool d_moved = false;
     if (tip && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         g_take_ch = tip_ch;  g_take_idx = (int)(tip - arec::g_chan[tip_ch].takes.data());
@@ -237,9 +237,10 @@ static void draw_audio_strip(float key_w, float tick_px, float canvas_w, float v
     }
     bool moving = false;
     if (d_ch >= 0) {
+        g_take_drag_frame = ImGui::GetFrameCount();                                          // (Del puts the take back: it must not delete notes too)
         const std::vector<arec::Take>& tv = arec::g_chan[d_ch].takes;
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || d_idx >= (int)tv.size()) d_ch = -1;
-        else if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { arec::move_take(d_ch, d_idx, d_orig);  if (d_moved) arec::undo_drop_last();  d_ch = -1; }
+        else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) { arec::move_take(d_ch, d_idx, d_orig);  if (d_moved) arec::undo_drop_last();  d_ch = -1; }
         else if (d_moved || ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {
             if (!d_moved) arec::undo_mark();                                                     // the whole drag is one undo step (Takes tab: Ctrl+Z)
             d_moved = true;  moving = true;
@@ -260,7 +261,7 @@ static void draw_audio_strip(float key_w, float tick_px, float canvas_w, float v
     } else if (tip && !moving) {
         const double sec = (double)tip->frames / std::max(1, g_sample_rate);
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        ImGui::SetTooltip("Rec %d: %s\n%.1f s\nClick: select it | drag: move it (snaps to the roll's Snap) | Esc while dragging: put it back | right-click: split, trim, delete", tip_ch + 1, tip->file.c_str(), sec);
+        ImGui::SetTooltip("Rec %d: %s\n%.1f s\nClick: select it | drag: move it (snaps to the roll's Snap) | Del while dragging: put it back | right-click: split, trim, delete", tip_ch + 1, tip->file.c_str(), sec);
     }
     {   // right-click on a take: the cut menu, at the mouse position (snapped to the roll's Snap)
         static int cm_ch = -1, cm_idx = -1;  static int64_t cm_at = 0;
@@ -346,7 +347,7 @@ void draw_piano_roll(Synth& s) {
             if (ImGui::IsKeyPressed(ImGuiKey_A, false)) s.select_all();
             if (ImGui::IsKeyPressed(ImGuiKey_D, false)) s.select_none();
         }
-        if (ImGui::IsKeyPressed(ImGuiKey_Delete) || ImGui::IsKeyPressed(ImGuiKey_Backspace)) s.delete_selected();
+        if ((ImGui::IsKeyPressed(ImGuiKey_Delete) || ImGui::IsKeyPressed(ImGuiKey_Backspace)) && g_take_drag_frame != ImGui::GetFrameCount()) s.delete_selected();
         if (strip_focus && g_strip_lane == CTL_COUNT) { if (cmd == 1) s.tempo_undo(); else if (cmd == 2) s.tempo_redo(); }   // the Tempo lane
         else if (strip_focus) { if (cmd == 1) s.ctl_undo(); else if (cmd == 2) s.ctl_redo(); }                 // the mouse is over the Control strip
         else             { if (cmd == 1) s.undo();     else if (cmd == 2) s.redo(); }

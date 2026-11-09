@@ -13,7 +13,6 @@
 * MIDI import / export gaps:
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
     our own soundfont player
-* Move recorded / imported audio to Rec 1 or Rec 2 (a take from one audio channel to the other)
 * Reverb, chorus and EQ for Rec 1 and Rec 2 (to discuss how this should work)
 * App theme: own svg glyphs, a nicer way to share a theme  [0.8.0]
 * Aux sends and returns for reverb and chorus (like a mixing desk: the effects become return channels with their own level and

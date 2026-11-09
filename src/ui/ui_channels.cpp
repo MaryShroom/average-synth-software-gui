@@ -139,7 +139,7 @@ void draw_channel_list(Synth& s) {
     static int64_t pv_origin   = 0;        // pv_start when the mouse went down on a preview
     static int     td_ch = -1, td_idx = -1;  // a take of a Rec row is being dragged (instead of the previews: the mouse went down on it)
     static double  td_grab = 0.0;          // ... where in the take (in ticks) the mouse took hold
-    static int64_t td_orig = 0;            // ... its start frame before the drag (Esc puts it back)
+    static int64_t td_orig = 0;            // ... its start frame before the drag (Del puts it back)
     static bool    td_moved = false;       // ... it has moved
     static int     hit_ch = -1, hit_idx = -1;   // the take under the mouse in the last frame (what a press takes hold of)
     static float   pv_wheel    = 0.0f;     // Shift+wheel seen over a preview in the last frame, applied before the rows are drawn
@@ -449,7 +449,7 @@ void draw_channel_list(Synth& s) {
         bool td_here = false;                                              // this row is moving a take now
         if (td_ch == a) {
             if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || td_idx >= (int)ac.takes.size()) td_ch = -1;
-            else if (ImGui::IsKeyPressed(ImGuiKey_Escape)) { arec::move_take(a, td_idx, td_orig);  if (td_moved) arec::undo_drop_last();  td_ch = -1;  td_moved = false; }
+            else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) { arec::move_take(a, td_idx, td_orig);  if (td_moved) arec::undo_drop_last();  td_ch = -1;  td_moved = false; }
             else if (td_moved || ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {
                 if (!td_moved) arec::undo_mark();                          // the whole drag is one undo step (Takes tab: Ctrl+Z)
                 td_moved = true;  td_here = true;
@@ -466,7 +466,7 @@ void draw_channel_list(Synth& s) {
         if (!td_here && td_ch != a && ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) { pv_dragging = true;  if (running) g_follow_paused = true; }
         const bool pv_hov = ImGui::IsItemHovered();
         if (pv_hov) {
-            ui_hint("Click a take: select it | drag a take: move it (snaps to the ruler snap; Esc puts it back) | drag empty space: scroll the previews | Shift+wheel: scroll sideways");
+            ui_hint("Click a take: select it | drag a take: move it (snaps to the ruler snap; Del puts it back) | drag empty space: scroll the previews | Shift+wheel: scroll sideways");
             const ImGuiIO& io = ImGui::GetIO();
             const float wheel = io.MouseWheelH != 0.0f ? io.MouseWheelH : (io.KeyShift ? io.MouseWheel : 0.0f);
             if (wheel != 0.0f) pv_wheel += wheel;

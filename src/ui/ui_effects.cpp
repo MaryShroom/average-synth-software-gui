@@ -31,11 +31,8 @@ static void draw_eq_graph(fx::EqParams& eq, float width, float height, int spect
         static bool first = true;
         static int last_src = -2;
         if (spectrum_src != last_src) { first = true;  last_src = spectrum_src; }          // another source: start the bars afresh
-        if (spectrum_src >= AUDIO_CHANNELS) {                          // Rec 1 / Rec 2: the live input while the channel is armed (before its equalizer), else the takes playing
-            const int a = spectrum_src - AUDIO_CHANNELS;
-            if (arec::g_chan[a].armed) { static float l[fx::SPECTRUM_N], r[fx::SPECTRUM_N];  arec::tap_get(a, l, r, fx::SPECTRUM_N);  for (int i = 0; i < fx::SPECTRUM_N; ++i) raw[i] = 0.5f * (l[i] + r[i]); }
-            else spectrum_get(raw, TAKE_SRC0 + a);
-        } else spectrum_get(raw, spectrum_src);
+        if (spectrum_src >= AUDIO_CHANNELS) spectrum_get(raw, TAKE_SRC0 + (spectrum_src - AUDIO_CHANNELS));         // Rec 1 / Rec 2: the takes and the monitored input, after this equalizer
+        else spectrum_get(raw, spectrum_src);
         fx::spectrum_db(raw, db);
         const float fall = 45.0f * io.DeltaTime;                                  // dB per frame the bars fall
         for (int k = 0; k < fx::SPECTRUM_N / 2; ++k) { sm[k] = first ? db[k] : std::max(db[k], sm[k] - fall);  }
@@ -340,6 +337,10 @@ void draw_effects_tab(Synth& s) {
                 ImGui::PopID();
             }
             ImGui::EndCombo();
+        }
+        if (g_eq_target >= AUDIO_CHANNELS) {
+            ImGui::SameLine();
+            ImGui::TextDisabled(arec::g_chan[g_eq_target - AUDIO_CHANNELS].armed && !g_rec_mon[g_eq_target - AUDIO_CHANNELS].load() ? "Spectrum: switch Mon on (Mixer) to see the input" : "Spectrum: the takes and the Mon input");
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("The master equalizer works on the whole output. A channel's own equalizer works on that channel alone,\nbefore its Rev / Cho sends (use it to fix one instrument). Channel equalizers are off until you switch them on.");
     }

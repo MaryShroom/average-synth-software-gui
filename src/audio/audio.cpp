@@ -823,7 +823,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 std::fill(rbuf[a].begin(), rbuf[a].begin() + 2 * (size_t)frameCount, 0.0f);
                 chbuf[a] = rbuf[a].data();
             }
-            g_atrk.render(out, (int)frameCount, base, running, wrap_index, wrap_to, apk, ttap ? twant - TAKE_SRC0 : -1, tbuf, chbuf);
+            g_atrk.render(out, (int)frameCount, base, running, wrap_index, wrap_to, apk, -1, nullptr, chbuf);      // (the tap of a Rec channel is taken below, after its equalizer)
             for (int a = 0; a < atrk::CHANNELS; ++a) {
                 float* b = chbuf[a];
                 bool monitored = false;                                          // the live input, when the monitor is on (also while the transport stands still: to tune the equalizer before a recording)
@@ -836,6 +836,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 }
                 if (!running && !monitored) { if (g_rec_eq_dirty[a]) { g_rec_eq[a].clear();  g_rec_eq_dirty[a] = false; }  continue; }
                 if (g_rec_eq[a].active()) { g_rec_eq[a].process(b, (int)frameCount);  g_rec_eq_dirty[a] = true; }
+                if (ttap && twant - TAKE_SRC0 == a) std::copy(b, b + 2 * (size_t)frameCount, tbuf);       // what Visual / the Effects spectrum shows: this channel's takes and its monitor, after the equalizer
                 const float sr_ = fxc.reverb_on ? g_rec_send[a][FX_REVERB].load(std::memory_order_relaxed) : 0.0f;
                 const float sc_ = fxc.chorus_on ? g_rec_send[a][FX_CHORUS].load(std::memory_order_relaxed) : 0.0f;
                 if (sr_ > 0.0f) { rev_fed = true;  for (ma_uint32 i = 0; i < 2 * frameCount; ++i) rev_bus[i] += b[i] * sr_; }

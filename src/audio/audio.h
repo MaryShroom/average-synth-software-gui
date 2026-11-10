@@ -113,7 +113,7 @@ inline int64_t frames_to_ticks(int64_t frames) { return (int64_t)std::llround(te
 
 // Shared with the audio thread: g_sf must only be touched while holding g_mutex
 constexpr int AUDIO_CHANNELS = 16;
-constexpr int TAKE_SRC0 = AUDIO_CHANNELS + 2;      // Visual sources 18 / 19: what the Rec 1 / Rec 2 takes sound like while they play (after level, balance, mute, solo)
+constexpr int TAKE_SRC0 = AUDIO_CHANNELS + 2;      // Visual sources 18 / 19: what Rec 1 / Rec 2 sound like: their takes while they play and the monitored input (Mon), after level, balance, mute, solo and the channel's equalizer
 extern tsf* g_sf[AUDIO_CHANNELS];
 extern std::atomic<float> g_level[AUDIO_CHANNELS][2];
 extern std::atomic<float> g_master_level[2];       // left / right peak of the final output (after master volume, limiter and metronome)

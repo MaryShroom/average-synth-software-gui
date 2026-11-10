@@ -690,7 +690,7 @@ void draw_visual_tab(Synth& s) {
     }
     if (vis_is_take(src)) {                                                 // the recorded takes: they sound only while the song plays
         ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("Rec %d takes: shown while the song plays and a take sounds.", src - VIS_TAKE0 + 1);
+        ImGui::TextDisabled("Rec %d takes: shown while the song plays and a take sounds (and the Mon input), after its equalizer.", src - VIS_TAKE0 + 1);
     }
     if (view == 2) {
         loudness_feed(src);

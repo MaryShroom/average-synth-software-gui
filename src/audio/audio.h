@@ -126,16 +126,18 @@ extern std::atomic<bool>  g_limiter_on;            // safety limiter on the mast
 // The settings are copied to the audio thread without ever making it wait. Change them with fx_set(); read them with fx_get().
 constexpr int FX_REVERB = 0, FX_CHORUS = 1;
 extern std::atomic<float> g_ch_send[AUDIO_CHANNELS][2];
+extern std::atomic<float> g_rec_send[2][2];          // the same for the audio channels Rec 1 / Rec 2 (their takes): [rec][FX_REVERB / FX_CHORUS]
+constexpr int EQ_SLOTS = AUDIO_CHANNELS + 2;         // equalizer slots: 0..15 the channels, 16 / 17 = Rec 1 / Rec 2
 struct FxSettings {
     bool reverb_on = true;
     fx::ReverbParams reverb;
     bool chorus_on = true;
     fx::ChorusParams chorus;
     fx::EqParams eq;                                 // the master equalizer
-    fx::EqParams ch_eq[AUDIO_CHANNELS];              // each channel's own equalizer (off by default): before the channel's sends, mute fade and meter
+    fx::EqParams ch_eq[EQ_SLOTS];                    // each channel's own equalizer (slots 16 and 17: Rec 1 and Rec 2) (off by default): before the channel's sends, mute fade and meter
     bool operator==(const FxSettings& o) const {
         if (!(reverb_on == o.reverb_on && reverb == o.reverb && chorus_on == o.chorus_on && chorus == o.chorus && eq == o.eq)) return false;
-        for (int c = 0; c < AUDIO_CHANNELS; ++c) if (!(ch_eq[c] == o.ch_eq[c])) return false;
+        for (int c = 0; c < EQ_SLOTS; ++c) if (!(ch_eq[c] == o.ch_eq[c])) return false;
         return true;
     }
 };

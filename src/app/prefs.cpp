@@ -139,6 +139,8 @@ void prefs_load() {
         else if (key == "sf_custom")   g_prefs.sf_custom = v != 0;
         else if (key == "arec_arm")    g_prefs.arec_arm_mask = (int)std::clamp(v, 0.0, 3.0);
         else if (key == "arec_format") g_prefs.arec_format = (int)std::clamp(v, 0.0, 2.0);
+        else if (key == "arec_gain0")  g_prefs.arec_gain_db[0] = (float)std::clamp(v, (double)-12.0, (double)36.0);
+        else if (key == "arec_gain1")  g_prefs.arec_gain_db[1] = (float)std::clamp(v, (double)-12.0, (double)36.0);
         else if (key == "arec_offset") g_prefs.arec_offset_ms = (int)std::clamp(v, -250.0, 250.0);
         else if (key == "latency_ms") g_prefs.latency_ms = (int)std::clamp(v, -1.0, 250.0);
         else if (key == "keys")       g_prefs.keys       = v != 0;
@@ -255,6 +257,7 @@ void prefs_save(const Synth& s) {
         if (g_prefs.sf_custom) { f << "sf_custom 1\n";  for (const std::string& d : g_prefs.sf_dirs) f << "sf_dir " << d << "\n"; }
         f << "arec_arm " << g_prefs.arec_arm_mask << "\n";
         f << "arec_format " << g_prefs.arec_format << "\n";
+        for (int i = 0; i < 2; ++i) if (g_prefs.arec_gain_db[i] != 0.0f) f << "arec_gain" << i << " " << g_prefs.arec_gain_db[i] << "\n";
         f << "arec_offset " << g_prefs.arec_offset_ms << "\n";
         if (!g_prefs.midi_device.empty()) f << "midi_device " << g_prefs.midi_device << "\n";
         for (size_t i = 0; i < g_prefs.midi_bind.size(); ++i) if (g_prefs.midi_bind[i] != -2) f << "midi_map " << i << " " << g_prefs.midi_bind[i] << "\n";

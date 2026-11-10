@@ -59,6 +59,7 @@ struct Prefs {
     bool  sf_custom      = false;  // false = search the default SoundFont folders; true = search sf_dirs (Settings > SoundFonts)
     std::vector<std::string> sf_dirs;   // the folders searched for .sf2 files when sf_custom is on (the list may be empty)
     int   arec_arm_mask  = 1;    // which audio channels the R1 / R2 buttons last had armed (bit 0 = Rec 1, bit 1 = Rec 2)
+    float arec_gain_db[2] = { 0.0f, 0.0f };   // the input gain of Rec 1 / Rec 2 in dB (for a quiet microphone; a bounce ignores it)
     int   arec_format    = 1;    // the file format of audio takes: 0 = 16-bit, 1 = 24-bit, 2 = 32-bit float (as in the .wav export)
     int   arec_offset_ms = 0;    // Settings > Audio recording: an extra shift (-250..250 ms) of recorded takes, for a sound system whose latency is not what it says
     std::string midi_device;     // the MIDI keyboard to open at start and when it is plugged in ("" = none), see midi_in.h

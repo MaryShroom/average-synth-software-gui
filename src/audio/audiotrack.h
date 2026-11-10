@@ -37,8 +37,9 @@ public:
 
     // out: interleaved stereo, `frames` frames. block_start = the clock at the first frame. If the clock jumped inside the block
     // (loop), wrap_index is the frame where it did (else -1) and wrap_to the clock there. peak: loudest sample per channel and side.
+    // chbuf (optional): one buffer per channel (stereo, interleaved, `frames` long): that channel's sound is ADDED there instead of to `out`.
     void set_silent(int ch, bool silent) { chan_[ch].silent = silent; }     // another channel is soloed: this one is not heard (mute and solo fade over one block)
-    void render(float* out, int frames, int64_t block_start, bool running, int wrap_index, int64_t wrap_to, float peak[CHANNELS][2], int tap_ch = -1, float* tap = nullptr) {
+    void render(float* out, int frames, int64_t block_start, bool running, int wrap_index, int64_t wrap_to, float peak[CHANNELS][2], int tap_ch = -1, float* tap = nullptr, float* const* chbuf = nullptr) {
         if (!running) { since_ = 0;  for (C& c : chan_) c.pgl = c.pgr = -1.0f;  return; }                                    // stopped: the next start ramps in
         const bool jump = wrap_index >= 0 && wrap_index < frames;
         for (int ch = 0; ch < CHANNELS; ++ch) {
@@ -65,7 +66,8 @@ public:
                     if (since < FADE) g *= (float)since / (float)FADE;
                     const float ramp = (float)i / (float)frames;
                     const float l = pcm[2 * k] * (g0l + (gl - g0l) * ramp) * g, r = pcm[2 * k + 1] * (g0r + (gr - g0r) * ramp) * g;
-                    out[2 * i] += l;  out[2 * i + 1] += r;
+                    float* o = chbuf && chbuf[ch] ? chbuf[ch] : out;           // chbuf: each channel into a buffer of its own (the caller adds the equalizer and the sends, then mixes it)
+                    o[2 * i] += l;  o[2 * i + 1] += r;
                     if (ch == tap_ch && tap) { tap[2 * i] += l;  tap[2 * i + 1] += r; }     // this channel alone, for the Visual tab
                     peak[ch][0] = std::max(peak[ch][0], std::fabs(l));
                     peak[ch][1] = std::max(peak[ch][1], std::fabs(r));

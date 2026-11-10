@@ -35,6 +35,8 @@ public:
     bool is_virtual() const;
     void feed(const float* interleaved, uint32_t frames, bool record);   // the audio callback calls it (no waiting, no allocation); `record` = write it to the file (when one is being recorded)
     void close();                                       // stops a recording too
+    void set_gain(float factor);                        // a gain on what comes in from a device (1 = none): the levels, the tap and the file get it (the bounce input ignores it); works while open
+    float gain() const;
     bool is_open() const;
 
     // Writes what comes in to a new .wav file until stop_file(). Returns false (with err) when the file can't be made.

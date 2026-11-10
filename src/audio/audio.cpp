@@ -157,6 +157,7 @@ float audio_sample_progress(int slot) { return slot >= 0 && slot < smp::SLOTS ? 
 
 // ---------------------------------------------------------------- sound effects
 std::atomic<float> g_ch_send[AUDIO_CHANNELS][2];
+std::atomic<float> g_rec_send[2][2];
 static std::mutex g_fx_mutex;                           // the GUI writes g_fx_cfg under it; the audio thread only try_locks it
 static FxSettings g_fx_cfg;
 static std::atomic<uint32_t> g_fx_ver{1};
@@ -164,6 +165,8 @@ static fx::Reverb g_reverb;
 static fx::Chorus g_chorus;
 static fx::Eq     g_eq;
 static fx::Eq     g_ch_eq[AUDIO_CHANNELS];                 // the channel equalizers
+static fx::Eq     g_rec_eq[2];                             // the equalizers of Rec 1 / Rec 2 (slots 16 and 17 of FxSettings::ch_eq)
+static bool       g_rec_eq_dirty[2] = {};
 static bool       g_ch_eq_dirty[AUDIO_CHANNELS] = {};      // its filters hold sound (cleared when the channel goes idle, so an old note does not leak into the next)
 
 void fx_get(FxSettings& out) { std::lock_guard<std::mutex> l(g_fx_mutex); out = g_fx_cfg; }
@@ -174,6 +177,7 @@ void fx_set(const FxSettings& in) {
 void fx_reset() {
     fx_set(FxSettings{});
     for (auto& s : g_ch_send) { s[0] = 0.0f; s[1] = 0.0f; }
+    for (auto& s : g_rec_send) { s[0] = 0.0f; s[1] = 0.0f; }
 }
 
 static bool is_tap_src(int s) { return (s >= 0 && s < AUDIO_CHANNELS) || (s >= TAKE_SRC0 && s < TAKE_SRC0 + atrk::CHANNELS); }
@@ -669,6 +673,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 fxc = g_fx_cfg;  g_fx_mutex.unlock();  fx_seen = v;
                 g_reverb.set(fxc.reverb);  g_chorus.set(fxc.chorus);  g_eq.set(fxc.eq, (float)g_sample_rate);
                 for (int c = 0; c < AUDIO_CHANNELS; ++c) g_ch_eq[c].set(fxc.ch_eq[c], (float)g_sample_rate);
+                for (int a = 0; a < 2; ++a) g_rec_eq[a].set(fxc.ch_eq[AUDIO_CHANNELS + a], (float)g_sample_rate);
             }
         }
         std::fill(rev_bus.begin(), rev_bus.begin() + 2 * (size_t)frameCount, 0.0f);
@@ -809,7 +814,24 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             static float tbuf[2 * 8192];
             const bool ttap = twant >= TAKE_SRC0 && twant < TAKE_SRC0 + atrk::CHANNELS && frameCount <= 8192;
             if (ttap) std::fill(tbuf, tbuf + 2 * (size_t)frameCount, 0.0f);
-            g_atrk.render(out, (int)frameCount, base, running, wrap_index, wrap_to, apk, ttap ? twant - TAKE_SRC0 : -1, tbuf);
+            static std::vector<float> rbuf[2];                  // each Rec channel's takes on their own: equalizer, then the sends, then into the mix
+            float* chbuf[atrk::CHANNELS] = {};
+            for (int a = 0; a < atrk::CHANNELS; ++a) {
+                if (rbuf[a].size() < 2 * (size_t)frameCount) rbuf[a].assign(2 * (size_t)frameCount, 0.0f);
+                std::fill(rbuf[a].begin(), rbuf[a].begin() + 2 * (size_t)frameCount, 0.0f);
+                chbuf[a] = rbuf[a].data();
+            }
+            g_atrk.render(out, (int)frameCount, base, running, wrap_index, wrap_to, apk, ttap ? twant - TAKE_SRC0 : -1, tbuf, chbuf);
+            for (int a = 0; a < atrk::CHANNELS; ++a) {
+                float* b = chbuf[a];
+                if (!running) { if (g_rec_eq_dirty[a]) { g_rec_eq[a].clear();  g_rec_eq_dirty[a] = false; }  continue; }
+                if (g_rec_eq[a].active()) { g_rec_eq[a].process(b, (int)frameCount);  g_rec_eq_dirty[a] = true; }
+                const float sr_ = fxc.reverb_on ? g_rec_send[a][FX_REVERB].load(std::memory_order_relaxed) : 0.0f;
+                const float sc_ = fxc.chorus_on ? g_rec_send[a][FX_CHORUS].load(std::memory_order_relaxed) : 0.0f;
+                if (sr_ > 0.0f) { rev_fed = true;  for (ma_uint32 i = 0; i < 2 * frameCount; ++i) rev_bus[i] += b[i] * sr_; }
+                if (sc_ > 0.0f) { cho_fed = true;  for (ma_uint32 i = 0; i < 2 * frameCount; ++i) cho_bus[i] += b[i] * sc_; }
+                for (ma_uint32 i = 0; i < 2 * frameCount; ++i) out[i] += b[i];
+            }
             if (ttap) {
                 const uint32_t w0 = g_cspec_w.load(std::memory_order_relaxed);
                 for (ma_uint32 i = 0; i < frameCount; ++i) {

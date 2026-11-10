@@ -238,13 +238,16 @@ static void eq_presets_button(fx::EqParams& eq, int& sel) {
     ImGui::EndPopup();
 }
 
+static std::string eq_slot_item(const Synth& s, int c) { return c < AUDIO_CHANNELS ? ch_item(s, c, "") : "Rec " + std::to_string(c - AUDIO_CHANNELS + 1) + "  (audio channel)"; }
+static std::string eq_slot_text(const Synth& s, int c) { return c < AUDIO_CHANNELS ? ch_text(s, c) : "Rec " + std::to_string(c - AUDIO_CHANNELS + 1); }
+
 void draw_effects_tab(Synth& s) {
     static bool show_spectrum = true;
     static int sel = 0;
     static int last_target = -1;
     FxSettings f;  fx_get(f);
     const FxSettings before = f;
-    g_eq_target = std::clamp(g_eq_target, -1, AUDIO_CHANNELS - 1);
+    g_eq_target = std::clamp(g_eq_target, -1, EQ_SLOTS - 1);
     if (g_eq_target != last_target) { sel = 0;  last_target = g_eq_target; }
     fx::EqParams& eq = g_eq_target < 0 ? f.eq : f.ch_eq[g_eq_target];
     sel = std::clamp(sel, 0, eq.bands - 1);
@@ -316,7 +319,7 @@ void draw_effects_tab(Synth& s) {
 
     ImGui::SeparatorText("Equalizer");
     {   // which equalizer: the master (the whole output) or one channel's own
-        std::string cur = g_eq_target < 0 ? std::string("Master (whole output)") : ch_item(s, g_eq_target, "");
+        std::string cur = g_eq_target < 0 ? std::string("Master (whole output)") : eq_slot_item(s, g_eq_target);
         if (g_eq_target >= 0 && f.ch_eq[g_eq_target].on) cur += "  [on]";
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Equalizer for");
@@ -324,8 +327,8 @@ void draw_effects_tab(Synth& s) {
         ImGui::SetNextItemWidth(260.0f);
         if (ImGui::BeginCombo("##eqtarget", cur.c_str())) {
             if (ImGui::Selectable("Master (whole output)", g_eq_target < 0)) g_eq_target = -1;
-            for (int c = 0; c < AUDIO_CHANNELS; ++c) {
-                std::string t = ch_item(s, c, "");
+            for (int c = 0; c < EQ_SLOTS; ++c) {
+                std::string t = eq_slot_item(s, c);
                 if (f.ch_eq[c].on) t += "  [on]";
                 ImGui::PushID(c);
                 if (ImGui::Selectable(t.c_str(), g_eq_target == c)) g_eq_target = c;
@@ -355,36 +358,36 @@ void draw_effects_tab(Synth& s) {
     eq_presets_button(eq, sel);
     ImGui::SameLine();
     {   // copy the shown equalizer (the master's or a channel's) onto other channels
-        static bool pick[AUDIO_CHANNELS];
+        static bool pick[EQ_SLOTS];
         if (ImGui::Button("Copy to...##eq")) {
-            for (int c = 0; c < AUDIO_CHANNELS; ++c) pick[c] = false;
+            for (int c = 0; c < EQ_SLOTS; ++c) pick[c] = false;
             ImGui::OpenPopup("##eqcopy");
         }
         if (ImGui::IsItemHovered()) ui_hint("Copy this equalizer (bands and on / off) onto other channels, replacing theirs");
         if (ImGui::BeginPopup("##eqcopy")) {
             if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
-            ImGui::TextDisabled("Copy %s to:", g_eq_target < 0 ? "the master equalizer" : ch_text(s, g_eq_target).c_str());
+            ImGui::TextDisabled("Copy %s to:", g_eq_target < 0 ? "the master equalizer" : eq_slot_text(s, g_eq_target).c_str());
             const float cw = ImGui::CalcTextSize("00  A long channel name").x + ImGui::GetFrameHeight() + 8.0f;
             int picked = 0;
-            for (int c = 0; c < AUDIO_CHANNELS; ++c) {
+            for (int c = 0; c < EQ_SLOTS; ++c) {
                 if (c % 2) ImGui::SameLine(cw + 8.0f);
                 ImGui::BeginDisabled(c == g_eq_target);                                 // not onto itself
                 ImGui::PushID(c);
-                std::string t = ch_item(s, c, "");
+                std::string t = eq_slot_item(s, c);
                 if (f.ch_eq[c].on) t += " [on]";
                 ImGui::Checkbox(t.c_str(), &pick[c]);
                 ImGui::PopID();
                 ImGui::EndDisabled();
                 if (pick[c] && c != g_eq_target) ++picked;
             }
-            if (ImGui::SmallButton("All")) for (int c = 0; c < AUDIO_CHANNELS; ++c) pick[c] = c != g_eq_target;
+            if (ImGui::SmallButton("All")) for (int c = 0; c < EQ_SLOTS; ++c) pick[c] = c != g_eq_target;
             ImGui::SameLine();
-            if (ImGui::SmallButton("None")) for (int c = 0; c < AUDIO_CHANNELS; ++c) pick[c] = false;
+            if (ImGui::SmallButton("None")) for (int c = 0; c < EQ_SLOTS; ++c) pick[c] = false;
             ImGui::Separator();
             ImGui::BeginDisabled(picked == 0);
             char lab[48];  std::snprintf(lab, sizeof lab, picked == 1 ? "Copy to 1 channel" : "Copy to %d channels", picked);
             if (ImGui::Button(lab)) {
-                for (int c = 0; c < AUDIO_CHANNELS; ++c) if (pick[c] && c != g_eq_target) f.ch_eq[c] = eq;
+                for (int c = 0; c < EQ_SLOTS; ++c) if (pick[c] && c != g_eq_target) f.ch_eq[c] = eq;
                 ui_toast(std::string("Copied the equalizer to ") + std::to_string(picked) + (picked == 1 ? " channel" : " channels"), false);
                 ImGui::CloseCurrentPopup();
             }

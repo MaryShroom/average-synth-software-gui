@@ -50,6 +50,9 @@ bool is_bounce(int ch);                                         // the input of 
 const std::vector<CaptureDevice>& devices(bool refresh = false);
 int  device_index(const std::string& name);                     // index in devices() of a saved name (-1 = none found; "" is the default input)
 std::string input_name(int ch);                                 // the saved choice ("" = the system's default input)
+constexpr float GAIN_DB_MIN = -12.0f, GAIN_DB_MAX = 36.0f;      // the input gain range (dB)
+void  set_gain_db(int ch, float db);                            // the input gain: a boost for a quiet microphone; it is in what is recorded and in the meter (not for the bounce input); saved in the preferences
+float gain_db(int ch);
 void set_input(int ch, const std::string& name);                // saves the choice; reopens the input when armed
 bool arm(int ch, bool on, std::string& err);                    // false (with err) when the input can't be opened; not while recording
 bool is_open(int ch);
@@ -108,6 +111,7 @@ std::string to_text();                                          // the project f
 struct Parsed {
     float level[CHANNELS] = { 1, 1 }, balance[CHANNELS] = { 0, 0 };  bool mute[CHANNELS] = { false, false };
     std::vector<Take> takes[CHANNELS];
+    float send_rev[CHANNELS] = { 0, 0 }, send_cho[CHANNELS] = { 0, 0 };
 };
 void parse_line(const std::string& key, std::istream& in, Parsed& p);   // "arec" / "atake" lines (others are ignored)
 std::string apply(Parsed& p);                                   // reads the take files and puts them in place; returns a warning ("" = fine)

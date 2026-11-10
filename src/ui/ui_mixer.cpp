@@ -151,7 +151,8 @@ void draw_mixer_tab(Synth& s) {
     const float send_h = lh + 4.0f, sends_h = 3.0f * send_h + 4.0f;                              // the reverb and chorus send bars and the EQ bar
     const float fixed_h = 2.0f * pad + hdr_h + name_h + pan_h + sends_h + db_h + ms_h + 6.0f * gap + (kn ? knobs_h + gap : 0.0f);   // everything but the fader, margins included
     const float fader_h = std::max(80.0f, H - fixed_h);
-    const float SH = fixed_h + fader_h;                                                        // the strip's real height (H, or more in a very short window)
+    const float rec_fixed = 2.0f * pad + hdr_h + name_h + pan_h + (kcell_h + 3.0f + gap) + db_h + ms_h + (sends_h + gap) + db_h + ms_h + 8.0f * gap;   // what a Rec strip needs besides its fader: balance, GAIN, sends and EQ
+    const float SH = std::max(fixed_h + fader_h, rec_fixed + 60.0f);                           // the strip's real height (H, or more in a very short window)
     const float fixed_h0 = fixed_h - (kn ? knobs_h + gap : 0.0f);                              // what a strip needs with its settings hidden
     const float SHm = fixed_h0 + std::max(80.0f, H - fixed_h0);                                // the master strip's height: the same whether the settings are shown or not
     // a window too short for a strip scrolls the channels viewport up and down (its sideways scrollbar stays at the bottom of the viewport)
@@ -535,6 +536,22 @@ void draw_mixer_tab(Synth& s) {
             }
             y += pan_h + gap;
 
+            // GAIN: the input gain, a boost for a quiet microphone (it is in the meter and in what is recorded; the bounce input has none)
+            {
+                const bool bnc = arec::input_name(a) == arec::BOUNCE_INPUT;
+                float gdb = arec::gain_db(a);
+                char txt[16];
+                if (std::fabs(gdb) < 0.05f) std::snprintf(txt, sizeof txt, "0"); else if (std::fabs(gdb - std::round(gdb)) < 0.05f) std::snprintf(txt, sizeof txt, "%+.0f", gdb); else std::snprintf(txt, sizeof txt, "%+.1f", gdb);
+                ImGui::SetCursorScreenPos(ImVec2(std::floor(x0 + (strip_w - std::max(kd, ImGui::CalcTextSize("GAIN").x)) * 0.5f), y));
+                ImGui::BeginDisabled(bnc);
+                if (Knob("##again", "GAIN", &gdb, arec::GAIN_DB_MIN, arec::GAIN_DB_MAX, 0.0f, txt, kd, false, 0.5f)) arec::set_gain_db(a, gdb);
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip(bnc ? "The bounce input records the program's output as it is: no input gain."
+                                          : "Input gain of Rec %d in dB (-12..+36): a boost for a microphone that records quiet.\nIt is in the meter and in what is recorded, so set it while the channel is armed, watching the meter\n(the loudest peaks should come near the top without going over it).\nA recorded take can't be changed this way: use the level for that.\nDouble-click = 0 dB.", a + 1);
+            }
+            y += kcell_h + 3.0f + gap;
+
             // takes
             {
                 char t[24];
@@ -562,8 +579,42 @@ void draw_mixer_tab(Synth& s) {
             }
             y += ms_h + gap;
 
+            // Rev / Cho sends and the equalizer of the takes (the effects themselves are in the Effects tab)
+            {
+                FxSettings fxs;  fx_get(fxs);
+                struct { const char* id; const char* name; int k; ImU32 col; bool on; const char* what; } sb[2] = {
+                    { "##arev", "Rev", FX_REVERB, TC(FX_REVERB), fxs.reverb_on, "reverb" },
+                    { "##acho", "Cho", FX_CHORUS, TC(FX_CHORUS), fxs.chorus_on, "chorus" } };
+                for (int k = 0; k < 2; ++k) {
+                    float v = g_rec_send[a][sb[k].k].load();
+                    if (send_bar(sb[k].id, ImVec2(ix, y), iw, send_h, &v, sb[k].name, sb[k].col, sb[k].on)) g_rec_send[a][sb[k].k] = v;
+                    if (ImGui::IsItemHovered())
+                        ImGui::SetTooltip("%s send of Rec %d: how much of its takes goes into the %s.\nDrag or click to set, wheel = 5 %% (Shift 1 %%), double-click = 0.\nThe %s itself is set in the Effects tab%s.",
+                                          k == 0 ? "Reverb" : "Chorus", a + 1, sb[k].what, sb[k].what, sb[k].on ? "" : " (it is off there now)");
+                    y += send_h + 2.0f;
+                }
+                {
+                    const int slot = AUDIO_CHANNELS + a;
+                    const bool on = fxs.ch_eq[slot].on;
+                    ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                    ImGui::InvisibleButton("##aeq", ImVec2(iw, send_h));
+                    const bool hov = ImGui::IsItemHovered();
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) { g_eq_target = slot;  g_goto_effects = true; }
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { fxs.ch_eq[slot].on = !on;  fx_set(fxs); }
+                    ImDrawList* edl = ImGui::GetWindowDrawList();
+                    const ImVec2 p0(ix, y), p1(ix + iw, y + send_h);
+                    edl->AddRectFilled(p0, p1, on ? TC(FX_EQ_ON) : TC(MIX_BTN_BG), 3.0f);
+                    edl->AddRect(p0, p1, hov ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE), 3.0f);
+                    const ImVec2 ts = ImGui::CalcTextSize("EQ");
+                    edl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), on ? TC(MIX_BTN_ON) : TC(MIX_BTN_OFF), "EQ");
+                    if (hov) ImGui::SetTooltip("Equalizer of Rec %d (%s).\nClick: edit it in the Effects tab. Right-click: switch it on / off.\nIt works on the takes of this channel, before their Rev / Cho sends.", a + 1, on ? "on" : "off");
+                    y += send_h;
+                }
+            }
+            y += gap;
+
             // fader + meter: the input level while armed (to set the microphone), the take's level otherwise
-            const float afixed = 2.0f * pad + hdr_h + name_h + pan_h + db_h + ms_h + db_h + ms_h + 7.0f * gap;
+            const float afixed = rec_fixed;
             const float afader_h = std::max(60.0f, SH - afixed);
             {
                 float vol = std::min(1.0f, ac.level);

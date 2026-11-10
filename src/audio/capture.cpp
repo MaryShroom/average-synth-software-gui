@@ -81,6 +81,7 @@ struct CaptureImpl {
     std::atomic<bool> stop_writer{false}, write_failed{false}, rec{false};
     bool virt = false;                              // no device: fed by AudioCapture::feed
     std::atomic<bool> virt_live{false};
+    std::atomic<float> gain{1.0f};                  // the input gain (a factor), for a device
     std::atomic<int>  in_feed{0};
     std::atomic<int64_t> written{0}, dropped{0};
     std::atomic<float> peak[2];
@@ -108,12 +109,23 @@ void tap_write(CaptureImpl* p, const float* x, ma_uint32 frames) {
     p->tap_w.store(w, std::memory_order_release);
 }
 
-void process(CaptureImpl* p, const float* x, ma_uint32 frames, ma_uint32 rate, bool record);
+void process_raw(CaptureImpl* p, const float* x, ma_uint32 frames, ma_uint32 rate, bool record);
+void process(CaptureImpl* p, const float* x, ma_uint32 frames, ma_uint32 rate, bool record) {
+    const float g = p->virt ? 1.0f : p->gain.load(std::memory_order_relaxed);
+    if (g == 1.0f || !x) { process_raw(p, x, frames, rate, record);  return; }
+    float tmp[2 * 1024];                                        // in pieces, so the callback allocates nothing
+    for (ma_uint32 done = 0; done < frames; ) {
+        const ma_uint32 n = std::min<ma_uint32>(1024, frames - done);
+        for (ma_uint32 i = 0; i < 2 * n; ++i) tmp[i] = x[2 * (size_t)done + i] * g;
+        process_raw(p, tmp, n, rate, record);
+        done += n;
+    }
+}
 void on_data(ma_device* d, void*, const void* in, ma_uint32 frames) {
     process(static_cast<CaptureImpl*>(d->pUserData), static_cast<const float*>(in), frames, d->sampleRate, true);
 }
 
-void process(CaptureImpl* p, const float* x, ma_uint32 frames, ma_uint32 rate, bool record) {
+void process_raw(CaptureImpl* p, const float* x, ma_uint32 frames, ma_uint32 rate, bool record) {
     if (!x || !frames) return;
     float pk[2] = { 0.0f, 0.0f };
     for (ma_uint32 i = 0; i < frames; ++i) {
@@ -167,6 +179,8 @@ void writer_loop(CaptureImpl* p) {
 AudioCapture::AudioCapture() : p_(new CaptureImpl) {}
 AudioCapture::~AudioCapture() { close(); }
 bool AudioCapture::is_open() const { return p_->dev_ok; }
+void AudioCapture::set_gain(float factor) { p_->gain.store(std::clamp(factor, 0.0f, 100.0f), std::memory_order_relaxed); }
+float AudioCapture::gain() const { return p_->gain.load(std::memory_order_relaxed); }
 bool AudioCapture::is_virtual() const { return p_->dev_ok && p_->virt; }
 void AudioCapture::feed(const float* x, uint32_t frames, bool record) {
     CaptureImpl* p = p_.get();

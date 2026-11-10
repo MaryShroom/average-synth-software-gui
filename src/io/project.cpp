@@ -143,7 +143,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
     for (int i = 0; i < fx::EQ_MAX_BANDS; ++i)
         f << "eqband " << i << " type=" << d.fx.eq.b[i].type << " freq=" << d.fx.eq.b[i].freq << " gain=" << d.fx.eq.b[i].gain << " q=" << d.fx.eq.b[i].q << "\n";
     // channel equalizers: "ceq <channel> on= bands=" and "ceqband <channel> <i> type= freq= gain= q=", only for channels whose equalizer is not the default (off, flat)
-    for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+    for (int c = 0; c < EQ_SLOTS; ++c) {                                        // (16 and 17 = Rec 1 / Rec 2)
         const fx::EqParams& e = d.fx.ch_eq[c];
         if (e == fx::EqParams()) continue;
         f << "ceq " << c << " on=" << (e.on ? 1 : 0) << " bands=" << e.bands << "\n";
@@ -208,7 +208,7 @@ uint64_t project_fingerprint(const Synth& s) {
         mix(0x500000000ull + (f.reverb_on ? 1 : 0) + (f.chorus_on ? 2 : 0) + (f.eq.on ? 4 : 0) + ((uint64_t)f.eq.bands << 8));
         for (float v : { f.reverb.size, f.reverb.damp, f.reverb.width, f.reverb.predelay_ms, f.reverb.mix, f.chorus.rate, f.chorus.depth, f.chorus.mix }) mix(bits(v));
         for (const fx::EqBand& b : f.eq.b) { mix((uint64_t)b.type);  mix(bits(b.freq));  mix(bits(b.gain));  mix(bits(b.q)); }
-        for (int c = 0; c < AUDIO_CHANNELS; ++c) {                                      // the channel equalizers (only those that are not the default)
+        for (int c = 0; c < EQ_SLOTS; ++c) {                                            // the channel equalizers (only those that are not the default)
             const fx::EqParams& e = f.ch_eq[c];
             if (e == fx::EqParams()) continue;
             mix(0x800000000ull + (uint64_t)c * 16 + (e.on ? 1 : 0) + ((uint64_t)e.bands << 40));
@@ -443,7 +443,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
             if (in >> c && c >= 0 && c < Synth::NUM_CHANNELS) { std::string nm;  std::getline(in >> std::ws, nm);  names[c] = clean_channel_name(nm); }
         } else if (key == "ceq" || key == "ceqband") {
             int c = -1, band = 0;
-            if (!(in >> c) || c < 0 || c >= AUDIO_CHANNELS) continue;
+            if (!(in >> c) || c < 0 || c >= EQ_SLOTS) continue;
             if (key == "ceqband" && (!(in >> band) || band < 0 || band >= fx::EQ_MAX_BANDS)) continue;
             const std::map<std::string, double> kv = read_pairs(in);
             auto num = [&kv](const char* k, double def, double lo, double hi) { auto it = kv.find(k); return it == kv.end() ? def : std::clamp(it->second, lo, hi); };

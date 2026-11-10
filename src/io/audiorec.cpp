@@ -127,6 +127,7 @@ int device_index(const std::string& name) {
 
 std::string input_name(int ch) { return ch >= 0 && ch < CHANNELS ? g_prefs.audio_in[ch] : std::string(); }
 
+static void apply_gain(int ch);
 bool arm(int ch, bool on, std::string& err) {
     if (ch < 0 || ch >= CHANNELS) return false;
     Chan& c = g_chan[ch];
@@ -136,6 +137,7 @@ bool arm(int ch, bool on, std::string& err) {
     if (is_bounce(ch)) {                                    // the program's own output: no device to open
         g_virt[ch] = false;  update_sink();
         if (!g_cap[ch].open_virtual(g_sample_rate, err)) { c.armed = false;  return false; }
+        apply_gain(ch);
         g_virt[ch] = true;  update_sink();
         c.armed = true;
         g_prefs.arec_arm_mask |= 1 << ch;
@@ -146,10 +148,19 @@ bool arm(int ch, bool on, std::string& err) {
     if (idx == -1 && !input_name(ch).empty()) { err = "The input \"" + input_name(ch) + "\" is not there any more: pick another";  return false; }
     if (idx == -2) idx = -1;
     if (!g_cap[ch].open(idx, g_sample_rate, err)) { c.armed = false;  return false; }
+    apply_gain(ch);
     c.armed = true;
     g_prefs.arec_arm_mask |= 1 << ch;                       // remembers which channels were armed last
     return true;
 }
+
+static void apply_gain(int ch) { g_cap[ch].set_gain(is_bounce(ch) ? 1.0f : std::pow(10.0f, g_prefs.arec_gain_db[ch] / 20.0f)); }
+void set_gain_db(int ch, float db) {
+    if (ch < 0 || ch >= CHANNELS) return;
+    g_prefs.arec_gain_db[ch] = std::clamp(std::round(db * 2.0f) / 2.0f, GAIN_DB_MIN, GAIN_DB_MAX);
+    apply_gain(ch);
+}
+float gain_db(int ch) { return ch >= 0 && ch < CHANNELS ? g_prefs.arec_gain_db[ch] : 0.0f; }
 
 void set_input(int ch, const std::string& name) {
     if (ch < 0 || ch >= CHANNELS) return;
@@ -596,7 +607,7 @@ bool any_solo() { for (const Chan& c : g_chan) if (c.solo) return true;  return 
 
 void clear_all() {
     undo_clear();
-    for (int ch = 0; ch < CHANNELS; ++ch) { set_solo(ch, false);  g_chan[ch].takes.clear();  g_chan[ch].level = 1.0f;  g_chan[ch].balance = 0.0f;  g_chan[ch].mute = false; }
+    for (int ch = 0; ch < CHANNELS; ++ch) { set_solo(ch, false);  g_rec_send[ch][FX_REVERB] = 0.0f;  g_rec_send[ch][FX_CHORUS] = 0.0f;  g_chan[ch].takes.clear();  g_chan[ch].level = 1.0f;  g_chan[ch].balance = 0.0f;  g_chan[ch].mute = false; }
     push();
 }
 
@@ -605,8 +616,9 @@ std::string to_text() {
     o << std::setprecision(9);
     for (int ch = 0; ch < CHANNELS; ++ch) {
         const Chan& c = g_chan[ch];
-        if (c.takes.empty() && c.level == 1.0f && c.balance == 0.0f && !c.mute) continue;       // nothing to say: older versions skip these lines anyway
-        o << "arec " << ch << " level=" << c.level << " balance=" << c.balance << " mute=" << (c.mute ? 1 : 0) << "\n";
+        const float sr = g_rec_send[ch][FX_REVERB].load(), sc = g_rec_send[ch][FX_CHORUS].load();
+        if (c.takes.empty() && c.level == 1.0f && c.balance == 0.0f && !c.mute && sr == 0.0f && sc == 0.0f) continue;       // nothing to say: older versions skip these lines anyway
+        o << "arec " << ch << " level=" << c.level << " balance=" << c.balance << " mute=" << (c.mute ? 1 : 0) << " rev=" << sr << " cho=" << sc << "\n";
         for (const Take& t : c.takes) {
             if (t.offset > 0 || t.length > 0) o << "atake2 " << ch << ' ' << t.start << ' ' << t.offset << ' ' << t.length << ' ' << t.file << "\n";       // a trimmed or split take (older versions skip this line)
             else                              o << "atake " << ch << ' ' << t.start << ' ' << t.file << "\n";
@@ -630,6 +642,8 @@ void parse_line(const std::string& key, std::istream& in, Parsed& p) {
             if (k == "level") p.level[ch] = (float)std::clamp(v, 0.0, 2.0);
             else if (k == "balance") p.balance[ch] = (float)std::clamp(v, -1.0, 1.0);
             else if (k == "mute") p.mute[ch] = v != 0;
+            else if (k == "rev") p.send_rev[ch] = (float)std::clamp(v, 0.0, 1.0);
+            else if (k == "cho") p.send_cho[ch] = (float)std::clamp(v, 0.0, 1.0);
         }
     } else if (key == "atake" || key == "atake2") {
         int64_t start = 0, offset = 0, length = 0;
@@ -650,6 +664,7 @@ std::string apply(Parsed& p) {
     for (int ch = 0; ch < CHANNELS; ++ch) {
         Chan& c = g_chan[ch];
         c.level = p.level[ch];  c.balance = p.balance[ch];  c.mute = p.mute[ch];
+        g_rec_send[ch][FX_REVERB] = p.send_rev[ch];  g_rec_send[ch][FX_CHORUS] = p.send_cho[ch];
         c.takes.clear();  undo_clear();
         for (Take& t : p.takes[ch]) {
             const std::string path = (std::filesystem::path(folder()) / t.file).string();
@@ -674,8 +689,8 @@ uint64_t fingerprint() {
     auto bits = [](float v) { uint32_t u;  std::memcpy(&u, &v, 4);  return (uint64_t)u; };
     for (int ch = 0; ch < CHANNELS; ++ch) {
         const Chan& c = g_chan[ch];
-        if (c.takes.empty() && c.level == 1.0f && c.balance == 0.0f && !c.mute) continue;
-        mix(0xA00000000ull + (uint64_t)ch);  mix(bits(c.level));  mix(bits(c.balance));  mix(c.mute ? 1 : 0);
+        if (c.takes.empty() && c.level == 1.0f && c.balance == 0.0f && !c.mute && g_rec_send[ch][FX_REVERB].load() == 0.0f && g_rec_send[ch][FX_CHORUS].load() == 0.0f) continue;
+        mix(0xA00000000ull + (uint64_t)ch);  mix(bits(c.level));  mix(bits(c.balance));  mix(c.mute ? 1 : 0);  mix(bits(g_rec_send[ch][FX_REVERB].load()));  mix(bits(g_rec_send[ch][FX_CHORUS].load()));
         for (const Take& t : c.takes) { mix((uint64_t)t.start);  mix((uint64_t)t.offset);  mix((uint64_t)t.length);  for (unsigned char x : t.file) mix(x); }
     }
     return h;

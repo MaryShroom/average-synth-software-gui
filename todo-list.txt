@@ -26,8 +26,9 @@
   performance replays with the song                                                                                     [future version]
 * Copy tsf.h (TinySoundFont) into the repo (third_party/tsf/) with the README licence note, so it can be read and patched. Skipped
   for now, the build downloads it                                                                                    [later]
-* Own soundfont player, in steps. Step 1 (parity, Settings > Soundfont engine) is done. Next:
-    - step 2 quality: cubic / sinc interpolation, better filter, velocity curve (spec-correct, or keep the TSF feel with a switch?)
+* Own soundfont player, in steps. Step 1 (parity) and step 2a (standard velocity curve + velocity -> cutoff, cubic / sinc interpolation) are done. Next:
+    - step 2b quality: smoother filter (per-sample updates, safer at high resonance), envelopes as the standard defines them, attenuation / pan check, loop crossfade
+    - sinc interpolation does not low-pass when a sample is pitched up a lot (aliasing): oversampling / band-limited mode, maybe in 2b
     - step 3 modulators: mod wheel, pressure, CC 71-74
     - step 4 the soundfont's reverb / chorus sends into our Rev / Cho
     - step 5 extras: voice stealing control, voice meter, release-trigger

@@ -1,5 +1,5 @@
 // Audio side: the shared TinySoundFont instance and the miniaudio output device.
-// Only sfplayer.cpp includes tsf.h, only audio.cpp miniaudio.h, so the other files compile faster.
+// Only waste.cpp includes tsf.h, only audio.cpp miniaudio.h, so the other files compile faster.
 #pragma once
 
 #include <algorithm>
@@ -15,7 +15,7 @@
 #include "sampler.h"
 #include "timesig.h"
 
-#include "sfplayer.h"
+#include "waste.h"
 
 // The playback engine's sample rate: 44100 or 48000, set once at start from the settings (before the audio opens) and never changed while the
 // program runs. Files are always rendered at EXPORT_ENGINE_RATE (and converted when the file asks for another rate), so they do not depend on it.

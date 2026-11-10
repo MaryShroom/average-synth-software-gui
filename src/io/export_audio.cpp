@@ -289,7 +289,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                     const int tr = S.ch[c].transpose;
                     const int key = e.note + tr;
                     trans_applied[c][e.note] = (int8_t)tr;
-                    if (key >= 0 && key <= 127) sf_channel_note_on(sf[c], c, key, vel_to_gain(e.velocity));
+                    if (key >= 0 && key <= 127) sf_channel_note_on(sf[c], c, key, e.velocity);
                 } else {
                     const int key = e.note + trans_applied[c][e.note];
                     if (key >= 0 && key <= 127) sf_channel_note_off(sf[c], c, key);

@@ -133,6 +133,7 @@ void prefs_load() {
         else if (key == "aud_flac")      g_prefs.audio_flac    = v != 0;
         else if (key == "wav_rate")      g_prefs.wav_rate      = (v == 48000 || v == 88200 || v == 96000) ? (int)v : 44100;
         else if (key == "wav_normalize") g_prefs.wav_normalize = v != 0;
+        else if (key == "waste_interp") g_waste_interp = (int)std::clamp(v, 0.0, 2.0);
         else if (key == "sf_engine")   g_sf_engine = (int)std::clamp(v, 0.0, 1.0);
         else if (key == "max_voices") g_prefs.max_voices = (int)std::clamp(v, (double)MAX_VOICES_MIN, (double)MAX_VOICES_MAX);
         else if (key == "metro_vol")  g_prefs.metro_vol  = std::clamp(v, 0.0, 1.0);
@@ -217,6 +218,7 @@ void prefs_save(const Synth& s) {
         f << "audio_buffer " << g_prefs.audio_buffer << "\n";
         f << "max_voices " << g_max_voices.load() << "\n";
         f << "sf_engine " << g_sf_engine.load() << "\n";
+        f << "waste_interp " << g_waste_interp.load() << "\n";
         f << "wav_format " << g_prefs.wav_format << "\n";
         f << "roll_labels " << g_prefs.roll_labels << "\n";
         f << "visual_tab " << (g_prefs.visual_tab ? 1 : 0) << "\n";

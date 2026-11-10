@@ -703,7 +703,8 @@ void draw_settings_tab(Synth& s) {
         if (ImGui::Combo("##velcurve", &vc, VEL_NAMES, 2)) g_vel_curve = vc;
         settings_note("How a note's velocity sets its loudness. GM: the amplitude follows the velocity squared, as the General MIDI / SoundFont standard "
                       "says (what fluidsynth and most players do): soft notes are clearly softer, and a velocity of 100 is about 2 dB below 127. "
-                      "Linear: the amplitude follows the velocity directly (louder soft notes, as in earlier versions). It applies to playing, recording and the .wav export.");
+                      "Linear: the amplitude follows the velocity directly (louder soft notes, as in earlier versions). It applies to playing, recording and the .wav export, "
+                      "but only to the TinySoundFont engine: WASTE (Settings > Soundfont engine) always uses the standard curve.");
     }
 
     // ---- Audio buffer (dropouts)
@@ -809,18 +810,29 @@ void draw_settings_tab(Synth& s) {
     ImGui::Spacing();
     ImGui::SeparatorText("Soundfont engine");
     {
-        static const char* ENGINES[] = { "TinySoundFont", "Own player" };
+        static const char* ENGINES[] = { "TinySoundFont", "WASTE" };
         int e = g_sf_engine.load();
         ImGui::AlignTextToFramePadding();
         ImGui::Text("Engine:");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(180.0f);
         if (ImGui::Combo("##sfengine", &e, ENGINES, 2)) g_sf_engine = e;     // the audio thread switches over and stops the old engine's notes
-        settings_note("Which program plays the notes of the loaded soundfont. TinySoundFont is the library the program started with. Own player is our own voice engine, "
-                      "built to sound the same as TinySoundFont for now (same samples, envelopes, filter, pitch bend, sustain pedal and voice limit), so it can grow later: "
-                      "better interpolation and filter, controllers, the soundfont's own reverb and chorus. Switching is safe at any time: notes that are sounding stop, "
-                      "the channel settings (instrument, tuning, bend range, volume, pan, pedal) carry over. Loading files stays with TinySoundFont. "
-                      "The audio export uses the engine chosen here when it renders.");
+        static const char* INTERP[] = { "Linear (as TinySoundFont)", "Cubic (default)", "Sinc, 8 points (best, more CPU)" };
+        int ip = g_waste_interp.load();
+        ImGui::BeginDisabled(e != SF_ENGINE_OWN);
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("WASTE interpolation:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(230.0f);
+        if (ImGui::Combo("##wasteinterp", &ip, INTERP, 3)) g_waste_interp = ip;
+        ImGui::EndDisabled();
+        settings_note("Which program plays the notes of the loaded soundfont. TinySoundFont is the library the program started with. WASTE, the Wavetable Audio Synthesis "
+                      "& Transmission Engine, is our own voice engine. It plays the soundfont the way the SoundFont standard says: a note's loudness follows the standard's "
+                      "velocity curve (the Velocity response setting does not apply to it), a soft note is also darker (velocity lowers the filter cutoff by up to 2400 cents) "
+                      "and the instrument's velocity layers are chosen by the real velocity. Interpolation is how the engine reads between two points of a sample: Linear is what "
+                      "TinySoundFont does (dull on high notes, some aliasing); Cubic uses four points and sounds clearer for little CPU; Sinc uses eight and is the cleanest. "
+                      "Switching is safe at any time: sounding notes stop and the channel settings (instrument, tuning, bend range, volume, pan, pedal) carry over. "
+                      "Loading files stays with TinySoundFont. The audio export uses the engine and interpolation chosen here when it renders.");
     }
 
     // ---- Performance

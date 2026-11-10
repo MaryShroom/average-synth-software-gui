@@ -4,7 +4,7 @@
 #include "loudness.h"
 #include "audiotrack.h"
 #include "audiorec.h"
-#include "sfplayer.h"
+#include "waste.h"
 
 #include <chrono>
 #include <cmath>
@@ -726,7 +726,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                         const int tr  = g_ch_transpose[e.channel].load(std::memory_order_relaxed);
                         const int key = e.note + tr;
                         g_trans_applied[e.channel][e.note] = (int8_t)tr;
-                        if (key >= 0 && key <= 127) sf_channel_note_on(g_sf[e.channel], e.channel, key, vel_to_gain(e.velocity));
+                        if (key >= 0 && key <= 127) sf_channel_note_on(g_sf[e.channel], e.channel, key, e.velocity);
                         g_playing[e.note].fetch_or((uint16_t)(1u << e.channel));
                     } else {
                         const int key = e.note + g_trans_applied[e.channel][e.note];    // the pitch this note really started on

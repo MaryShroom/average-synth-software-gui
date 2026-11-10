@@ -1,6 +1,6 @@
-// See sfplayer.h. This file also holds the TinySoundFont implementation, so the own engine can read its preset / region data.
-// The voice code below is a port of TinySoundFont's (MIT, Bernhard Schelling / Daniel Pierce / Simon Gilmour et al.), written as our own
-// class so it can grow past TSF (stage 2: interpolation, filter, modulators ...).
+// WASTE (Wavetable Audio Synthesis & Transmission Engine), see waste.h. This file also holds the TinySoundFont implementation, so
+// WASTE can read its preset / region data. The voice code began as a port of TinySoundFont's (MIT, Bernhard Schelling / Daniel Pierce /
+// Simon Gilmour et al.) and is growing past it: step 2a = the SoundFont standard's velocity rules and better interpolation.
 #include <vector>
 #include <cstring>
 #include <cmath>
@@ -11,17 +11,21 @@
 #include "stb_vorbis.c"
 #define TSF_IMPLEMENTATION
 #include "tsf.h"
-#include "sfplayer.h"
+#include "waste.h"
+#include "audio.h"                                    // vel_to_gain (for TinySoundFont and the legacy test mode)
 
 std::atomic<int> g_sf_engine{SF_ENGINE_TSF};
+std::atomic<int> g_waste_interp{WASTE_CUBIC};
+std::atomic<bool> g_waste_legacy{false};
 
-namespace sfp {
+namespace waste {
 
 struct Voice {
     int  preset = -1, key = 0, channel = 0, heldSustain = 0;
     const tsf_region* region = nullptr;
     double pitchInputTimecents = 0, pitchOutputFactor = 0, pos = 0;
     float  noteGainDB = 0, panL = 0, panR = 0;
+    float  fcCents = 13500;                                // filter cutoff of this voice: the region's, lowered for soft notes (velocity -> cutoff)
     unsigned playIndex = 0, loopStart = 0, loopEnd = 0;
     tsf_voice_envelope ampenv{}, modenv{};
     tsf_voice_lowpass  lowpass{};
@@ -69,11 +73,19 @@ public:
     }
 
     // ---- notes ----
-    void note_on(int ch, int key, float vel) {
-        if (vel <= 0.0f) { note_off(ch, key); return; }
+    // velocity: MIDI 1..127. The SoundFont standard sets a note's loudness from it with the concave curve (attenuation = -40 log10(v/127) dB,
+    // at most 96 dB) and its filter cutoff with a linear one (up to 2400 cents lower for the softest notes); the velocity layers
+    // of the instrument are picked by the real velocity.
+    void note_on(int ch, int key, int velocity) {
+        if (velocity <= 0) { note_off(ch, key); return; }
         const int pi = c_[ch].preset;
         if (pi < 0 || pi >= t_->presetNum) return;
-        const short midiVel = (short)(vel * 127);
+        velocity = std::min(velocity, 127);
+        const bool legacy = g_waste_legacy.load(std::memory_order_relaxed);
+        const float legacyGain = legacy ? vel_to_gain(velocity) : 1.0f;      // what TinySoundFont would be given
+        const short midiVel = legacy ? (short)(legacyGain * 127) : (short)velocity;
+        const float velDB = legacy ? tsf_gainToDecibels(1.0f / legacyGain) : velocity_attenuation_db(velocity);
+        const float velFc = legacy ? 0.0f : -2400.0f * (127 - velocity) / 127.0f;
         const unsigned playIndex = playIndex_++;
         tsf_preset& P = t_->presets[pi];
         for (tsf_region* r = P.regions, *re = r + P.regionNum; r != re; ++r) {
@@ -97,7 +109,8 @@ public:
             }
             Voice& v = *voice;
             v.region = r; v.preset = pi; v.key = key; v.channel = ch; v.playIndex = playIndex; v.heldSustain = 0;
-            v.noteGainDB = t_->globalGainDB - r->attenuation - tsf_gainToDecibels(1.0f / vel) + c_[ch].gainDB;
+            v.noteGainDB = t_->globalGainDB - r->attenuation - velDB + c_[ch].gainDB;
+            v.fcCents = (float)r->initialFilterFc + velFc;
             calc_pitch(v, shift(c_[ch]));
             pan_factors(v, r->pan + c_[ch].panOffset);
             v.pos = r->offset;
@@ -106,7 +119,7 @@ public:
             v.loopEnd   = doLoop ? r->loop_end : 0;
             tsf_voice_envelope_setup(&v.ampenv, (tsf_envelope*)&r->ampenv, key, midiVel, TSF_TRUE,  rate());
             tsf_voice_envelope_setup(&v.modenv, (tsf_envelope*)&r->modenv, key, midiVel, TSF_FALSE, rate());
-            const float fc = (r->initialFilterFc <= 13500 ? tsf_cents2Hertz((float)r->initialFilterFc) / rate() : 1.0f);
+            const float fc = (v.fcCents <= 13500 ? tsf_cents2Hertz(v.fcCents) / rate() : 1.0f);
             v.lowpass.QInv = 1.0 / std::pow(10.0, (r->initialFilterQ / 10.0f) / 20.0);
             v.lowpass.z1 = v.lowpass.z2 = 0;
             v.lowpass.active = (fc < 0.499f);
@@ -146,6 +159,28 @@ private:
     Chan c_[16];
     unsigned playIndex_ = 0;
 
+    static constexpr int SINC_PHASES = 256;
+    // 8-point Blackman-Harris windowed sinc: for each of 256 fractions, the weights of the points p-3 .. p+4 (each phase sums to 1)
+    static const float* sinc_table() {
+        static float tab[(SINC_PHASES + 1) * 8];
+        static bool ready = false;
+        if (!ready) {
+            for (int ph = 0; ph <= SINC_PHASES; ++ph) {
+                const double a = (double)ph / SINC_PHASES; double sum = 0, w[8];
+                for (int j = 0; j < 8; ++j) {
+                    const double x = (j - 3) - a;                                 // distance from the wanted position, -4 .. +4
+                    const double sx = (std::fabs(x) < 1e-9) ? 1.0 : std::sin(M_PI * x) / (M_PI * x);
+                    const double t = (x + 4.0) / 8.0;                             // 0 .. 1 across the window
+                    const double win = 0.35875 - 0.48829 * std::cos(2 * M_PI * t) + 0.14128 * std::cos(4 * M_PI * t) - 0.01168 * std::cos(6 * M_PI * t);
+                    w[j] = sx * win; sum += w[j];
+                }
+                for (int j = 0; j < 8; ++j) tab[ph * 8 + j] = (float)(w[j] / sum);
+            }
+            ready = true;
+        }
+        return tab;
+    }
+    static float velocity_attenuation_db(int v) { return std::min(96.0f, -40.0f * std::log10(v / 127.0f)); }
     static float shift(const Chan& c) { return c.wheel == 8192 ? c.tuning : (c.wheel / 16383.0f * c.pitchRange * 2.0f) - c.pitchRange + c.tuning; }
     void apply_pitch(int ch) { const float s = shift(c_[ch]); for (auto& x : v_) if (x.preset != -1 && x.channel == ch) calc_pitch(x, s); }
     void calc_pitch(Voice& v, float pitchShift) const {
@@ -185,7 +220,7 @@ private:
         const bool dynLp = (region->modLfoToFilterFc || region->modEnvToFilterFc);
         const float sr = rate();
         float fc0 = 0, lfoToFc = 0, envToFc = 0;
-        if (dynLp) fc0 = (float)region->initialFilterFc, lfoToFc = (float)region->modLfoToFilterFc, envToFc = (float)region->modEnvToFilterFc;
+        if (dynLp) fc0 = v.fcCents, lfoToFc = (float)region->modLfoToFilterFc, envToFc = (float)region->modEnvToFilterFc;
         const bool dynPitch = (region->modLfoToPitch || region->modEnvToPitch || region->vibLfoToPitch);
         double ratio = 0; float lfoToPitch = 0, vibToPitch = 0, envToPitch = 0;
         if (dynPitch) lfoToPitch = (float)region->modLfoToPitch, vibToPitch = (float)region->vibLfoToPitch, envToPitch = (float)region->modEnvToPitch;
@@ -194,6 +229,9 @@ private:
         float noteGain = 0, lfoToVol = 0;
         if (dynGain) lfoToVol = (float)region->modLfoToVolume * 0.1f; else noteGain = tsf_decibelsToGain(v.noteGainDB);
         float* o = out;
+        const int interp = g_waste_legacy.load(std::memory_order_relaxed) ? WASTE_LINEAR : g_waste_interp.load(std::memory_order_relaxed);
+        const float* sinc = (interp == WASTE_SINC8) ? sinc_table() : nullptr;
+        auto fwd = [&](unsigned i) { return (isLooping && i > loopEnd) ? loopStart + (i - loopEnd - 1) : i; };   // the point after loopEnd is loopStart
 
         while (n) {
             int block = (n > TSF_RENDER_EFFECTSAMPLEBLOCK ? TSF_RENDER_EFFECTSAMPLEBLOCK : n);
@@ -216,9 +254,22 @@ private:
 
             const float gl = gainMono * v.panL, gr = gainMono * v.panR;
             while (block-- && pos < sampleEnd) {
-                const unsigned p = (unsigned)pos, np = (p >= loopEnd && isLooping ? loopStart : p + 1);
+                const unsigned p = (unsigned)pos;
                 const float a = (float)(pos - p);
-                float val = input[p] * (1.0f - a) + input[np] * a;                   // linear interpolation (as TSF)
+                float val;
+                if (interp == WASTE_LINEAR) {                                         // two points (as TinySoundFont)
+                    const unsigned np = (p >= loopEnd && isLooping ? loopStart : p + 1);
+                    val = input[p] * (1.0f - a) + input[np] * a;
+                } else if (interp == WASTE_CUBIC) {                                   // four points, Hermite (Catmull-Rom)
+                    const float ym = input[p > 0 ? p - 1 : 0], y0 = input[p], y1 = input[fwd(p + 1)], y2 = input[fwd(p + 2)];
+                    const float c1 = 0.5f * (y1 - ym), c2 = ym - 2.5f * y0 + 2.0f * y1 - 0.5f * y2, c3 = 0.5f * (y2 - ym) + 1.5f * (y0 - y1);
+                    val = ((c3 * a + c2) * a + c1) * a + y0;
+                } else {                                                              // eight points, windowed sinc (table of 256 phases)
+                    const float* k = sinc + (int)(a * SINC_PHASES + 0.5f) * 8;
+                    float sum = 0;
+                    for (int j = 0; j < 8; ++j) { const int i = (int)p + j - 3; sum += input[i < 0 ? 0 : fwd((unsigned)i)] * k[j]; }
+                    val = sum;
+                }
                 if (lp.active) val = tsf_voice_lowpass_process(&lp, val);
                 *o++ += val * gl;
                 *o++ += val * gr;
@@ -232,7 +283,7 @@ private:
     }
 };
 
-} // namespace sfp
+} // namespace waste
 
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -252,7 +303,7 @@ static SfInst* make_inst(tsf* t) {
     if (!t) return nullptr;
     SfInst* f = new SfInst;
     f->t = t;
-    f->own = new sfp::Player(t);
+    f->own = new waste::Player(t);
     return f;
 }
 SfInst* sf_load(const char* path) { return make_inst(tsf_load_filename(path)); }
@@ -282,8 +333,9 @@ void  sf_channel_set_volume(SfInst* f, int c, float v)    { tsf_channel_set_volu
 void  sf_channel_set_pan(SfInst* f, int c, float p)       { tsf_channel_set_pan(f->t, c, p);         f->own->set_pan(c, p); }
 void  sf_channel_set_sustain(SfInst* f, int c, int on)    { tsf_channel_set_sustain(f->t, c, on);    f->own->set_sustain(c, on != 0); }
 
-void sf_channel_note_on(SfInst* f, int c, int key, float vel) {
-    if (engine(f) == SF_ENGINE_OWN) f->own->note_on(c, key, vel); else tsf_channel_note_on(f->t, c, key, vel);
+void sf_channel_note_on(SfInst* f, int c, int key, int velocity) {
+    // TinySoundFont is handed the loudness the "Velocity response" setting makes of the velocity; WASTE takes the MIDI velocity itself
+    if (engine(f) == SF_ENGINE_OWN) f->own->note_on(c, key, velocity); else tsf_channel_note_on(f->t, c, key, vel_to_gain(velocity));
 }
 void sf_channel_note_off(SfInst* f, int c, int key) {
     if (engine(f) == SF_ENGINE_OWN) f->own->note_off(c, key); else tsf_channel_note_off(f->t, c, key);

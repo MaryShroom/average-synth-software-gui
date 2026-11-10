@@ -1,4 +1,5 @@
-// Soundfont player: wraps TinySoundFont (file loading, presets) and our own voice engine behind one set of sf_* calls.
+// WASTE, the Wavetable Audio Synthesis & Transmission Engine: our own soundfont voice engine. This file wraps it and TinySoundFont
+// (which still loads the files and holds the presets) behind one set of sf_* calls.
 // Both engines read the same preset/region data. Channel settings (preset, tuning, bend range, volume, pan, sustain) go to both,
 // so the engine can be switched at any moment; notes and rendering go to the engine selected in Settings.
 #pragma once
@@ -6,14 +7,17 @@
 #include <string>
 
 struct tsf;
-namespace sfp { class Player; }
+namespace waste { class Player; }
 
-enum SfEngine { SF_ENGINE_TSF = 0, SF_ENGINE_OWN = 1 };
+enum SfEngine { SF_ENGINE_TSF = 0, SF_ENGINE_OWN = 1 };         // 1 = WASTE
+enum WasteInterp { WASTE_LINEAR = 0, WASTE_CUBIC = 1, WASTE_SINC8 = 2 };
 extern std::atomic<int> g_sf_engine;                  // read by the audio thread, written from the UI
+extern std::atomic<int> g_waste_interp;               // how WASTE reads between two samples of the soundfont
+extern std::atomic<bool> g_waste_legacy;              // tests only: WASTE takes the velocity the way TinySoundFont does (parity with it)
 
 struct SfInst {
     tsf*         t   = nullptr;
-    sfp::Player* own = nullptr;
+    waste::Player* own = nullptr;
     int          cur = SF_ENGINE_TSF;                 // engine that currently holds this instance's sounding notes
 };
 
@@ -36,7 +40,7 @@ void  sf_channel_set_volume(SfInst* f, int ch, float vol);
 void  sf_channel_set_pan(SfInst* f, int ch, float pan);
 void  sf_channel_set_sustain(SfInst* f, int ch, int on);
 
-void  sf_channel_note_on(SfInst* f, int ch, int key, float vel);
+void  sf_channel_note_on(SfInst* f, int ch, int key, int velocity);   // MIDI velocity 1..127: TinySoundFont gets it through vel_to_gain, WASTE uses it as it is
 void  sf_channel_note_off(SfInst* f, int ch, int key);
 void  sf_channel_note_off_all(SfInst* f, int ch);
 void  sf_channel_sounds_off_all(SfInst* f, int ch);

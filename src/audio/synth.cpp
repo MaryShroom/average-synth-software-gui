@@ -520,7 +520,7 @@ void Synth::start_note(int id, int note, int vel, int ch_to) {
     held[id] = Held{note, channel, rec_index, key};
 
     last_velocity = v;
-    if (key >= 0) sf_channel_note_on(g_sf[channel], channel, key, vel_to_gain(v));
+    if (key >= 0) sf_channel_note_on(g_sf[channel], channel, key, v);
 }
 
 // Computer keyboard: semitone 0-16 above the current octave's C
@@ -1348,7 +1348,7 @@ void Synth::audition_on(int note, int vel) {
     aud_note = note;
     aud_ch   = channel;
     aud_key  = sound_key(channel, note);
-    if (aud_key >= 0) sf_channel_note_on(g_sf[channel], channel, aud_key, vel_to_gain(vel));
+    if (aud_key >= 0) sf_channel_note_on(g_sf[channel], channel, aud_key, vel);
 }
 
 void Synth::audition_off() {

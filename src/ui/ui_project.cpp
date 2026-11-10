@@ -440,7 +440,7 @@ void draw_file_dialogs(Synth& s) {
     fb_pads_save.Display();
     fb_pads_open.Display();
     fb_addtake.Display();
-    if (fb_addtake.HasSelected()) {                                // Takes tab: a sound file as a take, at the start position
+    if (fb_addtake.HasSelected()) {                                // Audio tab: a sound file as a take, at the start position
         const fs::path p = fb_addtake.GetSelected();
         fb_addtake.ClearSelected();
         if (!sample_extension_ok(p)) ui_toast("Use a WAV, FLAC or MP3 file", true);
@@ -459,7 +459,7 @@ void draw_file_dialogs(Synth& s) {
         if (std::find(g_prefs.sf_dirs.begin(), g_prefs.sf_dirs.end(), d) == g_prefs.sf_dirs.end()) g_prefs.sf_dirs.push_back(d);
         soundfonts_rescan(s);
     }
-    if (fb_relink.HasSelected()) {                                 // Takes tab: a file for a take that lost its own
+    if (fb_relink.HasSelected()) {                                 // Audio tab: a file for a take that lost its own
         const fs::path p = fb_relink.GetSelected();
         fb_relink.ClearSelected();
         if (!sample_extension_ok(p)) ui_toast("Use a WAV, FLAC or MP3 file", true);

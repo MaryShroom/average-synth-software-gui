@@ -140,9 +140,9 @@ inline std::string g_preset_current;                      // the preset loaded o
 inline std::string g_pads_export_name;                    // the preset the file browser saves ("" = the pads as they are now)
 inline ImGui::FileBrowser fb_sample(ImGuiFileBrowserFlags_CloseOnEsc);       // the sample for a pad
 inline int      g_sample_bank = 0, g_sample_idx = 0;                          // the pad it is for
-inline ImGui::FileBrowser fb_addtake(ImGuiFileBrowserFlags_CloseOnEsc);     // Takes tab: a sound file to put in as a take
+inline ImGui::FileBrowser fb_addtake(ImGuiFileBrowserFlags_CloseOnEsc);     // Audio tab: a sound file to put in as a take
 inline int g_addtake_ch = 0;                                                 // ... of this Rec channel
-inline ImGui::FileBrowser fb_relink(ImGuiFileBrowserFlags_CloseOnEsc);     // Takes tab: the file for a take that has none
+inline ImGui::FileBrowser fb_relink(ImGuiFileBrowserFlags_CloseOnEsc);     // Audio tab: the file for a take that has none
 inline ImGui::FileBrowser fb_sfdir(ImGuiFileBrowserFlags_SelectDirectory | ImGuiFileBrowserFlags_CloseOnEsc);   // Settings > SoundFonts: a folder to add
 inline int g_relink_ch = -1, g_relink_idx = -1;                                // ... and which take it is for
 inline fs::path g_sample_dir;                                                 // where the browser opens (where the last sample came from)
@@ -236,15 +236,16 @@ void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, float ti
 bool begin_fixed_child(const char* id, const ImVec2& size, ImGuiChildFlags cflags = 0, ImGuiWindowFlags wflags = 0);
 bool send_bar(const char* id, ImVec2 p, float w, float h, float* v, const char* name, ImU32 col, bool enabled);
 void draw_mixer_tab(Synth& s);
-void draw_takes_tab(Synth& s);
-// The cut menu of a take (Audio lane right-click, Takes tab "Edit" button): split, trim, reset trim, move, delete. `at` = the song-clock frame the cut
+void draw_audio_tab(Synth& s);
+// The cut menu of a take (Audio lane right-click, Audio tab "Edit" button): split, trim, reset trim, move, delete. `at` = the song-clock frame the cut
 // is made at, `where` = how to call it ("here", "the start position"). Call it between BeginPopup and EndPopup.
+void take_lanes_ui(ImDrawList* dl, float x_tick0, float tick_px, float x_l, float x_r, float top, float h, bool hovered);   // Rec 1 / Rec 2 waveforms + select, drag, right-click menu (the roll's Audio strip and the Audio tab)
 void take_cut_menu(int ch, int idx, int64_t at, const char* where, const char* start_pos_label);
 struct ImDrawList;
 namespace arec { struct Take; }
 const arec::Take* draw_take_waves(ImDrawList* dl, int ch, float x_tick0, float tick_px, float x_l, float x_r, float top, float h, ImVec2 mouse);   // the waveforms of audio channel ch; returns the take under `mouse`
 inline int g_take_drag_frame = -1;               // the frame a take was last being dragged in the Audio lane (Del cancels the drag: it must not also delete notes)
-extern int g_take_ch, g_take_idx;                // the take picked in the Takes tab or the Audio lane (-1 = none)
+extern int g_take_ch, g_take_idx;                // the take picked in the Audio tab or the Audio lane (-1 = none)
 void draw_rack_tab(Synth& s);
 void draw_control_tab(Synth& s);
 bool sample_extension_ok(const fs::path& p);

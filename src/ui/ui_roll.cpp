@@ -155,7 +155,7 @@ static void draw_velocity_lane(Synth& s, Track& t, bool can_edit, float key_w, f
 }
 
 // The waveforms of the takes of audio channel `ch` in the box x_l..x_r, top..top+h (the caller sets the clip rectangle); x_tick0 is the screen x of tick 0.
-// The selected take (the Takes tab) is outlined thicker. Returns the take under `mouse`, if any. A muted channel is dimmed.
+// The selected take (the Audio tab) is outlined thicker. Returns the take under `mouse`, if any. A muted channel is dimmed.
 const arec::Take* draw_take_waves(ImDrawList* dl, int ch, float x_tick0, float tick_px, float x_l, float x_r, float top, float h, ImVec2 mouse) {
     const arec::Chan& c = arec::g_chan[ch];
     const int x0 = (int)std::floor(x_l), x1 = (int)std::ceil(x_r);
@@ -199,34 +199,19 @@ const arec::Take* draw_take_waves(ImDrawList* dl, int ch, float x_tick0, float t
     return tip;
 }
 
-// The waveforms of the recorded audio takes, Rec 1 on top and Rec 2 below, on the same time line as the roll (view only: the takes are
-// moved in the file list, not here). Each pixel column draws the min..max of the peak blocks it covers, so zooming never costs more
-// than one pass over the visible part of a take.
-static void draw_audio_strip(float key_w, float tick_px, float canvas_w, float vbar, Track& t) {
-    ImGui::SetNextWindowScroll(ImVec2(g_roll_scroll_x, -1.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    const bool ok = ImGui::BeginChild("##ctlstrip", ImVec2(0, VEL_LANE_H), ImGuiChildFlags_Borders,
-                                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_HorizontalScrollbar);
-    ImGui::PopStyleVar();
-    if (!ok) { ImGui::EndChild(); return; }
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImVec2 origin = ImGui::GetCursorScreenPos();
-    const float  lane_h = ImGui::GetContentRegionAvail().y;
-    ImGui::InvisibleButton("##audiocanvas", ImVec2(canvas_w + vbar, lane_h));
-    const bool hovered = ImGui::IsItemHovered();
-    const ImVec2 view_min(origin.x + ImGui::GetScrollX(), origin.y);
-    const ImVec2 view_max(view_min.x + ImGui::GetWindowWidth(), view_min.y + lane_h);
-    const float x_tick0 = origin.x + key_w, x_l = view_min.x + key_w;
+// The waveforms of the takes of Rec 1 (upper half) and Rec 2 (lower half) in the box x_l..x_r, top..top+h, and what the mouse does there: a click selects
+// a take; a drag moves it along the time line, snapping its start to the roll's Snap step (Del puts it back); right-click opens the cut menu.
+// Shared by the piano roll's Audio strip and the Audio tab. `hovered`: the mouse is over the box.
+void take_lanes_ui(ImDrawList* dl, float x_tick0, float tick_px, float x_l, float x_r, float top, float h, bool hovered) {
     const ImVec2 mp = ImGui::GetMousePos();
-    dl->PushClipRect(ImVec2(x_l, view_min.y), ImVec2(view_max.x - vbar, view_max.y), true);          // not under the roll's scrollbar column
-    const float half = (lane_h - 4.0f) * 0.5f;
+    dl->PushClipRect(ImVec2(x_l, top), ImVec2(x_r, top + h), true);
+    const float half = (h - 4.0f) * 0.5f;
     const arec::Take* tip = nullptr;  int tip_ch = 0;
     for (int ch = 0; ch < arec::CHANNELS; ++ch) {
-        const arec::Take* hit = draw_take_waves(dl, ch, x_tick0, tick_px, x_l, view_max.x - vbar, view_min.y + 2.0f + half * ch, half, hovered ? mp : ImVec2(-1e9f, -1e9f));
+        const arec::Take* hit = draw_take_waves(dl, ch, x_tick0, tick_px, x_l, x_r, top + 2.0f + half * ch, half, hovered ? mp : ImVec2(-1e9f, -1e9f));
         if (hit) { tip = hit;  tip_ch = ch; }
     }
     dl->PopClipRect();
-    // Click selects a take; a drag moves it along the time line, snapping its start to the roll's Snap step (Del puts it back).
     static int d_ch = -1, d_idx = -1;  static double d_grab = 0.0;  static int64_t d_orig = 0;  static bool d_moved = false;
     if (tip && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         g_take_ch = tip_ch;  g_take_idx = (int)(tip - arec::g_chan[tip_ch].takes.data());
@@ -242,7 +227,7 @@ static void draw_audio_strip(float key_w, float tick_px, float canvas_w, float v
         if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || d_idx >= (int)tv.size()) d_ch = -1;
         else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) { arec::move_take(d_ch, d_idx, d_orig);  if (d_moved) arec::undo_drop_last();  d_ch = -1; }
         else if (d_moved || ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {
-            if (!d_moved) arec::undo_mark();                                                     // the whole drag is one undo step (Takes tab: Ctrl+Z)
+            if (!d_moved) arec::undo_mark();                                                     // the whole drag is one undo step (Audio tab: Ctrl+Z)
             d_moved = true;  moving = true;
             double tk = (double)(mp.x - x_tick0) / tick_px - d_grab;
             const int step = roll_snap_step();
@@ -257,7 +242,7 @@ static void draw_audio_strip(float key_w, float tick_px, float canvas_w, float v
     }
     if (tip && !moving && !tip->data) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        ImGui::SetTooltip("Rec %d: %s\nThe sound file is missing: put it back in the samples folder, or relink it in the Takes tab.", tip_ch + 1, tip->file.c_str());
+        ImGui::SetTooltip("Rec %d: %s\nThe sound file is missing: put it back in the samples folder, or relink it in the Audio tab.", tip_ch + 1, tip->file.c_str());
     } else if (tip && !moving) {
         const double sec = (double)tip->frames / std::max(1, g_sample_rate);
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
@@ -279,6 +264,28 @@ static void draw_audio_strip(float key_w, float tick_px, float canvas_w, float v
             ImGui::EndPopup();
         }
     }
+}
+
+// The waveforms of the recorded audio takes, Rec 1 on top and Rec 2 below, on the same time line as the roll (view only: the takes are
+// moved in the file list, not here). Each pixel column draws the min..max of the peak blocks it covers, so zooming never costs more
+// than one pass over the visible part of a take.
+static void draw_audio_strip(float key_w, float tick_px, float canvas_w, float vbar, Track& t) {
+    ImGui::SetNextWindowScroll(ImVec2(g_roll_scroll_x, -1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    const bool ok = ImGui::BeginChild("##ctlstrip", ImVec2(0, VEL_LANE_H), ImGuiChildFlags_Borders,
+                                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_HorizontalScrollbar);
+    ImGui::PopStyleVar();
+    if (!ok) { ImGui::EndChild(); return; }
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    const float  lane_h = ImGui::GetContentRegionAvail().y;
+    ImGui::InvisibleButton("##audiocanvas", ImVec2(canvas_w + vbar, lane_h));
+    const bool hovered = ImGui::IsItemHovered();
+    const ImVec2 view_min(origin.x + ImGui::GetScrollX(), origin.y);
+    const ImVec2 view_max(view_min.x + ImGui::GetWindowWidth(), view_min.y + lane_h);
+    const float x_tick0 = origin.x + key_w, x_l = view_min.x + key_w;
+    const ImVec2 mp = ImGui::GetMousePos();
+    take_lanes_ui(dl, x_tick0, tick_px, x_l, view_max.x - vbar, view_min.y, lane_h, hovered);
     strip_labels(dl, view_min, view_max, x_l, hovered && mp.x <= x_l, t);
     ImGui::EndChild();
 }

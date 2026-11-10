@@ -451,7 +451,7 @@ void draw_channel_list(Synth& s) {
             if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || td_idx >= (int)ac.takes.size()) td_ch = -1;
             else if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) { arec::move_take(a, td_idx, td_orig);  if (td_moved) arec::undo_drop_last();  td_ch = -1;  td_moved = false; }
             else if (td_moved || ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.0f)) {
-                if (!td_moved) arec::undo_mark();                          // the whole drag is one undo step (Takes tab: Ctrl+Z)
+                if (!td_moved) arec::undo_mark();                          // the whole drag is one undo step (Audio tab: Ctrl+Z)
                 td_moved = true;  td_here = true;
                 double tk = (double)pv_start + (double)(ImGui::GetMousePos().x - p0.x) / tick_px - td_grab;
                 const int step = ruler_step(roll_snap_step());
@@ -485,7 +485,7 @@ void draw_channel_list(Synth& s) {
             if (pv_hov) { hit_ch = hit ? a : -1;  hit_idx = hit ? (int)(hit - ac.takes.data()) : -1; }
             if (hit && !td_here) {
                 if (clicked && !pv_dragging && !td_moved) { g_take_ch = a;  g_take_idx = (int)(hit - ac.takes.data()); }
-                ImGui::SetTooltip(hit->data ? "Rec %d: %s\nClick: select it | drag: move it (Takes tab: undo, rename, cut)" : "Rec %d: %s\nThe sound file is missing (relink it in the Takes tab)", a + 1, hit->file.c_str());
+                ImGui::SetTooltip(hit->data ? "Rec %d: %s\nClick: select it | drag: move it (Audio tab: undo, rename, cut)" : "Rec %d: %s\nThe sound file is missing (relink it in the Audio tab)", a + 1, hit->file.c_str());
             }
         }
         ImGui::PopID();

@@ -228,7 +228,7 @@ void draw_settings_tab(Synth& s) {
     ImGui::Spacing();
     ImGui::SeparatorText("Interface");
     {
-        static const char* TABS[] = { "Channels", "Mixer", "Effects", "Rack", "Piano Roll", "Control", "Notes", "Pads", "Project", "Settings", "Takes" };
+        static const char* TABS[] = { "Channels", "Mixer", "Effects", "Rack", "Piano Roll", "Control", "Notes", "Pads", "Project", "Settings", "Audio" };
         ImGui::AlignTextToFramePadding();
         ImGui::Text("Start with tab:");
         ImGui::SameLine();

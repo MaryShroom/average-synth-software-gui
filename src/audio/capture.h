@@ -58,6 +58,10 @@ public:
     void tap_get(float* left, float* right, int n);     // the last n frames (n <= 8192), oldest first; zeros until the first ones arrive
     // Copies the frames that came in since `cursor` (at most maxn); a cursor of 0xFFFFFFFF starts at the present. `gap` = frames were missed (too long since the last call).
     int  tap_since(uint32_t& cursor, float* left, float* right, int maxn, bool& gap);
+    // Monitoring: the audio callback takes the live input (with its gain) from a small ring to play it. Only while somebody asks (every call
+    // keeps it filled for a while), so it costs nothing otherwise. Returns false (and writes nothing) while there is nothing to play (a bounce input, a
+    // device that is not open, the first moments); it keeps a small reserve so the two devices' different buffer sizes do not make gaps.
+    bool monitor_read(float* interleaved, uint32_t frames);
     void tap_feed(const float* interleaved, uint32_t frames);   // what the device callback calls; a test may call it too
 
 private:

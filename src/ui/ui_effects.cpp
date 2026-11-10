@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include "audiorec.h"
 
 // ---- Effects tab: the equalizer (graph + live spectrum) ----
 static ImU32 eq_band_color(int i, int alpha = 255) {
@@ -30,7 +31,11 @@ static void draw_eq_graph(fx::EqParams& eq, float width, float height, int spect
         static bool first = true;
         static int last_src = -2;
         if (spectrum_src != last_src) { first = true;  last_src = spectrum_src; }          // another source: start the bars afresh
-        spectrum_get(raw, spectrum_src);
+        if (spectrum_src >= AUDIO_CHANNELS) {                          // Rec 1 / Rec 2: the live input while the channel is armed (before its equalizer), else the takes playing
+            const int a = spectrum_src - AUDIO_CHANNELS;
+            if (arec::g_chan[a].armed) { static float l[fx::SPECTRUM_N], r[fx::SPECTRUM_N];  arec::tap_get(a, l, r, fx::SPECTRUM_N);  for (int i = 0; i < fx::SPECTRUM_N; ++i) raw[i] = 0.5f * (l[i] + r[i]); }
+            else spectrum_get(raw, TAKE_SRC0 + a);
+        } else spectrum_get(raw, spectrum_src);
         fx::spectrum_db(raw, db);
         const float fall = 45.0f * io.DeltaTime;                                  // dB per frame the bars fall
         for (int k = 0; k < fx::SPECTRUM_N / 2; ++k) { sm[k] = first ? db[k] : std::max(db[k], sm[k] - fall);  }

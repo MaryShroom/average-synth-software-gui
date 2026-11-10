@@ -126,6 +126,7 @@ extern std::atomic<bool>  g_limiter_on;            // safety limiter on the mast
 // The settings are copied to the audio thread without ever making it wait. Change them with fx_set(); read them with fx_get().
 constexpr int FX_REVERB = 0, FX_CHORUS = 1;
 extern std::atomic<float> g_ch_send[AUDIO_CHANNELS][2];
+extern std::atomic<bool>  g_rec_mon[2];              // Rec 1 / Rec 2: play the live input (through its gain, equalizer and sends) while the channel is armed; saved in the project
 extern std::atomic<float> g_rec_send[2][2];          // the same for the audio channels Rec 1 / Rec 2 (their takes): [rec][FX_REVERB / FX_CHORUS]
 constexpr int EQ_SLOTS = AUDIO_CHANNELS + 2;         // equalizer slots: 0..15 the channels, 16 / 17 = Rec 1 / Rec 2
 struct FxSettings {

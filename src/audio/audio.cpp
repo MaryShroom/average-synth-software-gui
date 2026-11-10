@@ -3,6 +3,7 @@
 #include "underrun.h"
 #include "loudness.h"
 #include "audiotrack.h"
+#include "audiorec.h"
 
 #include <chrono>
 #include <cmath>
@@ -158,6 +159,7 @@ float audio_sample_progress(int slot) { return slot >= 0 && slot < smp::SLOTS ? 
 // ---------------------------------------------------------------- sound effects
 std::atomic<float> g_ch_send[AUDIO_CHANNELS][2];
 std::atomic<float> g_rec_send[2][2];
+std::atomic<bool>  g_rec_mon[2];
 static std::mutex g_fx_mutex;                           // the GUI writes g_fx_cfg under it; the audio thread only try_locks it
 static FxSettings g_fx_cfg;
 static std::atomic<uint32_t> g_fx_ver{1};
@@ -824,7 +826,15 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             g_atrk.render(out, (int)frameCount, base, running, wrap_index, wrap_to, apk, ttap ? twant - TAKE_SRC0 : -1, tbuf, chbuf);
             for (int a = 0; a < atrk::CHANNELS; ++a) {
                 float* b = chbuf[a];
-                if (!running) { if (g_rec_eq_dirty[a]) { g_rec_eq[a].clear();  g_rec_eq_dirty[a] = false; }  continue; }
+                bool monitored = false;                                          // the live input, when the monitor is on (also while the transport stands still: to tune the equalizer before a recording)
+                if (g_rec_mon[a].load(std::memory_order_relaxed) && frameCount <= 4096) {
+                    static float mbuf[2 * 4096];
+                    if (arec::monitor_read(a, mbuf, (uint32_t)frameCount)) {
+                        float gl, gr;
+                        if (g_atrk.monitor_gains(a, gl, gr)) { for (ma_uint32 i = 0; i < frameCount; ++i) { b[2 * i] += mbuf[2 * i] * gl;  b[2 * i + 1] += mbuf[2 * i + 1] * gr; }  monitored = true; }
+                    }
+                }
+                if (!running && !monitored) { if (g_rec_eq_dirty[a]) { g_rec_eq[a].clear();  g_rec_eq_dirty[a] = false; }  continue; }
                 if (g_rec_eq[a].active()) { g_rec_eq[a].process(b, (int)frameCount);  g_rec_eq_dirty[a] = true; }
                 const float sr_ = fxc.reverb_on ? g_rec_send[a][FX_REVERB].load(std::memory_order_relaxed) : 0.0f;
                 const float sc_ = fxc.chorus_on ? g_rec_send[a][FX_CHORUS].load(std::memory_order_relaxed) : 0.0f;

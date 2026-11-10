@@ -151,7 +151,7 @@ void draw_mixer_tab(Synth& s) {
     const float send_h = lh + 4.0f, sends_h = 3.0f * send_h + 4.0f;                              // the reverb and chorus send bars and the EQ bar
     const float fixed_h = 2.0f * pad + hdr_h + name_h + pan_h + sends_h + db_h + ms_h + 6.0f * gap + (kn ? knobs_h + gap : 0.0f);   // everything but the fader, margins included
     const float fader_h = std::max(80.0f, H - fixed_h);
-    const float rec_fixed = 2.0f * pad + hdr_h + name_h + pan_h + (kcell_h + 3.0f + gap) + db_h + ms_h + (sends_h + gap) + db_h + ms_h + 8.0f * gap;   // what a Rec strip needs besides its fader: balance, GAIN, sends and EQ
+    const float rec_fixed = 2.0f * pad + hdr_h + name_h + pan_h + (kcell_h + 3.0f + gap) + db_h + ms_h + (sends_h + gap) + (send_h + 2.0f) + db_h + ms_h + 8.0f * gap;   // what a Rec strip needs besides its fader: balance, GAIN, sends and EQ
     const float SH = std::max(fixed_h + fader_h, rec_fixed + 60.0f);                           // the strip's real height (H, or more in a very short window)
     const float fixed_h0 = fixed_h - (kn ? knobs_h + gap : 0.0f);                              // what a strip needs with its settings hidden
     const float SHm = fixed_h0 + std::max(80.0f, H - fixed_h0);                                // the master strip's height: the same whether the settings are shown or not
@@ -608,6 +608,24 @@ void draw_mixer_tab(Synth& s) {
                     const ImVec2 ts = ImGui::CalcTextSize("EQ");
                     edl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), on ? TC(MIX_BTN_ON) : TC(MIX_BTN_OFF), "EQ");
                     if (hov) ImGui::SetTooltip("Equalizer of Rec %d (%s).\nClick: edit it in the Effects tab. Right-click: switch it on / off.\nIt works on the takes of this channel, before their Rev / Cho sends.", a + 1, on ? "on" : "off");
+                    y += send_h + 2.0f;
+                }
+                {   // Monitor: the live input plays through the GAIN, the EQ and the sends (use headphones: with speakers the microphone howls)
+                    const bool mon = g_rec_mon[a].load();
+                    
+                    const bool bnc = arec::input_name(a) == arec::BOUNCE_INPUT;
+                    ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                    ImGui::InvisibleButton("##amon", ImVec2(iw, send_h));
+                    const bool hov = ImGui::IsItemHovered();
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) g_rec_mon[a] = !mon;
+                    ImDrawList* mdl = ImGui::GetWindowDrawList();
+                    const ImVec2 p0(ix, y), p1(ix + iw, y + send_h);
+                    mdl->AddRectFilled(p0, p1, mon ? TC(ON_GREEN) : TC(MIX_BTN_BG), 3.0f);
+                    mdl->AddRect(p0, p1, hov ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE), 3.0f);
+                    const ImVec2 ts = ImGui::CalcTextSize("Mon");
+                    mdl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), mon ? TC(MIX_BTN_ON) : TC(MIX_BTN_OFF), "Mon");
+                    if (hov) ImGui::SetTooltip("Monitor of Rec %d (%s): plays the live input through its GAIN, EQ and sends,\nso you can tune the EQ before a recording (the recording itself stays dry).\nIt works while the channel is armed; the level, balance, Mute and Solo of the strip apply.\nUse headphones: with speakers the microphone howls. Saved with the project.%s",
+                                                a + 1, mon ? "on" : "off", bnc ? "\nThe bounce input has no monitor." : (mon && !armed ? "\nArm the channel to hear it." : ""));
                     y += send_h;
                 }
             }

@@ -93,7 +93,12 @@ struct CaptureImpl {
     std::atomic<float> tap_l[TAP_RING], tap_r[TAP_RING];
     std::atomic<uint32_t> tap_w{0};
     std::atomic<int> tap_idle{1 << 20};             // callbacks since somebody last asked for the tap
-    CaptureImpl() { peak[0] = peak[1] = 0.0f;  for (uint32_t i = 0; i < TAP_RING; ++i) { tap_l[i] = 0.0f;  tap_r[i] = 0.0f; } }
+    static constexpr uint32_t MON_RING = 8192;      // frames of the monitor ring (a power of two)
+    std::atomic<float> mon_l[MON_RING], mon_r[MON_RING];
+    std::atomic<uint32_t> mon_w{0}, mon_burst{0};
+    std::atomic<int> mon_idle{1 << 20};             // device callbacks since the audio callback last asked
+    uint32_t mon_rd = 0;  bool mon_primed = false;  // (only the audio callback touches these)
+    CaptureImpl() { for (uint32_t i = 0; i < MON_RING; ++i) { mon_l[i] = 0.0f;  mon_r[i] = 0.0f; }  peak[0] = peak[1] = 0.0f;  for (uint32_t i = 0; i < TAP_RING; ++i) { tap_l[i] = 0.0f;  tap_r[i] = 0.0f; } }
 };
 
 namespace {
@@ -107,6 +112,18 @@ void tap_write(CaptureImpl* p, const float* x, ma_uint32 frames) {
         p->tap_r[w & (CaptureImpl::TAP_RING - 1)].store(x[2 * i + 1], std::memory_order_relaxed);
     }
     p->tap_w.store(w, std::memory_order_release);
+}
+
+void mon_write(CaptureImpl* p, const float* x, ma_uint32 frames) {
+    if (p->mon_idle.load(std::memory_order_relaxed) >= 400) return;
+    p->mon_idle.fetch_add(1, std::memory_order_relaxed);
+    if (frames > p->mon_burst.load(std::memory_order_relaxed)) p->mon_burst.store(frames, std::memory_order_relaxed);
+    uint32_t w = p->mon_w.load(std::memory_order_relaxed);
+    for (ma_uint32 i = 0; i < frames; ++i, ++w) {
+        p->mon_l[w & (CaptureImpl::MON_RING - 1)].store(x[2 * i], std::memory_order_relaxed);
+        p->mon_r[w & (CaptureImpl::MON_RING - 1)].store(x[2 * i + 1], std::memory_order_relaxed);
+    }
+    p->mon_w.store(w, std::memory_order_release);
 }
 
 void process_raw(CaptureImpl* p, const float* x, ma_uint32 frames, ma_uint32 rate, bool record);
@@ -135,6 +152,7 @@ void process_raw(CaptureImpl* p, const float* x, ma_uint32 frames, ma_uint32 rat
     const float fall = std::pow(0.5f, (float)frames / (float)std::max<ma_uint32>(1, rate) / 0.25f);   // halves in a quarter second
     for (int k = 0; k < 2; ++k) p->peak[k] = std::max(pk[k], p->peak[k].load() * fall);
     tap_write(p, x, frames);
+    if (!p->virt) mon_write(p, x, frames);
     if (!record || !p->rec.load()) return;
     ma_uint32 left = frames;
     while (left) {
@@ -191,6 +209,22 @@ void AudioCapture::feed(const float* x, uint32_t frames, bool record) {
 bool AudioCapture::recording() const { return p_->rec.load(); }
 int64_t AudioCapture::frames_written() const { return p_->written.load(); }
 int64_t AudioCapture::frames_dropped() const { return p_->dropped.load(); }
+bool AudioCapture::monitor_read(float* out, uint32_t n) {
+    CaptureImpl* p = p_.get();
+    if (p->virt || !p->dev_ok || n == 0 || n > CaptureImpl::MON_RING / 4) return false;
+    const bool was_idle = p->mon_idle.exchange(0, std::memory_order_relaxed) >= 400;      // (the device callback fills the ring from now on)
+    const uint32_t w = p->mon_w.load(std::memory_order_acquire), burst = p->mon_burst.load(std::memory_order_relaxed);
+    if (was_idle) { p->mon_rd = w;  p->mon_primed = false;  return false; }
+    uint32_t avail = w - p->mon_rd;
+    if (avail > CaptureImpl::MON_RING - 2 * n || avail > n + 3 * burst + 512) { p->mon_rd = w - (n + burst);  avail = n + burst; }       // too far behind: catch up
+    if (!p->mon_primed) { if (avail < n + burst) return false;  p->mon_primed = true; }                                                 // wait for a small reserve
+    if (avail < n) { p->mon_primed = false;  return false; }
+    for (uint32_t i = 0; i < n; ++i, ++p->mon_rd) {
+        out[2 * i]     = p->mon_l[p->mon_rd & (CaptureImpl::MON_RING - 1)].load(std::memory_order_relaxed);
+        out[2 * i + 1] = p->mon_r[p->mon_rd & (CaptureImpl::MON_RING - 1)].load(std::memory_order_relaxed);
+    }
+    return true;
+}
 void AudioCapture::tap_feed(const float* interleaved, uint32_t frames) { tap_write(p_.get(), interleaved, frames); }
 
 void AudioCapture::tap_get(float* left, float* right, int n) {

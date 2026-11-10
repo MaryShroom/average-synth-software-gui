@@ -30,6 +30,13 @@ struct TakeView {
 class Player {
 public:
     void set_takes(int ch, std::vector<TakeView> t) { chan_[ch].takes = std::move(t); }
+    // The gains (left, right) the live input of the channel (the monitor) plays with: the level and balance like the takes; false = silent (muted, or another channel is soloed).
+    bool monitor_gains(int ch, float& gl, float& gr) const {
+        const C& c = chan_[ch];
+        if (c.mute || c.silent) return false;
+        gl = c.level * (c.bal > 0.0f ? 1.0f - c.bal : 1.0f);  gr = c.level * (c.bal < 0.0f ? 1.0f + c.bal : 1.0f);
+        return true;
+    }
     void set_mix(int ch, float level, float balance, bool mute) {
         chan_[ch].level = std::clamp(level, 0.0f, 2.0f);  chan_[ch].bal = std::clamp(balance, -1.0f, 1.0f);  chan_[ch].mute = mute;
     }

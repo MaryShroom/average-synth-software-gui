@@ -168,6 +168,10 @@ void set_input(int ch, const std::string& name) {
     if (g_chan[ch].armed && !g_cap[ch].recording()) { std::string e;  arm(ch, true, e); }
 }
 
+bool monitor_read(int ch, float* interleaved, uint32_t frames) {
+    return ch >= 0 && ch < CHANNELS && g_cap[ch].monitor_read(interleaved, frames);
+}
+
 void tap_get(int ch, float* left, float* right, int n) {
     if (ch >= 0 && ch < CHANNELS && g_cap[ch].is_open()) { g_cap[ch].tap_get(left, right, n);  return; }
     for (int i = 0; i < n; ++i) left[i] = right[i] = 0.0f;
@@ -607,7 +611,7 @@ bool any_solo() { for (const Chan& c : g_chan) if (c.solo) return true;  return 
 
 void clear_all() {
     undo_clear();
-    for (int ch = 0; ch < CHANNELS; ++ch) { set_solo(ch, false);  g_rec_send[ch][FX_REVERB] = 0.0f;  g_rec_send[ch][FX_CHORUS] = 0.0f;  g_chan[ch].takes.clear();  g_chan[ch].level = 1.0f;  g_chan[ch].balance = 0.0f;  g_chan[ch].mute = false; }
+    for (int ch = 0; ch < CHANNELS; ++ch) { set_solo(ch, false);  g_rec_send[ch][FX_REVERB] = 0.0f;  g_rec_send[ch][FX_CHORUS] = 0.0f;  g_rec_mon[ch] = false;  g_chan[ch].takes.clear();  g_chan[ch].level = 1.0f;  g_chan[ch].balance = 0.0f;  g_chan[ch].mute = false; }
     push();
 }
 
@@ -617,8 +621,9 @@ std::string to_text() {
     for (int ch = 0; ch < CHANNELS; ++ch) {
         const Chan& c = g_chan[ch];
         const float sr = g_rec_send[ch][FX_REVERB].load(), sc = g_rec_send[ch][FX_CHORUS].load();
-        if (c.takes.empty() && c.level == 1.0f && c.balance == 0.0f && !c.mute && sr == 0.0f && sc == 0.0f) continue;       // nothing to say: older versions skip these lines anyway
-        o << "arec " << ch << " level=" << c.level << " balance=" << c.balance << " mute=" << (c.mute ? 1 : 0) << " rev=" << sr << " cho=" << sc << "\n";
+        const bool mon = g_rec_mon[ch].load();
+        if (c.takes.empty() && c.level == 1.0f && c.balance == 0.0f && !c.mute && sr == 0.0f && sc == 0.0f && !mon) continue;       // nothing to say: older versions skip these lines anyway
+        o << "arec " << ch << " level=" << c.level << " balance=" << c.balance << " mute=" << (c.mute ? 1 : 0) << " rev=" << sr << " cho=" << sc << " mon=" << (mon ? 1 : 0) << "\n";
         for (const Take& t : c.takes) {
             if (t.offset > 0 || t.length > 0) o << "atake2 " << ch << ' ' << t.start << ' ' << t.offset << ' ' << t.length << ' ' << t.file << "\n";       // a trimmed or split take (older versions skip this line)
             else                              o << "atake " << ch << ' ' << t.start << ' ' << t.file << "\n";
@@ -644,6 +649,7 @@ void parse_line(const std::string& key, std::istream& in, Parsed& p) {
             else if (k == "mute") p.mute[ch] = v != 0;
             else if (k == "rev") p.send_rev[ch] = (float)std::clamp(v, 0.0, 1.0);
             else if (k == "cho") p.send_cho[ch] = (float)std::clamp(v, 0.0, 1.0);
+            else if (k == "mon") p.monitor[ch] = v != 0;
         }
     } else if (key == "atake" || key == "atake2") {
         int64_t start = 0, offset = 0, length = 0;
@@ -664,7 +670,7 @@ std::string apply(Parsed& p) {
     for (int ch = 0; ch < CHANNELS; ++ch) {
         Chan& c = g_chan[ch];
         c.level = p.level[ch];  c.balance = p.balance[ch];  c.mute = p.mute[ch];
-        g_rec_send[ch][FX_REVERB] = p.send_rev[ch];  g_rec_send[ch][FX_CHORUS] = p.send_cho[ch];
+        g_rec_send[ch][FX_REVERB] = p.send_rev[ch];  g_rec_send[ch][FX_CHORUS] = p.send_cho[ch];  g_rec_mon[ch] = p.monitor[ch];
         c.takes.clear();  undo_clear();
         for (Take& t : p.takes[ch]) {
             const std::string path = (std::filesystem::path(folder()) / t.file).string();
@@ -689,8 +695,8 @@ uint64_t fingerprint() {
     auto bits = [](float v) { uint32_t u;  std::memcpy(&u, &v, 4);  return (uint64_t)u; };
     for (int ch = 0; ch < CHANNELS; ++ch) {
         const Chan& c = g_chan[ch];
-        if (c.takes.empty() && c.level == 1.0f && c.balance == 0.0f && !c.mute && g_rec_send[ch][FX_REVERB].load() == 0.0f && g_rec_send[ch][FX_CHORUS].load() == 0.0f) continue;
-        mix(0xA00000000ull + (uint64_t)ch);  mix(bits(c.level));  mix(bits(c.balance));  mix(c.mute ? 1 : 0);  mix(bits(g_rec_send[ch][FX_REVERB].load()));  mix(bits(g_rec_send[ch][FX_CHORUS].load()));
+        if (c.takes.empty() && c.level == 1.0f && c.balance == 0.0f && !c.mute && g_rec_send[ch][FX_REVERB].load() == 0.0f && g_rec_send[ch][FX_CHORUS].load() == 0.0f && !g_rec_mon[ch].load()) continue;
+        mix(0xA00000000ull + (uint64_t)ch);  mix(bits(c.level));  mix(bits(c.balance));  mix(c.mute ? 1 : 0);  mix(bits(g_rec_send[ch][FX_REVERB].load()));  mix(bits(g_rec_send[ch][FX_CHORUS].load()));  mix(g_rec_mon[ch].load() ? 7 : 0);
         for (const Take& t : c.takes) { mix((uint64_t)t.start);  mix((uint64_t)t.offset);  mix((uint64_t)t.length);  for (unsigned char x : t.file) mix(x); }
     }
     return h;

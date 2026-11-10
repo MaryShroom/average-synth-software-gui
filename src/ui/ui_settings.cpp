@@ -805,6 +805,24 @@ void draw_settings_tab(Synth& s) {
                        "Big files show a progress box with Cancel. Off = the pad uses the file where it is. Pads you set up before keep the path they have.").c_str());
     }
 
+    // ---- Soundfont engine
+    ImGui::Spacing();
+    ImGui::SeparatorText("Soundfont engine");
+    {
+        static const char* ENGINES[] = { "TinySoundFont", "Own player" };
+        int e = g_sf_engine.load();
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Engine:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(180.0f);
+        if (ImGui::Combo("##sfengine", &e, ENGINES, 2)) g_sf_engine = e;     // the audio thread switches over and stops the old engine's notes
+        settings_note("Which program plays the notes of the loaded soundfont. TinySoundFont is the library the program started with. Own player is our own voice engine, "
+                      "built to sound the same as TinySoundFont for now (same samples, envelopes, filter, pitch bend, sustain pedal and voice limit), so it can grow later: "
+                      "better interpolation and filter, controllers, the soundfont's own reverb and chorus. Switching is safe at any time: notes that are sounding stop, "
+                      "the channel settings (instrument, tuning, bend range, volume, pan, pedal) carry over. Loading files stays with TinySoundFont. "
+                      "The audio export uses the engine chosen here when it renders.");
+    }
+
     // ---- Performance
     ImGui::Spacing();
     ImGui::SeparatorText("Performance");

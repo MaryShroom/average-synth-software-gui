@@ -1,5 +1,5 @@
 // Audio side: the shared TinySoundFont instance and the miniaudio output device.
-// Only audio.cpp (and synth.cpp) include tsf.h / miniaudio.h, so the other files compile faster.
+// Only sfplayer.cpp includes tsf.h, only audio.cpp miniaudio.h, so the other files compile faster.
 #pragma once
 
 #include <algorithm>
@@ -15,7 +15,7 @@
 #include "sampler.h"
 #include "timesig.h"
 
-struct tsf;                                  // TinySoundFont's opaque type
+#include "sfplayer.h"
 
 // The playback engine's sample rate: 44100 or 48000, set once at start from the settings (before the audio opens) and never changed while the
 // program runs. Files are always rendered at EXPORT_ENGINE_RATE (and converted when the file asks for another rate), so they do not depend on it.
@@ -114,7 +114,7 @@ inline int64_t frames_to_ticks(int64_t frames) { return (int64_t)std::llround(te
 // Shared with the audio thread: g_sf must only be touched while holding g_mutex
 constexpr int AUDIO_CHANNELS = 16;
 constexpr int TAKE_SRC0 = AUDIO_CHANNELS + 2;      // Visual sources 18 / 19: what Rec 1 / Rec 2 sound like: their takes while they play and the monitored input (Mon), after level, balance, mute, solo and the channel's equalizer
-extern tsf* g_sf[AUDIO_CHANNELS];
+extern SfInst* g_sf[AUDIO_CHANNELS];
 extern std::atomic<float> g_level[AUDIO_CHANNELS][2];
 extern std::atomic<float> g_master_level[2];       // left / right peak of the final output (after master volume, limiter and metronome)
 extern std::atomic<float> g_limiter_gr;            // how far the safety limiter is pulling the level down right now, in dB (0 = idle)

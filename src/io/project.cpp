@@ -4,7 +4,6 @@
 #include "audio.h"
 #include "prefs.h"
 #include "audiorec.h"
-#include "tsf.h"
 
 #include <algorithm>
 #include <cctype>
@@ -738,7 +737,7 @@ bool new_project(Synth& s, std::string& msg) {
     int def = 0;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        def = tsf_get_presetindex(g_sf[0], 0, 0);                // GM piano, if the font has one
+        def = sf_get_presetindex(g_sf[0], 0, 0);                // GM piano, if the font has one
         if (def < 0) def = 0;
         tempo_reset(120.0);
         audio_reset_time_sig(4, 4);
@@ -853,17 +852,17 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
         for (int c = 0; c < Synth::NUM_CHANNELS; ++c) { bank[c] = program[c] = -1; }
         for (int b = 0; b <= 128 && left > 0; ++b)
             for (int p = 0; p < 128 && left > 0; ++p) {
-                const int idx = tsf_get_presetindex(g_sf[0], b, p);
+                const int idx = sf_get_presetindex(g_sf[0], b, p);
                 if (idx < 0) continue;
                 for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
                     if (program[c] < 0 && s.ch[c].preset == idx) { bank[c] = b; program[c] = p; --left; }
             }
         for (int c = 0; c < Synth::NUM_CHANNELS; ++c)                       // the instrument the channel is meant to have, even if this font lacks it
             if (s.ch[c].want_bank >= 0 && s.ch[c].want_prog >= 0) { bank[c] = s.ch[c].want_bank;  program[c] = s.ch[c].want_prog; }
-        const int count = tsf_get_presetcount(g_sf[0]);
+        const int count = sf_get_presetcount(g_sf[0]);
         for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
             if (s.ch[c].preset >= 0 && s.ch[c].preset < count) {
-                const char* nm = tsf_get_presetname(g_sf[0], s.ch[c].preset);
+                const char* nm = sf_get_presetname(g_sf[0], s.ch[c].preset);
                 if (nm) inst_name[c] = nm;
             }
     }

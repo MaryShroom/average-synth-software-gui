@@ -6,7 +6,6 @@
 #include "lossy.h"
 #include "limiter.h"
 #include "resample.h"
-#include "tsf.h"
 #include "version.h"
 
 #include <algorithm>
@@ -61,7 +60,7 @@ struct Snapshot {
     AudioExportOptions opt;
     fs::path path;
     int   passes = 1;
-    tsf*  sf[2][AUDIO_CHANNELS] = {};                       // working copies, one set per pass. Made and closed on the GUI thread: the
+    SfInst*  sf[2][AUDIO_CHANNELS] = {};                       // working copies, one set per pass. Made and closed on the GUI thread: the
                                                             // sample data is shared and counted, and a soundfont switch closes too.
 };
 
@@ -191,7 +190,7 @@ void mix_takes(const Snapshot& S, int64_t pos0, float* const* chblock) {       /
 }
 
 // Renders the whole song with the working copies in `sf`. Returns false when cancelled or when the sink failed.
-bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& cancel, std::atomic<float>& progress, float p0, float p1) {
+bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& cancel, std::atomic<float>& progress, float p0, float p1) {
     float vol[AUDIO_CHANNELS], pan[AUDIO_CHANNELS], bend[AUDIO_CHANNELS], mod[AUDIO_CHANNELS];
     bool play_sustain[AUDIO_CHANNELS];
     static_assert(AUDIO_CHANNELS == 16, "mute_gain below has 16 entries");
@@ -199,19 +198,19 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
     int8_t trans_applied[AUDIO_CHANNELS][128] = {};
     bool any_solo = false;
 
-    auto apply_volume = [&](int c) { const float v = vol[c] * S.ch[c].expr;  tsf_channel_set_volume(sf[c], c, v * v * S.ch[c].gain); };                      // squared, like the live engine
-    auto apply_pan    = [&](int c) { tsf_channel_set_pan(sf[c], c, S.ch[c].mono ? 0.5f : 0.5f + 0.5f * pan[c]); };
-    auto apply_sustain = [&](int c) { tsf_channel_set_sustain(sf[c], c, (play_sustain[c] || S.ch[c].latch) ? 1 : 0); };
+    auto apply_volume = [&](int c) { const float v = vol[c] * S.ch[c].expr;  sf_channel_set_volume(sf[c], c, v * v * S.ch[c].gain); };                      // squared, like the live engine
+    auto apply_pan    = [&](int c) { sf_channel_set_pan(sf[c], c, S.ch[c].mono ? 0.5f : 0.5f + 0.5f * pan[c]); };
+    auto apply_sustain = [&](int c) { sf_channel_set_sustain(sf[c], c, (play_sustain[c] || S.ch[c].latch) ? 1 : 0); };
 
     for (int c = 0; c < AUDIO_CHANNELS; ++c) {
         const Snapshot::Ch& k = S.ch[c];
-        tsf_set_output(sf[c], TSF_STEREO_INTERLEAVED, EXPORT_ENGINE_RATE, 0.0f);
-        if (!tsf_set_max_voices(sf[c], S.max_voices)) return false;
-        tsf_channel_set_presetindex(sf[c], c, k.preset);
+        sf_set_output(sf[c], EXPORT_ENGINE_RATE);
+        if (!sf_set_max_voices(sf[c], S.max_voices)) return false;
+        sf_channel_set_presetindex(sf[c], c, k.preset);
         vol[c] = k.vol;  pan[c] = k.pan;  bend[c] = 0.0f;  mod[c] = k.mod;  play_sustain[c] = false;      // as a stopped song has them
         apply_volume(c);  apply_pan(c);
-        tsf_channel_set_tuning(sf[c], c, k.tune / 100.0f);
-        tsf_channel_set_pitchrange(sf[c], c, (float)k.bend_range);
+        sf_channel_set_tuning(sf[c], c, k.tune / 100.0f);
+        sf_channel_set_pitchrange(sf[c], c, (float)k.bend_range);
         apply_sustain(c);
         any_solo = any_solo || k.solo;
     }
@@ -262,11 +261,11 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
         for (int c = 0; c < AUDIO_CHANNELS; ++c) {
             int wheel = 8192;
             if (S.ch[c].pitchfx) {
-                const float range = std::max(1.0f, tsf_channel_get_pitchrange(sf[c], c));
+                const float range = std::max(1.0f, sf_channel_get_pitchrange(sf[c], c));
                 const float semis = bend[c] * range + mod[c] * VIB_DEPTH_E * vib;
                 wheel = std::clamp(8192 + (int)std::lround(semis / range * 8192.0f), 0, 16383);
             }
-            tsf_channel_set_pitchwheel(sf[c], c, wheel);
+            sf_channel_set_pitchwheel(sf[c], c, wheel);
         }
 
         std::fill(block, block + 2 * BLOCK, 0.0f);
@@ -290,10 +289,10 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
                     const int tr = S.ch[c].transpose;
                     const int key = e.note + tr;
                     trans_applied[c][e.note] = (int8_t)tr;
-                    if (key >= 0 && key <= 127) tsf_channel_note_on(sf[c], c, key, vel_to_gain(e.velocity));
+                    if (key >= 0 && key <= 127) sf_channel_note_on(sf[c], c, key, vel_to_gain(e.velocity));
                 } else {
                     const int key = e.note + trans_applied[c][e.note];
-                    if (key >= 0 && key <= 127) tsf_channel_note_off(sf[c], c, key);
+                    if (key >= 0 && key <= 127) sf_channel_note_off(sf[c], c, key);
                 }
             }
             if (next < ev.size()) n = (int)std::min<int64_t>(n, ev[next].frame - pos);
@@ -302,9 +301,9 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
             for (int c = 0; c < AUDIO_CHANNELS; ++c) {
                 const bool silent = S.ch[c].muted || (any_solo && !S.ch[c].solo);
                 const float mute_target = silent ? 0.0f : 1.0f;
-                if (tsf_active_voice_count(sf[c]) == 0) { mute_gain[c] = mute_target; if (ch_eq_dirty[c]) { ch_eq[c].clear();  ch_eq_dirty[c] = false; } continue; }
+                if (sf_active_voice_count(sf[c]) == 0) { mute_gain[c] = mute_target; if (ch_eq_dirty[c]) { ch_eq[c].clear();  ch_eq_dirty[c] = false; } continue; }
                 for (int o = 0; o < n; o += RENDER_CHUNK)       // tsf holds its envelopes constant inside one call: small calls make smooth fades (no clicks)
-                    tsf_render_float(sf[c], scratch + 2 * o, std::min(RENDER_CHUNK, n - o), 0);
+                    sf_render_float(sf[c], scratch + 2 * o, std::min(RENDER_CHUNK, n - o), 0);
                 if (S.ch[c].mono)
                     for (int i = 0; i < n; ++i) { const float m = 0.5f * (scratch[2 * i] + scratch[2 * i + 1]); scratch[2 * i] = scratch[2 * i + 1] = m; }
                 if (ch_eq[c].active()) { ch_eq[c].process(scratch, n);  ch_eq_dirty[c] = true; }
@@ -357,11 +356,11 @@ bool render_pass(const Snapshot& S, tsf** sf, Sink& sink, std::atomic<bool>& can
         if (wind_down) { if (++wind_blocks >= 3) break; continue; }
         if (next >= ev.size() && end >= S.take_end) {
             int voices = 0;
-            for (int c = 0; c < AUDIO_CHANNELS; ++c) voices += tsf_active_voice_count(sf[c]);
+            for (int c = 0; c < AUDIO_CHANNELS; ++c) voices += sf_active_voice_count(sf[c]);
             const bool tails = reverb_used;                  // a reverb rings on after the last note: wait until it is quiet (the chorus' tail is shorter than the silence below)
             if ((voices == 0 && !tails) || silent_run >= EXPORT_ENGINE_RATE / 4) break;
             if (end >= cap_end) {                           // still ringing (a latched pedal): end every sound with a short fade
-                for (int c = 0; c < AUDIO_CHANNELS; ++c) tsf_channel_sounds_off_all(sf[c], c);
+                for (int c = 0; c < AUDIO_CHANNELS; ++c) sf_channel_sounds_off_all(sf[c], c);
                 wind_down = true;
             }
         }
@@ -491,7 +490,7 @@ void worker() {
 void release_job() {
     if (g_thread.joinable()) g_thread.join();
     if (g_snap) {
-        for (auto& set : g_snap->sf) for (auto& f : set) { if (f) tsf_close(f); f = nullptr; }
+        for (auto& set : g_snap->sf) for (auto& f : set) { if (f) sf_close(f); f = nullptr; }
         g_snap.reset();
     }
 }
@@ -559,9 +558,9 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
         std::lock_guard<std::mutex> lock(g_mutex);                                  // the instruments are being played by the audio thread
         for (int p = 0; p < snap->passes; ++p)
             for (int c = 0; c < AUDIO_CHANNELS; ++c) {
-                snap->sf[p][c] = g_sf[c] ? tsf_copy(g_sf[c]) : nullptr;
+                snap->sf[p][c] = g_sf[c] ? sf_copy(g_sf[c]) : nullptr;
                 if (!snap->sf[p][c]) {
-                    for (auto& set : snap->sf) for (auto& f : set) { if (f) tsf_close(f); f = nullptr; }
+                    for (auto& set : snap->sf) for (auto& f : set) { if (f) sf_close(f); f = nullptr; }
                     msg = "No soundfont loaded";
                     return false;
                 }

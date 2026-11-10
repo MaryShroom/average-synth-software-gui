@@ -4,6 +4,7 @@
 #include "loudness.h"
 #include "audiotrack.h"
 #include "audiorec.h"
+#include "sfplayer.h"
 
 #include <chrono>
 #include <cmath>
@@ -11,19 +12,14 @@
 #include <cstdio>
 #include <cstring>
 
-// tsf recomputes envelopes and LFOs once per block of samples and holds them constant inside it: the default 64 samples turns every fast
-// release or attack into a staircase (small clicks, heard as crackle). 16 is four times finer for a few per cent more CPU.
-#define TSF_RENDER_EFFECTSAMPLEBLOCK 16
-// With stb_vorbis declared before the implementation, tsf also reads compressed SoundFont 3 (.sf3) files (stb_vorbis.c itself is built as its own library).
+// stb_vorbis declarations (SF3 sample names); its implementation is built as its own library
 #define STB_VORBIS_HEADER_ONLY
 #include "stb_vorbis.c"
-#define TSF_IMPLEMENTATION
-#include "tsf.h"
 
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
 
-tsf* g_sf[AUDIO_CHANNELS] = {};
+SfInst* g_sf[AUDIO_CHANNELS] = {};
 std::atomic<float> g_level[AUDIO_CHANNELS][2];
 std::atomic<float> g_master_level[2];
 std::atomic<float> g_limiter_gr{0.0f};
@@ -419,18 +415,18 @@ std::atomic<float> g_ch_pan[AUDIO_CHANNELS];
 
 void audio_apply_volume(int c) {
     const float v = g_ch_vol[c].load() * g_ch_expr[c].load();                                   // volume and expression multiply, like CC 7 and CC 11
-    if (g_sf[c]) tsf_channel_set_volume(g_sf[c], c, v * v * g_ch_gain[c].load());                                      // squared: a more natural curve; the gain trim comes on top
+    if (g_sf[c]) sf_channel_set_volume(g_sf[c], c, v * v * g_ch_gain[c].load());                                      // squared: a more natural curve; the gain trim comes on top
 }
 
 void audio_apply_pan(int c) {
-    if (g_sf[c]) tsf_channel_set_pan(g_sf[c], c, g_ch_mono[c].load() ? 0.5f : 0.5f + 0.5f * g_ch_pan[c].load());   // TSF: 0 = left .. 1 = right
+    if (g_sf[c]) sf_channel_set_pan(g_sf[c], c, g_ch_mono[c].load() ? 0.5f : 0.5f + 0.5f * g_ch_pan[c].load());   // TSF: 0 = left .. 1 = right
 }
 
 std::atomic<bool>  g_play_sustain[AUDIO_CHANNELS];
 std::atomic<bool>  g_live_sustain[AUDIO_CHANNELS];
 
 void audio_apply_sustain(int c) {
-    if (g_sf[c]) tsf_channel_set_sustain(g_sf[c], c, (g_play_sustain[c].load() || g_live_sustain[c].load()) ? 1 : 0);
+    if (g_sf[c]) sf_channel_set_sustain(g_sf[c], c, (g_play_sustain[c].load() || g_live_sustain[c].load()) ? 1 : 0);
 }
 
 void apply_controller_locked(int c, int type, int value) {
@@ -544,11 +540,12 @@ static std::vector<std::pair<uint32_t, std::string>> read_sample_names(const std
 void preset_keys(int preset, PresetKeys& out) {
     std::memset(&out, 0, sizeof out);
     std::lock_guard<std::mutex> lock(g_mutex);
-    tsf* f = g_sf[0];
-    if (!f || preset < 0 || preset >= f->presetNum) return;
-    const tsf_preset& p = f->presets[preset];
-    for (int i = 0; i < p.regionNum; ++i) {
-        const tsf_region& r = p.regions[i];
+    SfInst* f = g_sf[0];
+    if (!f || preset < 0) return;
+    static SfRegionInfo regs[512];
+    const int count = sf_preset_regions(f, preset, regs, 512);
+    for (int i = 0; i < count; ++i) {
+        const SfRegionInfo& r = regs[i];
         // the sample whose data starts at (or, with a start offset, just before) this region's offset
         const std::string* nm = nullptr;
         auto it = std::upper_bound(g_sample_names.begin(), g_sample_names.end(), (uint32_t)r.offset,
@@ -567,15 +564,8 @@ void preset_keys(int preset, PresetKeys& out) {
 
 // Limits one instance to n voices. A note that finds no free voice takes over the one furthest into its release;
 // if every voice is still held, that layer of the note is not played (TinySoundFont has no other stealing).
-// tsf_set_max_voices only ever grows the table, so a lower limit cuts it down here (those voices end at once).
-static void limit_voices(tsf* f, int n) {
-    if (f->voiceNum > n) {
-        for (int i = n; i < f->voiceNum; ++i) f->voices[i].playingPreset = -1;
-        f->voiceNum = f->maxVoiceNum = n;
-    } else {
-        tsf_set_max_voices(f, n);                      // pre-allocates, so no memory is allocated while notes start
-    }
-}
+// Pre-allocates, so no memory is allocated while notes start; a lower limit ends the voices above it at once.
+static void limit_voices(SfInst* f, int n) { sf_set_max_voices(f, n); }
 
 void audio_set_max_voices(int n) {
     n = std::clamp(n, MAX_VOICES_MIN, MAX_VOICES_MAX);
@@ -586,33 +576,33 @@ void audio_set_max_voices(int n) {
 
 // Swap soundfont at runtime
 bool switch_soundfont(const std::string& path, const std::function<void()>& under_lock) {
-    tsf* base = tsf_load_filename(path.c_str());
+    SfInst* base = sf_load(path.c_str());
     if (!base) return false;
-    if (tsf_get_presetcount(base) == 0) { tsf_close(base); return false; }
+    if (sf_get_presetcount(base) == 0) { sf_close(base); return false; }
 
-    tsf* fresh[AUDIO_CHANNELS];
+    SfInst* fresh[AUDIO_CHANNELS];
     fresh[0] = base;
-    for (int c = 1; c < AUDIO_CHANNELS; ++c) fresh[c] = tsf_copy(base);   // shares the sample data
+    for (int c = 1; c < AUDIO_CHANNELS; ++c) fresh[c] = sf_copy(base);   // shares the sample data
     for (int c = 0; c < AUDIO_CHANNELS; ++c) {
-        tsf_set_output(fresh[c], TSF_STEREO_INTERLEAVED, g_sample_rate, 0.0f);
+        sf_set_output(fresh[c], g_sample_rate);
         limit_voices(fresh[c], g_max_voices.load());
     }
 
     std::vector<std::pair<uint32_t, std::string>> names = read_sample_names(path);
-    tsf* old[AUDIO_CHANNELS];
+    SfInst* old[AUDIO_CHANNELS];
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         for (int c = 0; c < AUDIO_CHANNELS; ++c) { old[c] = g_sf[c]; g_sf[c] = fresh[c]; }
         g_sample_names.swap(names);
         if (under_lock) under_lock();
     }
-    for (int c = 0; c < AUDIO_CHANNELS; ++c) if (old[c]) tsf_close(old[c]);
+    for (int c = 0; c < AUDIO_CHANNELS; ++c) if (old[c]) sf_close(old[c]);
     return true;
 }
 
 void unload_soundfont() {
     std::lock_guard<std::mutex> lock(g_mutex);
-    for (auto& f : g_sf) { if (f) tsf_close(f); f = nullptr; }
+    for (auto& f : g_sf) { if (f) sf_close(f); f = nullptr; }
 }
 
 bool meters_active() {
@@ -695,12 +685,12 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
         for (int c = 0; c < AUDIO_CHANNELS; ++c) {
             int wheel = 8192;                           // the middle: no bend
             if (g_ch_pitchfx[c].load(std::memory_order_relaxed)) {
-                const float range = std::max(1.0f, tsf_channel_get_pitchrange(g_sf[c], c));
+                const float range = std::max(1.0f, sf_channel_get_pitchrange(g_sf[c], c));
                 const float semis = g_ch_bend[c].load(std::memory_order_relaxed) * range
                                   + g_ch_mod[c].load(std::memory_order_relaxed) * VIB_DEPTH * vib;
                 wheel = std::clamp(8192 + (int)std::lround(semis / range * 8192.0f), 0, 16383);
             }
-            tsf_channel_set_pitchwheel(g_sf[c], c, wheel);       // does nothing when the value did not change
+            sf_channel_set_pitchwheel(g_sf[c], c, wheel);       // does nothing when the value did not change
         }
 
         for (ma_uint32 done = 0; done < frameCount; ) {
@@ -716,7 +706,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                         for (int c = 0; c < AUDIO_CHANNELS; ++c)
                             if (m & (1u << c)) {
                                 const int key = k + g_trans_applied[c][k];
-                                if (key >= 0 && key <= 127) tsf_channel_note_off(g_sf[c], c, key);
+                                if (key >= 0 && key <= 127) sf_channel_note_off(g_sf[c], c, key);
                             }
                     }
                     clear_play_marks();
@@ -736,11 +726,11 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                         const int tr  = g_ch_transpose[e.channel].load(std::memory_order_relaxed);
                         const int key = e.note + tr;
                         g_trans_applied[e.channel][e.note] = (int8_t)tr;
-                        if (key >= 0 && key <= 127) tsf_channel_note_on(g_sf[e.channel], e.channel, key, vel_to_gain(e.velocity));
+                        if (key >= 0 && key <= 127) sf_channel_note_on(g_sf[e.channel], e.channel, key, vel_to_gain(e.velocity));
                         g_playing[e.note].fetch_or((uint16_t)(1u << e.channel));
                     } else {
                         const int key = e.note + g_trans_applied[e.channel][e.note];    // the pitch this note really started on
-                        if (key >= 0 && key <= 127) tsf_channel_note_off(g_sf[e.channel], e.channel, key);
+                        if (key >= 0 && key <= 127) sf_channel_note_off(g_sf[e.channel], e.channel, key);
                         g_playing[e.note].fetch_and((uint16_t)~(1u << e.channel));
                     }
                     if (g_next_event == g_events.size() && !(loop && pos <= loop_e)) g_playback_finished = true;   // looping: the song never runs out
@@ -758,12 +748,12 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             for (int c = 0; c < AUDIO_CHANNELS; ++c) {
                 const bool silent = g_ch_muted[c].load(std::memory_order_relaxed) || (any_solo && !g_ch_solo[c].load(std::memory_order_relaxed));
                 const float mute_target = silent ? 0.0f : 1.0f;
-                if (tsf_active_voice_count(g_sf[c]) == 0) {              // idle channels cost almost nothing
+                if (sf_active_voice_count(g_sf[c]) == 0) {              // idle channels cost almost nothing
                     mute_gain[c] = mute_target;                           // nothing to fade: a note that starts later is muted at once
                     if (g_ch_eq_dirty[c]) { g_ch_eq[c].clear();  g_ch_eq_dirty[c] = false; }
                     continue;
                 }
-                tsf_render_float(g_sf[c], scratch, (int)n, 0);
+                sf_render_float(g_sf[c], scratch, (int)n, 0);
                 if (g_ch_mono[c].load())                                   // per-channel downmix
                     for (ma_uint32 i = 0; i < n; ++i) {
                         const float m = 0.5f * (scratch[2 * i] + scratch[2 * i + 1]);
@@ -1022,7 +1012,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
 
         {                                               // voice count for the Settings tab
             int total = 0;
-            for (int c = 0; c < AUDIO_CHANNELS; ++c) total += tsf_active_voice_count(g_sf[c]);
+            for (int c = 0; c < AUDIO_CHANNELS; ++c) total += sf_active_voice_count(g_sf[c]);
             g_voices = total;
         }
 

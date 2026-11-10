@@ -3,7 +3,6 @@
 #include "audiorec.h"
 
 #include "audio.h"
-#include "tsf.h"
 
 #include <algorithm>
 #include <cmath>
@@ -24,14 +23,14 @@ static int64_t record_pos_frames();                       // defined with the no
 
 void Synth::apply_channels_locked() {
     for (int c = 0; c < NUM_CHANNELS; ++c) {
-        tsf_channel_set_presetindex(g_sf[c], c, ch[c].preset);
+        sf_channel_set_presetindex(g_sf[c], c, ch[c].preset);
         g_ch_vol[c] = ch[c].volume;
         g_ch_expr[c] = ch[c].expression;
         g_ch_gain[c] = gain_from_db(ch[c].gain_db);
         audio_apply_volume(c);
         apply_pan_locked(c);
-        tsf_channel_set_tuning(g_sf[c], c, ch[c].tune / 100.0f);       // TSF counts tuning in semitones
-        tsf_channel_set_pitchrange(g_sf[c], c, (float)ch[c].bend_range);
+        sf_channel_set_tuning(g_sf[c], c, ch[c].tune / 100.0f);       // TSF counts tuning in semitones
+        sf_channel_set_pitchrange(g_sf[c], c, (float)ch[c].bend_range);
         g_ch_mod[c]  = ch[c].mod;
         g_ch_muted[c] = ch[c].muted;
         g_ch_solo[c]  = ch[c].solo;
@@ -149,7 +148,7 @@ void Synth::set_bend_range(int channel, int semitones) {
     if (channel < 0 || channel >= NUM_CHANNELS) return;
     ch[channel].bend_range = std::clamp(semitones, 1, 12);
     std::lock_guard<std::mutex> lock(g_mutex);
-    tsf_channel_set_pitchrange(g_sf[channel], channel, (float)ch[channel].bend_range);
+    sf_channel_set_pitchrange(g_sf[channel], channel, (float)ch[channel].bend_range);
 }
 
 void Synth::set_channel_tune(int cents) { set_tune(channel, cents); }
@@ -157,7 +156,7 @@ void Synth::set_tune(int channel, int cents) {
     if (channel < 0 || channel >= NUM_CHANNELS) return;
     ch[channel].tune = std::clamp(cents, -100, 100);
     std::lock_guard<std::mutex> lock(g_mutex);
-    tsf_channel_set_tuning(g_sf[channel], channel, ch[channel].tune / 100.0f);
+    sf_channel_set_tuning(g_sf[channel], channel, ch[channel].tune / 100.0f);
 }
 
 void Synth::set_channel_transpose(int semitones) { set_transpose(channel, semitones); }
@@ -227,9 +226,9 @@ void Synth::select_channel(int c) {
 // Every channel goes back to the new font's default instrument; volume, pan and velocity are kept.
 // Caller holds g_mutex. Every channel's instrument in the new font: a wished one where the font has it, else the default (GM piano).
 void Synth::font_swapped_locked() {
-    int def = tsf_get_presetindex(g_sf[0], 0, 0);       // GM piano, if the font has one
+    int def = sf_get_presetindex(g_sf[0], 0, 0);       // GM piano, if the font has one
     if (def < 0) def = 0;
-    preset_count = tsf_get_presetcount(g_sf[0]);        // differs per font
+    preset_count = sf_get_presetcount(g_sf[0]);        // differs per font
     for (auto& c : ch) {                                // a channel with a wished instrument gets it where the new font has it
         const int idx = resolve_instrument(c.want_bank, c.want_prog);
         c.preset = idx >= 0 ? idx : def;
@@ -256,14 +255,14 @@ void Synth::on_font_loaded(bool presets_done) {
 int Synth::resolve_instrument(int bank, int prog, bool* exact) const {
     if (exact) *exact = false;
     if (bank < 0 || prog < 0) return -1;
-    int idx = tsf_get_presetindex(g_sf[0], bank, prog);
+    int idx = sf_get_presetindex(g_sf[0], bank, prog);
     if (idx >= 0) { if (exact) *exact = true;  return idx; }
     if (bank == 128) {
-        idx = tsf_get_presetindex(g_sf[0], 128, 0);
-        for (int p = 0; p < 128 && idx < 0; ++p) idx = tsf_get_presetindex(g_sf[0], 128, p);
+        idx = sf_get_presetindex(g_sf[0], 128, 0);
+        for (int p = 0; p < 128 && idx < 0; ++p) idx = sf_get_presetindex(g_sf[0], 128, p);
         return idx;
     }
-    if (bank != 0) idx = tsf_get_presetindex(g_sf[0], 0, prog);
+    if (bank != 0) idx = sf_get_presetindex(g_sf[0], 0, prog);
     return idx;
 }
 
@@ -298,7 +297,7 @@ void Synth::rebuild_preset_names() {
         int left = (int)bank.size();
         for (int b = 0; b <= 128 && left > 0; ++b)
             for (int p = 0; p < 128 && left > 0; ++p) {
-                const int i = tsf_get_presetindex(g_sf[0], b, p);
+                const int i = sf_get_presetindex(g_sf[0], b, p);
                 if (i >= 0 && i < (int)bank.size() && !seen[i]) { seen[i] = 1;  bank[i] = b;  prog[i] = p;  --left; }
             }
     }
@@ -307,7 +306,7 @@ void Synth::rebuild_preset_names() {
     std::lock_guard<std::mutex> lock(g_mutex);
     preset_names.clear();
     for (int i = 0; i < preset_count; ++i) {
-        const char* n = tsf_get_presetname(g_sf[0], i);
+        const char* n = sf_get_presetname(g_sf[0], i);
         char buf[200];
         if      (bank[i] == 128) std::snprintf(buf, sizeof(buf), "%03d  [Drum kit] %s", i, n ? n : "?");
         else if (bank[i] > 0)    std::snprintf(buf, sizeof(buf), "%03d  %s  (bank %d)", i, n ? n : "?", bank[i]);
@@ -349,7 +348,7 @@ const Synth::KeyInfo& Synth::key_info(int preset) {
 
 void Synth::refresh_preset_name() {
     std::lock_guard<std::mutex> lock(g_mutex);
-    const char* n = tsf_get_presetname(g_sf[0], cur().preset);
+    const char* n = sf_get_presetname(g_sf[0], cur().preset);
     preset_name = n ? n : "?";
 }
 
@@ -360,7 +359,7 @@ void Synth::select_preset(int index) {
     remember_instrument(channel);                    // the player chose it: that is the instrument this channel is meant to have
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        tsf_channel_set_presetindex(g_sf[channel], channel, index);
+        sf_channel_set_presetindex(g_sf[channel], channel, index);
     }
     scan_missing_instruments();
     update_transpose(channel);
@@ -447,7 +446,7 @@ std::vector<Synth::InstrMiss> Synth::missing_in_font(const fs::path& file) {
         else if (!tab.empty())                    { m.to_bank = tab[0].bank;  m.to_prog = tab[0].prog;  m.to_name = tab[0].name; }
         bool exact = false;                                                     // its name, from the font that has it now
         const int idx = resolve_instrument(b, pr, &exact);
-        if (exact) { const char* n = tsf_get_presetname(g_sf[0], idx);  if (n) m.want_name = n; }
+        if (exact) { const char* n = sf_get_presetname(g_sf[0], idx);  if (n) m.want_name = n; }
         miss.push_back(std::move(m));
     }
     return miss;
@@ -508,7 +507,7 @@ void Synth::start_note(int id, int note, int vel, int ch_to) {
 
     auto old = held.find(id);                                     // same id still holding a note? release it first
     if (old != held.end()) {
-        if (old->second.key >= 0) tsf_channel_note_off(g_sf[old->second.channel], old->second.channel, old->second.key);
+        if (old->second.key >= 0) sf_channel_note_off(g_sf[old->second.channel], old->second.channel, old->second.key);
         close_note(old->second);
     }
 
@@ -521,7 +520,7 @@ void Synth::start_note(int id, int note, int vel, int ch_to) {
     held[id] = Held{note, channel, rec_index, key};
 
     last_velocity = v;
-    if (key >= 0) tsf_channel_note_on(g_sf[channel], channel, key, vel_to_gain(v));
+    if (key >= 0) sf_channel_note_on(g_sf[channel], channel, key, vel_to_gain(v));
 }
 
 // Computer keyboard: semitone 0-16 above the current octave's C
@@ -533,7 +532,7 @@ void Synth::note_off(int scancode) {
     std::lock_guard<std::mutex> lock(g_mutex);
     auto h = held.find(scancode);
     if (h == held.end()) return;               // release the same note we started
-    if (h->second.key >= 0) tsf_channel_note_off(g_sf[h->second.channel], h->second.channel, h->second.key);
+    if (h->second.key >= 0) sf_channel_note_off(g_sf[h->second.channel], h->second.channel, h->second.key);
     close_note(h->second);
     held.erase(h);
 }
@@ -546,7 +545,7 @@ void Synth::release_held_notes() {
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         for (auto& kv : held) {
-            if (kv.second.key >= 0) tsf_channel_note_off(g_sf[kv.second.channel], kv.second.channel, kv.second.key);
+            if (kv.second.key >= 0) sf_channel_note_off(g_sf[kv.second.channel], kv.second.channel, kv.second.key);
             close_note(kv.second);
         }
         held.clear();
@@ -557,7 +556,7 @@ void Synth::release_held_notes() {
 
 void Synth::all_notes_off() {
     std::lock_guard<std::mutex> lock(g_mutex);
-    for (int c = 0; c < NUM_CHANNELS; ++c) tsf_note_off_all(g_sf[c]);
+    for (int c = 0; c < NUM_CHANNELS; ++c) sf_note_off_all(g_sf[c]);
     for (auto& kv : held) close_note(kv.second);
     held.clear();
     clear_play_marks();
@@ -565,7 +564,7 @@ void Synth::all_notes_off() {
 
 void Synth::channel_notes_off(int c) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    tsf_channel_note_off_all(g_sf[c], c);
+    sf_channel_note_off_all(g_sf[c], c);
     for (auto it = held.begin(); it != held.end(); ) {
         if (it->second.channel == c) { close_note(it->second); it = held.erase(it); }
         else ++it;
@@ -576,7 +575,7 @@ void Synth::channel_notes_off(int c) {
 void Synth::panic() {
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        for (int c = 0; c < NUM_CHANNELS; ++c) tsf_channel_sounds_off_all(g_sf[c], c);   // every voice ends at once (10 ms fade), the channels stay
+        for (int c = 0; c < NUM_CHANNELS; ++c) sf_channel_sounds_off_all(g_sf[c], c);   // every voice ends at once (10 ms fade), the channels stay
         pedal_down = false;                    // the Space pedal lets go too (the button's latch stays, you can see it)
         apply_channels_locked();               // puts every channel's settings back (pedal, bend and modulation let go)
         for (auto& kv : held) close_note(kv.second);
@@ -744,7 +743,7 @@ void Synth::stop_transport() {
     const int64_t stop_tick = frames_to_ticks(record_pos_frames());               // before the clock stops
     for (auto& kv : held) { close_note(kv.second); kv.second.rec_index = -1; }   // keys still down: end their notes now
     if (!g_events.empty()) {                              // playback was active: release what it started
-        for (int c = 0; c < NUM_CHANNELS; ++c) tsf_note_off_all(g_sf[c]);
+        for (int c = 0; c < NUM_CHANNELS; ++c) sf_note_off_all(g_sf[c]);
         g_events.clear();
         g_next_event = 0;
         held.clear();
@@ -1330,7 +1329,7 @@ void Synth::seek(int64_t tick) {
         const uint16_t m = g_playing[n].load();
         if (!m) continue;
         for (int c = 0; c < NUM_CHANNELS; ++c)
-            if (m & (1u << c)) tsf_channel_note_off(g_sf[c], c, n);
+            if (m & (1u << c)) sf_channel_note_off(g_sf[c], c, n);
     }
     clear_play_marks();
     g_song_pos = f;
@@ -1345,17 +1344,17 @@ void Synth::audition_on(int note, int vel) {
     if (note < 0 || note > 127) return;
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_transport_running.load()) return;
-    if (aud_note >= 0 && aud_key >= 0) tsf_channel_note_off(g_sf[aud_ch], aud_ch, aud_key);
+    if (aud_note >= 0 && aud_key >= 0) sf_channel_note_off(g_sf[aud_ch], aud_ch, aud_key);
     aud_note = note;
     aud_ch   = channel;
     aud_key  = sound_key(channel, note);
-    if (aud_key >= 0) tsf_channel_note_on(g_sf[channel], channel, aud_key, vel_to_gain(vel));
+    if (aud_key >= 0) sf_channel_note_on(g_sf[channel], channel, aud_key, vel_to_gain(vel));
 }
 
 void Synth::audition_off() {
     if (aud_note < 0) return;
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (aud_key >= 0) tsf_channel_note_off(g_sf[aud_ch], aud_ch, aud_key);
+    if (aud_key >= 0) sf_channel_note_off(g_sf[aud_ch], aud_ch, aud_key);
     aud_note = -1;
     aud_key  = -1;
 }

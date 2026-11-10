@@ -1,0 +1,313 @@
+// See sfplayer.h. This file also holds the TinySoundFont implementation, so the own engine can read its preset / region data.
+// The voice code below is a port of TinySoundFont's (MIT, Bernhard Schelling / Daniel Pierce / Simon Gilmour et al.), written as our own
+// class so it can grow past TSF (stage 2: interpolation, filter, modulators ...).
+#include <vector>
+#include <cstring>
+#include <cmath>
+#include <algorithm>
+// tsf recomputes envelopes and LFOs once per block and holds them constant inside it; 64 (default) makes fast releases audible as crackle, 16 is finer.
+#define TSF_RENDER_EFFECTSAMPLEBLOCK 16
+#define STB_VORBIS_HEADER_ONLY
+#include "stb_vorbis.c"
+#define TSF_IMPLEMENTATION
+#include "tsf.h"
+#include "sfplayer.h"
+
+std::atomic<int> g_sf_engine{SF_ENGINE_TSF};
+
+namespace sfp {
+
+struct Voice {
+    int  preset = -1, key = 0, channel = 0, heldSustain = 0;
+    const tsf_region* region = nullptr;
+    double pitchInputTimecents = 0, pitchOutputFactor = 0, pos = 0;
+    float  noteGainDB = 0, panL = 0, panR = 0;
+    unsigned playIndex = 0, loopStart = 0, loopEnd = 0;
+    tsf_voice_envelope ampenv{}, modenv{};
+    tsf_voice_lowpass  lowpass{};
+    tsf_voice_lfo      modlfo{}, viblfo{};
+};
+
+struct Chan {
+    int   preset = 0, wheel = 8192;
+    bool  sustain = false;
+    float panOffset = 0, gainDB = 0, pitchRange = 2, tuning = 0;
+};
+
+class Player {
+public:
+    explicit Player(tsf* t) : t_(t) {}
+    int  maxVoices = 0;                                   // 0 = grow on demand (not used by the app)
+    void set_max(int n) {
+        if (n < (int)v_.size()) for (int i = n; i < (int)v_.size(); ++i) v_[i].preset = -1;
+        v_.resize(n);
+        maxVoices = n;
+    }
+    float rate() const { return t_->outSampleRate; }
+
+    // ---- channel state ----
+    void set_preset(int ch, int p)  { c_[ch].preset = p; }
+    void set_tuning(int ch, float s) { if (c_[ch].tuning == s) return; c_[ch].tuning = s; apply_pitch(ch); }
+    void set_range(int ch, float r)  { if (c_[ch].pitchRange == r) return; c_[ch].pitchRange = r; if (c_[ch].wheel != 8192) apply_pitch(ch); }
+    float get_range(int ch) const    { return c_[ch].pitchRange; }
+    void set_wheel(int ch, int w)    { if (c_[ch].wheel == w) return; c_[ch].wheel = w; apply_pitch(ch); }
+    void set_volume(int ch, float v) {
+        const float db = tsf_gainToDecibels(v);
+        if (db == c_[ch].gainDB) return;
+        for (auto& x : v_) if (x.preset != -1 && x.channel == ch) x.noteGainDB += db - c_[ch].gainDB;
+        c_[ch].gainDB = db;
+    }
+    void set_pan(int ch, float pan) {
+        for (auto& x : v_) if (x.preset != -1 && x.channel == ch) pan_factors(x, x.region->pan + pan - 0.5f);
+        c_[ch].panOffset = pan - 0.5f;
+    }
+    void set_sustain(int ch, bool on) {
+        if (c_[ch].sustain == on) return;
+        c_[ch].sustain = on;
+        if (on) return;
+        for (auto& x : v_) if (x.preset != -1 && x.channel == ch && x.ampenv.segment < TSF_SEGMENT_RELEASE && x.heldSustain) end(x);
+    }
+
+    // ---- notes ----
+    void note_on(int ch, int key, float vel) {
+        if (vel <= 0.0f) { note_off(ch, key); return; }
+        const int pi = c_[ch].preset;
+        if (pi < 0 || pi >= t_->presetNum) return;
+        const short midiVel = (short)(vel * 127);
+        const unsigned playIndex = playIndex_++;
+        tsf_preset& P = t_->presets[pi];
+        for (tsf_region* r = P.regions, *re = r + P.regionNum; r != re; ++r) {
+            if (key < r->lokey || key > r->hikey || midiVel < r->lovel || midiVel > r->hivel) continue;
+            Voice* voice = nullptr;
+            if (r->group) {
+                for (auto& x : v_) {
+                    if (x.preset == pi && x.region->group == r->group) end_quick(x);
+                    else if (x.preset == -1 && !voice) voice = &x;
+                }
+            } else for (auto& x : v_) if (x.preset == -1) { voice = &x; break; }
+            if (!voice) {
+                // every voice busy: take the one furthest into its release, otherwise this layer is not played
+                int best = -999999999;
+                for (auto& x : v_) if (x.ampenv.segment == TSF_SEGMENT_RELEASE) {
+                    const int done = tsf_voice_envelope_release_samples(&x.ampenv, rate()) - x.ampenv.samplesUntilNextSegment;
+                    if (done > best) { best = done; voice = &x; }
+                }
+                if (!voice) continue;
+                voice->preset = -1;
+            }
+            Voice& v = *voice;
+            v.region = r; v.preset = pi; v.key = key; v.channel = ch; v.playIndex = playIndex; v.heldSustain = 0;
+            v.noteGainDB = t_->globalGainDB - r->attenuation - tsf_gainToDecibels(1.0f / vel) + c_[ch].gainDB;
+            calc_pitch(v, shift(c_[ch]));
+            pan_factors(v, r->pan + c_[ch].panOffset);
+            v.pos = r->offset;
+            const bool doLoop = (r->loop_mode != TSF_LOOPMODE_NONE && r->loop_start < r->loop_end);
+            v.loopStart = doLoop ? r->loop_start : 0;
+            v.loopEnd   = doLoop ? r->loop_end : 0;
+            tsf_voice_envelope_setup(&v.ampenv, (tsf_envelope*)&r->ampenv, key, midiVel, TSF_TRUE,  rate());
+            tsf_voice_envelope_setup(&v.modenv, (tsf_envelope*)&r->modenv, key, midiVel, TSF_FALSE, rate());
+            const float fc = (r->initialFilterFc <= 13500 ? tsf_cents2Hertz((float)r->initialFilterFc) / rate() : 1.0f);
+            v.lowpass.QInv = 1.0 / std::pow(10.0, (r->initialFilterQ / 10.0f) / 20.0);
+            v.lowpass.z1 = v.lowpass.z2 = 0;
+            v.lowpass.active = (fc < 0.499f);
+            if (v.lowpass.active) tsf_voice_lowpass_setup(&v.lowpass, fc);
+            tsf_voice_lfo_setup(&v.modlfo, r->delayModLFO, r->freqModLFO, rate());
+            tsf_voice_lfo_setup(&v.viblfo, r->delayVibLFO, r->freqVibLFO, rate());
+        }
+    }
+    void note_off(int ch, int key) {
+        // ends the oldest sounding note of that key (all its layers); with sustain on it is only marked as held
+        Voice* first = nullptr;
+        for (auto& x : v_) {
+            if (x.preset == -1 || x.channel != ch || x.key != key || x.ampenv.segment >= TSF_SEGMENT_RELEASE || x.heldSustain) continue;
+            if (!first || x.playIndex < first->playIndex) first = &x;
+        }
+        if (!first) return;
+        const unsigned idx = first->playIndex;
+        for (auto& x : v_) {
+            if (x.preset == -1 || x.channel != ch || x.key != key || x.playIndex != idx || x.ampenv.segment >= TSF_SEGMENT_RELEASE || x.heldSustain) continue;
+            if (c_[ch].sustain) x.heldSustain = 1; else end(x);
+        }
+    }
+    void off_all(int ch)    { for (auto& x : v_) if (x.preset != -1 && x.channel == ch && x.ampenv.segment < TSF_SEGMENT_RELEASE) end(x); }
+    void off_all()          { for (auto& x : v_) if (x.preset != -1 && x.ampenv.segment < TSF_SEGMENT_RELEASE) end(x); }
+    void sounds_off(int ch) { for (auto& x : v_) if (x.preset != -1 && x.channel == ch && (x.ampenv.segment < TSF_SEGMENT_RELEASE || x.ampenv.parameters.release)) end_quick(x); }
+    void kill_all()         { for (auto& x : v_) x.preset = -1; }
+    int  active() const     { int n = 0; for (auto& x : v_) if (x.preset != -1) ++n; return n; }
+
+    void render(float* out, int frames, bool mixing) {
+        if (!mixing) std::memset(out, 0, sizeof(float) * 2 * frames);
+        for (auto& x : v_) if (x.preset != -1) render_voice(x, out, frames);
+    }
+
+private:
+    tsf* t_;
+    std::vector<Voice> v_;
+    Chan c_[16];
+    unsigned playIndex_ = 0;
+
+    static float shift(const Chan& c) { return c.wheel == 8192 ? c.tuning : (c.wheel / 16383.0f * c.pitchRange * 2.0f) - c.pitchRange + c.tuning; }
+    void apply_pitch(int ch) { const float s = shift(c_[ch]); for (auto& x : v_) if (x.preset != -1 && x.channel == ch) calc_pitch(x, s); }
+    void calc_pitch(Voice& v, float pitchShift) const {
+        const tsf_region* r = v.region;
+        const double note = v.key + r->transpose + r->tune / 100.0;
+        double adj = r->pitch_keycenter + (note - r->pitch_keycenter) * (r->pitch_keytrack / 100.0);
+        if (pitchShift) adj += pitchShift;
+        v.pitchInputTimecents = adj * 100.0;
+        v.pitchOutputFactor = r->sample_rate / (tsf_timecents2Secsd(r->pitch_keycenter * 100.0) * rate());
+    }
+    static void pan_factors(Voice& v, float pan) {
+        if      (pan <= -0.5f) { v.panL = 1.0f; v.panR = 0.0f; }
+        else if (pan >=  0.5f) { v.panL = 0.0f; v.panR = 1.0f; }
+        else { v.panL = std::sqrt(0.5f - pan); v.panR = std::sqrt(0.5f + pan); }
+    }
+    void end(Voice& v) {                                   // note off: go to release (a sustain-loop stops looping)
+        tsf_voice_envelope_nextsegment(&v.ampenv, TSF_SEGMENT_SUSTAIN, rate());
+        tsf_voice_envelope_nextsegment(&v.modenv, TSF_SEGMENT_SUSTAIN, rate());
+        if (v.region->loop_mode == TSF_LOOPMODE_SUSTAIN) v.loopEnd = v.loopStart;
+    }
+    void end_quick(Voice& v) {                             // fast fade (10 ms)
+        v.ampenv.parameters.release = 0.0f; tsf_voice_envelope_nextsegment(&v.ampenv, TSF_SEGMENT_SUSTAIN, rate());
+        v.modenv.parameters.release = 0.0f; tsf_voice_envelope_nextsegment(&v.modenv, TSF_SEGMENT_SUSTAIN, rate());
+    }
+
+    void render_voice(Voice& v, float* out, int n) {
+        const tsf_region* region = v.region;
+        const float* input = t_->fontSamples;
+        const bool updateModEnv = (region->modEnvToPitch || region->modEnvToFilterFc);
+        const bool updateModLFO = (v.modlfo.delta && (region->modLfoToPitch || region->modLfoToFilterFc || region->modLfoToVolume));
+        const bool updateVibLFO = (v.viblfo.delta && region->vibLfoToPitch);
+        const bool isLooping = (v.loopStart < v.loopEnd);
+        const unsigned loopStart = v.loopStart, loopEnd = v.loopEnd;
+        const double sampleEnd = (double)region->end, loopEndD = (double)loopEnd + 1.0;
+        double pos = v.pos;
+        tsf_voice_lowpass lp = v.lowpass;
+        const bool dynLp = (region->modLfoToFilterFc || region->modEnvToFilterFc);
+        const float sr = rate();
+        float fc0 = 0, lfoToFc = 0, envToFc = 0;
+        if (dynLp) fc0 = (float)region->initialFilterFc, lfoToFc = (float)region->modLfoToFilterFc, envToFc = (float)region->modEnvToFilterFc;
+        const bool dynPitch = (region->modLfoToPitch || region->modEnvToPitch || region->vibLfoToPitch);
+        double ratio = 0; float lfoToPitch = 0, vibToPitch = 0, envToPitch = 0;
+        if (dynPitch) lfoToPitch = (float)region->modLfoToPitch, vibToPitch = (float)region->vibLfoToPitch, envToPitch = (float)region->modEnvToPitch;
+        else ratio = tsf_timecents2Secsd(v.pitchInputTimecents) * v.pitchOutputFactor;
+        const bool dynGain = (region->modLfoToVolume != 0);
+        float noteGain = 0, lfoToVol = 0;
+        if (dynGain) lfoToVol = (float)region->modLfoToVolume * 0.1f; else noteGain = tsf_decibelsToGain(v.noteGainDB);
+        float* o = out;
+
+        while (n) {
+            int block = (n > TSF_RENDER_EFFECTSAMPLEBLOCK ? TSF_RENDER_EFFECTSAMPLEBLOCK : n);
+            n -= block;
+            if (dynLp) {
+                const float fres = fc0 + v.modlfo.level * lfoToFc + v.modenv.level * envToFc;
+                const float f = (fres <= 13500 ? tsf_cents2Hertz(fres) / sr : 1.0f);
+                lp.active = (f < 0.499f);
+                if (lp.active) tsf_voice_lowpass_setup(&lp, f);
+            }
+            if (dynPitch)
+                ratio = tsf_timecents2Secsd(v.pitchInputTimecents + (v.modlfo.level * lfoToPitch + v.viblfo.level * vibToPitch + v.modenv.level * envToPitch)) * v.pitchOutputFactor;
+            if (dynGain) noteGain = tsf_decibelsToGain(v.noteGainDB + v.modlfo.level * lfoToVol);
+            const float gainMono = noteGain * v.ampenv.level;
+
+            tsf_voice_envelope_process(&v.ampenv, block, sr);
+            if (updateModEnv) tsf_voice_envelope_process(&v.modenv, block, sr);
+            if (updateModLFO) tsf_voice_lfo_process(&v.modlfo, block);
+            if (updateVibLFO) tsf_voice_lfo_process(&v.viblfo, block);
+
+            const float gl = gainMono * v.panL, gr = gainMono * v.panR;
+            while (block-- && pos < sampleEnd) {
+                const unsigned p = (unsigned)pos, np = (p >= loopEnd && isLooping ? loopStart : p + 1);
+                const float a = (float)(pos - p);
+                float val = input[p] * (1.0f - a) + input[np] * a;                   // linear interpolation (as TSF)
+                if (lp.active) val = tsf_voice_lowpass_process(&lp, val);
+                *o++ += val * gl;
+                *o++ += val * gr;
+                pos += ratio;
+                if (pos >= loopEndD && isLooping) pos -= (loopEnd - loopStart + 1.0);
+            }
+            if (pos >= sampleEnd || v.ampenv.segment == TSF_SEGMENT_DONE) { v.preset = -1; return; }
+        }
+        v.pos = pos;
+        if (lp.active || dynLp) v.lowpass = lp;
+    }
+};
+
+} // namespace sfp
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+static void kill_tsf_voices(tsf* t) { for (int i = 0; i < t->voiceNum; ++i) t->voices[i].playingPreset = -1; }
+
+// the engine that holds the notes may change at any time; whatever the old one was playing stops at once
+static int engine(SfInst* f) {
+    const int e = g_sf_engine.load(std::memory_order_relaxed);
+    if (e != f->cur) {
+        if (f->cur == SF_ENGINE_TSF) kill_tsf_voices(f->t); else if (f->own) f->own->kill_all();
+        f->cur = e;
+    }
+    return e;
+}
+
+static SfInst* make_inst(tsf* t) {
+    if (!t) return nullptr;
+    SfInst* f = new SfInst;
+    f->t = t;
+    f->own = new sfp::Player(t);
+    return f;
+}
+SfInst* sf_load(const char* path) { return make_inst(tsf_load_filename(path)); }
+SfInst* sf_copy(SfInst* f)        { return f && f->t ? make_inst(tsf_copy(f->t)) : nullptr; }
+void sf_close(SfInst* f) { if (!f) return; delete f->own; tsf_close(f->t); delete f; }
+void sf_set_output(SfInst* f, int rate) { tsf_set_output(f->t, TSF_STEREO_INTERLEAVED, rate, 0.0f); }
+bool sf_set_max_voices(SfInst* f, int n) {
+    tsf* t = f->t;
+    if (t->voiceNum > n) {                                  // lower limit: tsf's table only grows, so cut it down by hand
+        for (int i = n; i < t->voiceNum; ++i) t->voices[i].playingPreset = -1;
+        t->voiceNum = t->maxVoiceNum = n;
+    } else if (!tsf_set_max_voices(t, n)) return false;
+    f->own->set_max(n);
+    return true;
+}
+
+int         sf_get_presetcount(const SfInst* f)                 { return tsf_get_presetcount(f->t); }
+int         sf_get_presetindex(const SfInst* f, int b, int p)   { return tsf_get_presetindex(f->t, b, p); }
+const char* sf_get_presetname(const SfInst* f, int p)           { return tsf_get_presetname(f->t, p); }
+
+void  sf_channel_set_presetindex(SfInst* f, int c, int p) { tsf_channel_set_presetindex(f->t, c, p); f->own->set_preset(c, p); }
+void  sf_channel_set_tuning(SfInst* f, int c, float s)    { tsf_channel_set_tuning(f->t, c, s);      f->own->set_tuning(c, s); }
+void  sf_channel_set_pitchrange(SfInst* f, int c, float r){ tsf_channel_set_pitchrange(f->t, c, r);  f->own->set_range(c, r); }
+float sf_channel_get_pitchrange(SfInst* f, int c)         { return f->own->get_range(c); }
+void  sf_channel_set_pitchwheel(SfInst* f, int c, int w)  { tsf_channel_set_pitchwheel(f->t, c, w);  f->own->set_wheel(c, w); }
+void  sf_channel_set_volume(SfInst* f, int c, float v)    { tsf_channel_set_volume(f->t, c, v);      f->own->set_volume(c, v); }
+void  sf_channel_set_pan(SfInst* f, int c, float p)       { tsf_channel_set_pan(f->t, c, p);         f->own->set_pan(c, p); }
+void  sf_channel_set_sustain(SfInst* f, int c, int on)    { tsf_channel_set_sustain(f->t, c, on);    f->own->set_sustain(c, on != 0); }
+
+void sf_channel_note_on(SfInst* f, int c, int key, float vel) {
+    if (engine(f) == SF_ENGINE_OWN) f->own->note_on(c, key, vel); else tsf_channel_note_on(f->t, c, key, vel);
+}
+void sf_channel_note_off(SfInst* f, int c, int key) {
+    if (engine(f) == SF_ENGINE_OWN) f->own->note_off(c, key); else tsf_channel_note_off(f->t, c, key);
+}
+void sf_channel_note_off_all(SfInst* f, int c) {
+    if (engine(f) == SF_ENGINE_OWN) f->own->off_all(c); else tsf_channel_note_off_all(f->t, c);
+}
+void sf_channel_sounds_off_all(SfInst* f, int c) {
+    if (engine(f) == SF_ENGINE_OWN) f->own->sounds_off(c); else tsf_channel_sounds_off_all(f->t, c);
+}
+void sf_note_off_all(SfInst* f) {
+    if (engine(f) == SF_ENGINE_OWN) f->own->off_all(); else tsf_note_off_all(f->t);
+}
+int sf_active_voice_count(SfInst* f) {
+    return engine(f) == SF_ENGINE_OWN ? f->own->active() : tsf_active_voice_count(f->t);
+}
+void sf_render_float(SfInst* f, float* out, int frames, int mixing) {
+    if (engine(f) == SF_ENGINE_OWN) f->own->render(out, frames, mixing != 0); else tsf_render_float(f->t, out, frames, mixing);
+}
+
+int sf_preset_regions(const SfInst* f, int preset, SfRegionInfo* out, int max) {
+    const tsf* t = f->t;
+    if (preset < 0 || preset >= t->presetNum) return 0;
+    const tsf_preset& p = t->presets[preset];
+    for (int i = 0; i < p.regionNum && i < max; ++i) out[i] = { p.regions[i].lokey, p.regions[i].hikey, p.regions[i].offset };
+    return std::min(p.regionNum, max);
+}

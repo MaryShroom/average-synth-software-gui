@@ -130,6 +130,7 @@ execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ICON_DATA_CPP}.t
 add_executable(AverageSynthSoftwareGUI
     src/app/synth_gui.cpp
     src/audio/audio.cpp
+    src/audio/sfplayer.cpp
     src/audio/capture.cpp
     src/io/audiorec.cpp
     src/app/soundfonts.cpp

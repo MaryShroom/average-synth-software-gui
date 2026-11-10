@@ -3,7 +3,6 @@
 #include "notenames.h"
 
 #include "audio.h"
-#include "tsf.h"
 
 #include <fstream>
 #include <iterator>
@@ -117,13 +116,13 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg, const MidiImp
     // Which instrument of the loaded soundfont a (bank, program) is; drums look for a kit in bank 128.
     auto find_preset = [](bool drum, int bank, int program) {
         if (drum) {
-            int idx = tsf_get_presetindex(g_sf[0], 128, program);
-            if (idx < 0) idx = tsf_get_presetindex(g_sf[0], 128, 0);
-            for (int p = 0; p < 128 && idx < 0; ++p) idx = tsf_get_presetindex(g_sf[0], 128, p);   // any kit the font has
+            int idx = sf_get_presetindex(g_sf[0], 128, program);
+            if (idx < 0) idx = sf_get_presetindex(g_sf[0], 128, 0);
+            for (int p = 0; p < 128 && idx < 0; ++p) idx = sf_get_presetindex(g_sf[0], 128, p);   // any kit the font has
             return idx;
         }
-        int idx = tsf_get_presetindex(g_sf[0], bank, program);
-        if (idx < 0 && bank != 0) idx = tsf_get_presetindex(g_sf[0], 0, program);                  // a bank the font doesn't have: plain General MIDI
+        int idx = sf_get_presetindex(g_sf[0], bank, program);
+        if (idx < 0 && bank != 0) idx = sf_get_presetindex(g_sf[0], 0, program);                  // a bank the font doesn't have: plain General MIDI
         return idx;
     };
 
@@ -135,7 +134,7 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg, const MidiImp
 
     // Apply: the same steps as New, then fill in the song
     s.all_notes_off();
-    int def = tsf_get_presetindex(g_sf[0], 0, 0);                                  // GM piano for the channels the file doesn't use
+    int def = sf_get_presetindex(g_sf[0], 0, 0);                                  // GM piano for the channels the file doesn't use
     if (def < 0) def = 0;
     {
         std::lock_guard<std::mutex> lock(g_mutex);

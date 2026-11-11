@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include "mixpreset.h"
 #include "audiorec.h"
 
 // ---- Mixer tab ----
@@ -108,6 +109,86 @@ static bool step_bar(const char* id, ImVec2 p, float w, float h, int* v, int lo,
     return *v != before;
 }
 
+// "Presets..." in the Mixer tab: the 16 channels and the effects as a named preset kept in the program's config (mixpreset.h). Clicking a saved preset
+// asks once ("Load ... ?") because it replaces the whole mixer. "Keep instruments" leaves the 16 instruments, "Keep effects" the sends, the channel
+// equalizers and the Reverb / Chorus / master equalizer settings. The master volume is not part of a preset.
+static void mixer_presets_button(Synth& s) {
+    static std::vector<std::string> names;
+    static char nm[64];
+    static std::string del_pending, load_pending;
+    static bool keep_inst = false, keep_fx = false;
+    if (ImGui::Button("Presets...##mixp")) { names = mixp::list();  del_pending.clear();  load_pending.clear();  ImGui::OpenPopup("##mixpre"); }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mixer presets: save all 16 channels and the effects under a name, or load a saved one.");
+    if (!ImGui::BeginPopup("##mixpre")) return;
+    const float w = 320.0f;
+    ImGui::TextDisabled("Mixer presets (all 16 channels and the effects)");
+    ImGui::Checkbox("Keep instruments", &keep_inst);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the 16 channels keep their instruments; the rest of the preset is loaded.");
+    ImGui::SameLine();
+    ImGui::Checkbox("Keep effects", &keep_fx);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the Rev / Cho sends, the channel equalizers and the Reverb, Chorus and master equalizer settings stay as they are.");
+    auto do_apply = [&](const mixp::Preset& p, const std::string& what) {
+        const std::string note = mixp::apply(s, p, keep_inst, keep_fx);
+        ui_toast("Mixer preset " + what + (note.empty() ? "" : " (" + note + ")"), !note.empty());
+        ImGui::CloseCurrentPopup();
+    };
+    if (ImGui::Selectable("Default (all settings reset)")) load_pending = "\001default";
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Every channel's volume, pan, sound ... and the effects back to their starting values.");
+    ImGui::TextDisabled("Saved presets");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Kept as plain text files in\n%s", mixp::dir().string().c_str());
+    bool began = false;
+    if (names.empty()) ImGui::TextDisabled("(none yet)");
+    else if (began = true, ImGui::BeginChild("##mixplist", ImVec2(w, std::min((float)names.size(), 8.0f) * ImGui::GetFrameHeightWithSpacing() + 4.0f), ImGuiChildFlags_Borders)) {
+        for (size_t i = 0; i < names.size(); ++i) {
+            ImGui::PushID((int)i);
+            const std::string name = names[i];
+            const float bw = ImGui::CalcTextSize("Delete?").x + 12.0f;
+            if (ImGui::Selectable(name.c_str(), load_pending == name, ImGuiSelectableFlags_None, ImVec2(w - bw - 24.0f, 0))) load_pending = name;
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Choose \"%s\" (it asks before it replaces the mixer).", name.c_str());
+            ImGui::SameLine();
+            const bool ask = del_pending == name;
+            if (ImGui::SmallButton(ask ? "Delete?" : "x")) {
+                if (ask) { mixp::remove(name);  names = mixp::list();  del_pending.clear(); }
+                else del_pending = name;
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip(ask ? "Click again to delete the preset file." : "Delete this preset (asks once more).");
+            ImGui::PopID();
+            if (i < names.size() && names[i] != name) break;
+        }
+    }
+    if (began) ImGui::EndChild();
+    if (!load_pending.empty()) {                                                   // the confirmation: loading replaces the whole mixer
+        const bool def = load_pending == "\001default";
+        ImGui::Separator();
+        const std::string q = "Replace the mixer with " + (def ? std::string("the defaults") : "\"" + load_pending + "\"") + "?";
+        ImGui::PushStyleColor(ImGuiCol_Text, TC(ON_ORANGE));
+        ImGui::TextUnformatted(q.c_str());
+        ImGui::PopStyleColor();
+        if (ImGui::Button("Load##mixp")) {
+            mixp::Preset p;  std::string m;
+            if (def || mixp::load(load_pending, p, m)) { const std::string what = def ? "Default" : "\"" + load_pending + "\"";  load_pending.clear();  do_apply(p, what); }
+            else ui_toast(m, true);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel##mixp")) load_pending.clear();
+    }
+    ImGui::Separator();
+    ImGui::TextUnformatted("Save the mixer as:");
+    ImGui::SetNextItemWidth(w - 60.0f);
+    bool save = ImGui::InputTextWithHint("##mixpname", "name", nm, sizeof nm, ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    if (ImGui::Button("Save##mixp")) save = true;
+    const std::string clean = mixp::clean_name(nm);
+    if (!clean.empty() && mixp::exists(clean)) ImGui::TextDisabled("A preset with this name is replaced.");
+    if (save) {
+        std::string m;
+        if (clean.empty()) ui_toast("Type a name for the preset", true);
+        else if (mixp::save(clean, mixp::capture(s), m)) { names = mixp::list();  ui_toast("Saved mixer preset \"" + clean + "\"", false);  std::snprintf(nm, sizeof nm, "%s", clean.c_str()); }
+        else ui_toast(m, true);
+    }
+    ImGui::EndPopup();
+}
+
 // The master strip (left) and 16 channel strips side by side (they scroll sideways when the window is narrow).
 // Every channel strip: header (click = select the channel), instrument, pan knob, Rev / Cho sends, [the channel's settings: velocity, transpose, tune,
 // expression, gain, Sustain and Mono, the bend / mod pad and the bend range bar], fader + meter, dB, Mute / Solo. "Hide knobs" folds the knob rows away (narrower strips).
@@ -127,6 +208,8 @@ void draw_mixer_tab(Synth& s) {
     mutes_off_button(s);
     ImGui::SameLine();
     solos_off_button(s);
+    ImGui::SameLine();
+    mixer_presets_button(s);
 
     const float master_w = std::max(88.0f, ImGui::CalcTextSize("Limit -00.0 dB").x + 14.0f);
     const ImVec2 avail = ImGui::GetContentRegionAvail();

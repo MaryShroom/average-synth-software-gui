@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include "chpreset.h"
 #include "audiorec.h"
 
 // One preview of a channel's notes inside a table cell: p0 = top-left, size = w x h.
@@ -87,6 +88,78 @@ constexpr float PV_PPB_MIN = 8.0f, PV_PPB_MAX = 160.0f;   // zoom of the channel
 
 // The popup of an instrument dropdown (Mixer strip, channel preview): a search box and the list of presets. Open it with
 // ImGui::OpenPopup("##instp") inside the same PushID; a pick selects channel c (the instrument change works on the selected channel) and changes it.
+// "Presets..." in the instrument popup: the settings of this channel as named presets kept in the program's config (chpreset.h). Click = load,
+// the name box + Save keeps the channel as it is now. "Apply instrument" off loads everything but the instrument; "Keep effects" on leaves the
+// channel's Rev / Cho sends and equalizer as they are. Returns true when a preset was loaded (the caller closes its popup too).
+static bool channel_presets_popup(Synth& s, int c) {
+    static std::vector<std::string> names;
+    static char nm[64];
+    static std::string del_pending;
+    static bool apply_inst = true, keep_fx = false;
+    bool loaded = false;
+    if (ImGui::Button("Presets...##chp")) { names = chp::list();  del_pending.clear();  ImGui::OpenPopup("##chpre"); }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Channel presets: save this channel's instrument and settings under a name, or load a saved one.");
+    if (!ImGui::BeginPopup("##chpre")) return false;
+    const float w = 300.0f;
+    ImGui::TextDisabled("Presets for %s", ch_text(s, c).c_str());
+    auto do_apply = [&](const chp::Preset& p, const std::string& what) {
+        const std::string note = chp::apply(s, c, p, apply_inst, keep_fx);
+        ui_toast("Channel " + std::to_string(c + 1) + ": preset " + what + (note.empty() ? "" : " (" + note + ")"), !note.empty());
+        loaded = true;
+        ImGui::CloseCurrentPopup();
+    };
+    ImGui::Checkbox("Apply instrument", &apply_inst);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the preset's instrument is loaded too. Off: only the settings (volume, pan, sound ...) are loaded.\nThe instrument is looked up by bank and program in the loaded soundfont.");
+    ImGui::SameLine();
+    ImGui::Checkbox("Keep effects", &keep_fx);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the channel's Rev / Cho sends and its equalizer stay as they are.\nOff: the preset's sends and equalizer are loaded.");
+    if (ImGui::Selectable("Default (all settings reset)")) do_apply(chp::Preset{}, "Default");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Volume, pan, velocity ... back to their starting values; the instrument is not part of it.");
+    ImGui::TextDisabled("Saved presets");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Kept as plain text files in\n%s", chp::dir().string().c_str());
+    bool began = false;
+    if (names.empty()) ImGui::TextDisabled("(none yet)");
+    else if (began = true, ImGui::BeginChild("##chplist", ImVec2(w, std::min((float)names.size(), 8.0f) * ImGui::GetFrameHeightWithSpacing() + 4.0f), ImGuiChildFlags_Borders)) {
+        for (size_t i = 0; i < names.size(); ++i) {
+            ImGui::PushID((int)i);
+            const std::string name = names[i];
+            const float bw = ImGui::CalcTextSize("Delete?").x + 12.0f;
+            if (ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_None, ImVec2(w - bw - 24.0f, 0))) {
+                chp::Preset p;  std::string m;
+                if (chp::load(name, p, m)) { std::snprintf(nm, sizeof nm, "%s", name.c_str());  do_apply(p, "\"" + name + "\""); }
+                else ui_toast(m, true);
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Load \"%s\" into this channel.", name.c_str());
+            ImGui::SameLine();
+            const bool ask = del_pending == name;
+            if (ImGui::SmallButton(ask ? "Delete?" : "x")) {
+                if (ask) { chp::remove(name);  names = chp::list();  del_pending.clear(); }
+                else del_pending = name;
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip(ask ? "Click again to delete the preset file." : "Delete this preset (asks once more).");
+            ImGui::PopID();
+            if (loaded || (i < names.size() && names[i] != name)) break;
+        }
+    }
+    if (began) ImGui::EndChild();
+    ImGui::Separator();
+    ImGui::TextUnformatted("Save this channel as:");
+    ImGui::SetNextItemWidth(w - 60.0f);
+    bool save = ImGui::InputTextWithHint("##chpname", "name", nm, sizeof nm, ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    if (ImGui::Button("Save##chp")) save = true;
+    const std::string clean = chp::clean_name(nm);
+    if (!clean.empty() && chp::exists(clean)) ImGui::TextDisabled("A preset with this name is replaced.");
+    if (save) {
+        std::string m;
+        if (clean.empty()) ui_toast("Type a name for the preset", true);
+        else if (chp::save(clean, chp::capture(s, c), m)) { names = chp::list();  ui_toast("Saved channel preset \"" + clean + "\"", false);  std::snprintf(nm, sizeof nm, "%s", clean.c_str()); }
+        else ui_toast(m, true);
+    }
+    ImGui::EndPopup();
+    return loaded;
+}
+
 void instrument_popup(Synth& s, int c) {
     if (!ImGui::BeginPopup("##instp")) return;
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
@@ -94,6 +167,8 @@ void instrument_popup(Synth& s, int c) {
     const int pr = s.ch[c].preset;
     if (ImGui::IsWindowAppearing()) { filt.Clear();  ImGui::SetKeyboardFocusHere(); }
     ImGui::TextDisabled("%s instrument", ch_text(s, c).c_str());
+    ImGui::SameLine();
+    if (channel_presets_popup(s, c)) { ImGui::CloseCurrentPopup();  ImGui::EndPopup();  return; }
     filt.Draw("##filter", 260.0f);
     if (ImGui::BeginChild("##instlist", ImVec2(260.0f, 300.0f), ImGuiChildFlags_None)) {
         for (int i = 0; i < (int)s.preset_names.size(); ++i) {

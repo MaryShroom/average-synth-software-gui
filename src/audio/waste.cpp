@@ -19,6 +19,7 @@ std::atomic<int> g_waste_interp{WASTE_CUBIC};
 std::atomic<int> g_waste_atten{WASTE_ATTEN_FLUID};
 std::atomic<int> g_waste_loopxf{WASTE_LOOPXF_OFF};
 std::atomic<int> g_waste_sendlvl{100};
+std::atomic<int> g_waste_steal{WASTE_STEAL_QUIET};
 std::atomic<bool> g_waste_legacy{false};
 
 namespace waste {
@@ -174,11 +175,25 @@ public:
                 }
             } else for (auto& x : v_) if (x.preset == -1) { voice = &x; break; }
             if (!voice) {
-                // every voice busy: take the one furthest into its release, otherwise this layer is not played
+                // every voice busy: take the one furthest into its release; failing that (WASTE_STEAL_QUIET / _OLDEST) the quietest or the oldest sounding one
+                // (never a layer of this very note), otherwise this layer is not played
                 int best = -999999999;
                 for (auto& x : v_) if (x.ampenv.segment == TSF_SEGMENT_RELEASE) {
                     const int done = tsf_voice_envelope_release_samples(&x.ampenv, rate()) - x.ampenv.samplesUntilNextSegment;
                     if (done > best) { best = done; voice = &x; }
+                }
+                const int steal = g_waste_steal.load(std::memory_order_relaxed);
+                if (!voice && steal != WASTE_STEAL_RELEASE) {
+                    float bestLvl = 1e30f; unsigned bestAge = playIndex;
+                    for (auto& x : v_) {
+                        if (x.playIndex == playIndex) continue;
+                        if (steal == WASTE_STEAL_QUIET) {
+                            const float lvl = x.ampenv.level * tsf_decibelsToGain(x.noteGainDB);
+                            if (lvl < bestLvl) { bestLvl = lvl; voice = &x; }
+                        } else if (!voice || x.playIndex - bestAge > 0x7fffffffu) {     // the smallest play index = the oldest (wrap-safe)
+                            bestAge = x.playIndex; voice = &x;
+                        }
+                    }
                 }
                 if (!voice) continue;
                 voice->preset = -1;

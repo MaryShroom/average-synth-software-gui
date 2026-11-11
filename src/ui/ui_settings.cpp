@@ -845,6 +845,13 @@ void draw_settings_tab(Synth& s) {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(230.0f);
         if (ImGui::SliderInt("##wastesend", &sl, 0, 200, sl == 0 ? "Off" : "%d%%")) g_waste_sendlvl = sl;
+        static const char* STEAL[] = { "Release only (as TinySoundFont)", "Then the quietest (default)", "Then the oldest" };
+        int st = g_waste_steal.load();
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("WASTE when voices run out:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(230.0f);
+        if (ImGui::Combo("##wastesteal", &st, STEAL, 3)) g_waste_steal = st;
         ImGui::EndDisabled();
         settings_note("Which program plays the notes of the loaded soundfont. TinySoundFont is the library the program started with. WASTE, the Wavetable Audio Synthesis "
                       "& Transmission Engine, is our own voice engine. It plays the soundfont the way the SoundFont standard says: a note's loudness follows the standard's "
@@ -861,6 +868,9 @@ void draw_settings_tab(Synth& s) {
                       "Soundfont sends: many soundfonts say how much of each instrument belongs in a reverb and a chorus (the standard's \"reverb send\" and \"chorus send\"). WASTE reads them "
                       "and feeds that part of each voice into the Reverb and Chorus of the Effects tab, on top of the channel's own sends in the Mixer; 100% = as the soundfont says, 0 = Off, "
                       "and a send does nothing while its effect is switched off. It is taken before the channel's equalizer. "
+                      "When voices run out (the limit is under Performance): a new note always takes the voice that is furthest into its release. If none is releasing, TinySoundFont (and "
+                      "\"Release only\") drops the new note; \"Then the quietest\" takes the sounding voice that is softest right now (a fading tail, a quiet layer), \"Then the oldest\" the one "
+                      "that has played the longest. A taken voice stops at once, so with very few voices a click is possible. "
                       "The filter follows the standard too: a resonance of 0 is a flat filter (3 dB under TinySoundFont's reading) and a cutoff of 13500 cents means no filter at all. "
                       "Switching is safe at any time: sounding notes stop and the channel settings (instrument, tuning, bend range, volume, pan, pedal) carry over. "
                       "Loading files stays with TinySoundFont. The audio export uses the engine and interpolation chosen here when it renders.");

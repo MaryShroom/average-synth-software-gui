@@ -31,7 +31,7 @@
     - later: maybe expression CC 11 lane and the soundfont's own modulator tables
     - (done) step 4: the soundfont's reverb / chorus sends into our Rev / Cho
     - later: soundfont sends could go through the channel equalizer / a per-channel send trim
-    - step 5 extras: voice stealing control, voice meter, release-trigger
+    - (done) step 5: voice stealing control (the voice meter was already in the footer; release-trigger is not in SF2, dropped)
     - then maybe copy the loader into our own code too (tsf.h goes into the repo)
 * Icons drawn but not used yet: up, down
 * App preferences: add options together with the feature that needs them        [ongoing]

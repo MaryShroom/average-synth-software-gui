@@ -14,6 +14,8 @@ enum WasteInterp { WASTE_LINEAR = 0, WASTE_CUBIC = 1, WASTE_SINC8 = 2 };
 extern std::atomic<int> g_sf_engine;                  // read by the audio thread, written from the UI
 enum WasteAtten { WASTE_ATTEN_TSF = 0, WASTE_ATTEN_FLUID = 1, WASTE_ATTEN_SPEC = 2 };   // how strongly an instrument's "initial attenuation" cuts its loudness
 enum WasteLoopXf { WASTE_LOOPXF_OFF = 0, WASTE_LOOPXF_SHORT = 1, WASTE_LOOPXF_LONG = 2 };   // crossfade across the join of a sample loop: none, 5 ms, 20 ms
+enum WasteSteal { WASTE_STEAL_RELEASE = 0, WASTE_STEAL_QUIET = 1, WASTE_STEAL_OLDEST = 2 };   // when every voice is busy: only voices in their release (as TinySoundFont) / then the quietest / then the oldest
+extern std::atomic<int> g_waste_steal;
 extern std::atomic<int> g_waste_loopxf;
 extern std::atomic<int> g_waste_sendlvl;              // percent (0..200): how much of the soundfont's own reverb / chorus sends reaches the Reverb / Chorus effects (WASTE), 100 = as the soundfont says
 extern std::atomic<int> g_waste_atten;

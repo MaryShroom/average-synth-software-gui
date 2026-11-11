@@ -12,6 +12,8 @@ namespace waste { class Player; }
 enum SfEngine { SF_ENGINE_TSF = 0, SF_ENGINE_OWN = 1 };         // 1 = WASTE
 enum WasteInterp { WASTE_LINEAR = 0, WASTE_CUBIC = 1, WASTE_SINC8 = 2 };
 extern std::atomic<int> g_sf_engine;                  // read by the audio thread, written from the UI
+enum WasteAtten { WASTE_ATTEN_TSF = 0, WASTE_ATTEN_FLUID = 1, WASTE_ATTEN_SPEC = 2 };   // how strongly an instrument's "initial attenuation" cuts its loudness
+extern std::atomic<int> g_waste_atten;
 extern std::atomic<int> g_waste_interp;               // how WASTE reads between two samples of the soundfont
 extern std::atomic<bool> g_waste_legacy;              // tests only: WASTE takes the velocity the way TinySoundFont does (parity with it)
 

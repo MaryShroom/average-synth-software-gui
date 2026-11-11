@@ -825,12 +825,24 @@ void draw_settings_tab(Synth& s) {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(230.0f);
         if (ImGui::Combo("##wasteinterp", &ip, INTERP, 3)) g_waste_interp = ip;
+        static const char* ATTEN[] = { "TinySoundFont (weakest)", "FluidSynth (default)", "Standard (strongest)" };
+        int at = g_waste_atten.load();
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("WASTE instrument balance:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(230.0f);
+        if (ImGui::Combo("##wasteatten", &at, ATTEN, 3)) g_waste_atten = at;
         ImGui::EndDisabled();
         settings_note("Which program plays the notes of the loaded soundfont. TinySoundFont is the library the program started with. WASTE, the Wavetable Audio Synthesis "
                       "& Transmission Engine, is our own voice engine. It plays the soundfont the way the SoundFont standard says: a note's loudness follows the standard's "
                       "velocity curve (the Velocity response setting does not apply to it), a soft note is also darker (velocity lowers the filter cutoff by up to 2400 cents) "
                       "and the instrument's velocity layers are chosen by the real velocity. Interpolation is how the engine reads between two points of a sample: Linear is what "
                       "TinySoundFont does (dull on high notes, some aliasing); Cubic uses four points and sounds clearer for little CPU; Sinc uses eight and is the cleanest. "
+                      "Instrument balance: many soundfonts give instruments an \"initial attenuation\" to even out their loudness. The standard counts every unit as 0.1 dB, "
+                      "FluidSynth (and the cards soundfonts were tuned on) as 0.04 dB, TinySoundFont as only 0.01 dB. The stronger it is, the quieter the instruments that carry an "
+                      "attenuation are next to the others (for the bundled soundfont about 1 dB, 4 dB or 10 dB on average); it applies to notes played afterwards. "
+                      "WASTE also lets envelopes fall by the standard's 100 dB per decay / release time (TinySoundFont: 80 dB, so its decays and releases fade about 20 % more slowly and end abruptly at -80 dB) "
+                      "and moves the volume and filter smoothly inside each 16-sample block. "
                       "Switching is safe at any time: sounding notes stop and the channel settings (instrument, tuning, bend range, volume, pan, pedal) carry over. "
                       "Loading files stays with TinySoundFont. The audio export uses the engine and interpolation chosen here when it renders.");
     }

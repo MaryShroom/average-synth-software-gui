@@ -16,15 +16,82 @@
 
 std::atomic<int> g_sf_engine{SF_ENGINE_TSF};
 std::atomic<int> g_waste_interp{WASTE_CUBIC};
+std::atomic<int> g_waste_atten{WASTE_ATTEN_FLUID};
 std::atomic<bool> g_waste_legacy{false};
 
 namespace waste {
+
+// Envelope (volume and modulation). Same shape as TinySoundFont's, with the SoundFont standard's rules:
+//  - the volume envelope falls in dB at a constant rate, "decay" / "release" being the time for a fall of 100 dB (TinySoundFont uses 80 dB,
+//    so its decays and releases fade about 20 % more slowly and its release ends abruptly at -80 dB);
+//  - the modulation envelope's attack does not depend on velocity (TinySoundFont shortens it for loud notes).
+// `legacy` gives TinySoundFont's behaviour back (parity tests).
+static const float ENV_DB_RANGE = 11.512925f;          // ln(10^5): a fall of 100 dB in amplitude
+static void env_next(tsf_voice_envelope* e, short seg, float sr, bool legacy) {
+    const float K = legacy ? 9.226f : ENV_DB_RANGE;
+    switch (seg) {
+    case TSF_SEGMENT_NONE:
+        e->samplesUntilNextSegment = (int)(e->parameters.delay * sr);
+        if (e->samplesUntilNextSegment > 0) { e->segment = TSF_SEGMENT_DELAY; e->segmentIsExponential = TSF_FALSE; e->level = 0.0; e->slope = 0.0; return; }
+        /* fall through */
+    case TSF_SEGMENT_DELAY:
+        e->samplesUntilNextSegment = (int)(e->parameters.attack * sr);
+        if (e->samplesUntilNextSegment > 0) {
+            if (!e->isAmpEnv && legacy) e->samplesUntilNextSegment = (int)(e->parameters.attack * ((145 - e->midiVelocity) / 144.0f) * sr);
+            e->segment = TSF_SEGMENT_ATTACK; e->segmentIsExponential = TSF_FALSE; e->level = 0.0f; e->slope = 1.0f / std::max(1, e->samplesUntilNextSegment); return;
+        }
+        /* fall through */
+    case TSF_SEGMENT_ATTACK:
+        e->samplesUntilNextSegment = (int)(e->parameters.hold * sr);
+        if (e->samplesUntilNextSegment > 0) { e->segment = TSF_SEGMENT_HOLD; e->segmentIsExponential = TSF_FALSE; e->level = 1.0f; e->slope = 0.0f; return; }
+        /* fall through */
+    case TSF_SEGMENT_HOLD:
+        e->samplesUntilNextSegment = (int)(e->parameters.decay * sr);
+        if (e->samplesUntilNextSegment > 0) {
+            e->segment = TSF_SEGMENT_DECAY; e->level = 1.0f;
+            if (e->isAmpEnv) {
+                const float k = -K / e->samplesUntilNextSegment;                  // per sample, in ln(amplitude)
+                e->slope = std::exp(k); e->segmentIsExponential = TSF_TRUE;
+                if (e->parameters.sustain > 0.0f) e->samplesUntilNextSegment = (int)(std::log(e->parameters.sustain) / k);   // time to reach the sustain level
+            } else {
+                e->slope = -1.0f / e->samplesUntilNextSegment;
+                e->samplesUntilNextSegment = (int)(e->parameters.decay * (1.0f - e->parameters.sustain) * sr);
+                e->segmentIsExponential = TSF_FALSE;
+            }
+            return;
+        }
+        /* fall through */
+    case TSF_SEGMENT_DECAY:
+        e->segment = TSF_SEGMENT_SUSTAIN; e->level = e->parameters.sustain; e->slope = 0.0f; e->samplesUntilNextSegment = 0x7FFFFFFF; e->segmentIsExponential = TSF_FALSE; return;
+    case TSF_SEGMENT_SUSTAIN:
+        e->segment = TSF_SEGMENT_RELEASE;
+        e->samplesUntilNextSegment = tsf_voice_envelope_release_samples(e, sr);
+        if (e->isAmpEnv) { e->slope = std::exp(-K / std::max(1, e->samplesUntilNextSegment)); e->segmentIsExponential = TSF_TRUE; }
+        else { e->slope = -e->level / std::max(1, e->samplesUntilNextSegment); e->segmentIsExponential = TSF_FALSE; }
+        return;
+    case TSF_SEGMENT_RELEASE:
+    default:
+        e->segment = TSF_SEGMENT_DONE; e->segmentIsExponential = TSF_FALSE; e->level = e->slope = 0.0f; e->samplesUntilNextSegment = 0x7FFFFFF;
+    }
+}
+static void env_setup(tsf_voice_envelope* e, const tsf_envelope* par, int key, short vel, bool isAmp, float sr, bool legacy) {
+    e->parameters = *par;
+    if (e->parameters.keynumToHold)  { e->parameters.hold  += e->parameters.keynumToHold  * (60.0f - key); e->parameters.hold  = (e->parameters.hold  < -10000.0f ? 0.0f : tsf_timecents2Secsf(e->parameters.hold)); }
+    if (e->parameters.keynumToDecay) { e->parameters.decay += e->parameters.keynumToDecay * (60.0f - key); e->parameters.decay = (e->parameters.decay < -10000.0f ? 0.0f : tsf_timecents2Secsf(e->parameters.decay)); }
+    e->midiVelocity = vel; e->isAmpEnv = isAmp;
+    env_next(e, TSF_SEGMENT_NONE, sr, legacy);
+}
+static void env_process(tsf_voice_envelope* e, int n, float sr, bool legacy) {
+    if (e->slope) { if (e->segmentIsExponential) e->level *= std::pow(e->slope, (float)n); else e->level += e->slope * n; }
+    if ((e->samplesUntilNextSegment -= n) <= 0) env_next(e, e->segment, sr, legacy);
+}
 
 struct Voice {
     int  preset = -1, key = 0, channel = 0, heldSustain = 0;
     const tsf_region* region = nullptr;
     double pitchInputTimecents = 0, pitchOutputFactor = 0, pos = 0;
     float  noteGainDB = 0, panL = 0, panR = 0;
+    bool   legacy = false;                                 // TinySoundFont rules for envelopes, pan and gain steps (tests)
     float  fcCents = 13500;                                // filter cutoff of this voice: the region's, lowered for soft notes (velocity -> cutoff)
     unsigned playIndex = 0, loopStart = 0, loopEnd = 0;
     tsf_voice_envelope ampenv{}, modenv{};
@@ -109,7 +176,8 @@ public:
             }
             Voice& v = *voice;
             v.region = r; v.preset = pi; v.key = key; v.channel = ch; v.playIndex = playIndex; v.heldSustain = 0;
-            v.noteGainDB = t_->globalGainDB - r->attenuation - velDB + c_[ch].gainDB;
+            v.legacy = legacy;
+            v.noteGainDB = t_->globalGainDB - r->attenuation * atten_scale(legacy) - velDB + c_[ch].gainDB;
             v.fcCents = (float)r->initialFilterFc + velFc;
             calc_pitch(v, shift(c_[ch]));
             pan_factors(v, r->pan + c_[ch].panOffset);
@@ -117,8 +185,8 @@ public:
             const bool doLoop = (r->loop_mode != TSF_LOOPMODE_NONE && r->loop_start < r->loop_end);
             v.loopStart = doLoop ? r->loop_start : 0;
             v.loopEnd   = doLoop ? r->loop_end : 0;
-            tsf_voice_envelope_setup(&v.ampenv, (tsf_envelope*)&r->ampenv, key, midiVel, TSF_TRUE,  rate());
-            tsf_voice_envelope_setup(&v.modenv, (tsf_envelope*)&r->modenv, key, midiVel, TSF_FALSE, rate());
+            env_setup(&v.ampenv, &r->ampenv, key, midiVel, true,  rate(), legacy);
+            env_setup(&v.modenv, &r->modenv, key, midiVel, false, rate(), legacy);
             const float fc = (v.fcCents <= 13500 ? tsf_cents2Hertz(v.fcCents) / rate() : 1.0f);
             v.lowpass.QInv = 1.0 / std::pow(10.0, (r->initialFilterQ / 10.0f) / 20.0);
             v.lowpass.z1 = v.lowpass.z2 = 0;
@@ -180,6 +248,12 @@ private:
         }
         return tab;
     }
+    // The soundfont's "initial attenuation" is in centibels. TinySoundFont reads each as 0.01 dB; the SoundFont standard says 0.1 dB;
+    // FluidSynth (and the Creative engine soundfonts were tuned on) use 0.04 dB. tsf's region value is already x0.01.
+    static float atten_scale(bool legacy) {
+        if (legacy) return 1.0f;
+        switch (g_waste_atten.load(std::memory_order_relaxed)) { case WASTE_ATTEN_TSF: return 1.0f; case WASTE_ATTEN_SPEC: return 10.0f; default: return 4.0f; }
+    }
     static float velocity_attenuation_db(int v) { return std::min(96.0f, -40.0f * std::log10(v / 127.0f)); }
     static float shift(const Chan& c) { return c.wheel == 8192 ? c.tuning : (c.wheel / 16383.0f * c.pitchRange * 2.0f) - c.pitchRange + c.tuning; }
     void apply_pitch(int ch) { const float s = shift(c_[ch]); for (auto& x : v_) if (x.preset != -1 && x.channel == ch) calc_pitch(x, s); }
@@ -191,19 +265,20 @@ private:
         v.pitchInputTimecents = adj * 100.0;
         v.pitchOutputFactor = r->sample_rate / (tsf_timecents2Secsd(r->pitch_keycenter * 100.0) * rate());
     }
-    static void pan_factors(Voice& v, float pan) {
+    static void pan_factors(Voice& v, float pan) {          // pan -0.5 (left) .. +0.5 (right)
         if      (pan <= -0.5f) { v.panL = 1.0f; v.panR = 0.0f; }
         else if (pan >=  0.5f) { v.panL = 0.0f; v.panR = 1.0f; }
-        else { v.panL = std::sqrt(0.5f - pan); v.panR = std::sqrt(0.5f + pan); }
+        else if (v.legacy) { v.panL = std::sqrt(0.5f - pan); v.panR = std::sqrt(0.5f + pan); }
+        else { const float a = (pan + 0.5f) * 1.5707963f; v.panL = std::cos(a); v.panR = std::sin(a); }      // constant power (sine / cosine), as the standard
     }
     void end(Voice& v) {                                   // note off: go to release (a sustain-loop stops looping)
-        tsf_voice_envelope_nextsegment(&v.ampenv, TSF_SEGMENT_SUSTAIN, rate());
-        tsf_voice_envelope_nextsegment(&v.modenv, TSF_SEGMENT_SUSTAIN, rate());
+        env_next(&v.ampenv, TSF_SEGMENT_SUSTAIN, rate(), v.legacy);
+        env_next(&v.modenv, TSF_SEGMENT_SUSTAIN, rate(), v.legacy);
         if (v.region->loop_mode == TSF_LOOPMODE_SUSTAIN) v.loopEnd = v.loopStart;
     }
     void end_quick(Voice& v) {                             // fast fade (10 ms)
-        v.ampenv.parameters.release = 0.0f; tsf_voice_envelope_nextsegment(&v.ampenv, TSF_SEGMENT_SUSTAIN, rate());
-        v.modenv.parameters.release = 0.0f; tsf_voice_envelope_nextsegment(&v.modenv, TSF_SEGMENT_SUSTAIN, rate());
+        v.ampenv.parameters.release = 0.0f; env_next(&v.ampenv, TSF_SEGMENT_SUSTAIN, rate(), v.legacy);
+        v.modenv.parameters.release = 0.0f; env_next(&v.modenv, TSF_SEGMENT_SUSTAIN, rate(), v.legacy);
     }
 
     void render_voice(Voice& v, float* out, int n) {
@@ -236,24 +311,41 @@ private:
         while (n) {
             int block = (n > TSF_RENDER_EFFECTSAMPLEBLOCK ? TSF_RENDER_EFFECTSAMPLEBLOCK : n);
             n -= block;
+            // the filter's four coefficients move in a straight line from the old block's to the new block's, so a cutoff sweep has no steps
+            tsf_voice_lowpass lpNew = lp; bool ramp = false;
             if (dynLp) {
                 const float fres = fc0 + v.modlfo.level * lfoToFc + v.modenv.level * envToFc;
                 const float f = (fres <= 13500 ? tsf_cents2Hertz(fres) / sr : 1.0f);
-                lp.active = (f < 0.499f);
-                if (lp.active) tsf_voice_lowpass_setup(&lp, f);
+                if (v.legacy) {
+                    lp.active = (f < 0.499f);
+                    if (lp.active) tsf_voice_lowpass_setup(&lp, f);
+                } else {
+                    lpNew.active = (f < 0.499f);
+                    if (lpNew.active) tsf_voice_lowpass_setup(&lpNew, f);
+                    ramp = lp.active && lpNew.active;
+                    if (!ramp) lp = lpNew;                                // switching on or off: take the new one at once
+                }
             }
+            const int blockN = block;
+            double da0 = 0, da1 = 0, db1 = 0, db2 = 0;
+            if (ramp) { da0 = (lpNew.a0 - lp.a0) / blockN; da1 = (lpNew.a1 - lp.a1) / blockN; db1 = (lpNew.b1 - lp.b1) / blockN; db2 = (lpNew.b2 - lp.b2) / blockN; }
             if (dynPitch)
                 ratio = tsf_timecents2Secsd(v.pitchInputTimecents + (v.modlfo.level * lfoToPitch + v.viblfo.level * vibToPitch + v.modenv.level * envToPitch)) * v.pitchOutputFactor;
             if (dynGain) noteGain = tsf_decibelsToGain(v.noteGainDB + v.modlfo.level * lfoToVol);
             const float gainMono = noteGain * v.ampenv.level;
 
-            tsf_voice_envelope_process(&v.ampenv, block, sr);
-            if (updateModEnv) tsf_voice_envelope_process(&v.modenv, block, sr);
+            env_process(&v.ampenv, block, sr, v.legacy);
+            if (updateModEnv) env_process(&v.modenv, block, sr, v.legacy);
             if (updateModLFO) tsf_voice_lfo_process(&v.modlfo, block);
             if (updateVibLFO) tsf_voice_lfo_process(&v.viblfo, block);
 
-            const float gl = gainMono * v.panL, gr = gainMono * v.panR;
+            // the volume envelope's level moves in a straight line from this block's start to its end (TinySoundFont holds it for the whole block)
+            const float gainEnd = v.legacy ? gainMono : noteGain * v.ampenv.level;
+            const float dg = (gainEnd - gainMono) / blockN;
+            float g = gainMono;
             while (block-- && pos < sampleEnd) {
+                const float gl = g * v.panL, gr = g * v.panR;
+                g += dg;
                 const unsigned p = (unsigned)pos;
                 const float a = (float)(pos - p);
                 float val;
@@ -271,6 +363,7 @@ private:
                     val = sum;
                 }
                 if (lp.active) val = tsf_voice_lowpass_process(&lp, val);
+                if (ramp) { lp.a0 += da0; lp.a1 += da1; lp.b1 += db1; lp.b2 += db2; }
                 *o++ += val * gl;
                 *o++ += val * gr;
                 pos += ratio;

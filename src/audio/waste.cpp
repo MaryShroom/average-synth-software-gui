@@ -17,6 +17,7 @@
 std::atomic<int> g_sf_engine{SF_ENGINE_TSF};
 std::atomic<int> g_waste_interp{WASTE_CUBIC};
 std::atomic<int> g_waste_atten{WASTE_ATTEN_FLUID};
+std::atomic<int> g_waste_loopxf{WASTE_LOOPXF_OFF};
 std::atomic<bool> g_waste_legacy{false};
 
 namespace waste {
@@ -188,7 +189,9 @@ public:
             env_setup(&v.ampenv, &r->ampenv, key, midiVel, true,  rate(), legacy);
             env_setup(&v.modenv, &r->modenv, key, midiVel, false, rate(), legacy);
             const float fc = (v.fcCents <= 13500 ? tsf_cents2Hertz(v.fcCents) / rate() : 1.0f);
-            v.lowpass.QInv = 1.0 / std::pow(10.0, (r->initialFilterQ / 10.0f) / 20.0);
+            // resonance: initialFilterQ is in centibels; the standard's 0 means a flat (Butterworth) filter, Q = 0.707, i.e. 3.01 dB under TinySoundFont's reading
+            v.lowpass.QInv = legacy ? 1.0 / std::pow(10.0, (r->initialFilterQ / 10.0f) / 20.0)
+                                    : 1.0 / std::pow(10.0, (std::min(r->initialFilterQ / 10.0f, 96.0f) - 3.01f) / 20.0);
             v.lowpass.z1 = v.lowpass.z2 = 0;
             v.lowpass.active = (fc < 0.499f);
             if (v.lowpass.active) tsf_voice_lowpass_setup(&v.lowpass, fc);
@@ -254,6 +257,23 @@ private:
         if (legacy) return 1.0f;
         switch (g_waste_atten.load(std::memory_order_relaxed)) { case WASTE_ATTEN_TSF: return 1.0f; case WASTE_ATTEN_SPEC: return 10.0f; default: return 4.0f; }
     }
+    // The same windowed sinc as a continuous table (u = -4 .. +4 zero crossings, 256 steps per unit, linear between), for the band-limited reading below
+    static constexpr int KRES = 256;
+    static const float* kernel_table() {
+        static float tab[8 * KRES + 2];
+        static bool ready = false;
+        if (!ready) {
+            for (int i = 0; i <= 8 * KRES; ++i) {
+                const double u = (double)i / KRES - 4.0;
+                const double sx = (std::fabs(u) < 1e-9) ? 1.0 : std::sin(M_PI * u) / (M_PI * u);
+                const double t = (u + 4.0) / 8.0;
+                tab[i] = (float)(sx * (0.35875 - 0.48829 * std::cos(2 * M_PI * t) + 0.14128 * std::cos(4 * M_PI * t) - 0.01168 * std::cos(6 * M_PI * t)));
+            }
+            tab[8 * KRES + 1] = 0;
+            ready = true;
+        }
+        return tab;
+    }
     static float velocity_attenuation_db(int v) { return std::min(96.0f, -40.0f * std::log10(v / 127.0f)); }
     static float shift(const Chan& c) { return c.wheel == 8192 ? c.tuning : (c.wheel / 16383.0f * c.pitchRange * 2.0f) - c.pitchRange + c.tuning; }
     void apply_pitch(int ch) { const float s = shift(c_[ch]); for (auto& x : v_) if (x.preset != -1 && x.channel == ch) calc_pitch(x, s); }
@@ -307,6 +327,43 @@ private:
         const int interp = g_waste_legacy.load(std::memory_order_relaxed) ? WASTE_LINEAR : g_waste_interp.load(std::memory_order_relaxed);
         const float* sinc = (interp == WASTE_SINC8) ? sinc_table() : nullptr;
         auto fwd = [&](unsigned i) { return (isLooping && i > loopEnd) ? loopStart + (i - loopEnd - 1) : i; };   // the point after loopEnd is loopStart
+        const float* ktab = (interp == WASTE_SINC8) ? kernel_table() : nullptr;
+        const unsigned loopLen = loopEnd - loopStart + 1;
+        unsigned xf = 0;                                                          // crossfade length at the loop join, in samples
+        if (isLooping && !v.legacy) {
+            const int m = g_waste_loopxf.load(std::memory_order_relaxed);
+            if (m) xf = std::min<unsigned>((unsigned)(sr * (m == WASTE_LOOPXF_SHORT ? 0.005f : 0.020f)), loopLen / 2);
+        }
+        double scale = 1.0; int half = 4;                                          // band-limited reading: kernel `scale` times wider when the sample is played up
+        // one point of the sample at p + a, with the loop wrap (wrap) or without
+        auto rd = [&](unsigned p, float a, bool wrap) -> float {
+            auto ix = [&](unsigned i) { return wrap ? fwd(i) : i; };
+            if (interp == WASTE_LINEAR) {                                         // two points (as TinySoundFont)
+                const unsigned np = wrap ? (p >= loopEnd && isLooping ? loopStart : p + 1) : p + 1;
+                return input[p] * (1.0f - a) + input[np] * a;
+            }
+            if (interp == WASTE_CUBIC) {                                          // four points, Hermite (Catmull-Rom)
+                const float ym = input[p > 0 ? p - 1 : 0], y0 = input[p], y1 = input[ix(p + 1)], y2 = input[ix(p + 2)];
+                const float c1 = 0.5f * (y1 - ym), c2 = ym - 2.5f * y0 + 2.0f * y1 - 0.5f * y2, c3 = 0.5f * (y2 - ym) + 1.5f * (y0 - y1);
+                return ((c3 * a + c2) * a + c1) * a + y0;
+            }
+            float sum = 0;
+            if (scale <= 1.0) {                                                   // eight points, windowed sinc (table of 256 phases)
+                const float* k = sinc + (int)(a * SINC_PHASES + 0.5f) * 8;
+                for (int j = 0; j < 8; ++j) { const int i = (int)p + j - 3; sum += input[i < 0 ? 0 : ix((unsigned)i)] * k[j]; }
+            } else {                                                              // played up: low-pass at the new Nyquist with a wider kernel, so nothing aliases
+                const float inv = (float)(1.0 / scale);
+                for (int j = -half + 1; j <= half; ++j) {
+                    const float x = ((float)j - a) * inv * KRES + 4.0f * KRES;      // position in the kernel table
+                    if (x < 0.0f || x >= 8.0f * KRES) continue;
+                    const int xi = (int)x; const float xr = x - xi;
+                    const float w = (ktab[xi] + (ktab[xi + 1] - ktab[xi]) * xr) * inv;
+                    const int i = (int)p + j;
+                    sum += input[i < 0 ? 0 : ix((unsigned)i)] * w;
+                }
+            }
+            return sum;
+        };
 
         while (n) {
             int block = (n > TSF_RENDER_EFFECTSAMPLEBLOCK ? TSF_RENDER_EFFECTSAMPLEBLOCK : n);
@@ -315,7 +372,7 @@ private:
             tsf_voice_lowpass lpNew = lp; bool ramp = false;
             if (dynLp) {
                 const float fres = fc0 + v.modlfo.level * lfoToFc + v.modenv.level * envToFc;
-                const float f = (fres <= 13500 ? tsf_cents2Hertz(fres) / sr : 1.0f);
+                const float f = ((v.legacy ? fres <= 13500 : fres < 13500) ? tsf_cents2Hertz(fres) / sr : 1.0f);
                 if (v.legacy) {
                     lp.active = (f < 0.499f);
                     if (lp.active) tsf_voice_lowpass_setup(&lp, f);
@@ -332,6 +389,7 @@ private:
             if (dynPitch)
                 ratio = tsf_timecents2Secsd(v.pitchInputTimecents + (v.modlfo.level * lfoToPitch + v.viblfo.level * vibToPitch + v.modenv.level * envToPitch)) * v.pitchOutputFactor;
             if (dynGain) noteGain = tsf_decibelsToGain(v.noteGainDB + v.modlfo.level * lfoToVol);
+            if (interp == WASTE_SINC8) { scale = ratio > 1.05 ? std::min(ratio, 4.0) : 1.0; half = (int)std::ceil(4.0 * scale); }
             const float gainMono = noteGain * v.ampenv.level;
 
             env_process(&v.ampenv, block, sr, v.legacy);
@@ -348,19 +406,10 @@ private:
                 g += dg;
                 const unsigned p = (unsigned)pos;
                 const float a = (float)(pos - p);
-                float val;
-                if (interp == WASTE_LINEAR) {                                         // two points (as TinySoundFont)
-                    const unsigned np = (p >= loopEnd && isLooping ? loopStart : p + 1);
-                    val = input[p] * (1.0f - a) + input[np] * a;
-                } else if (interp == WASTE_CUBIC) {                                   // four points, Hermite (Catmull-Rom)
-                    const float ym = input[p > 0 ? p - 1 : 0], y0 = input[p], y1 = input[fwd(p + 1)], y2 = input[fwd(p + 2)];
-                    const float c1 = 0.5f * (y1 - ym), c2 = ym - 2.5f * y0 + 2.0f * y1 - 0.5f * y2, c3 = 0.5f * (y2 - ym) + 1.5f * (y0 - y1);
-                    val = ((c3 * a + c2) * a + c1) * a + y0;
-                } else {                                                              // eight points, windowed sinc (table of 256 phases)
-                    const float* k = sinc + (int)(a * SINC_PHASES + 0.5f) * 8;
-                    float sum = 0;
-                    for (int j = 0; j < 8; ++j) { const int i = (int)p + j - 3; sum += input[i < 0 ? 0 : fwd((unsigned)i)] * k[j]; }
-                    val = sum;
+                float val = rd(p, a, true);
+                if (xf && pos >= loopEndD - xf && p >= loopLen) {                  // end of the loop: fade into the audio that comes just before the loop start
+                    const float w = (float)((pos - (loopEndD - xf)) / xf);
+                    val += (rd(p - loopLen, a, false) - val) * w;
                 }
                 if (lp.active) val = tsf_voice_lowpass_process(&lp, val);
                 if (ramp) { lp.a0 += da0; lp.a1 += da1; lp.b1 += db1; lp.b2 += db2; }

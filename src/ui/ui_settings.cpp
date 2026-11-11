@@ -31,8 +31,9 @@ void soundfonts_rescan(Synth& s) {
     if (s.font_index < 0 && !cur.empty()) { s.fonts.push_back(cur);  s.font_index = (int)s.fonts.size() - 1; }      // the loaded font stays in the list
 }
 
-void draw_settings_tab(Synth& s) {
+static void draw_settings_sections(Synth& s, const int grp) {
     // ---- Recording
+    if (grp == 2) {
     ImGui::SeparatorText("Recording");
     int ms = g_latency_ms.load();
     ImGui::AlignTextToFramePadding();
@@ -45,8 +46,10 @@ void draw_settings_tab(Synth& s) {
     "In the Piano Roll the two should start together. If the new notes sit late, raise the value; "
     "if they sit early, lower it. The starting value is the audio buffer size, but PipeWire or "
     "PulseAudio often add more.\n\nThe - and + buttons change it by one (hold to repeat); Ctrl+click on the slider types a number.");
+    }
 
     // ---- Graphics
+    if (grp == 1) {
     ImGui::Spacing();
     ImGui::SeparatorText("Graphics");
     {
@@ -117,8 +120,10 @@ void draw_settings_tab(Synth& s) {
                       "A different choice is used the next time the program starts; if it can't start, the program falls back to Auto and says so. "
                       "Software drawing uses more CPU, which can matter while a lot of notes are playing.");
     }
+    }
 
     // ---- Refresh rate
+    if (grp == 1) {
     ImGui::Spacing();
     ImGui::SeparatorText("Refresh rate");
     {
@@ -138,8 +143,10 @@ void draw_settings_tab(Synth& s) {
                       "is happening the window is redrawn only 10 times a second; off = it keeps drawing at the frame rate limit all the time, which uses more CPU. "
                       "The audio is not affected by any of these.");
     }
+    }
 
     // ---- Playback view
+    if (grp == 0) {
     ImGui::Spacing();
     ImGui::SeparatorText("Playback view");
     {
@@ -160,8 +167,10 @@ void draw_settings_tab(Synth& s) {
                       "Smooth: the view scrolls steadily once the playhead passes that position. Off: the view stays where it is. "
                       "The Follow button next to each Zoom slider changes the mode quickly.");
     }
+    }
 
     // ---- Mixer
+    if (grp == 4) {
     ImGui::Spacing();
     ImGui::SeparatorText("Mixer");
     {
@@ -175,8 +184,10 @@ void draw_settings_tab(Synth& s) {
                       "Sliders: flat: the same two bars lying down. The bend springs back when you let go; the Bend lock button under the control keeps it where it is "
                       "(it can still be moved). Modulation always stays.");
     }
+    }
 
     // ---- Metronome
+    if (grp == 0) {
     ImGui::Spacing();
     ImGui::SeparatorText("Metronome");
     float mv = g_metro_vol.load() * 100.0f;
@@ -196,8 +207,10 @@ void draw_settings_tab(Synth& s) {
     }
     settings_note("The metronome ignores the master volume and Mute, so you can record silently to the click. The first beat of the bar is accented "
                   "(higher, or louder, depending on the sound). Change the sound while it plays to hear it.");
+    }
 
     // ---- Startup and autosave
+    if (grp == 0) {
     ImGui::Spacing();
     ImGui::SeparatorText("Startup and autosave");
     {
@@ -223,8 +236,10 @@ void draw_settings_tab(Synth& s) {
                       "Autosave: how often unsaved work is written to the hidden recovery file, which the next start offers back if the program died. "
                       "It only writes when something changed, never while playing or recording. Off = no recovery file (Save still works as always).");
     }
+    }
 
     // ---- Interface
+    if (grp == 0) {
     ImGui::Spacing();
     ImGui::SeparatorText("Interface");
     {
@@ -265,8 +280,10 @@ void draw_settings_tab(Synth& s) {
                       "Knob size: the knobs in the Mixer strips (as far as the strip is wide) and the Effects tab. "
                       "Seeker: the position bar under the time next to Play; its thickness, and where a click or drag on it lands (anywhere, the nearest beat or bar, or the Ruler snap of the Channels tab).");
     }
+    }
 
     // ---- Theme
+    if (grp == 1) {
     ImGui::Spacing();
     ImGui::SeparatorText("Theme");
     {
@@ -416,8 +433,10 @@ void draw_settings_tab(Synth& s) {
                       "Dark is the original look. Your own themes are saved as files in " + th::dir().string() + std::string(" (a .theme file copied there shows up in the list; send the file to share a theme). ") +
                       "Colours you change and do not save are kept for the next start.").c_str());
     }
+    }
 
     // ---- Note names
+    if (grp == 1) {
     ImGui::Spacing();
     ImGui::SeparatorText("Note names");
     {
@@ -524,8 +543,10 @@ void draw_settings_tab(Synth& s) {
                       "or in the app as the default list that projects without names of their own use. "
                       "Pick a note under Name another note, then type its name; clear the box or press Remove to go back to the pitch.");
     }
+    }
 
     // ---- Audio recording (a first panel: the Mixer strips of Rec 1 and Rec 2 come next)
+    if (grp == 2) {
     ImGui::Spacing();
     ImGui::SeparatorText("Audio recording");
     {
@@ -598,8 +619,10 @@ void draw_settings_tab(Synth& s) {
                       "Latency: the sound you record reaches the program a little late (the sound system's input buffer), and you also hear the song late (the output latency above, "
                       "under Recording), so a take is moved earlier by both. If takes still sit early or late, move them with Extra shift: a positive value moves later takes earlier.");
     }
+    }
 
     // ---- MIDI keyboard
+    if (grp == 4) {
     ImGui::Spacing();
     ImGui::SeparatorText("MIDI keyboard");
     if (!midi_compiled()) {
@@ -685,8 +708,10 @@ void draw_settings_tab(Synth& s) {
                       "CC 7 (volume) the channel volume, and a sustain pedal the Sustain. A volume slider that sends the universal \"master volume\" message moves the master volume. A keyboard's slider sends one of these, depending on its mode; with Learn you choose which control moves which function (a control moves one function). "
                       "The last message above shows what it sends. The device is remembered and connected again when it is plugged in.");
     }
+    }
 
     // ---- Output
+    if (grp == 2) {
     ImGui::Spacing();
     ImGui::SeparatorText("Output");
     {
@@ -706,8 +731,10 @@ void draw_settings_tab(Synth& s) {
                       "Linear: the amplitude follows the velocity directly (louder soft notes, as in earlier versions). It applies to playing, recording and the .wav export, "
                       "but only to the TinySoundFont engine: WASTE (Settings > Soundfont engine) always uses the standard curve.");
     }
+    }
 
     // ---- Audio buffer (dropouts)
+    if (grp == 2) {
     {
         static const int SIZES[] = { 128, 256, 512, 1024, 2048 };
         static const char* NAMES[] = { "128 (about 3 ms)", "256 (about 6 ms, default)", "512 (about 12 ms)", "1024 (about 23 ms)", "2048 (about 46 ms)" };
@@ -748,8 +775,10 @@ void draw_settings_tab(Synth& s) {
                       "without crackle. If you hear dropouts, try the next size. The status bar counts \"late blocks\" (the program was too slow) and \"stalls\" "
                       "(the system did not run the audio in time). Takes effect the next time the program starts. The .wav export does not use it.");
     }
+    }
 
     // ---- SoundFonts
+    if (grp == 3) {
     ImGui::Spacing();
     ImGui::SeparatorText("SoundFonts");
     {
@@ -794,8 +823,10 @@ void draw_settings_tab(Synth& s) {
         settings_note("The folders searched for .sf2 and .sf3 files, in this order; the Soundfont list in the main window shows what was found. Any folder can be removed, including "
                       "the default ones. The soundfont that is loaded stays in the list until another one is picked.");
     }
+    }
 
     // ---- Sample pads
+    if (grp == 4) {
     ImGui::Spacing();
     ImGui::SeparatorText("Sample pads");
     {
@@ -805,8 +836,10 @@ void draw_settings_tab(Synth& s) {
                        " and the pad uses the copy, so the sound stays even if the original is moved or deleted. A file with the same name is kept: the new one becomes \"name (2)\". "
                        "Big files show a progress box with Cancel. Off = the pad uses the file where it is. Pads you set up before keep the path they have.").c_str());
     }
+    }
 
     // ---- Soundfont engine
+    if (grp == 3) {
     ImGui::Spacing();
     ImGui::SeparatorText("Soundfont engine");
     {
@@ -875,8 +908,10 @@ void draw_settings_tab(Synth& s) {
                       "Switching is safe at any time: sounding notes stop and the channel settings (instrument, tuning, bend range, volume, pan, pedal) carry over. "
                       "Loading files stays with TinySoundFont. The audio export uses the engine and interpolation chosen here when it renders.");
     }
+    }
 
     // ---- Performance
+    if (grp == 2) {
     ImGui::Spacing();
     ImGui::SeparatorText("Performance");
     {
@@ -890,8 +925,37 @@ void draw_settings_tab(Synth& s) {
         ImGui::SameLine();
         ImGui::Text("Sounding now: %d (recent peak %d)", now_v, peak_v);
         settings_note("One note can use several voices (a soundfont layers its samples). When a channel is full, a new note takes over "
-                      "the voice that has been fading the longest; if every voice is still held, that note does not sound. "
+                      "the voice that has been fading the longest; if every voice is still held, that note does not sound (WASTE can also take the quietest or the oldest: Settings > Soundfonts). "
                       "A lower limit keeps the CPU load in check when you play very fast or hold the pedal. Lowering it cuts notes that are sounding. "
                       "The - and + buttons change it by one (hold to repeat); Ctrl+click on the slider types a number. The footer shows the same count as Voices: now (recent peak).");
     }
+    }
+
+}
+
+// The Settings tab: a list of groups on the left, the settings of the selected group on the right.
+int g_settings_group = 0;   // the group shown in the Settings tab (kept in settings.conf)
+
+void draw_settings_tab(Synth& s) {
+    static const char* GROUPS[] = { "General", "Display", "Audio", "Soundfonts", "Input" };
+    static bool env_done = false;
+    if (!env_done) { env_done = true; if (const char* e = getenv("SETGROUP")) g_settings_group = atoi(e); }       // for screenshots
+    int& group = g_settings_group;
+    group = std::clamp(group, 0, (int)IM_ARRAYSIZE(GROUPS) - 1);
+    float w = 0.0f;
+    for (const char* g : GROUPS) w = std::max(w, ImGui::CalcTextSize(g).x);
+    w += 2.0f * ImGui::GetStyle().FramePadding.x + 14.0f;
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    if (ImGui::BeginChild("##setgroups", ImVec2(w, 0), ImGuiChildFlags_None)) {
+        for (int i = 0; i < IM_ARRAYSIZE(GROUPS); ++i)
+            if (ImGui::Selectable(GROUPS[i], group == i, ImGuiSelectableFlags_None, ImVec2(0, ImGui::GetFrameHeight()))) group = i;
+    }
+    ImGui::EndChild();
+    const float h = ImGui::GetContentRegionAvail().y;
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(p0.x + w + 3.0f, p0.y), ImVec2(p0.x + w + 3.0f, p0.y + std::max(h, 40.0f)), ImGui::GetColorU32(ImGuiCol_Text, 0.35f), 1.5f);
+    ImGui::SameLine(0.0f, 8.0f);
+    ImGui::PushID(group);                                                  // each group scrolls on its own (a new group starts at the top)
+    if (ImGui::BeginChild("##setbody", ImVec2(0, 0), ImGuiChildFlags_None)) draw_settings_sections(s, group);
+    ImGui::EndChild();
+    ImGui::PopID();
 }

@@ -5,7 +5,6 @@
   Ideas only if it comes back: top -H at 128, the performance governor / deep C-states on the Ryzen, suggest a bigger buffer on stalls  [done 0.7.0]
 
 // Next version (small gaps left in 0.7.0)
-* Group tab inside the Settings tab, discuss the design first (sub-tabs / sections, what goes where)
 * Icons drawn but not used yet: up, down (also listed under Minor)
 
 // Major

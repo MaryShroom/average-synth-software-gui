@@ -11,6 +11,7 @@
 #include <iomanip>
 #include <sstream>
 #include <cmath>
+extern int g_settings_group;   // ui_settings.cpp: the group shown in the Settings tab
 
 Prefs g_prefs;
 std::string g_render_active;
@@ -134,6 +135,7 @@ void prefs_load() {
         else if (key == "wav_rate")      g_prefs.wav_rate      = (v == 48000 || v == 88200 || v == 96000) ? (int)v : 44100;
         else if (key == "wav_normalize") g_prefs.wav_normalize = v != 0;
         else if (key == "waste_loopxf") g_waste_loopxf = (int)std::clamp(v, 0.0, 2.0);
+        else if (key == "settings_group") g_settings_group = (int)std::clamp(v, 0.0, 4.0);
         else if (key == "waste_steal") g_waste_steal = (int)std::clamp(v, 0.0, 2.0);
         else if (key == "waste_sendlvl") g_waste_sendlvl = (int)std::clamp(v, 0.0, 200.0);
         else if (key == "waste_atten")  g_waste_atten = (int)std::clamp(v, 0.0, 2.0);
@@ -227,6 +229,7 @@ void prefs_save(const Synth& s) {
         f << "waste_loopxf " << g_waste_loopxf.load() << "\n";
         f << "waste_sendlvl " << g_waste_sendlvl.load() << "\n";
         f << "waste_steal " << g_waste_steal.load() << "\n";
+        f << "settings_group " << g_settings_group << "\n";
         f << "wav_format " << g_prefs.wav_format << "\n";
         f << "roll_labels " << g_prefs.roll_labels << "\n";
         f << "visual_tab " << (g_prefs.visual_tab ? 1 : 0) << "\n";

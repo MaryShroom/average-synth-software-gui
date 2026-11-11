@@ -25,6 +25,10 @@ struct SfInst {
     int          cur = SF_ENGINE_TSF;                 // engine that currently holds this instance's sounding notes
 };
 
+// live sound controllers of a channel (WASTE only): brightness (CC 74, filter cutoff +-2400 cents), resonance (CC 71, +-12 dB), release time (CC 72, x0.25 .. x4),
+// attack time (CC 73, x0.25 .. x4) take -1..+1 with 0 = unchanged; pressure (channel aftertouch: vibrato up to 50 cents) takes 0..1 with 0 = none
+enum WasteCtl { WCTL_BRIGHT = 0, WCTL_RES, WCTL_RELEASE, WCTL_ATTACK, WCTL_PRESSURE, WCTL_COUNT };
+
 SfInst* sf_load(const char* path);
 SfInst* sf_copy(SfInst* f);                           // shares the sample data
 void    sf_close(SfInst* f);
@@ -43,6 +47,7 @@ void  sf_channel_set_pitchwheel(SfInst* f, int ch, int wheel);
 void  sf_channel_set_volume(SfInst* f, int ch, float vol);
 void  sf_channel_set_pan(SfInst* f, int ch, float pan);
 void  sf_channel_set_sustain(SfInst* f, int ch, int on);
+void  sf_channel_set_ctl(SfInst* f, int ch, int which, float v);        // WasteCtl; TinySoundFont ignores them
 
 void  sf_channel_note_on(SfInst* f, int ch, int key, int velocity);   // MIDI velocity 1..127: TinySoundFont gets it through vel_to_gain, WASTE uses it as it is
 void  sf_channel_note_off(SfInst* f, int ch, int key);

@@ -239,6 +239,8 @@ constexpr float GAIN_DB_MIN = -12.0f, GAIN_DB_MAX = 24.0f;              // the G
 inline float gain_from_db(float db) { return std::pow(10.0f, db / 20.0f); }
 extern std::atomic<float> g_ch_gain[AUDIO_CHANNELS];        // the channel's gain trim as a factor (1 = 0 dB), applied with the volume
 extern std::atomic<float> g_ch_expr[AUDIO_CHANNELS];        // expression: a second volume (MIDI CC 11), 0..1, multiplied with the channel volume
+enum { SND_BRIGHT = WCTL_BRIGHT, SND_RES = WCTL_RES, SND_RELEASE = WCTL_RELEASE, SND_ATTACK = WCTL_ATTACK, SND_PRESSURE = WCTL_PRESSURE, SND_COUNT = WCTL_COUNT };
+extern std::atomic<float> g_ch_snd[AUDIO_CHANNELS][SND_COUNT];   // live sound controllers (WASTE): brightness, resonance, release, attack -1..+1 (0 = unchanged), pressure 0..1
 extern std::atomic<float> g_ch_mod[AUDIO_CHANNELS];         // modulation (vibrato depth), 0..1
 extern std::atomic<bool>  g_ch_pitchfx[AUDIO_CHANNELS];     // false for drum kits: bend and modulation are ignored there
 extern std::atomic<int>  g_ch_transpose[AUDIO_CHANNELS];   // semitones added to every note this channel sounds (0 for drum kits)

@@ -93,6 +93,7 @@ struct Voice {
     double pitchInputTimecents = 0, pitchOutputFactor = 0, pos = 0;
     float  noteGainDB = 0, panL = 0, panR = 0;
     bool   legacy = false;                                 // TinySoundFont rules for envelopes, pan and gain steps (tests)
+    float  qDb = 0;                                        // the region's filter resonance in dB (before the standard's -3.01)
     float  fcCents = 13500;                                // filter cutoff of this voice: the region's, lowered for soft notes (velocity -> cutoff)
     unsigned playIndex = 0, loopStart = 0, loopEnd = 0;
     tsf_voice_envelope ampenv{}, modenv{};
@@ -104,6 +105,7 @@ struct Chan {
     int   preset = 0, wheel = 8192;
     bool  sustain = false;
     float panOffset = 0, gainDB = 0, pitchRange = 2, tuning = 0;
+    float ctl[WCTL_COUNT] = { 0, 0, 0, 0, 0 };            // brightness, resonance, release, attack: -1..+1; pressure 0..1
 };
 
 class Player {
@@ -132,6 +134,11 @@ public:
     void set_pan(int ch, float pan) {
         for (auto& x : v_) if (x.preset != -1 && x.channel == ch) pan_factors(x, x.region->pan + pan - 0.5f);
         c_[ch].panOffset = pan - 0.5f;
+    }
+    void set_ctl(int ch, int k, float v) {
+        if (k < 0 || k >= WCTL_COUNT) return;
+        if (k == WCTL_PRESSURE) { c_[ch].ctl[k] = std::clamp(v, 0.0f, 1.0f); return; }
+        c_[ch].ctl[k] = std::clamp(v, -1.0f, 1.0f);
     }
     void set_sustain(int ch, bool on) {
         if (c_[ch].sustain == on) return;
@@ -186,10 +193,13 @@ public:
             const bool doLoop = (r->loop_mode != TSF_LOOPMODE_NONE && r->loop_start < r->loop_end);
             v.loopStart = doLoop ? r->loop_start : 0;
             v.loopEnd   = doLoop ? r->loop_end : 0;
-            env_setup(&v.ampenv, &r->ampenv, key, midiVel, true,  rate(), legacy);
-            env_setup(&v.modenv, &r->modenv, key, midiVel, false, rate(), legacy);
-            const float fc = (v.fcCents <= 13500 ? tsf_cents2Hertz(v.fcCents) / rate() : 1.0f);
+            tsf_envelope ae = r->ampenv, me = r->modenv;
+            if (!legacy && c_[ch].ctl[WCTL_ATTACK] != 0) { const float f = std::exp2(2.0f * c_[ch].ctl[WCTL_ATTACK]); ae.attack *= f; me.attack *= f; }     // CC 73
+            env_setup(&v.ampenv, &ae, key, midiVel, true,  rate(), legacy);
+            env_setup(&v.modenv, &me, key, midiVel, false, rate(), legacy);
+            const float fc = ((legacy ? v.fcCents <= 13500 : v.fcCents < 13500) ? tsf_cents2Hertz(v.fcCents) / rate() : 1.0f);      // 13500 cents = filter off (the standard)
             // resonance: initialFilterQ is in centibels; the standard's 0 means a flat (Butterworth) filter, Q = 0.707, i.e. 3.01 dB under TinySoundFont's reading
+            v.qDb = std::min(r->initialFilterQ / 10.0f, 96.0f);
             v.lowpass.QInv = legacy ? 1.0 / std::pow(10.0, (r->initialFilterQ / 10.0f) / 20.0)
                                     : 1.0 / std::pow(10.0, (std::min(r->initialFilterQ / 10.0f, 96.0f) - 3.01f) / 20.0);
             v.lowpass.z1 = v.lowpass.z2 = 0;
@@ -292,6 +302,10 @@ private:
         else { const float a = (pan + 0.5f) * 1.5707963f; v.panL = std::cos(a); v.panR = std::sin(a); }      // constant power (sine / cosine), as the standard
     }
     void end(Voice& v) {                                   // note off: go to release (a sustain-loop stops looping)
+        if (!v.legacy && c_[v.channel].ctl[WCTL_RELEASE] != 0) {                              // CC 72
+            const float f = std::exp2(2.0f * c_[v.channel].ctl[WCTL_RELEASE]);
+            v.ampenv.parameters.release *= f; v.modenv.parameters.release *= f;
+        }
         env_next(&v.ampenv, TSF_SEGMENT_SUSTAIN, rate(), v.legacy);
         env_next(&v.modenv, TSF_SEGMENT_SUSTAIN, rate(), v.legacy);
         if (v.region->loop_mode == TSF_LOOPMODE_SUSTAIN) v.loopEnd = v.loopStart;
@@ -306,19 +320,21 @@ private:
         const float* input = t_->fontSamples;
         const bool updateModEnv = (region->modEnvToPitch || region->modEnvToFilterFc);
         const bool updateModLFO = (v.modlfo.delta && (region->modLfoToPitch || region->modLfoToFilterFc || region->modLfoToVolume));
-        const bool updateVibLFO = (v.viblfo.delta && region->vibLfoToPitch);
+        const Chan& chn = c_[v.channel];
+        const float bright = v.legacy ? 0.0f : chn.ctl[WCTL_BRIGHT] * 2400.0f, resDb = v.legacy ? 0.0f : chn.ctl[WCTL_RES] * 12.0f, press = v.legacy ? 0.0f : chn.ctl[WCTL_PRESSURE];
+        const bool updateVibLFO = (v.viblfo.delta && (region->vibLfoToPitch || press > 0.0f));
         const bool isLooping = (v.loopStart < v.loopEnd);
         const unsigned loopStart = v.loopStart, loopEnd = v.loopEnd;
         const double sampleEnd = (double)region->end, loopEndD = (double)loopEnd + 1.0;
         double pos = v.pos;
         tsf_voice_lowpass lp = v.lowpass;
-        const bool dynLp = (region->modLfoToFilterFc || region->modEnvToFilterFc);
+        const bool dynLp = (region->modLfoToFilterFc || region->modEnvToFilterFc || bright != 0.0f || resDb != 0.0f);
         const float sr = rate();
         float fc0 = 0, lfoToFc = 0, envToFc = 0;
-        if (dynLp) fc0 = v.fcCents, lfoToFc = (float)region->modLfoToFilterFc, envToFc = (float)region->modEnvToFilterFc;
-        const bool dynPitch = (region->modLfoToPitch || region->modEnvToPitch || region->vibLfoToPitch);
+        if (dynLp) fc0 = v.fcCents + bright, lfoToFc = (float)region->modLfoToFilterFc, envToFc = (float)region->modEnvToFilterFc;
+        const bool dynPitch = (region->modLfoToPitch || region->modEnvToPitch || region->vibLfoToPitch || press > 0.0f);
         double ratio = 0; float lfoToPitch = 0, vibToPitch = 0, envToPitch = 0;
-        if (dynPitch) lfoToPitch = (float)region->modLfoToPitch, vibToPitch = (float)region->vibLfoToPitch, envToPitch = (float)region->modEnvToPitch;
+        if (dynPitch) lfoToPitch = (float)region->modLfoToPitch, vibToPitch = (float)region->vibLfoToPitch + 50.0f * press, envToPitch = (float)region->modEnvToPitch;
         else ratio = tsf_timecents2Secsd(v.pitchInputTimecents) * v.pitchOutputFactor;
         const bool dynGain = (region->modLfoToVolume != 0);
         float noteGain = 0, lfoToVol = 0;
@@ -378,6 +394,7 @@ private:
                     if (lp.active) tsf_voice_lowpass_setup(&lp, f);
                 } else {
                     lpNew.active = (f < 0.499f);
+                    lpNew.QInv = 1.0 / std::pow(10.0, (std::clamp(v.qDb + resDb, 0.0f, 96.0f) - 3.01f) / 20.0);
                     if (lpNew.active) tsf_voice_lowpass_setup(&lpNew, f);
                     ramp = lp.active && lpNew.active;
                     if (!ramp) lp = lpNew;                                // switching on or off: take the new one at once
@@ -473,6 +490,7 @@ float sf_channel_get_pitchrange(SfInst* f, int c)         { return f->own->get_r
 void  sf_channel_set_pitchwheel(SfInst* f, int c, int w)  { tsf_channel_set_pitchwheel(f->t, c, w);  f->own->set_wheel(c, w); }
 void  sf_channel_set_volume(SfInst* f, int c, float v)    { tsf_channel_set_volume(f->t, c, v);      f->own->set_volume(c, v); }
 void  sf_channel_set_pan(SfInst* f, int c, float p)       { tsf_channel_set_pan(f->t, c, p);         f->own->set_pan(c, p); }
+void  sf_channel_set_ctl(SfInst* f, int c, int k, float v) { f->own->set_ctl(c, k, v); }
 void  sf_channel_set_sustain(SfInst* f, int c, int on)    { tsf_channel_set_sustain(f->t, c, on);    f->own->set_sustain(c, on != 0); }
 
 void sf_channel_note_on(SfInst* f, int c, int key, int velocity) {

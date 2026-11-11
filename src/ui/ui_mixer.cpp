@@ -147,7 +147,7 @@ void draw_mixer_tab(Synth& s) {
     const float pad_sz = std::min(strip_w - 2.0f * pad, 76.0f), pad_row_h = pad_sz + lh + 3.0f + 3.0f;   // the bend / mod pad: a square row of its own
     const float lock_h = lh + 4.0f + 2.0f;                                                       // the bend lock button under the pad
     static bool bend_lock[16] = {};                                                              // per channel: the bend stays where it was left
-    const float knobs_h = kn ? 3.0f * (kcell_h + 3.0f) + (fh + 3.0f) + 4.0f + pad_row_h + lock_h + (lh + 4.0f) + gap : 0.0f;   // 3 rows of knobs (the last one holds GAIN alone), a row of Sustain / Mono, the pad, then the bend range bar
+    const float knobs_h = kn ? 3.0f * (kcell_h + 3.0f) + (fh + 3.0f) + 4.0f + pad_row_h + lock_h + (lh + 4.0f) + gap + (lh + 4.0f) + gap : 0.0f;   // 3 rows of knobs (the last one holds GAIN alone), a row of Sustain / Mono, the pad, then the bend range bar
     const float send_h = lh + 4.0f, sends_h = 3.0f * send_h + 4.0f;                              // the reverb and chorus send bars and the EQ bar
     const float fixed_h = 2.0f * pad + hdr_h + name_h + pan_h + sends_h + db_h + ms_h + 6.0f * gap + (kn ? knobs_h + gap : 0.0f);   // everything but the fader, margins included
     const float fader_h = std::max(80.0f, H - fixed_h);
@@ -430,6 +430,36 @@ void draw_mixer_tab(Synth& s) {
                     ImGui::SetTooltip(drum ? "Drum kits have no pitch bend." : "Pitch bend range in semitones (1..12) for the pad's full left / right.\nDrag, wheel = 1, double-click to reset to %d.", def.bend_range);
                 ImGui::EndDisabled();
                 y += lh + 4.0f + gap;
+
+                // live sound controllers (WASTE): a button that opens the sliders
+                {
+                    bool moved = false;
+                    for (int k = 0; k < SND_COUNT; ++k) if (g_ch_snd[c][k].load() != 0.0f) moved = true;
+                    ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                    if (moved) { push_btn(TC(MIX_RANGE)); }
+                    if (ImGui::Button("Sound##snd", ImVec2(iw, lh + 4.0f))) ImGui::OpenPopup("##sndp");
+                    if (moved) ImGui::PopStyleColor(2);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sound controllers of channel %d (WASTE engine): brightness, resonance, release, attack, pressure.\nLit while one is away from its middle. Your MIDI keyboard's CC 71-74 and pressure move them for the selected channel.", c + 1);
+                    if (ImGui::BeginPopup("##sndp")) {
+                        static const char* NAMES[SND_COUNT] = { "Brightness  (CC 74)", "Resonance  (CC 71)", "Release time  (CC 72)", "Attack time  (CC 73)", "Pressure  (aftertouch)" };
+                        ImGui::TextDisabled("Sound of channel %d", c + 1);
+                        for (int k = 0; k < SND_COUNT; ++k) {
+                            float v = g_ch_snd[c][k].load();
+                            ImGui::SetNextItemWidth(170.0f);
+                            const bool bip = k != SND_PRESSURE;
+                            if (ImGui::SliderFloat(NAMES[k], &v, bip ? -1.0f : 0.0f, 1.0f, bip ? "%+.2f" : "%.2f")) g_ch_snd[c][k] = (std::fabs(v) < 0.02f ? 0.0f : v);
+                            if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) g_ch_snd[c][k] = 0.0f;
+                        }
+                        if (ImGui::Button("Reset all")) for (int k = 0; k < SND_COUNT; ++k) g_ch_snd[c][k] = 0.0f;
+                        ImGui::SameLine();
+                        ImGui::TextDisabled("(double-click a slider: reset)");
+                        ImGui::Separator();
+                        if (g_sf_engine.load() != SF_ENGINE_OWN) ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "No effect now: the engine is TinySoundFont.\nSettings > Soundfont engine > WASTE.");
+                        ImGui::TextDisabled("Brightness: filter cutoff, up to 2 octaves each way\n(raising it only helps instruments whose filter is closed).\nResonance: +-12 dB.  Release / attack: 4 times shorter .. longer.\nPressure: vibrato up to 50 cents.\nLive only: not recorded or saved.");
+                        ImGui::EndPopup();
+                    }
+                    y += lh + 4.0f + gap;
+                }
             }
 
             // fader + meter

@@ -232,6 +232,8 @@ void midi_bind_clear(int t)   { if (t >= 0 && t < MT_COUNT) bind(t, -1); }
 // MIDI notes use ids of their own in the synth's held-notes table (the computer keyboard uses scancodes, below 512)
 static constexpr int MIDI_NOTE_ID = 0x10000;
 
+static bool bound_to(int src) { for (int tg = 0; tg < MT_COUNT; ++tg) if (g_bind[tg] == src) return true; return false; }
+
 void midi_handle(Synth& s, const uint8_t* m, int n) {
     if (n < 1 || !(m[0] & 0x80)) return;
     const int cmd = m[0] & 0xF0;
@@ -267,10 +269,20 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
             for (const auto& kv : s.held) if (kv.first >= MIDI_NOTE_ID) ids.push_back(kv.first);
             for (int id : ids) s.note_off(id);
             std::snprintf(t, sizeof t, "CC %d = %d (all notes off)", a, b);
+        } else if (a >= 71 && a <= 74 && g_learn < 0 && !bound_to(a)) {                    // sound controllers (WASTE): resonance, release, attack, brightness
+            static const int KIND[4] = { SND_RES, SND_RELEASE, SND_ATTACK, SND_BRIGHT };
+            static const char* NAME[4] = { "resonance", "release time", "attack time", "brightness" };
+            const float x = std::clamp((b - 64) / 63.0f, -1.0f, 1.0f);
+            g_ch_snd[s.channel][KIND[a - 71]] = (std::fabs(x) < 0.02f ? 0.0f : x);
+            std::snprintf(t, sizeof t, "CC %d = %d (%s of channel %d, WASTE)", a, b, NAME[a - 71], s.channel + 1);
         } else {
             src = a;  val = b / 127.0f;
             std::snprintf(t, sizeof t, "CC %d = %d", a, b);
         }
+    } else if ((cmd == 0xD0 && n >= 2) || (cmd == 0xA0 && n >= 3)) {                      // channel pressure, or key pressure (the last one wins)
+        const int pv = cmd == 0xD0 ? a : b;
+        g_ch_snd[s.channel][SND_PRESSURE] = pv / 127.0f;
+        std::snprintf(t, sizeof t, "Pressure %d (vibrato of channel %d, WASTE)", pv, s.channel + 1);
     } else {
         std::snprintf(t, sizeof t, "Not used (status %02X)", m[0]);             // aftertouch, program change ...
     }

@@ -406,6 +406,7 @@ std::atomic<bool>  g_ch_solo[AUDIO_CHANNELS];
 std::atomic<int>   g_ch_transpose[AUDIO_CHANNELS];
 std::atomic<float> g_ch_bend[AUDIO_CHANNELS];
 std::atomic<float> g_ch_mod[AUDIO_CHANNELS];
+std::atomic<float> g_ch_snd[AUDIO_CHANNELS][SND_COUNT];
 std::atomic<float> g_ch_expr[AUDIO_CHANNELS];
 static const bool g_expr_init = [] { for (auto& e : g_ch_expr) e = 1.0f; return true; }();   // atomics start at 0: expression starts at full
 std::atomic<float> g_ch_gain[AUDIO_CHANNELS];
@@ -691,6 +692,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 wheel = std::clamp(8192 + (int)std::lround(semis / range * 8192.0f), 0, 16383);
             }
             sf_channel_set_pitchwheel(g_sf[c], c, wheel);       // does nothing when the value did not change
+            for (int k = 0; k < SND_COUNT; ++k) sf_channel_set_ctl(g_sf[c], c, k, g_ch_snd[c][k].load(std::memory_order_relaxed));   // WASTE only
         }
 
         for (ma_uint32 done = 0; done < frameCount; ) {

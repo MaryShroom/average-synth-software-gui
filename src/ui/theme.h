@@ -341,6 +341,11 @@ inline const char* GROUP_NAMES[GROUP_COUNT] = { "Interface (windows, buttons, ta
     X(CTL_SUSTAIN,     "ctl_sustain",        "Sustain lane",              G_CONTROL,   rgba(190, 130, 255, 255)) \
     X(CTL_VOLUME,      "ctl_volume",         "Volume lane",               G_CONTROL,   rgba(110, 230, 140, 255)) \
     X(CTL_PAN,         "ctl_pan",            "Pan lane",                  G_CONTROL,   rgba(255, 120, 170, 255)) \
+    X(CTL_BRIGHT,      "ctl_bright",         "Brightness lane",           G_CONTROL,   rgba(255, 225, 110, 255)) \
+    X(CTL_RESONANCE,   "ctl_resonance",      "Resonance lane",            G_CONTROL,   rgba(120, 220, 210, 255)) \
+    X(CTL_RELEASE,     "ctl_release",        "Release lane",              G_CONTROL,   rgba(240, 150, 120, 255)) \
+    X(CTL_ATTACK,      "ctl_attack",         "Attack lane",               G_CONTROL,   rgba(170, 200, 110, 255)) \
+    X(CTL_PRESSURE,    "ctl_pressure",       "Pressure lane",             G_CONTROL,   rgba(200, 160, 240, 255)) \
     X(CTL_TEMPO,       "ctl_tempo",          "Tempo lane",                G_CONTROL,   rgba(255, 160, 60, 255)) \
     X(CTL_VELOCITY,    "ctl_velocity",       "Velocity lane",             G_CONTROL,   rgba(255, 205, 90, 255)) \
     X(CTL_VEL_NAME,    "ctl_vel_name",       "Velocity lane name (selected)", G_CONTROL, rgba(120, 190, 255, 255)) \

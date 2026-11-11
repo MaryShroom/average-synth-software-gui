@@ -58,7 +58,7 @@ struct Reader {
     bool skip(size_t k) { if (k > n - i) { i = n; ok = false; return false; } i += k; return true; }
 };
 
-enum Kind { K_NOTE_OFF = 0, K_META = 1, K_CC = 2, K_PROG = 3, K_BEND = 4, K_NOTE_ON = 5 };   // also the order of events at the same tick
+enum Kind { K_NOTE_OFF = 0, K_META = 1, K_CC = 2, K_PROG = 3, K_BEND = 4, K_NOTE_ON = 5, K_PRESS = 6 };   // also the order of events at the same tick
 
 struct Ev { int64_t tick; int kind; size_t seq; int ch, a, b; };     // meta: ch = 0 tempo (a = microseconds per quarter), 1 time signature (a = numerator, b = power of two), 2 / 3 loopStart / loopEnd marker
 
@@ -148,7 +148,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
             } else {
                 const int c = st & 15, hi = st & 0xF0;
                 if (hi == 0xC0)      { const int a = tr.u8();  if (tr.ok) evs.push_back({ scale(tick), K_PROG, seq++, c, a & 127, 0 }); }
-                else if (hi == 0xD0) { tr.u8();  ++aftertouch; }
+                else if (hi == 0xD0) { const int a = tr.u8();  if (tr.ok) evs.push_back({ scale(tick), K_PRESS, seq++, c, 0, a & 127 }); }      // channel pressure
                 else {
                     const int a = tr.u8(), b = tr.u8();
                     if (!tr.ok) break;
@@ -240,6 +240,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                 break;
             case K_PROG:  st[mc].program = e.a;  break;
             case K_BEND:  add_lane(mc, CTL_BEND, e.tick, std::clamp(e.b, 0, BEND_MAX));  break;
+            case K_PRESS: add_lane(mc, CTL_PRESSURE, e.tick, e.b);  break;
             case K_CC: {
                 State& s = st[mc];
                 switch (e.a) {
@@ -249,6 +250,10 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                     case 7:   cc7[mc] = e.b;   add_lane(mc, CTL_VOLUME, e.tick, vol_lane(mc));  break;
                     case 10:  add_lane(mc, CTL_PAN, e.tick, e.b);  break;
                     case 64:  add_lane(mc, CTL_SUSTAIN, e.tick, e.b >= 64 ? 127 : 0);  break;
+                    case 74:  add_lane(mc, CTL_BRIGHT, e.tick, e.b);  break;
+                    case 71:  add_lane(mc, CTL_RESONANCE, e.tick, e.b);  break;
+                    case 72:  add_lane(mc, CTL_RELEASE, e.tick, e.b);  break;
+                    case 73:  add_lane(mc, CTL_ATTACK, e.tick, e.b);  break;
                     case 11:  cc11[mc] = e.b;  add_lane(mc, CTL_VOLUME, e.tick, vol_lane(mc));  break;
                     case 101: s.rpn_m = e.b;  break;
                     case 100: s.rpn_l = e.b;  break;
@@ -265,7 +270,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                     case 93:  cc93[mc] = e.b;  if (cho_first[mc] < 0) cho_first[mc] = e.b;
                               if (noted[mc] && e.b != (cho_at[mc] >= 0 ? cho_at[mc] : cho_first[mc])) ++send_changes;
                               break;
-                    case 71: case 72: case 73: case 74: case 5: case 65: case 66: case 67: case 76: case 77: case 78: ++ignored_cc[e.a];  break;
+                    case 5: case 65: case 66: case 67: case 76: case 77: case 78: ++ignored_cc[e.a];  break;
                     case 98: case 99: ++ignored_cc[99];  break;                                        // NRPN (manufacturer-specific sound edits)
                     default: break;
                 }

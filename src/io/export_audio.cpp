@@ -36,7 +36,7 @@ struct Snapshot {
     std::vector<PlayEvent> events;                          // the whole song, sorted by frame, as playback would fire them
     struct Ch {
         int preset = 0;  float vol = 1.0f, pan = 0.0f;  bool mono = false;  int transpose = 0;  bool pitchfx = true;
-        int tune = 0;  int bend_range = 2;  float mod = 0.0f;  float expr = 1.0f;  float gain = 1.0f;  bool latch = false;  bool muted = false;  bool solo = false;
+        int tune = 0;  int bend_range = 2;  float mod = 0.0f;  float snd[4] = { 0, 0, 0, 0 };  float expr = 1.0f;  float gain = 1.0f;  bool latch = false;  bool muted = false;  bool solo = false;
     } ch[AUDIO_CHANNELS];
     // The recorded audio takes (Rec 1, Rec 2). They are copied when the export starts (the data is shared, not copied) and resampled to the export
     // engine's rate by the worker (prep); they are added to the mix after the instruments, so they get the effects' equalizer, the master gain and the limiter.
@@ -192,6 +192,7 @@ void mix_takes(const Snapshot& S, int64_t pos0, float* const* chblock) {       /
 // Renders the whole song with the working copies in `sf`. Returns false when cancelled or when the sink failed.
 bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& cancel, std::atomic<float>& progress, float p0, float p1) {
     float vol[AUDIO_CHANNELS], pan[AUDIO_CHANNELS], bend[AUDIO_CHANNELS], mod[AUDIO_CHANNELS];
+    float snd[AUDIO_CHANNELS][SND_COUNT];                       // the WASTE sound controllers
     bool play_sustain[AUDIO_CHANNELS];
     static_assert(AUDIO_CHANNELS == 16, "mute_gain below has 16 entries");
     float mute_gain[AUDIO_CHANNELS] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
@@ -208,6 +209,8 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
         if (!sf_set_max_voices(sf[c], S.max_voices)) return false;
         sf_channel_set_presetindex(sf[c], c, k.preset);
         vol[c] = k.vol;  pan[c] = k.pan;  bend[c] = 0.0f;  mod[c] = k.mod;  play_sustain[c] = false;      // as a stopped song has them
+        for (int j = 0; j < 4; ++j) snd[c][j] = k.snd[j];
+        snd[c][SND_PRESSURE] = 0.0f;
         apply_volume(c);  apply_pan(c);
         sf_channel_set_tuning(sf[c], c, k.tune / 100.0f);
         sf_channel_set_pitchrange(sf[c], c, (float)k.bend_range);
@@ -266,6 +269,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                 wheel = std::clamp(8192 + (int)std::lround(semis / range * 8192.0f), 0, 16383);
             }
             sf_channel_set_pitchwheel(sf[c], c, wheel);
+            for (int j = 0; j < SND_COUNT; ++j) sf_channel_set_ctl(sf[c], c, j, snd[c][j]);
         }
 
         std::fill(block, block + 2 * BLOCK, 0.0f);
@@ -283,6 +287,8 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                         case CTL_SUSTAIN: play_sustain[c] = e.note >= 64;  apply_sustain(c);                                      break;
                         case CTL_VOLUME:  vol[c] = vol_from_value(e.note);  apply_volume(c);                                      break;
                         case CTL_PAN:     pan[c] = pan_from_value(e.note);  apply_pan(c);                                         break;
+                        case CTL_BRIGHT: case CTL_RESONANCE: case CTL_RELEASE: case CTL_ATTACK: case CTL_PRESSURE:
+                            snd[c][e.ctl - CTL_BRIGHT] = snd_from_value(e.ctl - CTL_BRIGHT, e.note);                                  break;
                         default: break;
                     }
                 } else if (e.on) {
@@ -551,7 +557,7 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
         const Synth::ChannelCfg& cfg = s.ch[c];
         k.preset = cfg.preset;  k.vol = cfg.volume;  k.pan = cfg.pan;  k.mono = g_ch_mono[c].load();
         k.transpose = g_ch_transpose[c].load();  k.pitchfx = g_ch_pitchfx[c].load();
-        k.tune = cfg.tune;  k.bend_range = cfg.bend_range;  k.mod = cfg.mod;  k.expr = cfg.expression;  k.gain = gain_from_db(cfg.gain_db);  k.latch = cfg.sustain;
+        k.tune = cfg.tune;  k.bend_range = cfg.bend_range;  k.mod = cfg.mod;  for (int j = 0; j < 4; ++j) k.snd[j] = cfg.snd[j];  k.expr = cfg.expression;  k.gain = gain_from_db(cfg.gain_db);  k.latch = cfg.sustain;
         k.muted = g_ch_muted[c].load();  k.solo = g_ch_solo[c].load();
     }
     {

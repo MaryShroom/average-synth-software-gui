@@ -27,7 +27,8 @@
 * Copy tsf.h (TinySoundFont) into the repo (third_party/tsf/) with the README licence note, so it can be read and patched. Skipped
   for now, the build downloads it                                                                                    [later]
 * Own soundfont player, in steps. Step 1 (parity) and step 2a (standard velocity curve + velocity -> cutoff, cubic / sinc interpolation), step 2b (standard envelopes, smooth gain / filter, pan law, instrument balance) step 2c (band-limited sinc, standard filter, loop crossfade) and step 3 (live sound controllers) are done. Next:
-    - step 3b: record / save / play back the sound controllers (lanes in the Control tab, project file, .mid export CC 71-74 + pressure, audio export), maybe expression CC 11 and the soundfont's own modulator tables
+    - (done) step 3b: sound controllers recorded / saved / exported
+    - later: maybe expression CC 11 lane and the soundfont's own modulator tables
     - step 4 the soundfont's reverb / chorus sends into our Rev / Cho
     - step 5 extras: voice stealing control, voice meter, release-trigger
     - then maybe copy the loader into our own code too (tsf.h goes into the repo)

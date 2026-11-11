@@ -190,7 +190,10 @@ extern std::atomic<bool>    g_transport_running;
 extern std::atomic<bool>    g_metronome;
 
 // Controllers (bend, modulation, sustain): per channel, a list of (tick, value) pairs in MIDI units.
-enum CtlType { CTL_BEND, CTL_MOD, CTL_SUSTAIN, CTL_VOLUME, CTL_PAN, CTL_COUNT };
+enum CtlType { CTL_BEND, CTL_MOD, CTL_SUSTAIN, CTL_VOLUME, CTL_PAN,
+               CTL_BRIGHT, CTL_RESONANCE, CTL_RELEASE, CTL_ATTACK, CTL_PRESSURE,      // the sound controllers of WASTE: CC 74, 71, 72, 73 and channel pressure
+               CTL_COUNT };
+constexpr int CTL_STRIP_N = 5;                   // the lanes the strip under the piano roll offers (the others are in the Control tab only)
 constexpr int BEND_CENTER = 8192;                // pitch bend 0..16383 (MIDI pitch wheel), 8192 = no bend
 constexpr int BEND_MAX    = 16383;               // modulation is 0..127 (CC1); sustain is 0 or 127 (CC64)
                                                  // volume is 0..127 (CC7), pan is 0..127 with 64 in the middle (CC10)
@@ -241,6 +244,11 @@ extern std::atomic<float> g_ch_gain[AUDIO_CHANNELS];        // the channel's gai
 extern std::atomic<float> g_ch_expr[AUDIO_CHANNELS];        // expression: a second volume (MIDI CC 11), 0..1, multiplied with the channel volume
 enum { SND_BRIGHT = WCTL_BRIGHT, SND_RES = WCTL_RES, SND_RELEASE = WCTL_RELEASE, SND_ATTACK = WCTL_ATTACK, SND_PRESSURE = WCTL_PRESSURE, SND_COUNT = WCTL_COUNT };
 extern std::atomic<float> g_ch_snd[AUDIO_CHANNELS][SND_COUNT];   // live sound controllers (WASTE): brightness, resonance, release, attack -1..+1 (0 = unchanged), pressure 0..1
+// a sound controller as a lane value (0..127, 64 = unchanged for brightness, resonance, release and attack; pressure 0..127) and back
+inline int   snd_to_value(int k, float x)  { return k == SND_PRESSURE ? std::clamp((int)std::lround(x * 127.0f), 0, 127) : std::clamp(64 + (int)std::lround(x * 63.0f), 1, 127); }
+inline float snd_from_value(int k, int v)  { if (k == SND_PRESSURE) return std::clamp(v, 0, 127) / 127.0f; const float x = std::clamp((v - 64) / 63.0f, -1.0f, 1.0f); return std::fabs(x) < 0.02f ? 0.0f : x; }
+inline const char* snd_name(int k)         { static const char* n[SND_COUNT] = { "Brightness", "Resonance", "Release", "Attack", "Pressure" }; return n[k]; }
+constexpr int SND_CC[4] = { 74, 71, 72, 73 };    // brightness, resonance, release, attack
 extern std::atomic<float> g_ch_mod[AUDIO_CHANNELS];         // modulation (vibrato depth), 0..1
 extern std::atomic<bool>  g_ch_pitchfx[AUDIO_CHANNELS];     // false for drum kits: bend and modulation are ignored there
 extern std::atomic<int>  g_ch_transpose[AUDIO_CHANNELS];   // semitones added to every note this channel sounds (0 for drum kits)

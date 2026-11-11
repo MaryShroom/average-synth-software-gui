@@ -273,7 +273,7 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
             static const int KIND[4] = { SND_RES, SND_RELEASE, SND_ATTACK, SND_BRIGHT };
             static const char* NAME[4] = { "resonance", "release time", "attack time", "brightness" };
             const float x = std::clamp((b - 64) / 63.0f, -1.0f, 1.0f);
-            g_ch_snd[s.channel][KIND[a - 71]] = (std::fabs(x) < 0.02f ? 0.0f : x);
+            s.set_snd(s.channel, KIND[a - 71], std::fabs(x) < 0.02f ? 0.0f : x);
             std::snprintf(t, sizeof t, "CC %d = %d (%s of channel %d, WASTE)", a, b, NAME[a - 71], s.channel + 1);
         } else {
             src = a;  val = b / 127.0f;
@@ -281,7 +281,7 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
         }
     } else if ((cmd == 0xD0 && n >= 2) || (cmd == 0xA0 && n >= 3)) {                      // channel pressure, or key pressure (the last one wins)
         const int pv = cmd == 0xD0 ? a : b;
-        g_ch_snd[s.channel][SND_PRESSURE] = pv / 127.0f;
+        s.set_snd(s.channel, SND_PRESSURE, pv / 127.0f);
         std::snprintf(t, sizeof t, "Pressure %d (vibrato of channel %d, WASTE)", pv, s.channel + 1);
     } else {
         std::snprintf(t, sizeof t, "Not used (status %02X)", m[0]);             // aftertouch, program change ...

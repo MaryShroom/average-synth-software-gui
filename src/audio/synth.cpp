@@ -32,6 +32,8 @@ void Synth::apply_channels_locked() {
         sf_channel_set_tuning(g_sf[c], c, ch[c].tune / 100.0f);       // TSF counts tuning in semitones
         sf_channel_set_pitchrange(g_sf[c], c, (float)ch[c].bend_range);
         g_ch_mod[c]  = ch[c].mod;
+        for (int k = 0; k < 4; ++k) g_ch_snd[c][k] = ch[c].snd[k];
+        g_ch_snd[c][SND_PRESSURE] = 0.0f;
         g_ch_muted[c] = ch[c].muted;
         g_ch_solo[c]  = ch[c].solo;
         g_play_sustain[c] = false;                                     // the song's own sustain starts again from its first event
@@ -75,6 +77,18 @@ void Synth::set_mod(int channel, float m) {
     if (rec_ctl_last[channel][CTL_MOD] == v) return;
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_ch_pitchfx[channel].load()) record_ctl_locked(channel, CTL_MOD, v);
+}
+
+void Synth::set_snd(int c, int k, float x) {
+    if (c < 0 || c >= NUM_CHANNELS || k < 0 || k >= SND_COUNT) return;
+    x = k == SND_PRESSURE ? std::clamp(x, 0.0f, 1.0f) : std::clamp(x, -1.0f, 1.0f);
+    if (k != SND_PRESSURE) ch[c].snd[k] = x;                      // pressure springs back with the key, it is not a setting of the channel
+    g_ch_snd[c][k] = x;
+    if (!recording) return;
+    const int v = snd_to_value(k, x);
+    if (rec_ctl_last[c][CTL_BRIGHT + k] == v) return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    record_ctl_locked(c, CTL_BRIGHT + k, v);
 }
 
 // While recording, a change of a controller is stored at the current position (with the same latency correction as notes).
@@ -1128,7 +1142,7 @@ void Synth::merge_ctl_recording(int64_t stop_tick, bool final) {
             if (rec.empty()) continue;
             // A bend still bent or a pedal still down when recording stops would hang on for the rest of the song: close it.
             // (Modulation stays where it was left, like the control itself.)
-            const bool open = (t == CTL_BEND && rec.back().value != BEND_CENTER) || (t == CTL_SUSTAIN && rec.back().value >= 64);
+            const bool open = (t == CTL_BEND && rec.back().value != BEND_CENTER) || (t == CTL_SUSTAIN && rec.back().value >= 64) || (t == CTL_PRESSURE && rec.back().value != 0);
             if (open) {
                 const int closing = (t == CTL_BEND) ? BEND_CENTER : 0;
                 if (rec.back().tick >= stop_tick) rec.back().value = closing;
@@ -1161,6 +1175,8 @@ void Synth::restore_controllers_locked() {
     for (int c = 0; c < NUM_CHANNELS; ++c) {
         g_ch_bend[c] = 0.0f;
         g_ch_mod[c]  = ch[c].mod;
+        for (int k = 0; k < 4; ++k) g_ch_snd[c][k] = ch[c].snd[k];
+        g_ch_snd[c][SND_PRESSURE] = 0.0f;
         g_play_sustain[c] = false;
         apply_sustain_locked(c);
         g_ch_vol[c] = ch[c].volume;  audio_apply_volume(c);

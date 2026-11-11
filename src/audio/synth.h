@@ -130,6 +130,7 @@ struct Synth {
         bool  solo  = false;       // soloed: while any channel is, only the soloed ones are heard (not saved in projects)
         bool  muted = false;       // silent (live notes and playback still run; un-mute and it is back)
         float mod = 0.0f;          // modulation (vibrato depth) 0..1: stays where you leave it (saved in projects)
+        float snd[4] = { 0, 0, 0, 0 };   // WASTE sound controllers brightness, resonance, release, attack: -1..+1, 0 = unchanged; stay where you leave them (saved in projects)
         float gain_db = 0.0f;      // -12..+24 dB trim of the whole channel, before its volume (the GAIN knob): for a soundfont that is recorded quiet; saved in projects
         float expression = 1.0f;   // 0..1: a second volume that multiplies the channel volume (MIDI CC 11); not recorded, saved in projects
         int   bend_range = 2;      // pitch bend range in semitones, 1..12 (saved in projects)
@@ -281,6 +282,7 @@ struct Synth {
     void set_gain_db(int c, float db);         // any channel, -12..+24 dB
     void set_bend(int c, float b);             // any channel (the Mixer): same as set_channel_bend ...
     void set_mod(int c, float m);
+    void set_snd(int c, int k, float x);       // a sound controller (SND_*, see audio.h) of any channel: live, and recorded while recording
     void set_sustain(int c, bool on);
     void set_bend_range(int c, int semitones);
     void set_tune(int c, int cents);

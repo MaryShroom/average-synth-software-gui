@@ -3,7 +3,7 @@
 
 // ---------------------------------------------------------------- control tab
 
-// The five lanes, in CtlType order: how each is drawn and what its numbers mean.
+// The ten lanes, in CtlType order: how each is drawn and what its numbers mean.
 struct CtlLaneInfo { const char* name; int vmax; int center; int color_id; };   // color_id: a theme colour (theme::Id)    // center: the value with a guide line and the fill baseline (-1 = none)
 static const CtlLaneInfo CTL_LANES[CTL_COUNT] = {
     { "Bend",    BEND_MAX, BEND_CENTER, theme::CTL_BEND },
@@ -11,6 +11,11 @@ static const CtlLaneInfo CTL_LANES[CTL_COUNT] = {
     { "Sustain", 127,      -1,          theme::CTL_SUSTAIN },
     { "Volume",  127,      -1,          theme::CTL_VOLUME },
     { "Pan",     127,      64,          theme::CTL_PAN },
+    { "Bright",  127,      64,          theme::CTL_BRIGHT },        // the sound controllers of WASTE (live sliders in the Mixer, CC 74 / 71 / 72 / 73 and pressure)
+    { "Resonance", 127,    64,          theme::CTL_RESONANCE },
+    { "Release", 127,      64,          theme::CTL_RELEASE },
+    { "Attack",  127,      64,          theme::CTL_ATTACK },
+    { "Pressure", 127,     -1,          theme::CTL_PRESSURE },
 };
 
 // The Tempo lane: the song's tempo as a sixth lane of the Control tab (one for the whole song, not per channel). A lane value is
@@ -76,6 +81,11 @@ static void ctl_format(int type, int v, int bend_range, char* b, size_t n, bool 
             else std::snprintf(b, n, "%c%d", v < 64 ? 'L' : 'R', v < 64 ? (64 - v) * 100 / 64 : (v - 64) * 100 / 63);
             break;
         case CTL_VOLUME: vol_db_text((float)std::clamp(v, 0, 127) / 127.0f, b, n, axis ? 0 : 1); break;      // dB, like the knob and the master
+        case CTL_BRIGHT: case CTL_RESONANCE: case CTL_RELEASE: case CTL_ATTACK: {        // -100% .. +100% around the middle (64)
+            const int p = (int)std::lround(snd_from_value(type - CTL_BRIGHT, v) * 100.0f);
+            if (p == 0) std::snprintf(b, n, "0"); else std::snprintf(b, n, "%+d%%", p);
+            break;
+        }
         default: std::snprintf(b, n, "%d%%", (int)std::lround(v * 100.0f / 127.0f)); break;
     }
 }
@@ -90,6 +100,8 @@ static int ctl_initial(const Synth& s, int c, int type) {
         case CTL_MOD:     return (int)std::lround(k.mod * 127.0f);
         case CTL_SUSTAIN: return k.sustain ? 127 : 0;
         case CTL_VOLUME:  return vol_to_value(k.volume);
+        case CTL_BRIGHT: case CTL_RESONANCE: case CTL_RELEASE: case CTL_ATTACK: return snd_to_value(type - CTL_BRIGHT, k.snd[type - CTL_BRIGHT]);
+        case CTL_PRESSURE: return 0;
         default:          return pan_to_value(k.pan);
     }
 }
@@ -103,12 +115,12 @@ void strip_labels(ImDrawList* dl, ImVec2 view_min, ImVec2 view_max, float x_l, b
     if (row >= 0 && row < STRIP_ROWS) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         ui_hint("Strip under the roll: click a name to pick the lane (Velocity, a controller lane: the same data as the Control tab, or Audio: the waveforms of the recorded takes)");
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) g_strip_lane = row == 0 ? STRIP_VEL : row == STRIP_ROWS - 1 ? STRIP_AUDIO : row - 1;
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) g_strip_lane = strip_row_lane(row);
     }
     dl->PushClipRect(view_min, ImVec2(x_l, view_max.y), true);
     dl->AddRectFilled(view_min, ImVec2(x_l, view_max.y), TC(RULER_BG));
     for (int r = 0; r < STRIP_ROWS; ++r) {
-        const int ln = r == 0 ? STRIP_VEL : r == STRIP_ROWS - 1 ? STRIP_AUDIO : r - 1;
+        const int ln = strip_row_lane(r);
         const char* name = ln == STRIP_VEL ? "Velocity" : ln == STRIP_AUDIO ? "Audio" : lane_info(ln).name;
         const ImU32 col  = ln == STRIP_VEL ? TC(CTL_VEL_NAME) : ln == STRIP_AUDIO ? TC(REC_ON) : lane_col(lane_info(ln));
         const float y0 = view_min.y + 2.0f + r * row_h;

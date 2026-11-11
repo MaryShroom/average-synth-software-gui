@@ -447,15 +447,15 @@ void draw_mixer_tab(Synth& s) {
                             float v = g_ch_snd[c][k].load();
                             ImGui::SetNextItemWidth(170.0f);
                             const bool bip = k != SND_PRESSURE;
-                            if (ImGui::SliderFloat(NAMES[k], &v, bip ? -1.0f : 0.0f, 1.0f, bip ? "%+.2f" : "%.2f")) g_ch_snd[c][k] = (std::fabs(v) < 0.02f ? 0.0f : v);
-                            if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) g_ch_snd[c][k] = 0.0f;
+                            if (ImGui::SliderFloat(NAMES[k], &v, bip ? -1.0f : 0.0f, 1.0f, bip ? "%+.2f" : "%.2f")) s.set_snd(c, k, std::fabs(v) < 0.02f ? 0.0f : v);
+                            if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) s.set_snd(c, k, 0.0f);
                         }
-                        if (ImGui::Button("Reset all")) for (int k = 0; k < SND_COUNT; ++k) g_ch_snd[c][k] = 0.0f;
+                        if (ImGui::Button("Reset all")) for (int k = 0; k < SND_COUNT; ++k) s.set_snd(c, k, 0.0f);
                         ImGui::SameLine();
                         ImGui::TextDisabled("(double-click a slider: reset)");
                         ImGui::Separator();
                         if (g_sf_engine.load() != SF_ENGINE_OWN) ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "No effect now: the engine is TinySoundFont.\nSettings > Soundfont engine > WASTE.");
-                        ImGui::TextDisabled("Brightness: filter cutoff, up to 2 octaves each way\n(raising it only helps instruments whose filter is closed).\nResonance: +-12 dB.  Release / attack: 4 times shorter .. longer.\nPressure: vibrato up to 50 cents.\nLive only: not recorded or saved.");
+                        ImGui::TextDisabled("Brightness: filter cutoff, up to 2 octaves each way\n(raising it only helps instruments whose filter is closed).\nResonance: +-12 dB.  Release / attack: 4 times shorter .. longer.\nPressure: vibrato up to 50 cents.\nRecorded while recording (lanes in the Control tab);\nthe four settings are saved with the project.");
                         ImGui::EndPopup();
                     }
                     y += lh + 4.0f + gap;

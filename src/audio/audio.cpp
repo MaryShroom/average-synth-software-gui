@@ -640,6 +640,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
 
     constexpr ma_uint32 MAX_CHUNK = 4096;
     static float scratch[2 * MAX_CHUNK];
+    static float wet_r[2 * MAX_CHUNK], wet_c[2 * MAX_CHUNK];   // a soundfont's own reverb / chorus sends (WASTE), one channel at a time
     static std::vector<float> rev_bus, cho_bus;         // what the channels send to the reverb / chorus (one buffer's worth, interleaved)
     if (rev_bus.size() < 2 * (size_t)frameCount) { rev_bus.assign(2 * (size_t)frameCount, 0.0f);  cho_bus.assign(2 * (size_t)frameCount, 0.0f); }
     bool rev_fed = false, cho_fed = false;
@@ -757,12 +758,22 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                     if (g_ch_eq_dirty[c]) { g_ch_eq[c].clear();  g_ch_eq_dirty[c] = false; }
                     continue;
                 }
-                sf_render_float(g_sf[c], scratch, (int)n, 0);
-                if (g_ch_mono[c].load())                                   // per-channel downmix
+                const bool want_r = fxc.reverb_on, want_c = fxc.chorus_on;
+                bool wet = false;
+                if (g_sf_engine.load(std::memory_order_relaxed) == SF_ENGINE_OWN && (want_r || want_c) && g_waste_sendlvl.load(std::memory_order_relaxed) > 0) {
+                    std::fill(wet_r, wet_r + 2 * (size_t)n, 0.0f);  std::fill(wet_c, wet_c + 2 * (size_t)n, 0.0f);
+                    wet = sf_render_sends(g_sf[c], scratch, (int)n, want_r ? wet_r : nullptr, want_c ? wet_c : nullptr);
+                } else sf_render_float(g_sf[c], scratch, (int)n, 0);
+                if (g_ch_mono[c].load()) {                                  // per-channel downmix
                     for (ma_uint32 i = 0; i < n; ++i) {
                         const float m = 0.5f * (scratch[2 * i] + scratch[2 * i + 1]);
                         scratch[2 * i] = scratch[2 * i + 1] = m;
                     }
+                    if (wet) for (ma_uint32 i = 0; i < n; ++i) {
+                        float m = 0.5f * (wet_r[2 * i] + wet_r[2 * i + 1]);  wet_r[2 * i] = wet_r[2 * i + 1] = m;
+                        m = 0.5f * (wet_c[2 * i] + wet_c[2 * i + 1]);  wet_c[2 * i] = wet_c[2 * i + 1] = m;
+                    }
+                }
                 if (g_ch_eq[c].active()) { g_ch_eq[c].process(scratch, (int)n);  g_ch_eq_dirty[c] = true; }     // the channel's equalizer
                 if (c == cspec)
                     for (ma_uint32 i = 0; i < n; ++i) {
@@ -778,10 +789,20 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 } else if (mute_gain[c] == 0.0f && mute_target == 0.0f) {
                     continue;                                              // fully muted: nothing to mix, nothing for the meter
                 } else {
+                    float mg = mute_gain[c];
                     for (ma_uint32 i = 0; i < n; ++i) {
                         mute_gain[c] += std::clamp(mute_target - mute_gain[c], -MUTE_STEP, MUTE_STEP);
                         scratch[2 * i] *= mute_gain[c];  scratch[2 * i + 1] *= mute_gain[c];
+                        if (wet) {                                           // the soundfont's sends fade the same way
+                            mg += std::clamp(mute_target - mg, -MUTE_STEP, MUTE_STEP);
+                            wet_r[2 * i] *= mg;  wet_r[2 * i + 1] *= mg;  wet_c[2 * i] *= mg;  wet_c[2 * i + 1] *= mg;
+                        }
                     }
+                }
+                if (wet) {                                                   // what the soundfont itself sends joins the channel's sends (mixer) in the effect buses
+                    float* br = rev_bus.data() + 2 * (size_t)done;  float* bc = cho_bus.data() + 2 * (size_t)done;
+                    if (want_r) { rev_fed = true;  for (ma_uint32 i = 0; i < 2 * n; ++i) br[i] += wet_r[i]; }
+                    if (want_c) { cho_fed = true;  for (ma_uint32 i = 0; i < 2 * n; ++i) bc[i] += wet_c[i]; }
                 }
                 const float sr_ = fxc.reverb_on ? g_ch_send[c][FX_REVERB].load(std::memory_order_relaxed) : 0.0f;
                 const float sc_ = fxc.chorus_on ? g_ch_send[c][FX_CHORUS].load(std::memory_order_relaxed) : 0.0f;

@@ -18,6 +18,7 @@ std::atomic<int> g_sf_engine{SF_ENGINE_TSF};
 std::atomic<int> g_waste_interp{WASTE_CUBIC};
 std::atomic<int> g_waste_atten{WASTE_ATTEN_FLUID};
 std::atomic<int> g_waste_loopxf{WASTE_LOOPXF_OFF};
+std::atomic<int> g_waste_sendlvl{100};
 std::atomic<bool> g_waste_legacy{false};
 
 namespace waste {
@@ -229,13 +230,24 @@ public:
     void kill_all()         { for (auto& x : v_) x.preset = -1; }
     int  active() const     { int n = 0; for (auto& x : v_) if (x.preset != -1) ++n; return n; }
 
-    void render(float* out, int frames, bool mixing) {
+    // rev / cho (optional, stereo, already cleared by the caller): the soundfont's own reverb / chorus send of every voice is added there
+    // (the part of the voice that goes to the effect, before the channel's volume trim is applied by the caller). Returns true when something was sent.
+    bool render(float* out, int frames, bool mixing, float* rev = nullptr, float* cho = nullptr) {
         if (!mixing) std::memset(out, 0, sizeof(float) * 2 * frames);
-        for (auto& x : v_) if (x.preset != -1) render_voice(x, out, frames);
+        wet_ = false;
+        const float lvl = g_waste_sendlvl.load(std::memory_order_relaxed) * 0.00001f;   // generator (tenths of a percent, 1000 = all) / 1000 x level percent / 100
+        for (auto& x : v_) if (x.preset != -1) {
+            const bool own = !x.legacy;
+            sr_rev_ = (own && rev) ? x.region->reverbSend * lvl : 0.0f;  sr_cho_ = (own && cho) ? x.region->chorusSend * lvl : 0.0f;
+            rbuf_ = rev;  cbuf_ = cho;
+            render_voice(x, out, frames);
+        }
+        return wet_;
     }
 
 private:
     tsf* t_;
+    float sr_rev_ = 0, sr_cho_ = 0, *rbuf_ = nullptr, *cbuf_ = nullptr; bool wet_ = false;   // the voice being rendered: its send amounts and the send buffers
     std::vector<Voice> v_;
     Chan c_[16];
     unsigned playIndex_ = 0;
@@ -340,6 +352,8 @@ private:
         float noteGain = 0, lfoToVol = 0;
         if (dynGain) lfoToVol = (float)region->modLfoToVolume * 0.1f; else noteGain = tsf_decibelsToGain(v.noteGainDB);
         float* o = out;
+        float* ro = rbuf_; float* co = cbuf_; const float sRev = sr_rev_, sCho = sr_cho_;
+        if (sRev > 0.0f || sCho > 0.0f) wet_ = true;
         const int interp = g_waste_legacy.load(std::memory_order_relaxed) ? WASTE_LINEAR : g_waste_interp.load(std::memory_order_relaxed);
         const float* sinc = (interp == WASTE_SINC8) ? sinc_table() : nullptr;
         auto fwd = [&](unsigned i) { return (isLooping && i > loopEnd) ? loopStart + (i - loopEnd - 1) : i; };   // the point after loopEnd is loopStart
@@ -430,8 +444,11 @@ private:
                 }
                 if (lp.active) val = tsf_voice_lowpass_process(&lp, val);
                 if (ramp) { lp.a0 += da0; lp.a1 += da1; lp.b1 += db1; lp.b2 += db2; }
-                *o++ += val * gl;
-                *o++ += val * gr;
+                const float ol = val * gl, orr = val * gr;
+                *o++ += ol;
+                *o++ += orr;
+                if (sRev > 0.0f) { *ro++ += ol * sRev; *ro++ += orr * sRev; }
+                if (sCho > 0.0f) { *co++ += ol * sCho; *co++ += orr * sCho; }
                 pos += ratio;
                 if (pos >= loopEndD && isLooping) pos -= (loopEnd - loopStart + 1.0);
             }
@@ -514,6 +531,11 @@ int sf_active_voice_count(SfInst* f) {
 }
 void sf_render_float(SfInst* f, float* out, int frames, int mixing) {
     if (engine(f) == SF_ENGINE_OWN) f->own->render(out, frames, mixing != 0); else tsf_render_float(f->t, out, frames, mixing);
+}
+bool sf_render_sends(SfInst* f, float* out, int frames, float* rev, float* cho) {
+    if (engine(f) == SF_ENGINE_OWN) return f->own->render(out, frames, false, rev, cho);
+    tsf_render_float(f->t, out, frames, 0);
+    return false;
 }
 
 int sf_preset_regions(const SfInst* f, int preset, SfRegionInfo* out, int max) {

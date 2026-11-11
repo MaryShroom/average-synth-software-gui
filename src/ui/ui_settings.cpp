@@ -839,6 +839,12 @@ void draw_settings_tab(Synth& s) {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(230.0f);
         if (ImGui::Combo("##wasteloopxf", &lx, LOOPXF, 3)) g_waste_loopxf = lx;
+        int sl = g_waste_sendlvl.load();
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("WASTE soundfont sends:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(230.0f);
+        if (ImGui::SliderInt("##wastesend", &sl, 0, 200, sl == 0 ? "Off" : "%d%%")) g_waste_sendlvl = sl;
         ImGui::EndDisabled();
         settings_note("Which program plays the notes of the loaded soundfont. TinySoundFont is the library the program started with. WASTE, the Wavetable Audio Synthesis "
                       "& Transmission Engine, is our own voice engine. It plays the soundfont the way the SoundFont standard says: a note's loudness follows the standard's "
@@ -852,6 +858,9 @@ void draw_settings_tab(Synth& s) {
                       "and moves the volume and filter smoothly inside each 16-sample block. "
                       "Loop crossfade smooths the join of a sustained sample's loop (a click or a hum on badly looped samples) by fading the end of the loop into the audio before its start; "
                       "it can soften a good loop a little, so it is off by default. "
+                      "Soundfont sends: many soundfonts say how much of each instrument belongs in a reverb and a chorus (the standard's \"reverb send\" and \"chorus send\"). WASTE reads them "
+                      "and feeds that part of each voice into the Reverb and Chorus of the Effects tab, on top of the channel's own sends in the Mixer; 100% = as the soundfont says, 0 = Off, "
+                      "and a send does nothing while its effect is switched off. It is taken before the channel's equalizer. "
                       "The filter follows the standard too: a resonance of 0 is a flat filter (3 dB under TinySoundFont's reading) and a cutoff of 13500 cents means no filter at all. "
                       "Switching is safe at any time: sounding notes stop and the channel settings (instrument, tuning, bend range, volume, pan, pedal) carry over. "
                       "Loading files stays with TinySoundFont. The audio export uses the engine and interpolation chosen here when it renders.");

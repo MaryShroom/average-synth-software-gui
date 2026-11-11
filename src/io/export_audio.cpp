@@ -234,6 +234,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
     fx::Eq rec_eq[2];
     for (int a = 0; a < 2; ++a) rec_eq[a].set(S.fx.ch_eq[AUDIO_CHANNELS + a], (float)EXPORT_ENGINE_RATE);
     bool reverb_used = false, chorus_used = false;          // some channel sends to it (so its tail has to be waited for)
+    const bool sf_wet = g_sf_engine.load() == SF_ENGINE_OWN && g_waste_sendlvl.load() > 0 && (S.fx.reverb_on || S.fx.chorus_on);   // WASTE: the soundfont's own sends
     for (int a = 0; a < 2; ++a) {
         reverb_used = reverb_used || (S.fx.reverb_on && S.rec_send[a][FX_REVERB] > 0.0f);
         chorus_used = chorus_used || (S.fx.chorus_on && S.rec_send[a][FX_CHORUS] > 0.0f);
@@ -242,12 +243,13 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
         reverb_used = reverb_used || (S.fx.reverb_on && S.send[c][FX_REVERB] > 0.0f);
         chorus_used = chorus_used || (S.fx.chorus_on && S.send[c][FX_CHORUS] > 0.0f);
     }
+    reverb_used = reverb_used || (sf_wet && S.fx.reverb_on);  chorus_used = chorus_used || (sf_wet && S.fx.chorus_on);
     int skip = Limiter::LOOKAHEAD;                          // the limiter delays the sound a little: drop that much silence at the start
     int64_t silent_run = 0;
     bool wind_down = false;                                 // the cap was reached: all sounds end, then we stop
     int wind_blocks = 0;
 
-    static thread_local float block[2 * BLOCK], scratch[2 * BLOCK], rev_bus[2 * BLOCK], cho_bus[2 * BLOCK], rec_blk[2][2 * BLOCK];
+    static thread_local float block[2 * BLOCK], scratch[2 * BLOCK], rev_bus[2 * BLOCK], cho_bus[2 * BLOCK], rec_blk[2][2 * BLOCK], wet_r[2 * BLOCK], wet_c[2 * BLOCK];
     // delay start: silence before the song (the limiter's own delay is dropped from the first block below, so this is exact)
     std::fill(block, block + 2 * BLOCK, 0.0f);
     for (int64_t left = S.lead_frames; left > 0; ) {
@@ -308,20 +310,33 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                 const bool silent = S.ch[c].muted || (any_solo && !S.ch[c].solo);
                 const float mute_target = silent ? 0.0f : 1.0f;
                 if (sf_active_voice_count(sf[c]) == 0) { mute_gain[c] = mute_target; if (ch_eq_dirty[c]) { ch_eq[c].clear();  ch_eq_dirty[c] = false; } continue; }
-                for (int o = 0; o < n; o += RENDER_CHUNK)       // tsf holds its envelopes constant inside one call: small calls make smooth fades (no clicks)
-                    sf_render_float(sf[c], scratch + 2 * o, std::min(RENDER_CHUNK, n - o), 0);
-                if (S.ch[c].mono)
+                if (sf_wet) { std::fill(wet_r, wet_r + 2 * (size_t)n, 0.0f);  std::fill(wet_c, wet_c + 2 * (size_t)n, 0.0f); }
+                bool wet = false;
+                for (int o = 0; o < n; o += RENDER_CHUNK) {     // tsf holds its envelopes constant inside one call: small calls make smooth fades (no clicks)
+                    const int m = std::min(RENDER_CHUNK, n - o);
+                    if (sf_wet) wet = sf_render_sends(sf[c], scratch + 2 * o, m, S.fx.reverb_on ? wet_r + 2 * o : nullptr, S.fx.chorus_on ? wet_c + 2 * o : nullptr) || wet;
+                    else sf_render_float(sf[c], scratch + 2 * o, m, 0);
+                }
+                if (S.ch[c].mono) {
                     for (int i = 0; i < n; ++i) { const float m = 0.5f * (scratch[2 * i] + scratch[2 * i + 1]); scratch[2 * i] = scratch[2 * i + 1] = m; }
+                    if (wet) for (int i = 0; i < n; ++i) {
+                        float m = 0.5f * (wet_r[2 * i] + wet_r[2 * i + 1]);  wet_r[2 * i] = wet_r[2 * i + 1] = m;
+                        m = 0.5f * (wet_c[2 * i] + wet_c[2 * i + 1]);  wet_c[2 * i] = wet_c[2 * i + 1] = m;
+                    }
+                }
                 if (ch_eq[c].active()) { ch_eq[c].process(scratch, n);  ch_eq_dirty[c] = true; }
                 if (mute_gain[c] == 1.0f && mute_target == 1.0f) {
                 } else if (mute_gain[c] == 0.0f && mute_target == 0.0f) {
                     continue;
                 } else {
+                    float mg = mute_gain[c];
                     for (int i = 0; i < n; ++i) {
                         mute_gain[c] += std::clamp(mute_target - mute_gain[c], -MUTE_STEP, MUTE_STEP);
                         scratch[2 * i] *= mute_gain[c];  scratch[2 * i + 1] *= mute_gain[c];
+                        if (wet) { mg += std::clamp(mute_target - mg, -MUTE_STEP, MUTE_STEP);  wet_r[2 * i] *= mg;  wet_r[2 * i + 1] *= mg;  wet_c[2 * i] *= mg;  wet_c[2 * i + 1] *= mg; }
                     }
                 }
+                if (wet) for (int i = 0; i < 2 * n; ++i) { rev_bus[2 * (size_t)done + i] += wet_r[i];  cho_bus[2 * (size_t)done + i] += wet_c[i]; }   // the soundfont's own sends (WASTE)
                 for (int i = 0; i < n; ++i) { dst[2 * i] += scratch[2 * i];  dst[2 * i + 1] += scratch[2 * i + 1]; }
                 const float sr_ = S.fx.reverb_on ? S.send[c][FX_REVERB] : 0.0f, sc_ = S.fx.chorus_on ? S.send[c][FX_CHORUS] : 0.0f;
                 if (sr_ > 0.0f) for (int i = 0; i < 2 * n; ++i) rev_bus[2 * (size_t)done + i] += scratch[i] * sr_;

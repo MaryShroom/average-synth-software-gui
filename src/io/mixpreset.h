@@ -193,5 +193,6 @@ inline std::vector<std::string> list() {
 }
 
 inline bool remove(const std::string& name) { std::error_code ec;  return fs::remove(file_of(name), ec); }
+inline bool rename(const std::string& from, const std::string& to) { std::error_code ec;  fs::rename(file_of(from), file_of(to), ec);  return !ec; }
 
 }  // namespace mixp

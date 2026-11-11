@@ -1,5 +1,5 @@
 #include "ui_internal.h"
-#include "mixpreset.h"
+#include "preset_ui.h"
 #include "audiorec.h"
 
 // ---- Mixer tab ----
@@ -113,14 +113,16 @@ static bool step_bar(const char* id, ImVec2 p, float w, float h, int* v, int lo,
 // asks once ("Load ... ?") because it replaces the whole mixer. "Keep instruments" leaves the 16 instruments, "Keep effects" the sends, the channel
 // equalizers and the Reverb / Chorus / master equalizer settings. The master volume is not part of a preset.
 static void mixer_presets_button(Synth& s) {
-    static std::vector<std::string> names;
+    static PresetListState st;
     static char nm[64];
-    static std::string del_pending, load_pending;
+    static std::string load_pending;
     static bool keep_inst = false, keep_fx = false;
-    if (ImGui::Button("Presets...##mixp")) { names = mixp::list();  del_pending.clear();  load_pending.clear();  ImGui::OpenPopup("##mixpre"); }
+    struct Undo { bool have = false;  mixp::Preset p;  int inst[Synth::NUM_CHANNELS] = {}; };     // the mixer as it was before the last load
+    static Undo undo;
+    if (ImGui::Button("Presets...##mixp")) { st.names = mixp::list();  st.del_pending.clear();  st.ren_from.clear();  load_pending.clear();  ImGui::OpenPopup("##mixpre"); }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mixer presets: save all 16 channels and the effects under a name, or load a saved one.");
     if (!ImGui::BeginPopup("##mixpre")) return;
-    const float w = 320.0f;
+    const float w = 340.0f;
     ImGui::TextDisabled("Mixer presets (all 16 channels and the effects)");
     ImGui::Checkbox("Keep instruments", &keep_inst);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the 16 channels keep their instruments; the rest of the preset is loaded.");
@@ -128,35 +130,30 @@ static void mixer_presets_button(Synth& s) {
     ImGui::Checkbox("Keep effects", &keep_fx);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the Rev / Cho sends, the channel equalizers and the Reverb, Chorus and master equalizer settings stay as they are.");
     auto do_apply = [&](const mixp::Preset& p, const std::string& what) {
+        undo.have = true;  undo.p = mixp::capture(s);
+        for (int c = 0; c < Synth::NUM_CHANNELS; ++c) undo.inst[c] = s.ch[c].preset;
         const std::string note = mixp::apply(s, p, keep_inst, keep_fx);
         ui_toast("Mixer preset " + what + (note.empty() ? "" : " (" + note + ")"), !note.empty());
         ImGui::CloseCurrentPopup();
     };
     if (ImGui::Selectable("Default (all settings reset)")) load_pending = "\001default";
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Every channel's volume, pan, sound ... and the effects back to their starting values.");
+    if (undo.have) {
+        if (ImGui::Selectable("Undo the last load")) {
+            mixp::apply(s, undo.p, true, false);                                                  // everything but the instruments (they are put back by index below)
+            const int sel = s.channel;
+            for (int c = 0; c < Synth::NUM_CHANNELS; ++c) if (s.ch[c].preset != undo.inst[c]) { s.select_channel(c);  s.select_preset(undo.inst[c]); }
+            if (s.channel != sel) s.select_channel(sel);
+            undo.have = false;
+            ui_toast("The mixer is back as before the preset", false);
+            ImGui::CloseCurrentPopup();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts all 16 channels and the effects back as they were before the last preset was loaded.");
+    }
     ImGui::TextDisabled("Saved presets");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Kept as plain text files in\n%s", mixp::dir().string().c_str());
-    bool began = false;
-    if (names.empty()) ImGui::TextDisabled("(none yet)");
-    else if (began = true, ImGui::BeginChild("##mixplist", ImVec2(w, std::min((float)names.size(), 8.0f) * ImGui::GetFrameHeightWithSpacing() + 4.0f), ImGuiChildFlags_Borders)) {
-        for (size_t i = 0; i < names.size(); ++i) {
-            ImGui::PushID((int)i);
-            const std::string name = names[i];
-            const float bw = ImGui::CalcTextSize("Delete?").x + 12.0f;
-            if (ImGui::Selectable(name.c_str(), load_pending == name, ImGuiSelectableFlags_None, ImVec2(w - bw - 24.0f, 0))) load_pending = name;
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Choose \"%s\" (it asks before it replaces the mixer).", name.c_str());
-            ImGui::SameLine();
-            const bool ask = del_pending == name;
-            if (ImGui::SmallButton(ask ? "Delete?" : "x")) {
-                if (ask) { mixp::remove(name);  names = mixp::list();  del_pending.clear(); }
-                else del_pending = name;
-            }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip(ask ? "Click again to delete the preset file." : "Delete this preset (asks once more).");
-            ImGui::PopID();
-            if (i < names.size() && names[i] != name) break;
-        }
-    }
-    if (began) ImGui::EndChild();
+    const std::string clicked = preset_list<MixApi>(st, "##mixplist", w, load_pending, "Export mixer preset");
+    if (!clicked.empty()) load_pending = clicked;
     if (!load_pending.empty()) {                                                   // the confirmation: loading replaces the whole mixer
         const bool def = load_pending == "\001default";
         ImGui::Separator();
@@ -183,9 +180,15 @@ static void mixer_presets_button(Synth& s) {
     if (save) {
         std::string m;
         if (clean.empty()) ui_toast("Type a name for the preset", true);
-        else if (mixp::save(clean, mixp::capture(s), m)) { names = mixp::list();  ui_toast("Saved mixer preset \"" + clean + "\"", false);  std::snprintf(nm, sizeof nm, "%s", clean.c_str()); }
+        else if (mixp::save(clean, mixp::capture(s), m)) { st.names = mixp::list();  ui_toast("Saved mixer preset \"" + clean + "\"", false);  std::snprintf(nm, sizeof nm, "%s", clean.c_str()); }
         else ui_toast(m, true);
     }
+    if (ImGui::Button("Import...##mixp")) {
+        if (g_eq_io_dir.empty()) { const char* h = std::getenv("HOME");  g_eq_io_dir = h && *h ? fs::path(h) : fs::path("."); }
+        open_browser(fb_preset_import, "Import a channel or mixer preset", ".*", g_eq_io_dir);
+        ImGui::CloseCurrentPopup();
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Read a preset file (a mixer preset or a channel preset: the program sees which). A copy is kept in the saved presets.");
     ImGui::EndPopup();
 }
 

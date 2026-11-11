@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include "preset_ui.h"
 #include "audiorec.h"
 
 // ---------------------------------------------------------------- project tab (in-app file browser)
@@ -14,7 +15,7 @@ static ImGui::FileBrowser fb_wav(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiF
 ImGuiFileBrowserFlags_CloseOnEsc);
 static ImGui::FileBrowser fb_pkg_save(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir | ImGuiFileBrowserFlags_CloseOnEsc);   // Export package
 static ImGui::FileBrowser fb_pkg_open(ImGuiFileBrowserFlags_CloseOnEsc);                                                                         // Import package
-enum SaveKind { SAVE_PROJECT, SAVE_MIDI, SAVE_WAV, SAVE_EQ, SAVE_PACKAGE, SAVE_PADS };
+enum SaveKind { SAVE_PROJECT, SAVE_MIDI, SAVE_WAV, SAVE_EQ, SAVE_PACKAGE, SAVE_PADS, SAVE_PRESET };
 static pkg::Job g_pkg;                                    // the package being made or opened (a background thread; the box is drawn in package_poll)
 static bool     g_pkg_open_popup = false;
 static bool     pending_pkg = false;                      // the "Discard changes?" box is for opening a package
@@ -278,6 +279,11 @@ static void do_save(Synth& s, const fs::path& p, SaveKind kind) {
         if (g_prefs.pkg_font && s.font_index >= 0 && s.font_index < (int)s.fonts.size()) es.font = s.fonts[(size_t)s.font_index];
         if (!g_pkg.start_export(es, m)) ui_toast(m, true);
         else { g_pkg_open_popup = true;  g_sample_copy_busy = true; }
+    } else if (kind == SAVE_PRESET) {                              // a channel / mixer preset file: a copy of it
+        std::error_code ec;
+        fs::copy_file(g_preset_export_src, p, fs::copy_options::overwrite_existing, ec);
+        g_eq_io_dir = p.parent_path();
+        ui_toast(ec ? "Can't write " + p.filename().string() : "Exported preset " + p.filename().string(), (bool)ec);
     } else if (kind == SAVE_EQ) {                                  // the equalizer bands as they are now
         FxSettings f;  fx_get(f);
         const bool ok = eqp::write_file(p, g_eq_target < 0 ? f.eq : f.ch_eq[g_eq_target], m);
@@ -331,7 +337,9 @@ static void open_project(Synth& s, const fs::path& p) {
 
 // Adds the extension if the user left it off, and asks before replacing an existing file.
 static void request_save(Synth& s, fs::path p, SaveKind kind) {
-    const char* ext = kind == SAVE_PADS ? padpreset::EXT : kind == SAVE_PACKAGE ? ".zip" : kind == SAVE_MIDI ? ".mid" : kind == SAVE_WAV ? audio_ext() : kind == SAVE_EQ ? eqp::EXT : ".asproj";
+    static std::string preset_ext;
+    if (kind == SAVE_PRESET) preset_ext = g_preset_export_src.extension().string();
+    const char* ext = kind == SAVE_PRESET ? preset_ext.c_str() : kind == SAVE_PADS ? padpreset::EXT : kind == SAVE_PACKAGE ? ".zip" : kind == SAVE_MIDI ? ".mid" : kind == SAVE_WAV ? audio_ext() : kind == SAVE_EQ ? eqp::EXT : ".asproj";
     if (kind == SAVE_WAV && (p.extension() == ".wav" || p.extension() == ".flac" || p.extension() == ".mp3" || p.extension() == ".ogg")) { /* the name decides */ }
     else if (p.extension() != ext) p += ext;
     std::error_code ec;
@@ -435,6 +443,8 @@ void draw_file_dialogs(Synth& s) {
     fb_wav.Display();
     fb_eq_import.Display();
     fb_eq_export.Display();
+    fb_preset_import.Display();
+    fb_preset_export.Display();
     fb_pkg_save.Display();
     fb_pkg_open.Display();
     fb_pads_save.Display();
@@ -573,6 +583,40 @@ void draw_file_dialogs(Synth& s) {
         const fs::path p = fb_eq_export.GetSelected();
         fb_eq_export.ClearSelected();
         request_save(s, p, SAVE_EQ);
+    }
+    if (fb_preset_export.HasSelected()) {
+        const fs::path p = fb_preset_export.GetSelected();
+        fb_preset_export.ClearSelected();
+        request_save(s, p, SAVE_PRESET);
+    }
+    if (fb_preset_import.HasSelected()) {                          // a channel or a mixer preset: the kind is read from the file, a copy goes to the saved presets
+        const fs::path p = fb_preset_import.GetSelected();
+        fb_preset_import.ClearSelected();
+        g_eq_io_dir = p.parent_path();
+        std::string m, text;
+        {
+            std::error_code ec;
+            const auto size = fs::file_size(p, ec);
+            std::ifstream f(p, std::ios::binary);
+            if (ec || !f || size > 1024 * 1024) m = "Can't read " + p.filename().string() + " as a preset";
+            else { std::stringstream ss;  ss << f.rdbuf();  text = ss.str(); }
+        }
+        if (!m.empty()) ui_toast(m, true);
+        else {
+            std::string stem = p.stem().string();
+            mixp::Preset mp;  chp::Preset cp;
+            if (mixp::parse(text, mp, m)) {
+                std::string nm = mixp::clean_name(stem);  if (nm.empty()) nm = "Imported";
+                std::string base = nm;  for (int i = 2; mixp::exists(nm) && i < 1000; ++i) nm = base + " (" + std::to_string(i) + ")";
+                std::string m2;
+                ui_toast(mixp::save(nm, mp, m2) ? "Imported mixer preset as \"" + nm + "\"" : m2, !m2.empty());
+            } else if (chp::parse(text, cp, m)) {
+                std::string nm = chp::clean_name(stem);  if (nm.empty()) nm = "Imported";
+                std::string base = nm;  for (int i = 2; chp::exists(nm) && i < 1000; ++i) nm = base + " (" + std::to_string(i) + ")";
+                std::string m2;
+                ui_toast(chp::save(nm, cp, m2) ? "Imported channel preset as \"" + nm + "\"" : m2, !m2.empty());
+            } else ui_toast(p.filename().string() + " is not a channel or mixer preset", true);
+        }
     }
     if (fb_eq_import.HasSelected()) {                              // the file's bands go into the equalizer (it is switched on) and are kept in the preset list
         const fs::path p = fb_eq_import.GetSelected();

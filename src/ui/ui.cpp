@@ -1,5 +1,6 @@
 #include "ui_internal.h"
 #include "audiorec.h"
+#include "tempo_detect.h"
 
 // ---------------------------------------------------------------- start-up screen and "Loading ..." box
 // Cuts the end off and adds "..." until the text is no wider than max_w.
@@ -483,6 +484,37 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip("Starting tempo: drag, or Ctrl+click to type a value.\nTempo changes inside the song: Control tab > Tempo.\nLocked while playing or recording.");
+
+        {   // tap tempo: tap the button in the rhythm; the starting tempo follows the taps (about 4 taps are enough). Stopped only, like the box
+            static std::vector<double> taps;
+            static bool tap_undo = false;
+            ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
+            ImGui::BeginDisabled(running);
+            if (ImGui::Button("Tap")) {
+                const double t = ImGui::GetTime();
+                if (!taps.empty() && t - taps.back() > 2.0) { taps.clear();  tap_undo = false; }       // a pause starts a new count
+                taps.push_back(t);
+                if (taps.size() > 8) taps.erase(taps.begin());
+                if (taps.size() >= 2) {
+                    const double b = std::clamp(std::round(600.0 * (taps.size() - 1) / (taps.back() - taps.front())) / 10.0, (double)BPM_MIN, (double)BPM_MAX);
+                    if (!tap_undo) { s.push_tempo_undo();  tap_undo = true; }                            // one undo step for a whole series of taps
+                    s.set_bpm(b);
+                }
+            }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("Tap tempo: click in the rhythm you want. From the second tap the starting tempo follows the average of your last taps (up to 8);\n"
+                                  "a pause of 2 seconds starts a new count. One undo step for a series of taps. Locked while playing or recording.");
+            const double live = running ? 0.0 : tempo_detect::estimate();       // live tempo: what the notes you play by hand add up to
+            if (live > 0.0 && std::fabs(live - g_tempo[0].bpm) >= 0.5) {
+                char lb[24];  std::snprintf(lb, sizeof lb, "Use %.0f", live);
+                ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
+                if (ImGui::Button(lb)) { s.push_tempo_undo();  s.set_bpm(live); }
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Live tempo: the notes you just played by hand (keyboard or MIDI) have a steady pulse of about %.0f BPM.\n"
+                                      "Click to use it as the starting tempo. Nothing changes until you click.", live);
+            }
+        }
 
         if (g_tempo.size() > 1) {                                      // the song changes tempo: show the one at the playhead (the box is the start)
             ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);

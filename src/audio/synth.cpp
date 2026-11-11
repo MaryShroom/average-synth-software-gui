@@ -1,4 +1,5 @@
 #include "synth.h"
+#include "tempo_detect.h"
 #include "prefs.h"
 #include "audiorec.h"
 
@@ -534,6 +535,7 @@ void Synth::start_note(int id, int note, int vel, int ch_to) {
     held[id] = Held{note, channel, rec_index, key};
 
     last_velocity = v;
+    if (!g_transport_running.load()) tempo_detect::note_played();       // live tempo: only while stopped
     if (key >= 0) sf_channel_note_on(g_sf[channel], channel, key, v);
 }
 

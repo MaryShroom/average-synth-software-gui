@@ -22,14 +22,7 @@ FetchContent_Declare(
     USES_TERMINAL_DOWNLOAD  TRUE
 )
 
-# TinySoundFont (SoundFont synthesis, single header tsf.h)
-FetchContent_Declare(
-    tinysoundfont
-    GIT_REPOSITORY  https://github.com/schellingb/TinySoundFont.git
-    GIT_TAG         main
-    GIT_SHALLOW     TRUE
-    USES_TERMINAL_DOWNLOAD  TRUE
-)
+# TinySoundFont is not downloaded any more: src/audio/tsf.h is our own patched copy of it (MIT, the licence text is in the file); waste.cpp builds it.
 
 # stb_vorbis (Ogg Vorbis decoder, public domain / MIT): TinySoundFont uses it to read compressed SoundFont 3 (.sf3) files
 FetchContent_Declare(
@@ -59,7 +52,7 @@ FetchContent_Declare(
     USES_TERMINAL_DOWNLOAD  TRUE
 )
 
-FetchContent_MakeAvailable(miniaudio tinysoundfont imgui nanosvg stb)
+FetchContent_MakeAvailable(miniaudio imgui nanosvg stb)
 
 # RtMidi (MIDI keyboard input through ALSA). Optional: it needs the ALSA development files (sudo apt install libasound2-dev);
 # without them the program still builds, just without MIDI input (Settings says so).
@@ -167,7 +160,6 @@ target_compile_definitions(AverageSynthSoftwareGUI PRIVATE APP_VERSION_STRING="$
 
 target_include_directories(AverageSynthSoftwareGUI PRIVATE
     ${miniaudio_SOURCE_DIR}
-    ${tinysoundfont_SOURCE_DIR}
 )
 target_include_directories(AverageSynthSoftwareGUI SYSTEM PRIVATE ${nanosvg_SOURCE_DIR}/src)
 # The sources live in src/<module>/ and include each other by file name only, so the four folders go on the include path.

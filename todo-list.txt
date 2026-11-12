@@ -33,7 +33,7 @@
     - (done) step 4: the soundfont's reverb / chorus sends into our Rev / Cho
     - later: soundfont sends could go through the channel equalizer / a per-channel send trim
     - (done) step 5: voice stealing control (the voice meter was already in the footer; release-trigger is not in SF2, dropped)
-    - then maybe copy the loader into our own code too (tsf.h goes into the repo)
+    - (done) the loader is in the repo: src/audio/tsf.h is our patched copy, TinySoundFont is not downloaded any more. WASTE is finished; later ideas: a loader of our own that streams big soundfonts (the whole file is read into memory now)
 * Icons drawn but not used yet: up, down
 * App preferences: add options together with the feature that needs them        [ongoing]
     - done so far: default octave, autosave interval, knob size, metronome sound, start tab, reopen last project, seeker options

@@ -1,5 +1,6 @@
-/* ASS: this copy of tsf.h is patched (search for "ASS PATCH"): it reads the ChorusEffectsSend / ReverbEffectsSend generators into the region.
-   It sits next to waste.cpp so that #include "tsf.h" finds it before the downloaded one.
+/* ASS: this is our own copy of TinySoundFont's tsf.h (MIT, the licence below stays), patched (search for "ASS PATCH"): the loader also keeps each
+   region's ChorusEffectsSend / ReverbEffectsSend generators and its modulators (imod / pmod). The program does not download TinySoundFont any more;
+   only waste.cpp includes this file (with TSF_IMPLEMENTATION). To update from upstream, diff against the new tsf.h and reapply the "ASS PATCH" parts.
 */
 /* TinySoundFont - v0.9 - SoundFont2 synthesizer - https://github.com/schellingb/TinySoundFont
                                      no warranty implied; use at your own risk

@@ -36,7 +36,7 @@ Details of each feature are in the tooltips and the `F1` help window; every chan
 
 ## Dependencies & Prerequisites
 
-You need a C++17 compiler, CMake and the SDL2 development library. For MIDI keyboard input also the ALSA development files (`libasound2-dev` on Debian / Ubuntu, `alsa-lib-devel` on Fedora, `alsa-lib` on Arch; optional: without them the program builds, just without MIDI input). `miniaudio`, `TinySoundFont`, `stb_vorbis`, `Dear ImGui`, `nanosvg` and `RtMidi` are fetched by CMake during configuration, so the first build needs internet access.
+You need a C++17 compiler, CMake and the SDL2 development library. For MIDI keyboard input also the ALSA development files (`libasound2-dev` on Debian / Ubuntu, `alsa-lib-devel` on Fedora, `alsa-lib` on Arch; optional: without them the program builds, just without MIDI input). `miniaudio`, `stb_vorbis`, `Dear ImGui`, `nanosvg` and `RtMidi` are fetched by CMake during configuration, so the first build needs internet access. TinySoundFont is part of the sources (`src/audio/tsf.h`, a patched copy).
 
 ### Ubuntu / Debian
 ```bash
@@ -114,7 +114,9 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | :--- | :--- |
 | `src/app/synth_gui.cpp` | Start-up, window, main loop, quit handling |
 | `src/audio/synth.h` / `src/audio/synth.cpp` | Channels, notes, instruments, volume, recording and playback state, loop region |
-| `src/audio/audio.h` / `src/audio/audio.cpp` | TinySoundFont instances, miniaudio device, audio callback, soundfont key and sample names |
+| `src/audio/audio.h` / `src/audio/audio.cpp` | soundfont instances, miniaudio device, audio callback, soundfont key and sample names |
+| `src/audio/waste.h` / `src/audio/waste.cpp` | WASTE, our own soundfont player (also wraps TinySoundFont as the alternative engine) |
+| `src/audio/tsf.h` | TinySoundFont, MIT, our patched copy (reads the soundfont's reverb / chorus sends and modulators); the only place that parses the soundfont file |
 | `src/app/soundfonts.h` / `src/app/soundfonts.cpp` | Finding and loading `.sf2` files |
 | `src/app/input.h` / `src/app/input.cpp` | Computer keyboard to notes and shortcuts |
 | `src/ui/ui.h` / `src/ui/ui.cpp` | The window's frame: `draw_ui`, start-up screen, loading box, custom title bar |
@@ -171,7 +173,7 @@ This project is built on these open-source libraries and resources:
 | :--- | :--- | :--- |
 | SDL2 | Window and keyboard/mouse input | https://github.com/libsdl-org/SDL |
 | Dear ImGui (v1.91.9) | User interface | https://github.com/ocornut/imgui |
-| TinySoundFont | SoundFont (`.sf2` / `.sf3`) rendering | https://github.com/schellingb/TinySoundFont |
+| TinySoundFont | SoundFont (`.sf2` / `.sf3`) loading, and the alternative sound engine; a patched copy is in `src/audio/tsf.h` | https://github.com/schellingb/TinySoundFont |
 | stb_vorbis | Ogg Vorbis decoding for compressed `.sf3` SoundFonts (public domain / MIT) | https://github.com/nothings/stb |
 | miniaudio | Audio output | https://github.com/mackron/miniaudio |
 | imgui-filebrowser (`imfilebrowser.h`) | File open/save dialog | https://github.com/AirGuanZ/imgui-filebrowser |

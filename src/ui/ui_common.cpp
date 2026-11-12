@@ -302,7 +302,7 @@ bool PillButton(const char* id, Icon ic, const char* fallback, ImVec4 colour, in
     if (down)     { f.x *= 0.8f;  f.y *= 0.8f;  f.z *= 0.8f; }
     else if (hov) { f.x = std::min(1.0f, f.x * 1.25f + 0.04f);  f.y = std::min(1.0f, f.y * 1.25f + 0.04f);  f.z = std::min(1.0f, f.z * 1.25f + 0.04f); }
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), ImGui::GetColorU32(f), side == 2 ? 0.0f : h * 0.5f, side == 0 ? ImDrawFlags_RoundCornersLeft : side == 1 ? ImDrawFlags_RoundCornersRight : ImDrawFlags_RoundCornersNone);
+    dl->AddRectFilled(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), ImGui::GetColorU32(f));
     const float is = std::min((float)ICON_LOGICAL_PX, ImGui::GetFrameHeight() - 4.0f);   // the icon keeps the size it had in the shorter pill
     const ImVec2 c(std::floor(p0.x + sz.x * 0.5f), std::floor(p0.y + sz.y * 0.5f));
     ImVec2 uv0, uv1;  icon_uv(ic, uv0, uv1);
@@ -366,12 +366,12 @@ bool view_bar(const char* id, const ViewBarInfo& v, int64_t& out_start, int64_t&
     const float y0 = p0.y + 3.0f, y1 = p0.y + h - 3.0f;
     const int   dim = v.enabled ? 255 : 90;
     auto col = [&](theme::Id id, int al = -1) { const ImU32 c = theme::col(id);  const int a = al < 0 ? (int)(c >> 24) : al;  return (c & 0x00FFFFFFu) | ((ImU32)(a * dim / 255) << 24); };   // the theme colour, dimmed while the bar is off
-    dl->AddRectFilled(ImVec2(p0.x, y0), ImVec2(p0.x + w, y1), col(theme::VIEWBAR_BG), 3.0f);
+    dl->AddRectFilled(ImVec2(p0.x, y0), ImVec2(p0.x + w, y1), col(theme::VIEWBAR_BG));
     if (v.loop_e > v.loop_s)
         dl->AddRectFilled(ImVec2(p0.x + v.loop_s * k, y0), ImVec2(p0.x + std::max(v.loop_s * k + 2.0f, v.loop_e * k), y1), col(theme::VIEWBAR_LOOP));
     const bool on = changed;
-    dl->AddRectFilled(ImVec2(p0.x + a, y0), ImVec2(p0.x + b, y1), col(theme::VIEWBAR_WIN, on ? 120 : 80), 3.0f);
-    dl->AddRect(ImVec2(p0.x + a, y0), ImVec2(p0.x + b, y1), col(theme::VIEWBAR_WIN_EDGE), 3.0f);
+    dl->AddRectFilled(ImVec2(p0.x + a, y0), ImVec2(p0.x + b, y1), col(theme::VIEWBAR_WIN, on ? 120 : 80));
+    dl->AddRect(ImVec2(p0.x + a, y0), ImVec2(p0.x + b, y1), col(theme::VIEWBAR_WIN_EDGE));
     if (v.lead >= 0 && g_prefs.follow_mode != 2) {                         // grey: where Follow keeps the playhead ("playhead at N%")
         const float fx = std::floor(p0.x + std::clamp((a + v.lead * k), a, b - 1.0f));
         dl->AddLine(ImVec2(fx, y0), ImVec2(fx, y1), col(theme::VIEWBAR_LEAD), 1.0f);
@@ -555,7 +555,7 @@ void draw_marker_flags(ImDrawList* dl, const Synth& s, float x_tick0, float tick
         const float x = std::floor(x_tick0 + m.tick * tick_px), w = marker_tab_w(m.name);
         if (x > x_r || x + w < x_l || (whole_only && x < x_l)) continue;
         dl->AddLine(ImVec2(x, ruler_top), ImVec2(x, ruler_top + ROLL_RULER_H), TC(MARKER_LINE), 1.0f);
-        dl->AddRectFilled(ImVec2(x, ruler_top + MARK_Y0), ImVec2(x + w, ruler_top + MARK_Y1), TCA(MARKER_FLAG, 235), 2.0f);
+        dl->AddRectFilled(ImVec2(x, ruler_top + MARK_Y0), ImVec2(x + w, ruler_top + MARK_Y1), TCA(MARKER_FLAG, 235));
         dl->AddText(ImVec2(x + 4.0f, ruler_top + MARK_Y0 + (MARK_Y1 - MARK_Y0 - ImGui::GetFontSize()) * 0.5f), TC(MARKER_TEXT), m.name.c_str());
     }
 }

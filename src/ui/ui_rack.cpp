@@ -211,7 +211,7 @@ void draw_rack_tab(Synth& s) {
         const float y = org.y + r * rh;
         const bool sel = c == s.channel;
         const float ty = y + (rh - 2.0f - lh) * 0.5f;                                   // text top, centred in the row
-        dl->AddRectFilled(ImVec2(org.x, y), ImVec2(gx + grid_w + 6.0f, y + rh - 2.0f), TCA(RACK_ROW, kind == 0 ? (sel ? 20 : 9) : (sel ? 12 : 5)), 3.0f);
+        dl->AddRectFilled(ImVec2(org.x, y), ImVec2(gx + grid_w + 6.0f, y + rh - 2.0f), TCA(RACK_ROW, kind == 0 ? (sel ? 20 : 9) : (sel ? 12 : 5)));
         if (sel) dl->AddRectFilled(ImVec2(org.x, y), ImVec2(org.x + 3.0f, y + rh - 2.0f), TCA(MIX_STRIP_FRAME, kind == 0 ? 255 : 110));
 
         if (kind == 0) {
@@ -221,7 +221,7 @@ void draw_rack_tab(Synth& s) {
             ImGui::SetNextItemAllowOverlap();                                           // the fold arrow sits on top of it
             if (ImGui::InvisibleButton("##sel", ImVec2(44.0f, rh - 6.0f))) s.select_channel(c);
             const bool nh = ImGui::IsItemHovered();
-            dl->AddRectFilled(ImVec2(org.x + 6.0f, y + 2.0f), ImVec2(org.x + 30.0f, y + rh - 4.0f), theme::chan(c, 0.9375f, nh ? 0.72f : 0.62f), 3.0f);
+            dl->AddRectFilled(ImVec2(org.x + 6.0f, y + 2.0f), ImVec2(org.x + 30.0f, y + rh - 4.0f), theme::chan(c, 0.9375f, nh ? 0.72f : 0.62f));
             { char t[16]; std::snprintf(t, sizeof t, "%d", c + 1); const float tw = ImGui::CalcTextSize(t).x;
               dl->AddText(ImVec2(std::floor(org.x + 18.0f - tw * 0.5f), ty), TC(MIX_HDR_TEXT), t); }
             if (drum_ch) {                                                               // fold arrow: open / close the drum rows
@@ -266,7 +266,7 @@ void draw_rack_tab(Synth& s) {
                 if (hov && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) p = drum_ch ? 36 : 60;
                 if (p != before) { row_pitch[c] = p;  if (act || hov) { s.select_channel(c); s.audition_on(p, s.ch[c].velocity); } }
                 if (ImGui::IsItemDeactivated()) s.audition_off();
-                dl->AddRectFilled(ImVec2(px, y + 2.0f), ImVec2(px + pitch_w, y + rh - 4.0f), (hov || act) ? TC(RACK_PITCH_HOVER) : TC(RACK_PITCH_BG), 3.0f);
+                dl->AddRectFilled(ImVec2(px, y + 2.0f), ImVec2(px + pitch_w, y + rh - 4.0f), (hov || act) ? TC(RACK_PITCH_HOVER) : TC(RACK_PITCH_BG));
                 char nn[24];  rack_note_name(row_pitch[c], nn, sizeof nn);
                 dl->AddText(ImVec2(std::floor(px + (pitch_w - ImGui::CalcTextSize(nn).x) * 0.5f), ty), TC(RACK_PITCH_TEXT), nn);
                 if (hov) {
@@ -303,7 +303,7 @@ void draw_rack_tab(Synth& s) {
             if (ImGui::IsItemActivated()) { s.select_channel(c); s.audition_on(k, s.ch[c].velocity); }   // sounds while the mouse is down, like the pitch box
             if (ImGui::IsItemDeactivated()) s.audition_off();
             const bool hv = ImGui::IsItemHovered();
-            if (hv) dl->AddRectFilled(ImVec2(org.x + 6.0f, y + 2.0f), ImVec2(org.x + 6.0f + lw, y + rh - 4.0f), TCA(RACK_ROW, 16), 3.0f);
+            if (hv) dl->AddRectFilled(ImVec2(org.x + 6.0f, y + 2.0f), ImVec2(org.x + 6.0f + lw, y + rh - 4.0f), TCA(RACK_ROW, 16));
             const char* nm = notenames::has_custom(k) ? notenames::name(k) : !ki.any ? drum_name(k) : (ki.avail[k] ? ki.label[k].c_str() : "-");
             char lab[96];  std::snprintf(lab, sizeof lab, "%s", nm);
             dl->PushClipRect(ImVec2(org.x + 36.0f, y), ImVec2(org.x + 6.0f + lw, y + rh), true);
@@ -358,8 +358,8 @@ void draw_rack_tab(Synth& s) {
                 col = theme::chan(c, 0.875f, 0.95f * v);
             } else col = ((i / group) & 1) ? TC(RACK_CELL_A) : TC(RACK_CELL_B);
             const bool hot = grid_hover && hrow == r && hcell == i && can_edit;
-            dl->AddRectFilled(a, b, col, 3.0f);
-            if (hot) dl->AddRect(a, b, TCA(MIX_NAME, 140), 3.0f);
+            dl->AddRectFilled(a, b, col);
+            if (hot) dl->AddRect(a, b, TCA(MIX_NAME, 140));
             if (other(r, i) && lit_vel(r, i) == 0) dl->AddCircleFilled(ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f), 2.0f, TC(RACK_CELL_OTHER));
         }
         ImGui::PopID();

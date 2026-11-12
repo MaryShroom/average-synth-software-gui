@@ -238,9 +238,9 @@ void draw_help(Synth& s) {
         if (dim) fill = TC(HELP_KEY_DIM);
         ImU32 text = bound ? TC(HELP_KEY_BOUND_TEXT) : TC(HELP_KEY_TEXT);
         if (pressed) { fill = mix_white(fill, 0.72f); text = TC(HELP_KEY_DOWN_TEXT); }
-        dl->AddRectFilled(a, b, fill, 3.0f);
-        if (pressed) dl->AddRect(a, b, TC(HELP_KEY_DOWN_EDGE), 3.0f, 0, 2.0f);
-        else         dl->AddRect(a, b, TCA(HELP_KEY_DOWN_TEXT, 90), 3.0f);
+        dl->AddRectFilled(a, b, fill);
+        if (pressed) dl->AddRect(a, b, TC(HELP_KEY_DOWN_EDGE), 0.0f, 0, 2.0f);
+        else         dl->AddRect(a, b, TCA(HELP_KEY_DOWN_TEXT, 90));
 
         const float kw = b.x - a.x, kh = b.y - a.y;
         if (bound && kw < 40.0f * 2) {
@@ -274,7 +274,7 @@ void draw_help(Synth& s) {
     for (int i = 0; i < C_COUNT; ++i) {
         const ImVec2 p(lstart.x, lstart.y + i * line_h);
         const float sq = ImGui::GetTextLineHeight() - 2.0f;
-        dl->AddRectFilled(ImVec2(p.x, p.y + 1), ImVec2(p.x + sq, p.y + 1 + sq), cat_color(i), 2.0f);
+        dl->AddRectFilled(ImVec2(p.x, p.y + 1), ImVec2(p.x + sq, p.y + 1 + sq), cat_color(i));
         dl->AddText(ImVec2(p.x + keys_x, p.y), TC(HELP_LEGEND_KEYS), KEYS_TEXT[i]);
         dl->AddText(ImVec2(p.x + desc_x, p.y), TC(HELP_LEGEND), CATS[i].legend);
     }

@@ -37,7 +37,7 @@ static bool mixer_fader(const char* id, ImVec2 p, float w, float h, float* v01, 
     *v01 = v;
 
     const float cx = std::floor(p.x + reg_w * 0.5f);
-    dl->AddRectFilled(ImVec2(cx - 2.0f, top), ImVec2(cx + 2.0f, top + usable), TC(MIX_SLOT), 2.0f);
+    dl->AddRectFilled(ImVec2(cx - 2.0f, top), ImVec2(cx + 2.0f, top + usable), TC(MIX_SLOT));
     for (int i = 0; i < nticks; ++i) {
         const float y = std::floor(top + (1.0f - ticks[i]) * usable) + 0.5f;
         if (tick_labels) {                                                         // a small dB number left of the slot, a tick line on the right
@@ -53,7 +53,7 @@ static bool mixer_fader(const char* id, ImVec2 p, float w, float h, float* v01, 
     const float hy = std::floor(top + (1.0f - v) * usable);
     const float hw = std::min(reg_w - 2.0f, 26.0f);
     dl->AddRectFilled(ImVec2(cx - hw * 0.5f, hy - half), ImVec2(cx + hw * 0.5f, hy + half),
-                      (hov || act) ? TC(MIX_CAP_HOVER) : TC(MIX_CAP), 3.0f);
+                      (hov || act) ? TC(MIX_CAP_HOVER) : TC(MIX_CAP));
     dl->AddRectFilled(ImVec2(cx - hw * 0.5f + 3.0f, hy), ImVec2(cx + hw * 0.5f - 3.0f, hy + 1.0f), TC(MIX_CAP_LINE));
 
     draw_level_bars(ImVec2(p.x + reg_w + 8.0f, p.y), lv, rv, h);
@@ -72,9 +72,9 @@ bool send_bar(const char* id, ImVec2 p, float w, float h, float* v, const char* 
     if (hov && ImGui::IsMouseDoubleClicked(0)) *v = 0.0f;
     if (hov && io.MouseWheel != 0.0f) { *v = std::clamp(std::round((*v + (io.KeyShift ? 0.01f : 0.05f) * (io.MouseWheel > 0 ? 1.0f : -1.0f)) * 100.0f) / 100.0f, 0.0f, 1.0f); io.MouseWheel = 0.0f; }
     const float a = enabled ? 1.0f : 0.45f;
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), TC(MIX_BTN_BG), 3.0f);
-    if (*v > 0.0f) dl->AddRectFilled(p, ImVec2(p.x + std::max(3.0f, w * *v), p.y + h), (col & 0x00FFFFFFu) | ((ImU32)(190 * a) << 24), 3.0f);
-    dl->AddRect(p, ImVec2(p.x + w, p.y + h), hov || act ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE), 3.0f);
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), TC(MIX_BTN_BG));
+    if (*v > 0.0f) dl->AddRectFilled(p, ImVec2(p.x + std::max(3.0f, w * *v), p.y + h), (col & 0x00FFFFFFu) | ((ImU32)(190 * a) << 24));
+    dl->AddRect(p, ImVec2(p.x + w, p.y + h), hov || act ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE));
     char txt[24];
     if (*v > 0.0f) std::snprintf(txt, sizeof txt, "%s %d", name, (int)std::lround(*v * 100.0f)); else std::snprintf(txt, sizeof txt, "%s", name);
     const ImVec2 ts = ImGui::CalcTextSize(txt);
@@ -98,9 +98,9 @@ static bool step_bar(const char* id, ImVec2 p, float w, float h, int* v, int lo,
     if (hov && ImGui::IsMouseDoubleClicked(0)) *v = def;
     if (hov && io.MouseWheel != 0.0f) { *v = std::clamp(*v + (io.MouseWheel > 0 ? 1 : -1), lo, hi); io.MouseWheel = 0.0f; }
     const float a = ImGui::GetStyle().Alpha;                                      // BeginDisabled dims it
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), TC(MIX_BTN_BG), 3.0f);
-    dl->AddRectFilled(p, ImVec2(p.x + std::max(3.0f, w * (float)(*v - lo) / (float)(hi - lo)), p.y + h), (col & 0x00FFFFFFu) | ((ImU32)(170 * a) << 24), 3.0f);
-    dl->AddRect(p, ImVec2(p.x + w, p.y + h), hov || act ? TCA(MIX_BTN_EDGE_HOVER, (int)(120 * a)) : TCA(MIX_BTN_EDGE, (int)(40 * a)), 3.0f);
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), TC(MIX_BTN_BG));
+    dl->AddRectFilled(p, ImVec2(p.x + std::max(3.0f, w * (float)(*v - lo) / (float)(hi - lo)), p.y + h), (col & 0x00FFFFFFu) | ((ImU32)(170 * a) << 24));
+    dl->AddRect(p, ImVec2(p.x + w, p.y + h), hov || act ? TCA(MIX_BTN_EDGE_HOVER, (int)(120 * a)) : TCA(MIX_BTN_EDGE, (int)(40 * a)));
     char txt[24];  std::snprintf(txt, sizeof txt, "%s %d", name, *v);
     const ImVec2 ts = ImGui::CalcTextSize(txt);
     dl->PushClipRect(p, ImVec2(p.x + w, p.y + h), true);
@@ -194,7 +194,7 @@ static void mixer_presets_button(Synth& s) {
 
 // The master strip (left) and 16 channel strips side by side (they scroll sideways when the window is narrow).
 // Every channel strip: header (click = select the channel), instrument, pan knob, Rev / Cho sends, [the channel's settings: velocity, transpose, tune,
-// expression, gain, Sustain and Mono, the bend / mod pad and the bend range bar], fader + meter, dB, Mute / Solo. "Hide knobs" folds the knob rows away (narrower strips).
+// expression, gain, Sustain and Mono, the bend / mod pad and the bend range bar], fader + meter, dB, Mute / Solo. "Hide knobs" folds away only the five knobs (velocity, transpose, tune, expression, gain); Sustain / Mono, the bend / mod pad, bend lock, range and Sound stay.
 void draw_mixer_tab(Synth& s) {
     const ImGuiStyle& gs = ImGui::GetStyle();
     const float fh = ImGui::GetFrameHeight(), lh = ImGui::GetTextLineHeight();
@@ -203,7 +203,7 @@ void draw_mixer_tab(Synth& s) {
     ImGui::AlignTextToFramePadding();
     if (IconButton("cs", kn ? IC_HIDE_SETTINGS : IC_SHOW_SETTINGS, kn ? "Hide knobs" : "Show knobs")) s.show_mix = !s.show_mix;
     if (icon_available(kn ? IC_HIDE_SETTINGS : IC_SHOW_SETTINGS) && ImGui::IsItemHovered()) ImGui::SetTooltip(kn ? "Hide knobs" : "Show knobs");
-    if (ImGui::IsItemHovered()) ui_hint("Every strip has its own knobs: velocity, transpose, tune, gain, expression, bend / mod pad, Sustain and Mono");
+    if (ImGui::IsItemHovered()) ui_hint("Show or hide the five knobs of every strip: velocity, transpose, tune, expression, gain");
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("%s selected: click a strip's number to select another.", ch_text(s, s.channel).c_str());
@@ -233,13 +233,14 @@ void draw_mixer_tab(Synth& s) {
     const float pad_sz = std::min(strip_w - 2.0f * pad, 76.0f), pad_row_h = pad_sz + lh + 3.0f + 3.0f;   // the bend / mod pad: a square row of its own
     const float lock_h = lh + 4.0f + 2.0f;                                                       // the bend lock button under the pad
     static bool bend_lock[16] = {};                                                              // per channel: the bend stays where it was left
-    const float knobs_h = kn ? 3.0f * (kcell_h + 3.0f) + (fh + 3.0f) + 4.0f + pad_row_h + lock_h + (lh + 4.0f) + gap + (lh + 4.0f) + gap : 0.0f;   // 3 rows of knobs (the last one holds GAIN alone), a row of Sustain / Mono, the pad, then the bend range bar
+    const float knob_rows_h = kn ? 3.0f * (kcell_h + 3.0f) : 0.0f;                              // the five knobs: the only part "Hide knobs" folds away
+    const float knobs_h = knob_rows_h + (fh + 3.0f) + 4.0f + pad_row_h + lock_h + (lh + 4.0f) + gap + (lh + 4.0f) + gap;   // 3 rows of knobs (the last one holds GAIN alone), a row of Sustain / Mono, the pad, then the bend range bar
     const float send_h = lh + 4.0f, sends_h = 3.0f * send_h + 4.0f;                              // the reverb and chorus send bars and the EQ bar
-    const float fixed_h = 2.0f * pad + hdr_h + name_h + pan_h + sends_h + db_h + ms_h + 6.0f * gap + (kn ? knobs_h + gap : 0.0f);   // everything but the fader, margins included
+    const float fixed_h = 2.0f * pad + hdr_h + name_h + pan_h + sends_h + db_h + ms_h + 6.0f * gap + knobs_h + gap;   // everything but the fader, margins included
     const float fader_h = std::max(80.0f, H - fixed_h);
     const float rec_fixed = 2.0f * pad + hdr_h + name_h + pan_h + (kcell_h + 3.0f + gap) + db_h + ms_h + (sends_h + gap) + (send_h + 2.0f) + db_h + ms_h + 8.0f * gap;   // what a Rec strip needs besides its fader: balance, GAIN, sends and EQ
     const float SH = std::max(fixed_h + fader_h, rec_fixed + 60.0f);                           // the strip's real height (H, or more in a very short window)
-    const float fixed_h0 = fixed_h - (kn ? knobs_h + gap : 0.0f);                              // what a strip needs with its settings hidden
+    const float fixed_h0 = fixed_h - (knobs_h + gap);                                           // what a strip needs without the settings panel (the master strip)
     const float SHm = fixed_h0 + std::max(80.0f, H - fixed_h0);                                // the master strip's height: the same whether the settings are shown or not
     // a window too short for a strip scrolls the channels viewport up and down (its sideways scrollbar stays at the bottom of the viewport)
     const float fader_pos[] = { 1.0f, std::pow(10.0f, -6.0f / 40.0f), 0.5f, std::pow(10.0f, -20.0f / 40.0f), 0.1f };   // 0, -6, -12, -20, -40 dB (volume is 40 * log10)
@@ -263,9 +264,9 @@ void draw_mixer_tab(Synth& s) {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         const float x0 = org.x, ix = x0 + pad, iw = master_w - 2.0f * pad;
         float y = org.y;
-        dl->AddRectFilled(ImVec2(x0 + 1.0f, y), ImVec2(x0 + master_w - 1.0f, y + SHm), TC(MIX_MASTER_FILL), 4.0f);
-        dl->AddRect(ImVec2(x0 + 1.0f, y), ImVec2(x0 + master_w - 1.0f, y + SHm), TC(MIX_MASTER_EDGE), 4.0f);
-        dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), TC(MIX_MASTER_HDR), 3.0f);
+        dl->AddRectFilled(ImVec2(x0 + 1.0f, y), ImVec2(x0 + master_w - 1.0f, y + SHm), TC(MIX_MASTER_FILL));
+        dl->AddRect(ImVec2(x0 + 1.0f, y), ImVec2(x0 + master_w - 1.0f, y + SHm), TC(MIX_MASTER_EDGE));
+        dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), TC(MIX_MASTER_HDR));
         centred(ix, iw, y + pad + (hdr_h - lh) * 0.5f, "Master", TC(MIX_HDR_TEXT));
         y += pad + hdr_h + gap;
 
@@ -323,13 +324,18 @@ void draw_mixer_tab(Synth& s) {
     if (ImGui::BeginChild("##mixchans", ImVec2(chans_w, vh), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {   // plain child: scrolls sideways, and up / down when a strip does not fit
         const ImVec2 org = ImGui::GetCursorScreenPos();
         ImDrawList* dl = ImGui::GetWindowDrawList();
+        // A strip that is scrolled out of view is not drawn at all (it is up to 100 knobs, 30k vertices for all of them). Not while the pointer is down
+        // or a popup is open: a drag or a popup belongs to its strip.
+        const bool keep_all = ImGui::IsAnyMouseDown() || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+        const float vis_l = dl->GetClipRectMin().x, vis_r = dl->GetClipRectMax().x;
         for (int c = 0; c < N; ++c) {
+            if (!keep_all && (org.x + c * strip_w + strip_w < vis_l || org.x + c * strip_w > vis_r)) continue;
             ImGui::PushID(c);
             const float x0 = org.x + c * strip_w, ix = x0 + pad, iw = strip_w - 2.0f * pad;
             const bool sel = c == s.channel;
             float y = org.y;
-            dl->AddRectFilled(ImVec2(x0 + 1.0f, y), ImVec2(x0 + strip_w - 1.0f, y + SH), sel ? TC(MIX_STRIP_SEL) : TC(MIX_STRIP), 4.0f);
-            if (sel) dl->AddRect(ImVec2(x0 + 1.0f, y), ImVec2(x0 + strip_w - 1.0f, y + SH), TC(MIX_STRIP_FRAME), 4.0f, 0, 2.0f);
+            dl->AddRectFilled(ImVec2(x0 + 1.0f, y), ImVec2(x0 + strip_w - 1.0f, y + SH), sel ? TC(MIX_STRIP_SEL) : TC(MIX_STRIP));
+            if (sel) dl->AddRect(ImVec2(x0 + 1.0f, y), ImVec2(x0 + strip_w - 1.0f, y + SH), TC(MIX_STRIP_FRAME), 0.0f, 0, 2.0f);
 
             // header
             ImGui::SetCursorScreenPos(ImVec2(ix, y + pad));
@@ -340,7 +346,7 @@ void draw_mixer_tab(Synth& s) {
                 else ImGui::SetTooltip("Channel %d: %s\nClick to select, double-click or right-click to rename.", c + 1, s.ch[c].name.c_str());
             }
             channel_rename_popup(s, c, hdr_hov && (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right)));
-            dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), theme::chan(c, 0.9375f, ImGui::IsItemHovered() ? 0.72f : 0.62f), 3.0f);
+            dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), theme::chan(c, 0.9375f, ImGui::IsItemHovered() ? 0.72f : 0.62f));
             { char t[8]; std::snprintf(t, sizeof t, "%d", c + 1); centred(ix, iw, y + pad + (hdr_h - lh) * 0.5f, t, TC(MIX_HDR_TEXT)); }
             y += pad + hdr_h + gap;
 
@@ -404,8 +410,8 @@ void draw_mixer_tab(Synth& s) {
                     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { fxs.ch_eq[c].on = !on; fx_set(fxs); }
                     ImDrawList* edl = ImGui::GetWindowDrawList();
                     const ImVec2 p0(ix, y), p1(ix + iw, y + send_h);
-                    edl->AddRectFilled(p0, p1, on ? TC(FX_EQ_ON) : TC(MIX_BTN_BG), 3.0f);
-                    edl->AddRect(p0, p1, hov ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE), 3.0f);
+                    edl->AddRectFilled(p0, p1, on ? TC(FX_EQ_ON) : TC(MIX_BTN_BG));
+                    edl->AddRect(p0, p1, hov ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE));
                     const ImVec2 ts = ImGui::CalcTextSize("EQ");
                     edl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), on ? TC(MIX_BTN_ON) : TC(MIX_BTN_OFF), "EQ");
                     if (hov) ImGui::SetTooltip("Equalizer of channel %d (%s).\nClick: edit it in the Effects tab. Right-click: switch it on / off.\nIt works on this channel alone, before its Rev / Cho sends.", c + 1, on ? "on" : "off");
@@ -415,7 +421,7 @@ void draw_mixer_tab(Synth& s) {
             y += gap;
 
             // the channel's knobs: two columns, two rows, GAIN on a row of its own, then Sustain / Mono
-            if (kn) {
+            {
                 const Synth::ChannelCfg def{};
                 const bool drum = s.is_drum_channel(c);
                 char txt[16];
@@ -424,8 +430,9 @@ void draw_mixer_tab(Synth& s) {
                     const float w = std::max(kd, ImGui::CalcTextSize(label).x);
                     ImGui::SetCursorScreenPos(ImVec2(std::floor(cx - w * 0.5f), row_y));
                 };
-                const float r0 = y, r1 = y + kcell_h + 3.0f, rg = y + 2.0f * (kcell_h + 3.0f), r2 = y + 3.0f * (kcell_h + 3.0f);        // rg: the GAIN knob, r2: the row of Sustain / Mono buttons
+                const float r0 = y, r1 = y + kcell_h + 3.0f, rg = y + 2.0f * (kcell_h + 3.0f), r2 = y + knob_rows_h;        // rg: the GAIN knob, r2: the row of Sustain / Mono buttons
 
+                if (kn) {
                 place(cx0, r0, "VEL");
                 float vel = (float)s.ch[c].velocity;
                 std::snprintf(txt, sizeof txt, "%d", s.ch[c].velocity);
@@ -461,6 +468,8 @@ void draw_mixer_tab(Synth& s) {
                 if (ImGui::IsItemHovered())
                     ImGui::SetTooltip("Channel %d gain in dB (-12..+24): a trim before the fader, for an instrument that the soundfont records quiet.\nIt applies to everything on the channel. The master limiter catches what gets too loud.\nSaved in the project and used by the audio export. Double-click to reset to 0 dB.", c + 1);
 
+                }   // kn: the five knobs
+
                 // Sustain and Mono: side by side in a row of their own
                 {
                     const float bw = std::floor((iw - 2.0f) * 0.5f);
@@ -481,7 +490,7 @@ void draw_mixer_tab(Synth& s) {
                 }
 
                 // the bend / mod pad: a row of its own, as wide as the strip allows
-                y += 3.0f * (kcell_h + 3.0f) + fh + 3.0f + 4.0f;
+                y += knob_rows_h + fh + 3.0f + 4.0f;
                 ImGui::SetCursorScreenPos(ImVec2(ix + std::floor((iw - pad_sz) * 0.5f), y));
                 ImGui::BeginDisabled(drum);
                 float bend = g_ch_bend[c].load(), mod = g_ch_mod[c].load();           // live values: the pad follows the song while it plays
@@ -585,12 +594,13 @@ void draw_mixer_tab(Synth& s) {
 
         // ---- the audio channels Rec 1 and Rec 2: input, balance, arm, level, mute (their takes play with the song)
         for (int a = 0; a < NA; ++a) {
+            { const float rx = org.x + N * strip_w + asep + a * strip_w;  if (!keep_all && (rx + strip_w < vis_l || rx > vis_r)) continue; }
             ImGui::PushID(1000 + a);
             arec::Chan& ac = arec::g_chan[a];
             const float x0 = org.x + N * strip_w + asep + a * strip_w, ix = x0 + pad, iw = strip_w - 2.0f * pad;
             const bool armed = ac.armed, recording = arec::recording() && armed;
             float y = org.y;
-            dl->AddRectFilled(ImVec2(x0 + 1.0f, y), ImVec2(x0 + strip_w - 1.0f, y + SH), TC(MIX_STRIP), 4.0f);
+            dl->AddRectFilled(ImVec2(x0 + 1.0f, y), ImVec2(x0 + strip_w - 1.0f, y + SH), TC(MIX_STRIP));
 
             // header: dark red, lit while armed (right-click: delete the takes)
             ImGui::SetCursorScreenPos(ImVec2(ix, y + pad));
@@ -605,7 +615,7 @@ void draw_mixer_tab(Synth& s) {
                 ImGui::TextDisabled("The .wav files stay in the samples folder.");
                 ImGui::EndPopup();
             }
-            dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), armed ? TC(REC_ON) : TC(REC_OFF), 3.0f);
+            dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), armed ? TC(REC_ON) : TC(REC_OFF));
             { char t[16]; std::snprintf(t, sizeof t, "Rec %d", a + 1); centred(ix, iw, y + pad + (hdr_h - lh) * 0.5f, t, TC(MIX_HDR_TEXT)); }
             y += pad + hdr_h + gap;
 
@@ -719,8 +729,8 @@ void draw_mixer_tab(Synth& s) {
                     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { fxs.ch_eq[slot].on = !on;  fx_set(fxs); }
                     ImDrawList* edl = ImGui::GetWindowDrawList();
                     const ImVec2 p0(ix, y), p1(ix + iw, y + send_h);
-                    edl->AddRectFilled(p0, p1, on ? TC(FX_EQ_ON) : TC(MIX_BTN_BG), 3.0f);
-                    edl->AddRect(p0, p1, hov ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE), 3.0f);
+                    edl->AddRectFilled(p0, p1, on ? TC(FX_EQ_ON) : TC(MIX_BTN_BG));
+                    edl->AddRect(p0, p1, hov ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE));
                     const ImVec2 ts = ImGui::CalcTextSize("EQ");
                     edl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), on ? TC(MIX_BTN_ON) : TC(MIX_BTN_OFF), "EQ");
                     if (hov) ImGui::SetTooltip("Equalizer of Rec %d (%s).\nClick: edit it in the Effects tab. Right-click: switch it on / off.\nIt works on the takes of this channel, before their Rev / Cho sends.", a + 1, on ? "on" : "off");
@@ -736,8 +746,8 @@ void draw_mixer_tab(Synth& s) {
                     if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) g_rec_mon[a] = !mon;
                     ImDrawList* mdl = ImGui::GetWindowDrawList();
                     const ImVec2 p0(ix, y), p1(ix + iw, y + send_h);
-                    mdl->AddRectFilled(p0, p1, mon ? TC(ON_GREEN) : TC(MIX_BTN_BG), 3.0f);
-                    mdl->AddRect(p0, p1, hov ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE), 3.0f);
+                    mdl->AddRectFilled(p0, p1, mon ? TC(ON_GREEN) : TC(MIX_BTN_BG));
+                    mdl->AddRect(p0, p1, hov ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE));
                     const ImVec2 ts = ImGui::CalcTextSize("Mon");
                     mdl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), mon ? TC(MIX_BTN_ON) : TC(MIX_BTN_OFF), "Mon");
                     if (hov) ImGui::SetTooltip("Monitor of Rec %d (%s): plays the live input through its GAIN, EQ and sends,\nso you can tune the EQ before a recording (the recording itself stays dry).\nIt works while the channel is armed; the level, balance, Mute and Solo of the strip apply.\nUse headphones: with speakers the microphone howls. Saved with the project.%s",

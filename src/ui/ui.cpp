@@ -233,7 +233,7 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::IsItemClicked()) toggle_fullscreen(s);
             const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
             ImDrawList* hdl = ImGui::GetWindowDrawList();
-            if (hov) hdl->AddRectFilled(a, b, TC(TITLE_BTN_HOVER), 3.0f);
+            if (hov) hdl->AddRectFilled(a, b, TC(TITLE_BTN_HOVER));
             const bool is_full = g_window && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
             draw_fullscreen_glyph(hdl, ImVec2(std::floor((a.x + b.x) * 0.5f), std::floor((a.y + b.y) * 0.5f)), std::floor(full_w * 0.26f),
                                   hov ? TC(TITLE_ICON_HOVER) : TC(TITLE_ICON), is_full);
@@ -249,7 +249,7 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::IsItemClicked()) { SDL_Event q{};  q.type = SDL_QUIT;  SDL_PushEvent(&q); }       // the normal close path (asks about unsaved changes)
             const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
             ImDrawList* cdl = ImGui::GetWindowDrawList();
-            if (hov) cdl->AddRectFilled(a, b, TC(TITLE_CLOSE), 3.0f);
+            if (hov) cdl->AddRectFilled(a, b, TC(TITLE_CLOSE));
             const ImVec2 c(std::floor((a.x + b.x) * 0.5f), std::floor((a.y + b.y) * 0.5f));
             const float r = std::floor(full_w * 0.26f);
             const ImU32 xc = hov ? TC(TITLE_ICON_HOVER) : TC(TITLE_ICON);
@@ -315,7 +315,7 @@ void draw_ui(Synth& s, const Stats& st) {
             const ImVec2 a = ImGui::GetCursorScreenPos();
             const float h = ImGui::GetFrameHeight();
             ImDrawList* mdl = ImGui::GetWindowDrawList();
-            mdl->AddRectFilled(a, ImVec2(a.x + vol_w, a.y + h), ImGui::GetColorU32(ImGuiCol_FrameBg), gs.FrameRounding);
+            mdl->AddRectFilled(a, ImVec2(a.x + vol_w, a.y + h), ImGui::GetColorU32(ImGuiCol_FrameBg));
             mdl->PushClipRect(ImVec2(a.x + 1.0f, a.y + 1.0f), ImVec2(a.x + vol_w - 1.0f, a.y + h - 1.0f), true);
             const float x70 = a.x + vol_w * 0.7f, x90 = a.x + vol_w * 0.9f;
             const float ymid = std::floor(a.y + h * 0.5f);                    // two bars: left on top, right below, like a stereo level meter
@@ -359,7 +359,7 @@ void draw_ui(Synth& s, const Stats& st) {
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Master volume in dB (0 dB = full level, the keys - and = move 1 dB).\nCtrl+click to type a value, right-click to reset to %.0f dB.\nThe two coloured bars behind it are the output level, left on top and right below: %s.", Synth::MASTER_DB_DEFAULT, pk);
         if (lim > 0.0f || hot)                                                 // the limiter working (amber) or a level near clipping (red)
-            ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), lim > 0.0f ? TC(LIMIT_ON) : TC(METER_HOT), gs.FrameRounding, 0, 1.5f);
+            ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), lim > 0.0f ? TC(LIMIT_ON) : TC(METER_HOT), 0.0f, 0, 1.5f);
         if (s.muted) ImGui::PopStyleVar();
 
         // ---- Mute ----
@@ -387,8 +387,7 @@ void draw_ui(Synth& s, const Stats& st) {
             ImDrawList* gdl = ImGui::GetWindowDrawList();
             for (int i = 1; i <= 4; ++i)
                 gdl->AddRect(ImVec2(bmin.x - i, bmin.y - i), ImVec2(bmax.x + i, bmax.y + i),
-                             TCA(CLIP_GLOW, (int)((0.55f + 0.35f * pulse) * 130.0f / (float)(i * i) * 2.0f)),
-                             gs.FrameRounding + i, 0, 1.5f);
+                             TCA(CLIP_GLOW, (int)((0.55f + 0.35f * pulse) * 130.0f / (float)(i * i) * 2.0f)), 0.0f, 0, 1.5f);
         }
 
         }   // master_ok
@@ -743,13 +742,13 @@ void draw_ui(Synth& s, const Stats& st) {
             ImDrawList* dl = ImGui::GetWindowDrawList();
             const float th = g_prefs.seeker_size == 0 ? 3.0f : g_prefs.seeker_size == 2 ? 7.0f : 4.0f, ty = p0.y + (sh - th) * 0.5f;
             const float rr = th * 0.5f, a = rec ? 0.45f : 1.0f;
-            dl->AddRectFilled(ImVec2(p0.x, ty), ImVec2(p0.x + w, ty + th), TCA(SEEKER_BG, (int)(255 * a)), rr);
+            dl->AddRectFilled(ImVec2(p0.x, ty), ImVec2(p0.x + w, ty + th), TCA(SEEKER_BG, (int)(255 * a)));
             if (s.has_loop()) {
                 const float lx0 = p0.x + w * (float)std::min<double>(1.0, (double)s.loop_start / total), lx1 = p0.x + w * (float)std::min<double>(1.0, (double)s.loop_end / total);
-                dl->AddRectFilled(ImVec2(lx0, ty), ImVec2(std::max(lx1, lx0 + 1.0f), ty + th), TCA(SEEKER_LOOP, s.loop_on ? 150 : 70), rr);
+                dl->AddRectFilled(ImVec2(lx0, ty), ImVec2(std::max(lx1, lx0 + 1.0f), ty + th), TCA(SEEKER_LOOP, s.loop_on ? 150 : 70));
             }
             const float px = p0.x + w * (float)std::min<double>(1.0, (double)cur / total);
-            dl->AddRectFilled(ImVec2(p0.x, ty), ImVec2(std::max(px, p0.x + 1.0f), ty + th), running ? TC(SEEKER_PLAY) : paused ? TC(SEEKER_PAUSE) : TCA(SEEKER_IDLE, (int)(255 * a)), rr);
+            dl->AddRectFilled(ImVec2(p0.x, ty), ImVec2(std::max(px, p0.x + 1.0f), ty + th), running ? TC(SEEKER_PLAY) : paused ? TC(SEEKER_PAUSE) : TCA(SEEKER_IDLE, (int)(255 * a)));
             dl->AddCircleFilled(ImVec2(px, ty + th * 0.5f), (hov || act ? 1.0f : 0.0f) + std::max(th * 0.5f + 1.5f, 3.5f), TCA(SEEKER_KNOB, (int)(255 * a)));
             if (hov && !rec) {
                 const float f = std::clamp((ImGui::GetIO().MousePos.x - p0.x) / w, 0.0f, 1.0f);

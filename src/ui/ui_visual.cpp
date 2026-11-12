@@ -73,7 +73,7 @@ static void draw_spectrum_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const floa
         pk[k] = std::max(sm[k], pk[k] - 14.0f * dt);
     }
     const float W = p1.x - p0.x, H = p1.y - p0.y;
-    dl->AddRectFilled(p0, p1, PANEL_BG, 4.0f);
+    dl->AddRectFilled(p0, p1, PANEL_BG);
     dl->PushClipRect(p0, p1, true);
     for (int d = 1; d <= 4; ++d) {                                         // dB lines
         const float y = p1.y - H * (float)(80 - 20 * d) / 80.0f;
@@ -124,7 +124,7 @@ static void draw_spectrum_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const floa
 // Oscilloscope: a window of the last samples starting at a rising zero crossing, so a steady tone stands still.
 static void draw_scope_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const float* raw, int win) {
     const float W = p1.x - p0.x, H = p1.y - p0.y, mid = p0.y + H * 0.5f;
-    dl->AddRectFilled(p0, p1, PANEL_BG, 4.0f);
+    dl->AddRectFilled(p0, p1, PANEL_BG);
     dl->PushClipRect(p0, p1, true);
     dl->AddLine(ImVec2(p0.x, mid), ImVec2(p1.x, mid), GRID);
     dl->AddLine(ImVec2(p0.x, mid - H * 0.25f), ImVec2(p1.x, mid - H * 0.25f), TCA(VIS_GRID, 70));
@@ -171,7 +171,7 @@ static void draw_history_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1, const float
         acc -= col_dur;  cur_lo = cur_hi = 0.0f;
     }
     const float W = p1.x - p0.x, H = p1.y - p0.y, mid = p0.y + H * 0.5f;
-    dl->AddRectFilled(p0, p1, PANEL_BG, 4.0f);
+    dl->AddRectFilled(p0, p1, PANEL_BG);
     dl->PushClipRect(p0, p1, true);
     dl->AddLine(ImVec2(p0.x, mid), ImVec2(p1.x, mid), GRID);
     const int cols = std::max(1, (int)W);
@@ -275,7 +275,7 @@ static ImTextureID sg_texture() {
 static void draw_spectrogram_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
     sg_sync_stops();
     const float W = p1.x - p0.x, H = p1.y - p0.y;
-    dl->AddRectFilled(p0, p1, TC(VIS_SPEC_BG), 4.0f);
+    dl->AddRectFilled(p0, p1, TC(VIS_SPEC_BG));
     const ImTextureID tex = sg_texture();
     if (tex) {                                                              // the ring of columns: the oldest (at sg_head) goes to the left edge
         const float u = (float)sg_head / (float)SG_COLS, wl = W * (1.0f - u);
@@ -290,7 +290,7 @@ static void draw_spectrogram_panel(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
         char b[40];
         if (f >= 1000.0f) std::snprintf(b, sizeof b, "%g kHz", f / 1000.0f); else std::snprintf(b, sizeof b, "%g Hz", f);
         const ImVec2 ts = ImGui::CalcTextSize(b);
-        dl->AddRectFilled(ImVec2(p0.x + 3.0f, y - ts.y - 1.0f), ImVec2(p0.x + 9.0f + ts.x, y + 1.0f), TC(VIS_SPEC_LABEL_BG), 2.0f);
+        dl->AddRectFilled(ImVec2(p0.x + 3.0f, y - ts.y - 1.0f), ImVec2(p0.x + 9.0f + ts.x, y + 1.0f), TC(VIS_SPEC_LABEL_BG));
         dl->AddText(ImVec2(p0.x + 6.0f, y - ts.y), TC(VIS_TEXT), b);
     }
     const int ticks = sg_span >= 40.0f ? 8 : sg_span >= 20.0f ? 4 : 5;     // time lines: -span .. now
@@ -343,7 +343,7 @@ static void draw_loudness_view(ImVec2 o, float w, float h) {
     const float side = std::min(260.0f, w * 0.34f), gap = 8.0f;
     // the numbers
     const ImVec2 a0 = o, a1(o.x + side, o.y + h);
-    dl->AddRectFilled(a0, a1, PANEL_BG, 4.0f);
+    dl->AddRectFilled(a0, a1, PANEL_BG);
     auto lufs_txt = [](double v, char* b, size_t n) { if (v <= -150.0) std::snprintf(b, n, "-inf"); else std::snprintf(b, n, "%.1f", v); };
     const double mom = g_meter.momentary(), st = g_meter.short_term(), integ = g_meter.integrated();
     struct Row { const char* name; double v; const char* unit; ImU32 col; };
@@ -372,7 +372,7 @@ static void draw_loudness_view(ImVec2 o, float w, float h) {
     const float W = p1.x - p0.x, H = p1.y - p0.y;
     constexpr double TOP = 0.0, BOTTOM = -60.0;
     auto yv = [&](double v) { return p0.y + (float)((TOP - std::clamp(v, BOTTOM, TOP)) / (TOP - BOTTOM)) * H; };
-    dl->AddRectFilled(p0, p1, PANEL_BG, 4.0f);
+    dl->AddRectFilled(p0, p1, PANEL_BG);
     dl->PushClipRect(p0, p1, true);
     for (int v = -10; v > -60; v -= 10) {
         dl->AddLine(ImVec2(p0.x, yv(v)), ImVec2(p1.x, yv(v)), GRID);
@@ -477,7 +477,7 @@ static ImU32 corr_colour(float c, int a = 255) {
 static void draw_vectorscope(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
     ImFont* font = ImGui::GetFont();  (void)font;
     const float fs = ImGui::GetFontSize();
-    dl->AddRectFilled(p0, p1, PANEL_BG, 4.0f);
+    dl->AddRectFilled(p0, p1, PANEL_BG);
     const ImVec2 c((p0.x + p1.x) * 0.5f, (p0.y + p1.y) * 0.5f);
     const float R = std::min(p1.x - p0.x, p1.y - p0.y) * 0.5f - fs - 8.0f;
     dl->AddCircle(c, R, GRID, 64);
@@ -522,7 +522,7 @@ static void draw_phase_view(ImVec2 o, float w, float h) {
 
     // the correlation meter: -1 .. +1
     const float mh = fs * 2.0f + 46.0f;
-    dl->AddRectFilled(ImVec2(x0, o.y), ImVec2(x1, o.y + mh), PANEL_BG, 4.0f);
+    dl->AddRectFilled(ImVec2(x0, o.y), ImVec2(x1, o.y + mh), PANEL_BG);
     dl->AddText(ImVec2(x0 + 10.0f, o.y + 6.0f), LABEL, "Correlation");
     char t[32];
     if (g_ph_valid) std::snprintf(t, sizeof t, "%+.2f", g_ph_corr); else std::snprintf(t, sizeof t, "--");
@@ -544,7 +544,7 @@ static void draw_phase_view(ImVec2 o, float w, float h) {
 
     // the balance
     const float bh = fs * 2.0f + 38.0f;                                    // room for the L / R letters under the bar
-    dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, y + bh), PANEL_BG, 4.0f);
+    dl->AddRectFilled(ImVec2(x0, y), ImVec2(x1, y + bh), PANEL_BG);
     dl->AddText(ImVec2(x0 + 10.0f, y + 6.0f), LABEL, "Balance");
     if (g_ph_valid) {
         if (std::fabs(g_ph_bal) < 0.1f) std::snprintf(t, sizeof t, "centre"); else std::snprintf(t, sizeof t, "%s %.1f dB", g_ph_bal < 0 ? "L" : "R", std::fabs(g_ph_bal));
@@ -562,7 +562,7 @@ static void draw_phase_view(ImVec2 o, float w, float h) {
     // the history of the correlation, the last minute
     const float hh = std::max(60.0f, o.y + side - y);
     const ImVec2 q0(x0, y), q1(x1, y + hh);
-    dl->AddRectFilled(q0, q1, PANEL_BG, 4.0f);
+    dl->AddRectFilled(q0, q1, PANEL_BG);
     const float gy0 = q0.y + fs + 8.0f, gy1 = q1.y - 6.0f;
     auto yh = [&](float v) { return gy0 + (1.0f - v) * 0.5f * (gy1 - gy0); };
     dl->AddText(ImVec2(q0.x + 10.0f, q0.y + 4.0f), LABEL, "Correlation, last minute");

@@ -271,11 +271,11 @@ void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, float ti
             if (!on && v) { x_on = x;  on = true; }
             else if (on && !v) {
                 dl->AddRectFilled(ImVec2(x_on, yt), ImVec2(x, yb), col_fill);
-                dl->AddRect(ImVec2(x_on, yt), ImVec2(x, yb), col, 3.0f);
+                dl->AddRect(ImVec2(x_on, yt), ImVec2(x, yb), col);
                 on = false;
             }
         }
-        if (on) { dl->AddRectFilled(ImVec2(x_on, yt), ImVec2(view_max.x, yb), col_fill);  dl->AddRect(ImVec2(x_on, yt), ImVec2(view_max.x + 4.0f, yb), col, 3.0f); }
+        if (on) { dl->AddRectFilled(ImVec2(x_on, yt), ImVec2(view_max.x, yb), col_fill);  dl->AddRect(ImVec2(x_on, yt), ImVec2(view_max.x + 4.0f, yb), col); }
     } else {
         const float base = val_y(info.center >= 0 ? info.center : 0);
         float px = x_l, py = val_y(at_left);
@@ -852,10 +852,10 @@ void draw_control_tab(Synth& s) {
             if (!on && v) { x_on = x; on = true; }
             else if (on && !v) {
                 dl->AddRectFilled(ImVec2(x_on, gy0), ImVec2(x, gy1), col_fill);
-                dl->AddRect(ImVec2(x_on, gy0), ImVec2(x, gy1), col, 3.0f);
+                dl->AddRect(ImVec2(x_on, gy0), ImVec2(x, gy1), col);
                 on = false;
             }
-            if (end && on) { dl->AddRectFilled(ImVec2(x_on, gy0), ImVec2(x_r, gy1), col_fill); dl->AddRect(ImVec2(x_on, gy0), ImVec2(x_r + 4.0f, gy1), col, 3.0f); }
+            if (end && on) { dl->AddRectFilled(ImVec2(x_on, gy0), ImVec2(x_r, gy1), col_fill); dl->AddRect(ImVec2(x_on, gy0), ImVec2(x_r + 4.0f, gy1), col); }
         }
         if (L.empty() && s.ch[s.channel].sustain)
             dl->AddText(ImVec2(x_l + 8.0f, gy0 + 4.0f), TCA(CTL_SUSTAIN, 200), "Sustain button is latched on: the pedal is down for the whole song");

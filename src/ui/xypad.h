@@ -63,13 +63,13 @@ inline bool XYPad(const char* id, const char* label, float* x, float* y, float s
     const bool lit = hovered || active;
     const float rad = size * 0.06f;
 
-    dl->AddRectFilled(q0, q1, TC(XY_BG), 3.0f);
+    dl->AddRectFilled(q0, q1, TC(XY_BG));
     for (int i = 1; i < 4; ++i) {                                     // faint grid, quarters
         const float t = size * i * 0.25f;
         dl->AddLine(ImVec2(q0.x + t, q0.y), ImVec2(q0.x + t, q1.y), TCA(XY_GRID, (int)(((i == 2 && !swap) ? 200 : 90) * fade)));
         dl->AddLine(ImVec2(q0.x, q0.y + t), ImVec2(q1.x, q0.y + t), TCA(XY_GRID, (int)(((i == 2 && swap) ? 200 : 90) * fade)));
     }
-    dl->AddRect(q0, q1, TC(KNOB_TRACK), 3.0f);
+    dl->AddRect(q0, q1, TC(KNOB_TRACK));
 
     const float span = size - 2.0f * inset;
     const float dh = swap ? *y : (*x + 1.0f) * 0.5f, dv = swap ? (*x + 1.0f) * 0.5f : *y;

@@ -22,7 +22,7 @@ static void draw_eq_graph(fx::EqParams& eq, float width, float height, int spect
     auto g_to_y  = [&](float g) { return mid - g / fx::EQ_GAIN_MAX * (H * 0.5f); };
     auto y_to_g  = [&](float y) { return std::clamp((mid - y) / (H * 0.5f) * fx::EQ_GAIN_MAX, -fx::EQ_GAIN_MAX, fx::EQ_GAIN_MAX); };
 
-    dl->AddRectFilled(p0, p1, TC(FXEQ_BG), 3.0f);
+    dl->AddRectFilled(p0, p1, TC(FXEQ_BG));
     dl->PushClipRect(p0, p1, true);
 
     // spectrum of the final output (or of the chosen channel, after its equalizer), behind everything (floor -80 dB, a full-scale sine reaches the top)
@@ -96,7 +96,7 @@ static void draw_eq_graph(fx::EqParams& eq, float width, float height, int spect
         dl->AddPolyline(pts, NPTS, TCA(FXEQ_CURVE, (int)(255 * alpha)), ImDrawFlags_None, 2.0f);
     }
     dl->PopClipRect();
-    dl->AddRect(p0, p1, TCA(FXEQ_GRID, 40), 3.0f);
+    dl->AddRect(p0, p1, TCA(FXEQ_GRID, 40));
 
     // labels
     static const struct { float f; const char* t; } fl[] = { {50,"50"}, {100,"100"}, {200,"200"}, {500,"500"}, {1000,"1k"}, {2000,"2k"}, {5000,"5k"}, {10000,"10k"} };

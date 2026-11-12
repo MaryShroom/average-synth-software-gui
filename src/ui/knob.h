@@ -10,6 +10,8 @@
 
 #include "imgui.h"
 #include "hint.h"
+#include "icons.h"
+#include "prefs.h"
 #include "theme.h"
 
 #include <algorithm>
@@ -89,19 +91,33 @@ inline bool Knob(const char* id, const char* label, float* value, float vmin, fl
     const ImU32 col_text  = TC(KNOB_TEXT);
 
     const ImVec2 c(cx, cy);
-    dl->PathArcTo(c, r_mid, a_min, a_max, 48);
-    dl->PathStroke(col_track, ImDrawFlags_None, thick);
-    const float a0 = std::min(a_from, a_val), a1 = std::max(a_from, a_val);
-    if (a1 - a0 > 0.002f) {
-        dl->PathArcTo(c, r_mid, a0, a1, std::max(4, (int)(48 * (a1 - a0) / (a_max - a_min))));
-        dl->PathStroke(col_value, ImDrawFlags_None, thick);
+    const bool use_img = g_prefs.knob_image && icon_available(IC_KNOB);                   // icons/knob.svg: the whole knob is that one image, turned so its mark points at the value
+    float r_text = r_out - thick;                                   // the room for the number: inside the ring, or inside the body
+    if (use_img) {
+        const float half = (r_out - 1.0f) / 0.9449f;                // the disc of the SVG fills 3 / 3.175 of its square
+        const float rot = a_val - 1.5f * KNOB_PI, cs = std::cos(rot), sn = std::sin(rot);
+        const float ox[4] = { -half, half, half, -half }, oy[4] = { -half, -half, half, half };
+        ImVec2 q[4];
+        for (int i = 0; i < 4; ++i) q[i] = ImVec2(cx + ox[i] * cs - oy[i] * sn, cy + ox[i] * sn + oy[i] * cs);
+        ImVec2 uv0, uv1;  icon_uv(IC_KNOB, uv0, uv1);
+        dl->AddImageQuad(g_icon_tex, q[0], q[1], q[2], q[3], uv0, ImVec2(uv1.x, uv0.y), uv1, ImVec2(uv0.x, uv1.y), lit ? TC(KNOB_BODY_LIT) : TC(KNOB_BODY));
+        r_text = r_out - 2.0f;
+    } else {                                                        // no knob.svg: the ring with its arc
+        const int segs = std::clamp((int)(r_mid * 1.1f), 8, 24);    // one segment per ~3 px of arc: 48 gave the Mixer (100+ knobs) 30k vertices
+        dl->PathArcTo(c, r_mid, a_min, a_max, segs);
+        dl->PathStroke(col_track, ImDrawFlags_None, thick);
+        const float a0 = std::min(a_from, a_val), a1 = std::max(a_from, a_val);
+        if (a1 - a0 > 0.002f) {
+            dl->PathArcTo(c, r_mid, a0, a1, std::max(3, (int)(segs * (a1 - a0) / (a_max - a_min) + 0.999f)));
+            dl->PathStroke(col_value, ImDrawFlags_None, thick);
+        }
     }
 
     if (center_text && *center_text) {                              // value, centred in the ring
         ImFont* f = ImGui::GetFont();
         float fs = std::max(ImGui::GetFontSize(), diameter * 0.20f);
         ImVec2 ts = f->CalcTextSizeA(fs, FLT_MAX, 0.0f, center_text);
-        const float max_w = (r_out - thick) * 2.0f - 4.0f;          // must fit inside the ring
+        const float max_w = r_text * 2.0f - 4.0f;          // must fit inside the ring
         if (ts.x > max_w) { fs *= max_w / ts.x; ts = f->CalcTextSizeA(fs, FLT_MAX, 0.0f, center_text); }
         dl->AddText(f, fs, ImVec2(std::floor(cx - ts.x * 0.5f), std::floor(cy - ts.y * 0.5f)), col_text, center_text);
     }

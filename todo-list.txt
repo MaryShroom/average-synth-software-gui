@@ -45,3 +45,5 @@
 // Features
 
 // Decided against
+  Performance, next: knob arcs as cached images or non-anti-aliased, a Settings readout of the render driver (software = slow) with a GPU hint, redraw only the changed parts  [future version]
+  A separate "keep CPU awake" option (Settings checkbox, off by default): a light thread keeps a core clocked up for the audio process while the UI idles at 2 fps, so Power save can stay on and no frames are wasted  [future version]

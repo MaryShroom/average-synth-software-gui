@@ -128,8 +128,8 @@ void draw_piano(Synth& s, float keys_h) {
                 if (n == hover)  fill = black ? TC(PIANO_BLACK_HOVER)  : TC(PIANO_WHITE_HOVER);
                 if (lit[n] >= 0) fill = theme::chan(lit[n], 0.75f, black ? 0.80f : 0.95f);   // channel colour
 
-                dl->AddRectFilled(a, b, fill, 3.0f, ImDrawFlags_RoundCornersBottom);
-                dl->AddRect(a, b, TC(PIANO_BORDER), 3.0f, ImDrawFlags_RoundCornersBottom);
+                dl->AddRectFilled(a, b, fill);
+                dl->AddRect(a, b, TC(PIANO_BORDER), 0.0f, ImDrawFlags_RoundCornersBottom);
 
                 // Note name at the bottom of every key: Db5, D5, ...
                 const char* name = notenames::name(n);

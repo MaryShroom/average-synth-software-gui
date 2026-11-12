@@ -67,6 +67,8 @@ inline const char* GROUP_NAMES[GROUP_COUNT] = { "Interface (windows, buttons, ta
     X(KNOB_TRACK,      "knob_track",         "Knob, track",               G_UI,        rgba(30, 47, 71, 255)) \
     X(KNOB_VALUE,      "knob_value",         "Knob, value",               G_UI,        rgba(58, 115, 184, 255)) \
     X(KNOB_VALUE_LIT,  "knob_value_lit",     "Knob, value (under the mouse)", G_UI,    rgba(77, 133, 199, 255)) \
+    X(KNOB_BODY,       "knob_body",          "Knob, body (icons/knob.svg)", G_UI,       rgba(78, 90, 110, 255)) \
+    X(KNOB_BODY_LIT,   "knob_body_lit",      "Knob, body (under the mouse)", G_UI,      rgba(104, 118, 141, 255)) \
     X(KNOB_TEXT,       "knob_text",          "Knob and pad labels",       G_UI,        rgba(255, 255, 255, 255)) \
     X(XY_BG,           "xy_bg",              "XY pad, background",        G_UI,        rgba(18, 26, 38, 255)) \
     X(XY_GRID,         "xy_grid",            "XY pad, grid",              G_UI,        rgba(40, 64, 96, 255)) \

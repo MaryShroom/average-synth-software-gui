@@ -66,6 +66,7 @@
 #include <filesystem>
 #include <fstream>
 #include <cstdlib>
+#include <ctime>
 #include <cstdio>
 #include <string>
 
@@ -448,8 +449,8 @@ int main(int argc, char* argv[]) {
     Stats stats;
 
     // Main loop, drawn on demand: at the frame rate limit (Settings, 60 fps by default) while something is happening, otherwise only every
-    // IDLE_WAIT_MS so the DSP/CPU readouts stay alive. The thread sleeps inside SDL_WaitEventTimeout in between.
-    constexpr Uint32 IDLE_WAIT_MS = 100;      // idle redraw interval (10 per second)
+    // IDLE_WAIT_MS (2 per second) so the DSP/CPU readouts stay alive. The thread sleeps inside SDL_WaitEventTimeout in between.
+    constexpr Uint32 IDLE_WAIT_MS = 500;      // idle redraw interval (2 per second: the DSP/CPU readouts only change slowly; a full frame of the Mixer is costly)
     constexpr Uint32 ACTIVE_MS    = 300;      // keep drawing at full speed this long after any event
     Uint32 active_until = SDL_GetTicks() + ACTIVE_MS;
 
@@ -477,6 +478,8 @@ int main(int argc, char* argv[]) {
     Uint32 last_raise_check = 0;
     // One whole frame: state, UI, draw, present. Also called from the event watch below while the window is being resized.
     bool in_frame = false;
+    double pf_ui = 0, pf_rend = 0, pf_pres = 0;  int pf_n = 0;     // ASS_DEBUG_BUSY: milliseconds spent per phase, summed over the frames of one second
+    const double pf_ms = 1000.0 / (double)SDL_GetPerformanceFrequency();
     auto draw_frame = [&]() {
         if (in_frame) return;
         in_frame = true;
@@ -493,10 +496,12 @@ int main(int argc, char* argv[]) {
             if (!(wf & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)))
                 SDL_GetWindowSize(window, &norm_w, &norm_h);              // remembered for the next start
         }
+        const Uint64 pf0 = SDL_GetPerformanceCounter();
         begin_frame();
         draw_ui(synth, stats);
         titlebar_edge_cursor(window);         // resize arrows on the edges of a frameless window
         ImGui::Render();
+        const Uint64 pf1 = SDL_GetPerformanceCounter();
         {   // window title: "* name - Average Synth Software" while there are unsaved changes
             const std::string title = std::string(synth.dirty ? "* " : "") +
                 (synth.project_path.empty() ? std::string("untitled") : synth.project_path.filename().string()) + " - Average Synth Software";
@@ -507,7 +512,10 @@ int main(int argc, char* argv[]) {
         SDL_SetRenderDrawColor(renderer, 20, 20, 24, 255);
         SDL_RenderClear(renderer);
         ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
+        const Uint64 pf2 = SDL_GetPerformanceCounter();
         SDL_RenderPresent(renderer);          // paced by FRAME_MS (while the window is resized: by vsync)
+        const Uint64 pf3 = SDL_GetPerformanceCounter();
+        pf_ui += (pf1 - pf0) * pf_ms;  pf_rend += (pf2 - pf1) * pf_ms;  pf_pres += (pf3 - pf2) * pf_ms;  ++pf_n;
         stats.frame_drawn();
         in_frame = false;
     };
@@ -523,6 +531,9 @@ int main(int argc, char* argv[]) {
 
     const bool wm_debug = std::getenv("ASS_DEBUG_WM") != nullptr;      // ASS_DEBUG_WM=1 ./program 2> wm.log: every window and click event, for a bug report
     bool was_full = false;
+    const bool busy_debug = std::getenv("ASS_DEBUG_BUSY") != nullptr;
+    std::clock_t clock_last = std::clock();
+    int busy_count[11] = {}, busy_loops = 0, busy_frames = 0;  Uint32 busy_t0 = SDL_GetTicks();
     while (running) {
         if (SDL_GetTicks() - last_raise_check > 250) {                   // a second copy was started: show this window
             last_raise_check = SDL_GetTicks();
@@ -530,18 +541,25 @@ int main(int argc, char* argv[]) {
         }
 
         const bool minimized = (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0;
-        const bool busy = !minimized &&
-                          (!SDL_TICKS_PASSED(SDL_GetTicks(), active_until) ||
-                           ImGui::IsAnyMouseDown() ||          // dragging a slider or playing the piano
-                           (synth.show_piano && synth.piano_recenter > 0) ||
-                           meters_active() ||                  // bars still moving
-                           arec::loading() || arec::input_active() ||   // an audio take is being read; an armed input has a level to show
-                           ui_peak_holds_active() ||           // a peak line still falling
-                           !g_prefs.power_save ||              // Power save off: keep drawing at the frame rate even when nothing happens
-                           synth.muted ||                      // the Master Mute button pulses
-                           audio_export_running() || ui_toast_active() ||   // progress bar, fading message
-                           audio_sample_any_active() ||        // a sample pad's progress line
-                           g_transport_running.load());
+        const bool r_active = !SDL_TICKS_PASSED(SDL_GetTicks(), active_until), r_mouse = ImGui::IsAnyMouseDown(),
+                   r_piano = synth.show_piano && synth.piano_recenter > 0, r_meters = meters_active(),
+                   r_arec = arec::loading() || arec::input_active(), r_peak = ui_peak_holds_active(), r_psave = !g_prefs.power_save,
+                   r_mute = synth.muted, r_export = audio_export_running() || ui_toast_active(), r_pad = audio_sample_any_active(),
+                   r_trans = g_transport_running.load();
+        const bool busy = !minimized && (r_active || r_mouse || r_piano || r_meters || r_arec || r_peak || r_psave || r_mute || r_export || r_pad || r_trans);
+        if (busy_debug) {                      // ASS_DEBUG_BUSY=1: once a second, which reasons kept the loop at full rate, and the frames drawn
+            const bool rs[10] = { r_active, r_mouse, r_piano, r_meters, r_arec, r_peak, r_psave, r_mute, r_export, r_pad };
+            for (int i = 0; i < 10; ++i) busy_count[i] += rs[i];
+            busy_count[10] += r_trans;  ++busy_loops;
+            if (SDL_GetTicks() - busy_t0 >= 1000) {
+                std::fprintf(stderr, "busy: active %d mouse %d piano %d meters %d arec %d peakhold %d nopowersave %d mute %d export/toast %d pad %d transport %d | loops %d frames %d\n",
+                             busy_count[0], busy_count[1], busy_count[2], busy_count[3], busy_count[4], busy_count[5], busy_count[6], busy_count[7], busy_count[8], busy_count[9], busy_count[10], busy_loops, busy_frames);
+                if (pf_n) std::fprintf(stderr, "frame ms (average of %d): UI %.2f  draw %.2f  present %.2f  | process CPU %.0f ms in the last second\n", pf_n, pf_ui / pf_n, pf_rend / pf_n, pf_pres / pf_n, 1000.0 * (double)(std::clock() - clock_last) / CLOCKS_PER_SEC);
+                pf_ui = pf_rend = pf_pres = 0;  pf_n = 0;  clock_last = std::clock();
+                for (int& c : busy_count) c = 0;
+                busy_loops = busy_frames = 0;  busy_t0 = SDL_GetTicks();
+            }
+        }
 
         SDL_Event e;
         bool got = SDL_WaitEventTimeout(&e, busy ? 1 : IDLE_WAIT_MS) != 0;
@@ -638,11 +656,14 @@ int main(int argc, char* argv[]) {
             else if (!want_vsync && vsync_on)             { SDL_RenderSetVSync(renderer, 0);  vsync_on = false; }
 #endif
             const Uint32 frame_ms = g_prefs.fps_mode == 0 ? 33 : g_prefs.fps_mode == 1 ? 16 : 0;   // the frame rate limit: 30 fps, 60 fps, unlimited
-            if (busy && SDL_GetTicks() - last_draw < frame_ms && !(resizing && vsync_on)) continue;   // the cap (also when vsync is not available)
+            // Only the pointer moving (hover highlights) is no reason for 60 fps: 30 fps looks the same and costs half. Dragging, meters, playing keep the chosen rate.
+            const bool hover_only = !(r_mouse || r_piano || r_meters || r_arec || r_peak || r_psave || r_mute || r_export || r_pad || r_trans);
+            const Uint32 cap_ms = hover_only ? std::max<Uint32>(frame_ms, 33) : frame_ms;
+            if (busy && SDL_GetTicks() - last_draw < cap_ms && !(resizing && vsync_on)) continue;   // the cap (also when vsync is not available)
         }     // between frames: go back to listening for keys
         last_draw = SDL_GetTicks();
 
-        draw_frame();
+        draw_frame();  ++busy_frames;
 
         if (synth.pending_font >= 0 && synth.pending_font_shown) {      // the "Loading ..." box is on screen: do the slow load now
             const int next = synth.pending_font;

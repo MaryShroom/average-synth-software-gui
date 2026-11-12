@@ -260,6 +260,9 @@ static void draw_settings_sections(Synth& s, const int grp) {
         ImGui::SliderInt("##knobsz", &g_prefs.knob_scale, 75, 150, "%d%%", ImGuiSliderFlags_AlwaysClamp);
         ImGui::SameLine();
         if (ImGui::Button("100%##knobsz")) g_prefs.knob_scale = 100;
+        ImGui::Checkbox("Knobs as an image (icons/knob.svg)", &g_prefs.knob_image);
+        ImGui::SameLine();
+        ImGui::TextDisabled("(off: the ring with a live arc, costs more to draw)");
 
         ImGui::Checkbox("Seeker", &g_prefs.show_seeker);
         ImGui::SameLine(0.0f, 20.0f);

@@ -195,8 +195,8 @@ void draw_pads_tab(Synth& s) {
             if (down) fill = p.type == PAD_ACTION ? TC(PAD_ACTION_DOWN) : p.type == PAD_SAMPLE ? TC(PAD_SAMPLE_DOWN) : TC(PAD_NOTE_DOWN);
             else if (smp_state == smp::PLAYING) fill = TC(PAD_PLAYING);
             else if (smp_state == smp::ARMED && std::fmod(ImGui::GetTime(), 0.5) < 0.25) fill = TC(PAD_ARMED);   // waiting for the beat: blinks
-            dl->AddRectFilled(a, b, fill, 6.0f);
-            dl->AddRect(a, b, down ? TC(PAD_TEXT) : TCA(PAD_TEXT, 50), 6.0f, 0, down ? 2.0f : 1.0f);
+            dl->AddRectFilled(a, b, fill);
+            dl->AddRect(a, b, down ? TC(PAD_TEXT) : TCA(PAD_TEXT, 50), 0.0f, 0, down ? 2.0f : 1.0f);
             char num[16];  std::snprintf(num, sizeof num, "%d", idx + 1);
             dl->AddText(ImVec2(a.x + 7.0f, a.y + 4.0f), TCA(PAD_TEXT, 150), num);
             const bool light = down && p.type != PAD_ACTION;               // a bright pad gets dark text

@@ -393,8 +393,8 @@ void draw_toast() {
     const ImVec2 sz(ts.x + 24.0f, ts.y + 16.0f);
     const ImVec2 p1(io.DisplaySize.x - 14.0f, io.DisplaySize.y - 44.0f), p0(p1.x - sz.x, p1.y - sz.y);
     auto a8 = [&](float f) { return (int)(255.0f * f * alpha); };
-    dl->AddRectFilled(p0, p1, TCA(TOAST_BG, a8(0.95f)), 4.0f);
-    dl->AddRect(p0, p1, g_toast_error ? TCA(TOAST_ERR, a8(1)) : TCA(TOAST_OK, a8(1)), 4.0f);
+    dl->AddRectFilled(p0, p1, TCA(TOAST_BG, a8(0.95f)));
+    dl->AddRect(p0, p1, g_toast_error ? TCA(TOAST_ERR, a8(1)) : TCA(TOAST_OK, a8(1)));
     dl->AddText(nullptr, 0.0f, ImVec2(p0.x + 12.0f, p0.y + 8.0f), g_toast_error ? TCA(TOAST_ERR_TEXT, a8(1)) : TCA(TOAST_OK_TEXT, a8(1)),
                 g_toast_text.c_str(), nullptr, wrap);
 }

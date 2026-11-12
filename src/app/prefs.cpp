@@ -164,6 +164,7 @@ void prefs_load() {
         else if (key == "bm_type")    g_prefs.bm_type = (int)std::clamp(v, 0.0, 3.0);
         else if (key == "metro_sound") g_prefs.metro_sound = (int)std::clamp(v, 0.0, 3.0);
         else if (key == "export_speed") g_prefs.export_speed = (int)std::clamp(v, 25.0, 200.0);
+        else if (key == "knob_image")  g_prefs.knob_image = v != 0;
         else if (key == "knob_scale")  g_prefs.knob_scale = (int)std::clamp(v, 75.0, 150.0);
         else if (key == "start_tab")   g_prefs.start_tab = (int)std::clamp(v, 0.0, 10.0);
         else if (key == "show_seeker") g_prefs.show_seeker = v != 0;
@@ -245,6 +246,7 @@ void prefs_save(const Synth& s) {
         f << "metro_sound " << g_prefs.metro_sound << "\n";
         f << "octave_start " << g_prefs.octave_start << "\n";
         f << "export_speed " << g_prefs.export_speed << "\n";
+        f << "knob_image " << (g_prefs.knob_image ? 1 : 0) << "\n";
         f << "knob_scale " << g_prefs.knob_scale << "\n";
         f << "start_tab " << g_prefs.start_tab << "\n";
         f << "show_seeker " << (g_prefs.show_seeker ? 1 : 0) << "\n";

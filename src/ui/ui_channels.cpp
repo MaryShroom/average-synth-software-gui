@@ -405,7 +405,7 @@ void draw_channel_list(Synth& s) {
             const float sx = rmax.x - BARS_W - 8.0f - 10.0f - ms_w;
             const float sy = rmin.y + (rmax.y - rmin.y - 2.0f * fh) * 0.5f;
             ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(sx - 5.0f, sy - 3.0f), ImVec2(sx + ms_w + 5.0f, sy + 2.0f * fh + 3.0f),
-                                                        TC(CH_LABEL_BACK), 4.0f);   // dark backing: readable on every row colour
+                                                        TC(CH_LABEL_BACK));   // dark backing: readable on every row colour
             ImGui::SetCursorScreenPos(ImVec2(sx, sy));
             bool m = s.ch[c].muted;
             if (icon_available(IC_CH_MUTE) ? IconSized("##mute", IC_CH_MUTE, ImVec2(ms_w, fh), m, TC(CH_MUTE)) && (m = !m, true)
@@ -493,7 +493,7 @@ void draw_channel_list(Synth& s) {
             const float fh = ImGui::GetFrameHeight();
             const float sx = rmax.x - BARS_W - 8.0f - 10.0f - ms_w;
             const float sy = rmin.y + (rmax.y - rmin.y - 2.0f * fh) * 0.5f;
-            ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(sx - 5.0f, sy - 3.0f), ImVec2(sx + ms_w + 5.0f, sy + 2.0f * fh + 3.0f), TC(CH_LABEL_BACK), 4.0f);
+            ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(sx - 5.0f, sy - 3.0f), ImVec2(sx + ms_w + 5.0f, sy + 2.0f * fh + 3.0f), TC(CH_LABEL_BACK));
             ImGui::SetCursorScreenPos(ImVec2(sx, sy));
             bool m = ac.mute;
             if (icon_available(IC_CH_MUTE) ? IconSized("##mute", IC_CH_MUTE, ImVec2(ms_w, fh), m, TC(CH_MUTE)) && (m = !m, true)

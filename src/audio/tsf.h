@@ -426,6 +426,8 @@ struct tsf_voice_envelope { unsigned char segment, segmentIsExponential : 1, isA
 struct tsf_voice_lowpass { double QInv, a0, a1, b1, b2, z1, z2; TSF_BOOL active; };
 struct tsf_voice_lfo { int samplesUntil; float level, delta; };
 
+#define TSF_REGION_MAXMODS 16   // ASS PATCH: the modulators (SoundFont 2 imod / pmod) kept per region; stock TinySoundFont skips them
+struct tsf_mod { tsf_u16 src, dest, amtSrc, trans; tsf_s16 amount; };   // source, destination generator, amount source, transform, amount
 struct tsf_region
 {
 	int loop_mode;
@@ -442,6 +444,7 @@ struct tsf_region
 	float delayVibLFO;
 	int freqVibLFO, vibLfoToPitch;
 	float chorusSend, reverbSend;   // ASS PATCH: generators 15 / 16 in 0..1000 (tenths of a percent); stock TinySoundFont skips them
+	int nmods; struct tsf_mod mods[TSF_REGION_MAXMODS];   // ASS PATCH: the zone's modulators; the preset's are added to the same ones (amounts summed) or appended
 };
 
 struct tsf_preset
@@ -709,6 +712,32 @@ static void tsf_region_envtosecs(struct tsf_envelope* p, TSF_BOOL sustainIsGain)
 	else p->sustain = 1.0f - (p->sustain / 1000.0f);
 }
 
+// ASS PATCH: collect the modulators of a zone (imod / pmod have the same layout). A modulator with the identity of one already there (source, destination,
+// amount source, transform) replaces it (an instrument zone over its global zone, as the standard says), otherwise it is appended.
+static void tsf_region_addmods(struct tsf_region* r, const struct tsf_hydra_imod* m, int count, int sum)
+{
+	int i, k;
+	for (i = 0; i < count; i++)
+	{
+		for (k = 0; k < r->nmods; k++)
+			if (r->mods[k].src == m[i].modSrcOper && r->mods[k].dest == m[i].modDestOper && r->mods[k].amtSrc == m[i].modAmtSrcOper && r->mods[k].trans == m[i].modTransOper) break;
+		if (k == r->nmods) { if (k >= TSF_REGION_MAXMODS) continue; r->nmods++; r->mods[k].amount = 0; }
+		r->mods[k].src = m[i].modSrcOper; r->mods[k].dest = m[i].modDestOper; r->mods[k].amtSrc = m[i].modAmtSrcOper; r->mods[k].trans = m[i].modTransOper;
+		if (sum) { int a = r->mods[k].amount + m[i].modAmount; r->mods[k].amount = (tsf_s16)(a > 32767 ? 32767 : a < -32768 ? -32768 : a); }
+		else r->mods[k].amount = m[i].modAmount;
+	}
+}
+static void tsf_region_summods(struct tsf_region* z, const struct tsf_region* p)
+{
+	int i, k;
+	for (i = 0; i < p->nmods; i++)
+	{
+		for (k = 0; k < z->nmods; k++)
+			if (z->mods[k].src == p->mods[i].src && z->mods[k].dest == p->mods[i].dest && z->mods[k].amtSrc == p->mods[i].amtSrc && z->mods[k].trans == p->mods[i].trans) break;
+		if (k == z->nmods) { if (k >= TSF_REGION_MAXMODS) continue; z->mods[k] = p->mods[i]; z->nmods++; }
+		else { int a = z->mods[k].amount + p->mods[i].amount; z->mods[k].amount = (tsf_s16)(a > 32767 ? 32767 : a < -32768 ? -32768 : a); }
+	}
+}
 static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int fontSampleCount)
 {
 	enum { GenInstrument = 41, GenKeyRange = 43, GenVelRange = 44, GenSampleID = 53 };
@@ -781,6 +810,7 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 			struct tsf_hydra_pgen *ppgen, *ppgenEnd; struct tsf_hydra_inst *pinst; struct tsf_hydra_ibag *pibag, *pibagEnd; struct tsf_hydra_igen *pigen, *pigenEnd;
 			struct tsf_region presetRegion = globalRegion;
 			int hadGenInstrument = 0;
+			if (ppbag[1].modNdx > ppbag->modNdx && ppbag[1].modNdx <= hydra->pmodNum) tsf_region_addmods(&presetRegion, (const struct tsf_hydra_imod*)(hydra->pmods + ppbag->modNdx), ppbag[1].modNdx - ppbag->modNdx, 0);   // ASS PATCH
 
 			// Generators.
 			for (ppgen = hydra->pgens + ppbag->genNdx, ppgenEnd = hydra->pgens + ppbag[1].genNdx; ppgen != ppgenEnd; ppgen++)
@@ -799,6 +829,7 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 						// Generators.
 						struct tsf_region zoneRegion = instRegion;
 						int hadSampleID = 0;
+						if (pibag[1].instModNdx > pibag->instModNdx && pibag[1].instModNdx <= hydra->imodNum) tsf_region_addmods(&zoneRegion, hydra->imods + pibag->instModNdx, pibag[1].instModNdx - pibag->instModNdx, 0);   // ASS PATCH
 						for (pigen = hydra->igens + pibag->instGenNdx, pigenEnd = hydra->igens + pibag[1].instGenNdx; pigen != pigenEnd; pigen++)
 						{
 							if (pigen->genOper == GenSampleID)
@@ -815,6 +846,7 @@ static int tsf_load_presets(tsf* res, struct tsf_hydra *hydra, unsigned int font
 
 								//sum regions
 								tsf_region_operator(&zoneRegion, 0, TSF_NULL, &presetRegion);
+								tsf_region_summods(&zoneRegion, &presetRegion);   // ASS PATCH: the preset's modulators add to the instrument's
 
 								// EG times need to be converted from timecents to seconds.
 								tsf_region_envtosecs(&zoneRegion.ampenv, TSF_TRUE);

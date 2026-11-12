@@ -96,12 +96,92 @@ struct Voice {
     float  noteGainDB = 0, panL = 0, panR = 0;
     bool   legacy = false;                                 // TinySoundFont rules for envelopes, pan and gain steps (tests)
     float  qDb = 0;                                        // the region's filter resonance in dB (before the standard's -3.01)
+    short  vel = 127;                                      // the note's velocity (for the soundfont's modulators)
+    float  pressVib = 1.0f;                                // the soundfont's channel pressure -> vibrato modulator, as a factor of the standard's 50 cents (0 = the soundfont switches it off)
     float  fcCents = 13500;                                // filter cutoff of this voice: the region's, lowered for soft notes (velocity -> cutoff)
     unsigned playIndex = 0, loopStart = 0, loopEnd = 0;
     tsf_voice_envelope ampenv{}, modenv{};
     tsf_voice_lowpass  lowpass{};
     tsf_voice_lfo      modlfo{}, viblfo{};
 };
+
+// ---- the soundfont's modulators ----
+// The standard has ten default modulators; a soundfont can change them (same source, destination, amount source and transform: its amount replaces the
+// default one, 0 switches it off) and add its own. tsf.h (patched) keeps each region's list. Velocity -> loudness, velocity -> cutoff and channel pressure ->
+// vibrato are the engine's own, scaled by the soundfont's amount; the defaults that are the app's controls (volume, pan, expression, effect sends, pitch wheel,
+// mod wheel) are left to the app; every other modulator is evaluated here for the sources the engine has (velocity, key, channel pressure, pitch wheel, the
+// Sound controllers as CC 71-74) and the destinations it can move (see ModOut).
+namespace modu {
+struct Def { unsigned src, dest, amtSrc; };
+static const Def DEFS[10] = { { 0x0502, 48, 0 }, { 0x0102, 8, 0 }, { 0x000D, 6, 0 }, { 0x0081, 6, 0 }, { 0x0587, 48, 0 },
+                              { 0x028A, 17, 0 }, { 0x058B, 48, 0 }, { 0x00DB, 16, 0 }, { 0x00DD, 15, 0 }, { 0x020E, 52, 0x0010 } };
+enum { D_VEL_ATT, D_VEL_FC, D_PRESS_VIB, D_MOD_VIB };
+static bool same(const tsf_mod& m, const Def& d) { return m.src == d.src && m.dest == d.dest && m.amtSrc == d.amtSrc && m.trans == 0; }
+static bool is_default(const tsf_mod& m) { for (const Def& d : DEFS) if (same(m, d)) return true; return false; }
+// the region's amount for one of the first four defaults (def when the soundfont does not mention it)
+static float amount(const tsf_region* r, int which, float def) {
+    for (int i = 0; i < r->nmods; ++i) if (same(r->mods[i], DEFS[which])) return (float)r->mods[i].amount;
+    return def;
+}
+static float concave(float x) { return x >= 1.0f ? 1.0f : x <= 0.0f ? 0.0f : std::min(1.0f, -(40.0f / 96.0f) * std::log10(1.0f - x)); }
+static float curve(unsigned type, bool bipolar, bool neg, float x) {
+    x = std::clamp(x, 0.0f, 1.0f);
+    if (neg) x = 1.0f - x;
+    auto uni = [&](float u) { switch (type) { case 1: return concave(u); case 2: return 1.0f - concave(1.0f - u); case 3: return u >= 0.5f ? 1.0f : 0.0f; default: return u; } };
+    if (!bipolar) return uni(x);
+    if (type == 3) return x >= 0.5f ? 1.0f : -1.0f;
+    return x >= 0.5f ? uni(2.0f * x - 1.0f) : -uni(1.0f - 2.0f * x);
+}
+struct Src { float key, vel, pressure, wheel, range; float cc[128]; };
+// the value of one source (field of a modulator); ok = false for a source we do not have (a link to another modulator)
+static float source(unsigned f, const Src& s, bool& ok) {
+    ok = true;
+    if (f == 0) return 1.0f;                                                  // no controller
+    const unsigned idx = f & 0x7F, type = (f >> 10) & 0x3F;
+    const bool cc = (f & 0x80) != 0, bipolar = (f & 0x200) != 0, neg = (f & 0x100) != 0;
+    float x = 0.0f;
+    if (cc) x = s.cc[idx];
+    else switch (idx) {
+        case 2: x = s.vel; break;
+        case 3: x = s.key; break;
+        case 13: x = s.pressure; break;
+        case 14: x = s.wheel; break;
+        case 16: x = s.range; break;
+        case 10: x = 0.0f; break;
+        case 127: ok = false; return 0.0f;
+        default: x = 0.0f;
+    }
+    return curve(type, bipolar, neg, x);
+}
+struct Out { float fc = 0, q = 0, att = 0, pitch = 0, vib = 0, lfoPitch = 0, lfoFc = 0, lfoVol = 0; bool any = false; };   // cents, cB, cB, cents, cents, cents, cents, cB
+static Out evaluate(const tsf_region* r, const Src& s) {
+    Out o;
+    for (int i = 0; i < r->nmods; ++i) {
+        const tsf_mod& m = r->mods[i];
+        if (is_default(m)) continue;
+        bool ok1, ok2 = true;
+        float v = source(m.src, s, ok1);
+        if (!ok1) continue;
+        v *= (float)m.amount;
+        if (m.amtSrc) { const float a = source(m.amtSrc, s, ok2);  if (!ok2) continue;  v *= a; }
+        if (m.trans == 2) v = std::fabs(v);
+        switch (m.dest) {
+            case 8:  o.fc += v;  break;                  // initialFilterFc
+            case 9:  o.q += v;  break;                   // initialFilterQ
+            case 48: o.att += v;  break;                 // initialAttenuation
+            case 51: o.pitch += v * 100.0f;  break;      // coarseTune (semitones)
+            case 52: o.pitch += v;  break;               // fineTune (cents)
+            case 6:  o.vib += v;  break;                 // vibLfoToPitch
+            case 5:  o.lfoPitch += v;  break;            // modLfoToPitch
+            case 10: o.lfoFc += v;  break;               // modLfoToFilterFc
+            case 13: o.lfoVol += v;  break;              // modLfoToVolume
+            default: continue;
+        }
+        o.any = true;
+    }
+    return o;
+}
+}  // namespace modu
 
 struct Chan {
     int   preset = 0, wheel = 8192;
@@ -201,8 +281,12 @@ public:
             Voice& v = *voice;
             v.region = r; v.preset = pi; v.key = key; v.channel = ch; v.playIndex = playIndex; v.heldSustain = 0;
             v.legacy = legacy;
-            v.noteGainDB = t_->globalGainDB - r->attenuation * atten_scale(legacy) - velDB + c_[ch].gainDB;
-            v.fcCents = (float)r->initialFilterFc + velFc;
+            v.vel = (short)velocity;
+            const float attK = legacy ? 1.0f : modu::amount(r, modu::D_VEL_ATT, 960.0f) / 960.0f;               // the soundfont's amounts for the default modulators
+            const float fcK  = legacy ? 1.0f : modu::amount(r, modu::D_VEL_FC, -2400.0f) / -2400.0f;
+            v.pressVib = legacy ? 1.0f : modu::amount(r, modu::D_PRESS_VIB, 50.0f) / 50.0f;
+            v.noteGainDB = t_->globalGainDB - r->attenuation * atten_scale(legacy) - velDB * attK + c_[ch].gainDB;
+            v.fcCents = (float)r->initialFilterFc + velFc * fcK;
             calc_pitch(v, shift(c_[ch]));
             pan_factors(v, r->pan + c_[ch].panOffset);
             v.pos = r->offset;
@@ -346,26 +430,37 @@ private:
         const tsf_region* region = v.region;
         const float* input = t_->fontSamples;
         const bool updateModEnv = (region->modEnvToPitch || region->modEnvToFilterFc);
-        const bool updateModLFO = (v.modlfo.delta && (region->modLfoToPitch || region->modLfoToFilterFc || region->modLfoToVolume));
         const Chan& chn = c_[v.channel];
         const float bright = v.legacy ? 0.0f : chn.ctl[WCTL_BRIGHT] * 2400.0f, resDb = v.legacy ? 0.0f : chn.ctl[WCTL_RES] * 12.0f, press = v.legacy ? 0.0f : chn.ctl[WCTL_PRESSURE];
-        const bool updateVibLFO = (v.viblfo.delta && (region->vibLfoToPitch || press > 0.0f));
+        // the soundfont's own modulators (not for the TinySoundFont-identical test mode)
+        modu::Out mo;
+        if (!v.legacy && region->nmods > 0) {
+            modu::Src ms{};
+            ms.key = v.key / 127.0f;  ms.vel = v.vel / 127.0f;  ms.pressure = press;  ms.wheel = std::clamp(chn.wheel, 0, 16383) / 16383.0f;  ms.range = std::clamp(chn.pitchRange / 127.0f, 0.0f, 1.0f);
+            ms.cc[71] = 0.5f * (chn.ctl[WCTL_RES] + 1.0f);  ms.cc[72] = 0.5f * (chn.ctl[WCTL_RELEASE] + 1.0f);
+            ms.cc[73] = 0.5f * (chn.ctl[WCTL_ATTACK] + 1.0f);  ms.cc[74] = 0.5f * (chn.ctl[WCTL_BRIGHT] + 1.0f);
+            mo = modu::evaluate(region, ms);
+        }
+        const float pressVibCents = 50.0f * press * v.pressVib;                  // channel pressure -> vibrato (the soundfont may change its amount)
+        const float exAttDB = mo.att * 0.01f * atten_scale(v.legacy);
+        const bool updateModLFO = (v.modlfo.delta && (region->modLfoToPitch || region->modLfoToFilterFc || region->modLfoToVolume || mo.lfoPitch != 0.0f || mo.lfoFc != 0.0f || mo.lfoVol != 0.0f));
+        const bool updateVibLFO = (v.viblfo.delta && (region->vibLfoToPitch || pressVibCents != 0.0f || mo.vib != 0.0f));
         const bool isLooping = (v.loopStart < v.loopEnd);
         const unsigned loopStart = v.loopStart, loopEnd = v.loopEnd;
         const double sampleEnd = (double)region->end, loopEndD = (double)loopEnd + 1.0;
         double pos = v.pos;
         tsf_voice_lowpass lp = v.lowpass;
-        const bool dynLp = (region->modLfoToFilterFc || region->modEnvToFilterFc || bright != 0.0f || resDb != 0.0f);
+        const bool dynLp = (region->modLfoToFilterFc || region->modEnvToFilterFc || bright != 0.0f || resDb != 0.0f || mo.fc != 0.0f || mo.q != 0.0f || mo.lfoFc != 0.0f);
         const float sr = rate();
         float fc0 = 0, lfoToFc = 0, envToFc = 0;
-        if (dynLp) fc0 = v.fcCents + bright, lfoToFc = (float)region->modLfoToFilterFc, envToFc = (float)region->modEnvToFilterFc;
-        const bool dynPitch = (region->modLfoToPitch || region->modEnvToPitch || region->vibLfoToPitch || press > 0.0f);
+        if (dynLp) fc0 = v.fcCents + bright + mo.fc, lfoToFc = (float)region->modLfoToFilterFc + mo.lfoFc, envToFc = (float)region->modEnvToFilterFc;
+        const bool dynPitch = (region->modLfoToPitch || region->modEnvToPitch || region->vibLfoToPitch || pressVibCents != 0.0f || mo.pitch != 0.0f || mo.vib != 0.0f || mo.lfoPitch != 0.0f);
         double ratio = 0; float lfoToPitch = 0, vibToPitch = 0, envToPitch = 0;
-        if (dynPitch) lfoToPitch = (float)region->modLfoToPitch, vibToPitch = (float)region->vibLfoToPitch + 50.0f * press, envToPitch = (float)region->modEnvToPitch;
+        if (dynPitch) lfoToPitch = (float)region->modLfoToPitch + mo.lfoPitch, vibToPitch = (float)region->vibLfoToPitch + pressVibCents + mo.vib, envToPitch = (float)region->modEnvToPitch;
         else ratio = tsf_timecents2Secsd(v.pitchInputTimecents) * v.pitchOutputFactor;
-        const bool dynGain = (region->modLfoToVolume != 0);
+        const bool dynGain = (region->modLfoToVolume != 0 || mo.lfoVol != 0.0f);
         float noteGain = 0, lfoToVol = 0;
-        if (dynGain) lfoToVol = (float)region->modLfoToVolume * 0.1f; else noteGain = tsf_decibelsToGain(v.noteGainDB);
+        if (dynGain) lfoToVol = ((float)region->modLfoToVolume + mo.lfoVol) * 0.1f; else noteGain = tsf_decibelsToGain(v.noteGainDB - exAttDB);
         float* o = out;
         float* ro = rbuf_; float* co = cbuf_; const float sRev = sr_rev_, sCho = sr_cho_;
         if (sRev > 0.0f || sCho > 0.0f) wet_ = true;
@@ -423,7 +518,7 @@ private:
                     if (lp.active) tsf_voice_lowpass_setup(&lp, f);
                 } else {
                     lpNew.active = (f < 0.499f);
-                    lpNew.QInv = 1.0 / std::pow(10.0, (std::clamp(v.qDb + resDb, 0.0f, 96.0f) - 3.01f) / 20.0);
+                    lpNew.QInv = 1.0 / std::pow(10.0, (std::clamp(v.qDb + resDb + mo.q * 0.1f, 0.0f, 96.0f) - 3.01f) / 20.0);
                     if (lpNew.active) tsf_voice_lowpass_setup(&lpNew, f);
                     ramp = lp.active && lpNew.active;
                     if (!ramp) lp = lpNew;                                // switching on or off: take the new one at once
@@ -433,8 +528,8 @@ private:
             double da0 = 0, da1 = 0, db1 = 0, db2 = 0;
             if (ramp) { da0 = (lpNew.a0 - lp.a0) / blockN; da1 = (lpNew.a1 - lp.a1) / blockN; db1 = (lpNew.b1 - lp.b1) / blockN; db2 = (lpNew.b2 - lp.b2) / blockN; }
             if (dynPitch)
-                ratio = tsf_timecents2Secsd(v.pitchInputTimecents + (v.modlfo.level * lfoToPitch + v.viblfo.level * vibToPitch + v.modenv.level * envToPitch)) * v.pitchOutputFactor;
-            if (dynGain) noteGain = tsf_decibelsToGain(v.noteGainDB + v.modlfo.level * lfoToVol);
+                ratio = tsf_timecents2Secsd(v.pitchInputTimecents + mo.pitch + (v.modlfo.level * lfoToPitch + v.viblfo.level * vibToPitch + v.modenv.level * envToPitch)) * v.pitchOutputFactor;
+            if (dynGain) noteGain = tsf_decibelsToGain(v.noteGainDB - exAttDB + v.modlfo.level * lfoToVol);
             if (interp == WASTE_SINC8) { scale = ratio > 1.05 ? std::min(ratio, 4.0) : 1.0; half = (int)std::ceil(4.0 * scale); }
             const float gainMono = noteGain * v.ampenv.level;
 

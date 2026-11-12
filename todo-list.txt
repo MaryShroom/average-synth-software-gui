@@ -29,7 +29,7 @@
   for now, the build downloads it                                                                                    [later]
 * Own soundfont player, in steps. Step 1 (parity) and step 2a (standard velocity curve + velocity -> cutoff, cubic / sinc interpolation), step 2b (standard envelopes, smooth gain / filter, pan law, instrument balance) step 2c (band-limited sinc, standard filter, loop crossfade) and step 3 (live sound controllers) are done. Next:
     - (done) step 3b: sound controllers recorded / saved / exported
-    - later: maybe expression CC 11 lane and the soundfont's own modulator tables
+    - later: maybe an expression CC 11 lane (the soundfont's own modulator tables are done)
     - (done) step 4: the soundfont's reverb / chorus sends into our Rev / Cho
     - later: soundfont sends could go through the channel equalizer / a per-channel send trim
     - (done) step 5: voice stealing control (the voice meter was already in the footer; release-trigger is not in SF2, dropped)
@@ -45,4 +45,3 @@
 // Features
 
 // Decided against
-* Patching TinySoundFont for modulators / a better filter: a lot of work, small gain

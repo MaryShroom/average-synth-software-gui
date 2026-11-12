@@ -89,6 +89,7 @@
 #include "prefs.h"
 #include "uifont.h"
 #include "icons.h"
+#include "draw_data.h"
 #include "project.h"
 #include "export_audio.h"
 #include "instance.h"
@@ -400,7 +401,7 @@ int main(int argc, char* argv[]) {
         SDL_RenderSetScale(renderer, ui_scale, ui_scale);   // some drivers drop the scale when the window is resized: set it every frame
         SDL_SetRenderDrawColor(renderer, 20, 20, 24, 255);
         SDL_RenderClear(renderer);
-        ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
+        ui_render_draw_data(ImGui::GetDrawData(), renderer);
         SDL_RenderPresent(renderer);
     };
     auto splash = [&](const std::string& line) {
@@ -511,7 +512,7 @@ int main(int argc, char* argv[]) {
         SDL_RenderSetScale(renderer, ui_scale, ui_scale);   // some drivers drop the scale when the window is resized: set it every frame
         SDL_SetRenderDrawColor(renderer, 20, 20, 24, 255);
         SDL_RenderClear(renderer);
-        ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
+        ui_render_draw_data(ImGui::GetDrawData(), renderer);
         const Uint64 pf2 = SDL_GetPerformanceCounter();
         SDL_RenderPresent(renderer);          // paced by FRAME_MS (while the window is resized: by vsync)
         const Uint64 pf3 = SDL_GetPerformanceCounter();

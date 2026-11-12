@@ -1,4 +1,5 @@
 #include "icons.h"
+#include "prefs.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +15,7 @@
 #include "nanosvgrast.h"
 
 ImTextureID g_icon_tex = 0;
+ImTextureID g_knob_tex = 0;
 IconAtlas   g_icons;
 
 namespace {
@@ -39,10 +41,12 @@ const Name NAMES[] = {
     { IC_LINE, "line" }, { IC_MAXIMIZE, "maximize" }, { IC_MINIMIZE, "minimize" }, { IC_RESTORE, "restore" }, { IC_RAMP, "ramp" }, { IC_RANDOM, "random" },
     { IC_RESET_PADS, "reset_pads" }, { IC_SAW, "saw" }, { IC_SINE, "sine" }, { IC_SQUARE, "square" }, { IC_TRIANGLE, "triangle" },
     { IC_HEIGHT, "height" }, { IC_ZOOM, "zoom" }, { IC_SNAP, "snap" }, { IC_SNAP, "grid_snap" }, { IC_RESOLUTION, "resolution" },
-    { IC_ADD, "add" }, { IC_REMOVE, "remove" }, { IC_TEMPO_POINTS, "tempo_points" }, { IC_NUMPAD, "numpad" }, { IC_KEYBOARD, "keyboard" }, { IC_VELOCITY, "velocity" }, { IC_ARM1, "r1" }, { IC_ARM2, "r2" }, { IC_KNOB, "knob" },
+    { IC_ADD, "add" }, { IC_REMOVE, "remove" }, { IC_TEMPO_POINTS, "tempo_points" }, { IC_NUMPAD, "numpad" }, { IC_KEYBOARD, "keyboard" }, { IC_VELOCITY, "velocity" }, { IC_ARM1, "r1" }, { IC_ARM2, "r2" },
 };
 
 SDL_Texture* g_tex = nullptr;
+SDL_Texture* g_knob = nullptr;
+int g_knob_px = 0;
 
 }  // namespace
 
@@ -114,6 +118,7 @@ void icon_uv(Icon ic, ImVec2& uv0, ImVec2& uv1) {
 
 bool icons_upload(SDL_Renderer* r, float scale) {
     icons_shutdown();
+    icons_knob_upload(r, scale, g_prefs.knob_scale);                 // (independent of the atlas: no knob.svg, or no other icon, leaves the other alone)
     if (!icons_rasterize(scale, g_icons)) return false;
     g_tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, g_icons.w, g_icons.h);   // bytes R, G, B, A in memory
     if (!g_tex) return false;
@@ -124,7 +129,47 @@ bool icons_upload(SDL_Renderer* r, float scale) {
     return true;
 }
 
+bool icons_knob_upload(SDL_Renderer* r, float ui_scale, int knob_scale_percent) {
+    const int px = std::clamp((int)std::lround(2.2f * 36.0f * (float)knob_scale_percent / 100.0f * ui_scale), 64, 512);
+    if (g_knob && px == g_knob_px) return true;
+    if (g_knob) { SDL_DestroyTexture(g_knob);  g_knob = nullptr; }
+    g_knob_tex = 0;  g_knob_px = 0;
+    const char* src = nullptr;
+    for (const IconSource* s = ICON_SOURCES; s->name; ++s) if (std::strcmp(s->name, "knob") == 0) { src = s->svg; break; }
+    if (!src || !r) return false;
+    std::string text(src);
+    NSVGimage* im = nsvgParse(&text[0], "px", 96.0f);
+    if (!im) return false;
+    bool drew = false;
+    std::vector<unsigned char> px_rgba((size_t)px * px * 4, 0);
+    if (im->shapes && im->width > 0.0f && im->height > 0.0f) {
+        NSVGrasterizer* rast = nsvgCreateRasterizer();
+        if (rast) {
+            const float sc = (float)px / std::max(im->width, im->height);
+            nsvgRasterize(rast, im, ((float)px - im->width * sc) * 0.5f, ((float)px - im->height * sc) * 0.5f, sc, px_rgba.data(), px, px, px * 4);
+            nsvgDeleteRasterizer(rast);
+            for (size_t i = 0; i < (size_t)px * px; ++i) {
+                unsigned char* d = &px_rgba[i * 4];
+                drew = drew || d[3] > 8;
+                d[0] = d[1] = d[2] = 255;                           // white: the theme tints it
+            }
+        }
+    }
+    nsvgDelete(im);
+    if (!drew) return false;
+    g_knob = SDL_CreateTexture(r, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, px, px);
+    if (!g_knob) return false;
+    SDL_UpdateTexture(g_knob, nullptr, px_rgba.data(), px * 4);
+    SDL_SetTextureBlendMode(g_knob, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(g_knob, SDL_ScaleModeLinear);
+    g_knob_tex = (ImTextureID)(intptr_t)g_knob;
+    g_knob_px = px;
+    return true;
+}
+
 void icons_shutdown() {
+    if (g_knob) { SDL_DestroyTexture(g_knob);  g_knob = nullptr; }
+    g_knob_tex = 0;  g_knob_px = 0;
     g_icon_tex = 0;
     if (g_tex) { SDL_DestroyTexture(g_tex);  g_tex = nullptr; }
 }

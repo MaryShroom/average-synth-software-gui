@@ -497,6 +497,9 @@ int main(int argc, char* argv[]) {
             if (!(wf & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)))
                 SDL_GetWindowSize(window, &norm_w, &norm_h);              // remembered for the next start
         }
+        {   static int ks_last = -1;                                      // the knob image is drawn again when the knob size setting changes
+            if (g_prefs.knob_scale != ks_last) { ks_last = g_prefs.knob_scale;  icons_knob_upload(renderer, ui_scale, g_prefs.knob_scale); }
+        }
         const Uint64 pf0 = SDL_GetPerformanceCounter();
         begin_frame();
         draw_ui(synth, stats);

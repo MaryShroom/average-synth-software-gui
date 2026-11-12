@@ -91,7 +91,7 @@ inline bool Knob(const char* id, const char* label, float* value, float vmin, fl
     const ImU32 col_text  = TC(KNOB_TEXT);
 
     const ImVec2 c(cx, cy);
-    const bool use_img = g_prefs.knob_image && icon_available(IC_KNOB);                   // icons/knob.svg: the whole knob is that one image, turned so its mark points at the value
+    const bool use_img = g_prefs.knob_image && g_knob_tex != 0;                   // icons/knob.svg: the whole knob is that one image, turned so its mark points at the value
     float r_text = r_out - thick;                                   // the room for the number: inside the ring, or inside the body
     if (use_img) {
         const float half = (r_out - 1.0f) / 0.9449f;                // the disc of the SVG fills 3 / 3.175 of its square
@@ -99,8 +99,7 @@ inline bool Knob(const char* id, const char* label, float* value, float vmin, fl
         const float ox[4] = { -half, half, half, -half }, oy[4] = { -half, -half, half, half };
         ImVec2 q[4];
         for (int i = 0; i < 4; ++i) q[i] = ImVec2(cx + ox[i] * cs - oy[i] * sn, cy + ox[i] * sn + oy[i] * cs);
-        ImVec2 uv0, uv1;  icon_uv(IC_KNOB, uv0, uv1);
-        dl->AddImageQuad(g_icon_tex, q[0], q[1], q[2], q[3], uv0, ImVec2(uv1.x, uv0.y), uv1, ImVec2(uv0.x, uv1.y), lit ? TC(KNOB_BODY_LIT) : TC(KNOB_BODY));
+        dl->AddImageQuad(g_knob_tex, q[0], q[1], q[2], q[3], ImVec2(0, 0), ImVec2(1, 0), ImVec2(1, 1), ImVec2(0, 1), lit ? TC(KNOB_BODY_LIT) : TC(KNOB_BODY));
         r_text = r_out - 2.0f;
     } else {                                                        // no knob.svg: the ring with its arc
         const int segs = std::clamp((int)(r_mid * 1.1f), 8, 24);    // one segment per ~3 px of arc: 48 gave the Mixer (100+ knobs) 30k vertices

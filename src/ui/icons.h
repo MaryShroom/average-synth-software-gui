@@ -6,6 +6,8 @@
 #include <vector>
 #include "imgui.h"
 
+struct SDL_Renderer;
+
 enum Icon {
     IC_CLEAR_LOOP, IC_COPY, IC_CURSOR, IC_CUT, IC_DELETE, IC_DRUM_GRID, IC_LOOP, IC_MARK_END, IC_MARK_START, IC_METRONOME,
     IC_MUTE, IC_UNMUTE, IC_OCT_DOWN, IC_OCT_UP, IC_PIANO, IC_PANIC, IC_PASTE, IC_PENCIL, IC_PLAY, IC_PAUSE, IC_REC, IC_REC_STOP, IC_REDO, IC_STOP, IC_UNDO,
@@ -13,7 +15,7 @@ enum Icon {
     IC_FOLLOW_OFF, IC_FOLLOW_PAGE, IC_FOLLOW_PAUSE, IC_FOLLOW_SMOOTH, IC_HIDE_SETTINGS, IC_SHOW_SETTINGS,
     IC_TIME_SIG, IC_PROJECT_FILE, IC_NEXT, IC_PREV, IC_SUSTAIN, IC_MONO, IC_CLEAR, IC_MID_FILE, IC_WAV_FILE,
     IC_BANK_A, IC_BANK_B, IC_BANK_C, IC_CLOSE, IC_DOWN, IC_UP, IC_HELP, IC_LINE, IC_MAXIMIZE, IC_MINIMIZE, IC_RESTORE, IC_RAMP, IC_RANDOM, IC_RESET_PADS,
-    IC_SAW, IC_SINE, IC_SQUARE, IC_TRIANGLE, IC_HEIGHT, IC_ZOOM, IC_SNAP, IC_RESOLUTION, IC_ADD, IC_REMOVE, IC_TEMPO_POINTS, IC_NUMPAD, IC_KEYBOARD, IC_VELOCITY, IC_ARM1, IC_ARM2, IC_KNOB,
+    IC_SAW, IC_SINE, IC_SQUARE, IC_TRIANGLE, IC_HEIGHT, IC_ZOOM, IC_SNAP, IC_RESOLUTION, IC_ADD, IC_REMOVE, IC_TEMPO_POINTS, IC_NUMPAD, IC_KEYBOARD, IC_VELOCITY, IC_ARM1, IC_ARM2,
     IC_COUNT
 };
 
@@ -31,13 +33,17 @@ struct IconAtlas {
 
 bool icons_rasterize(float scale, IconAtlas& out);                  // for a UI scale (1.0 = 100%); false when there is no icon at all
 
+// The knob body (icons/knob.svg) is not in the atlas: it is drawn turned and larger than an icon, so it has a texture of its own, rasterized about twice the
+// size it is drawn at (a smaller one looked soft). icons_knob_upload(): again whenever the UI scale or the knob size changes.
+extern ImTextureID g_knob_tex;                                      // 0 = no knob.svg: the knob is drawn as a ring
+bool icons_knob_upload(SDL_Renderer* r, float ui_scale, int knob_scale_percent);
+
 // What the UI draws with. g_icon_tex is set by whoever uploaded the atlas (icons_upload, or a test harness): 0 = no icons, the buttons use text.
 extern ImTextureID g_icon_tex;
 extern IconAtlas   g_icons;
 bool icon_available(Icon ic);
 void icon_uv(Icon ic, ImVec2& uv0, ImVec2& uv1);
 
-struct SDL_Renderer;
 struct SDL_Window;
 bool icons_set_window_icon(SDL_Window* w);                           // icons/app.svg, in its own colours, as the window / taskbar icon (false: no app.svg)
 bool icons_app_rgba(int px, std::vector<unsigned char>& rgba);       // the same picture as px x px straight-alpha RGBA bytes

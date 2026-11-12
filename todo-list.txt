@@ -47,3 +47,10 @@
 // Decided against
   Performance, next: knob arcs as cached images or non-anti-aliased, a Settings readout of the render driver (software = slow) with a GPU hint, redraw only the changed parts  [future version]
   A separate "keep CPU awake" option (Settings checkbox, off by default): a light thread keeps a core clocked up for the audio process while the UI idles at 2 fps, so Power save can stay on and no frames are wasted  [future version]
+  Will do testing for "Fewer draw commands" (draw the knob images first and their text after, so a texture switch per knob goes away) and "Fewer redraws" (redraw only when something moved), Mixer tab, Power save off at 60 fps  [testing, by the user]
+  Ongoing test on the home PC (SDL 3 compatibility layer): audio56 draw call fix, render drivers, Vulkan / gpu  [testing, by the user]
+  The user may adjust icons/knob.svg: wait for the finished file before the next knob change, so both copies match
+* Custom soundfont, a soundboard (one-shot sounds on keys, no loops)  [ideas, the user will decide later]
+  - Polyphone by hand: WAV per key, root key = that key, loop mode off, long release so the sample plays out after note-off (or a short one to cut), exclusive class for sounds that cut each other.
+  - A Python script that builds the SF2 from a folder of WAV files with a small text file for the mapping (key, release, exclusive class). A standalone tool, not part of the app.
+  - A WASTE one-shot option that ignores note-off for chosen keys, so the long release trick is not needed.

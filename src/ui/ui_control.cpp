@@ -16,6 +16,7 @@ static const CtlLaneInfo CTL_LANES[CTL_COUNT] = {
     { "Release", 127,      64,          theme::CTL_RELEASE },
     { "Attack",  127,      64,          theme::CTL_ATTACK },
     { "Pressure", 127,     -1,          theme::CTL_PRESSURE },
+    { "Expression", 127,   -1,          theme::CTL_EXPRESSION },    // CC 11, a second volume: the Expression knob is what it holds before its first event
 };
 
 // The Tempo lane: the song's tempo as a sixth lane of the Control tab (one for the whole song, not per channel). A lane value is
@@ -102,6 +103,7 @@ static int ctl_initial(const Synth& s, int c, int type) {
         case CTL_VOLUME:  return vol_to_value(k.volume);
         case CTL_BRIGHT: case CTL_RESONANCE: case CTL_RELEASE: case CTL_ATTACK: return snd_to_value(type - CTL_BRIGHT, k.snd[type - CTL_BRIGHT]);
         case CTL_PRESSURE: return 0;
+        case CTL_EXPRESSION: return vol_to_value(k.expression);
         default:          return pan_to_value(k.pan);
     }
 }
@@ -412,12 +414,14 @@ void draw_control_tab(Synth& s) {
     // ---- toolbar ----
     auto tip = [](const char* text) { if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", text); };
     const TbWrap tb;                                       // the toolbar wraps (see TbWrap)
-    for (int k = 0; k <= LANE_TEMPO + 1; ++k) {            // Velocity first, then the controller lanes and Tempo
-        const int i = k == 0 ? LANE_VEL : k - 1;
+    static const int ORDER[] = { LANE_VEL, CTL_BEND, CTL_MOD, CTL_SUSTAIN, CTL_VOLUME, CTL_EXPRESSION, CTL_PAN, CTL_BRIGHT, CTL_RESONANCE, CTL_RELEASE, CTL_ATTACK, CTL_PRESSURE, LANE_TEMPO };
+    for (int k = 0; k < (int)(sizeof ORDER / sizeof ORDER[0]); ++k) {            // Velocity first, then the controller lanes (Expression next to Volume) and Tempo
+        const int i = ORDER[k];
         if (k) tb.next(TbWrap::btn(lane_info(i).name));
         const bool on = (i == lane);
         if (TextButton(lane_info(i).name, on)) lane = i;
         if (i == LANE_VEL) tip("The velocity of every note of this channel: one bar per note, as high as it is loud.\nThe same data as the notes in the piano roll (and its strip), so Undo here is the notes' undo.");
+        if (i == CTL_EXPRESSION) tip("Expression (MIDI CC 11): a second volume that multiplies the channel volume. Before its first point the Expression knob of the Mixer strip rules.\nRecorded when you turn the knob during a recording, saved in the project and written to .mid and .wav.");
         if (i == LANE_TEMPO) tip("The tempo of the whole song (the same for every channel), as a graph. Editable while stopped.\nExact numbers: the Tempo points list under the graph.");
         // a dot in the lane's colour when this channel has data in it (Tempo: when the song has tempo changes)
         if (i == LANE_VEL ? false : i == LANE_TEMPO ? g_tempo.size() > 1 : !t.ctl[i].empty()) {

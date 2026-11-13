@@ -5,7 +5,6 @@
   Ideas only if it comes back: top -H at 128, the performance governor / deep C-states on the Ryzen, suggest a bigger buffer on stalls  [done 0.7.0]
 
 // Next version (small gaps left in 0.7.0)
-* Icons drawn but not used yet: up, down (also listed under Minor)
 
 // Major
 
@@ -28,12 +27,11 @@
   for now, the build downloads it                                                                                    [later]
 * Own soundfont player, in steps. Step 1 (parity) and step 2a (standard velocity curve + velocity -> cutoff, cubic / sinc interpolation), step 2b (standard envelopes, smooth gain / filter, pan law, instrument balance) step 2c (band-limited sinc, standard filter, loop crossfade) and step 3 (live sound controllers) are done. Next:
     - (done) step 3b: sound controllers recorded / saved / exported
-    - later: maybe an expression CC 11 lane (the soundfont's own modulator tables are done)
+    - (done) the expression CC 11 lane (audio67; the soundfont's own modulator tables are done)
     - (done) step 4: the soundfont's reverb / chorus sends into our Rev / Cho
     - later: soundfont sends could go through the channel equalizer / a per-channel send trim
     - (done) step 5: voice stealing control (the voice meter was already in the footer; release-trigger is not in SF2, dropped)
     - (done) the loader is in the repo: src/audio/tsf.h is our patched copy, TinySoundFont is not downloaded any more. WASTE is finished; later ideas: a loader of our own that streams big soundfonts (the whole file is read into memory now)
-* Icons drawn but not used yet: up, down
 * App preferences: add options together with the feature that needs them        [ongoing]
     - done so far: default octave, autosave interval, knob size, metronome sound, start tab, reopen last project, seeker options
 

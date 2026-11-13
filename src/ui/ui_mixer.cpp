@@ -455,11 +455,11 @@ void draw_mixer_tab(Synth& s) {
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Fine tuning in cents (100 cents = 1 semitone), -100..+100.\nDouble-click to reset to 0.");
 
                 place(cx1, r1, "EXP");
-                float ex = std::round(s.ch[c].expression * 127.0f);
+                float ex = std::round(g_ch_expr[c].load() * 127.0f);                    // what sounds now: it follows the Expression lane while the song plays
                 std::snprintf(txt, sizeof txt, "%d", (int)ex);
                 if (Knob("##exp", "EXP", &ex, 0.0f, 127.0f, 127.0f, txt, kd, false, 1.0f)) s.set_expression(c, ex / 127.0f);
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("Expression (like MIDI CC 11): a second volume that multiplies the channel volume,\nfor balancing a channel without touching its fader (127 = full).\nSaved in the project and written to .mid and .wav. Double-click to reset to 127.");
+                    ImGui::SetTooltip("Expression (like MIDI CC 11): a second volume that multiplies the channel volume,\nfor balancing a channel without touching its fader (127 = full).\nFollows the Expression lane (Control tab) while the song plays and is recorded into it when you turn it during a recording.\nSaved in the project and written to .mid and .wav. Double-click to reset to 127.");
 
                 place(0.5f * (cx0 + cx1), rg, "GAIN");
                 float gdb = s.ch[c].gain_db;

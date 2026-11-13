@@ -132,7 +132,7 @@ struct Synth {
         float mod = 0.0f;          // modulation (vibrato depth) 0..1: stays where you leave it (saved in projects)
         float snd[4] = { 0, 0, 0, 0 };   // WASTE sound controllers brightness, resonance, release, attack: -1..+1, 0 = unchanged; stay where you leave them (saved in projects)
         float gain_db = 0.0f;      // -12..+24 dB trim of the whole channel, before its volume (the GAIN knob): for a soundfont that is recorded quiet; saved in projects
-        float expression = 1.0f;   // 0..1: a second volume that multiplies the channel volume (MIDI CC 11); not recorded, saved in projects
+        float expression = 1.0f;   // 0..1: a second volume that multiplies the channel volume (MIDI CC 11); recorded while recording (the Expression lane), saved in projects
         int   bend_range = 2;      // pitch bend range in semitones, 1..12 (saved in projects)
         int   tune = 0;            // cents, -100..+100: fine tuning of the whole channel (also while a note rings)
         int   transpose = 0;       // semitones, -24..+24: shifts what you hear, the stored notes stay as played (ignored for drum kits)

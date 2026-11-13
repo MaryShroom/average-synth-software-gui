@@ -5,11 +5,13 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Changed
+- MIDI import: CC 11 is no longer folded into the Volume lane. A CC 11 that never changes is the Expression knob only (as before); one that moves goes into the Expression lane and the Volume lane holds CC 7 alone. The warning about expression changes going into the Volume lane is gone.
 - The Bend / Mod sliders (the Sliders layouts) are square boxes now: no rounded corners on the bars, the fill or the handle.
 - Audio tab: the take list is 20 % lower (8 rows to 80 % of that height, rounded to an even number of pixels).
 ### Fixed
 - The Play / Stop / Rec pill is round at its two ends again (the left end of Play and the right end of Rec; Stop in the middle stays square). It went square with the other rounded corners; it is the only rounded plate left.
 ### Added
+- Expression lane (MIDI CC 11) in the Control tab, next to Volume. It moves the channel's Expression, the second volume that multiplies the Volume. It plays back, is recorded when you turn the EXP knob of a Mixer strip during a recording, goes into the project (cc ... expression lines; older programs skip them), into the .mid file (CC 11) and into the .wav export, and has undo like the other lanes. Before its first point the EXP knob rules, and the knob now follows the lane while the song plays.
 - Settings > Refresh rate shows the Linux CPU governor. When it is not performance (schedutil, powersave ...) it is shown in red with a "Copy command for performance" button (and a note why: cores that look idle are clocked down and the sound can wake up late). On the 4-core office PC one song gave 988 stalls on schedutil, 191 with Keep CPU awake at 100 % on all cores, and 20 with the governor on performance. The Keep CPU awake note now says that it only helps part of the way.
 - Keep CPU awake has a Cores choice (1, 2, 4 or All, default 1). All starts one helper per core of the computer, each kept on its own core, because the schedutil governor clocks each core from its own load and the sound can run on any of them (on the 4-core office PC: schedutil showed 250 to 700 stalls, performance 20). Busy x Cores is the load.
 - Settings > Refresh rate: Keep CPU awake (off by default) with a Busy share (10 to 100 %, default 50). A helper thread at the lowest scheduling priority (SCHED_IDLE, else nice 19) keeps a core busy for that share of the time, so the processor does not clock down while the window idles, and Power save can stay on. Costs power (a measured 100 / 50 / 25 % of one core at the three settings). src/app/cpu_awake.h / .cpp, new in CMakeLists.txt.

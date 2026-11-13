@@ -437,6 +437,7 @@ void apply_controller_locked(int c, int type, int value) {
         case CTL_SUSTAIN: g_play_sustain[c] = value >= 64;  audio_apply_sustain(c);                                   break;
         case CTL_VOLUME:  g_ch_vol[c] = vol_from_value(value);  audio_apply_volume(c);                                break;
         case CTL_PAN:     g_ch_pan[c] = pan_from_value(value);  audio_apply_pan(c);                                   break;
+        case CTL_EXPRESSION: g_ch_expr[c] = vol_from_value(value);  audio_apply_volume(c);                           break;
         case CTL_BRIGHT: case CTL_RESONANCE: case CTL_RELEASE: case CTL_ATTACK: case CTL_PRESSURE:
             g_ch_snd[c][type - CTL_BRIGHT] = snd_from_value(type - CTL_BRIGHT, value);                                  break;
         default: break;

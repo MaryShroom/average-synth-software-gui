@@ -207,6 +207,7 @@ void Synth::set_expression(int c, float e) {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_ch_expr[c] = ch[c].expression;
     audio_apply_volume(c);
+    record_ctl_locked(c, CTL_EXPRESSION, vol_to_value(ch[c].expression));      // recorded like the volume
 }
 
 void Synth::set_pan(int c, float p) {
@@ -1181,7 +1182,7 @@ void Synth::restore_controllers_locked() {
         g_ch_snd[c][SND_PRESSURE] = 0.0f;
         g_play_sustain[c] = false;
         apply_sustain_locked(c);
-        g_ch_vol[c] = ch[c].volume;  audio_apply_volume(c);
+        g_ch_vol[c] = ch[c].volume;  g_ch_expr[c] = ch[c].expression;  audio_apply_volume(c);
         apply_pan_locked(c);
     }
 }

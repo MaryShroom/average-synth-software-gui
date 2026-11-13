@@ -192,6 +192,7 @@ extern std::atomic<bool>    g_metronome;
 // Controllers (bend, modulation, sustain): per channel, a list of (tick, value) pairs in MIDI units.
 enum CtlType { CTL_BEND, CTL_MOD, CTL_SUSTAIN, CTL_VOLUME, CTL_PAN,
                CTL_BRIGHT, CTL_RESONANCE, CTL_RELEASE, CTL_ATTACK, CTL_PRESSURE,      // the sound controllers of WASTE: CC 74, 71, 72, 73 and channel pressure
+               CTL_EXPRESSION,                                                       // CC 11: the second volume, 0..127 (the Expression knob is what it holds before its first event)
                CTL_COUNT };
 constexpr int CTL_STRIP_N = 5;                   // the lanes the strip under the piano roll offers (the others are in the Control tab only)
 constexpr int BEND_CENTER = 8192;                // pitch bend 0..16383 (MIDI pitch wheel), 8192 = no bend

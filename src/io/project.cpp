@@ -158,8 +158,8 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
         for (const NoteEvent& n : d.notes[c]) f << n.start << ' ' << n.length << ' ' << n.note << ' ' << n.velocity << "\n";
         total += d.notes[c].size();
     }
-    // controller changes, one per line: "cc <channel> <bend|mod|sustain|volume|pan|bright|resonance|release|attack|pressure> <tick> <value>"
-    static const char* CTL_NAME[CTL_COUNT] = { "bend", "mod", "sustain", "volume", "pan", "bright", "resonance", "release", "attack", "pressure" };
+    // controller changes, one per line: "cc <channel> <bend|mod|sustain|volume|pan|bright|resonance|release|attack|pressure|expression> <tick> <value>"
+    static const char* CTL_NAME[CTL_COUNT] = { "bend", "mod", "sustain", "volume", "pan", "bright", "resonance", "release", "attack", "pressure", "expression" };
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
         for (int t = 0; t < CTL_COUNT; ++t)
             for (const CtlEvent& e : d.ctl[c][t]) f << "cc " << c << ' ' << CTL_NAME[t] << ' ' << e.tick << ' ' << e.value << "\n";
@@ -501,7 +501,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         } else if (key == "cc") {
             int c = -1;  std::string name;  CtlEvent e{};
             if (!(in >> c >> name >> e.tick >> e.value) || c < 0 || c >= Synth::NUM_CHANNELS || e.tick < 0 || e.tick > MAX_TICK) continue;
-            static const char* NAMES[CTL_COUNT] = { "bend", "mod", "sustain", "volume", "pan", "bright", "resonance", "release", "attack", "pressure" };
+            static const char* NAMES[CTL_COUNT] = { "bend", "mod", "sustain", "volume", "pan", "bright", "resonance", "release", "attack", "pressure", "expression" };
             int t = -1;
             for (int k = 0; k < CTL_COUNT; ++k) if (name == NAMES[k]) t = k;
             if (t < 0) continue;                                      // a controller this version does not know: skipped
@@ -995,7 +995,9 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
             const bool pitchfx = !drum[cc0];                                      // drum kits ignore bend and modulation
 
             // volume (CC 7) and pan (CC 10): the engine squares the volume like General MIDI does, so the numbers carry over
-            if (chn.expression < 0.999f) cc(0, 11, (int)std::lround(chn.expression * 127.0f));   // expression (CC 11): a second volume, multiplied with CC 7 by players
+            // expression (CC 11): a second volume, multiplied with CC 7 by players; the lane's points, and before its first point the knob's value
+            if (first_tick(CTL_EXPRESSION) != 0 && chn.expression < 0.999f) cc(0, 11, (int)std::lround(chn.expression * 127.0f));
+            for (const CtlEvent& e : tr.ctl[CTL_EXPRESSION]) cc(e.tick, 11, e.value);
             if (first_tick(CTL_VOLUME) != 0) cc(0, 7, vol_to_value(chn.volume));
             for (const CtlEvent& e : tr.ctl[CTL_VOLUME]) cc(e.tick, 7, e.value);
             if (g_ch_mono[cc0].load()) {                                                       // mono ignores pan here, so the file does too

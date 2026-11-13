@@ -191,7 +191,7 @@ void mix_takes(const Snapshot& S, int64_t pos0, float* const* chblock) {       /
 
 // Renders the whole song with the working copies in `sf`. Returns false when cancelled or when the sink failed.
 bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& cancel, std::atomic<float>& progress, float p0, float p1) {
-    float vol[AUDIO_CHANNELS], pan[AUDIO_CHANNELS], bend[AUDIO_CHANNELS], mod[AUDIO_CHANNELS];
+    float vol[AUDIO_CHANNELS], expr[AUDIO_CHANNELS], pan[AUDIO_CHANNELS], bend[AUDIO_CHANNELS], mod[AUDIO_CHANNELS];
     float snd[AUDIO_CHANNELS][SND_COUNT];                       // the WASTE sound controllers
     bool play_sustain[AUDIO_CHANNELS];
     static_assert(AUDIO_CHANNELS == 16, "mute_gain below has 16 entries");
@@ -199,7 +199,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
     int8_t trans_applied[AUDIO_CHANNELS][128] = {};
     bool any_solo = false;
 
-    auto apply_volume = [&](int c) { const float v = vol[c] * S.ch[c].expr;  sf_channel_set_volume(sf[c], c, v * v * S.ch[c].gain); };                      // squared, like the live engine
+    auto apply_volume = [&](int c) { const float v = vol[c] * expr[c];  sf_channel_set_volume(sf[c], c, v * v * S.ch[c].gain); };                      // squared, like the live engine
     auto apply_pan    = [&](int c) { sf_channel_set_pan(sf[c], c, S.ch[c].mono ? 0.5f : 0.5f + 0.5f * pan[c]); };
     auto apply_sustain = [&](int c) { sf_channel_set_sustain(sf[c], c, (play_sustain[c] || S.ch[c].latch) ? 1 : 0); };
 
@@ -208,7 +208,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
         sf_set_output(sf[c], EXPORT_ENGINE_RATE);
         if (!sf_set_max_voices(sf[c], S.max_voices)) return false;
         sf_channel_set_presetindex(sf[c], c, k.preset);
-        vol[c] = k.vol;  pan[c] = k.pan;  bend[c] = 0.0f;  mod[c] = k.mod;  play_sustain[c] = false;      // as a stopped song has them
+        vol[c] = k.vol;  expr[c] = k.expr;  pan[c] = k.pan;  bend[c] = 0.0f;  mod[c] = k.mod;  play_sustain[c] = false;      // as a stopped song has them
         for (int j = 0; j < 4; ++j) snd[c][j] = k.snd[j];
         snd[c][SND_PRESSURE] = 0.0f;
         apply_volume(c);  apply_pan(c);
@@ -288,6 +288,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                         case CTL_MOD:     mod[c]  = (float)std::clamp(e.note, 0, 127) / 127.0f;                                   break;
                         case CTL_SUSTAIN: play_sustain[c] = e.note >= 64;  apply_sustain(c);                                      break;
                         case CTL_VOLUME:  vol[c] = vol_from_value(e.note);  apply_volume(c);                                      break;
+                        case CTL_EXPRESSION: expr[c] = vol_from_value(e.note);  apply_volume(c);                                  break;
                         case CTL_PAN:     pan[c] = pan_from_value(e.note);  apply_pan(c);                                         break;
                         case CTL_BRIGHT: case CTL_RESONANCE: case CTL_RELEASE: case CTL_ATTACK: case CTL_PRESSURE:
                             snd[c][e.ctl - CTL_BRIGHT] = snd_from_value(e.ctl - CTL_BRIGHT, e.note);                                  break;

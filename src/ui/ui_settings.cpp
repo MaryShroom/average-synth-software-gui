@@ -1,4 +1,5 @@
 #include "ui_internal.h"
+#include <cstdio>
 #include "audiorec.h"
 #include "soundfonts.h"
 
@@ -162,11 +163,37 @@ static void draw_settings_sections(Synth& s, const int grp) {
             if (ImGui::Combo("##awakecores", &ci, NAMES, 4)) g_prefs.keep_awake_cores = CHOICES[ci];
         }
         ImGui::EndDisabled();
-        settings_note("Off by default. A helper thread, at the lowest priority so it never takes time from the sound or the window, keeps one core busy for the share of the time set "
-                      "by Busy. The processor then does not clock its cores down while the program idles, so the sound has the speed the moment it needs it. That lets Power save "
-                      "stay on (the window is not redrawn for it). Cores: how many helper threads; All = one on every core, each kept on its own, because Linux sets the clock "
-                      "of each core from how busy that core is, and the sound may run on any of them. It costs power: Busy x Cores is the load. Try All at 20 to 30 % first; it "
-                      "only helps on computers that clock down (schedutil / powersave governor: laptops, many Ryzen and Intel systems).");
+        settings_note("Off by default. A helper thread, at the lowest priority so it never takes time from the sound or the window, keeps a core busy for the share of the time set "
+                      "by Busy, so the processor does not clock that core down while the program idles. Cores: how many helper threads; All = one on every core, each kept on its own. "
+                      "It only helps part of the way and costs power (Busy x Cores is the load): Linux sets the clock of a core from how busy it is, so a core that is busy 50 % of "
+                      "the time runs at about half speed, and only close to 100 % gets full speed. On the test computer (4 cores, schedutil) the stalls in one song went from 988 to "
+                      "364 at 50 % and 191 at 100 %, with the governor on performance it was 20 without any helper. Prefer the governor below if you can.");
+        {   // what the Linux CPU governor is (cpu0 is enough): schedutil / powersave / ondemand clock the cores down; performance does not
+            static std::string gov;  static double next = 0.0;
+            const double now = ImGui::GetTime();
+            if (now >= next) {
+                next = now + 3.0;  gov.clear();
+                if (FILE* f = std::fopen("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", "r")) {
+                    char b[64] = {};
+                    if (std::fgets(b, sizeof b, f)) gov = b;
+                    std::fclose(f);
+                    while (!gov.empty() && (gov.back() == '\n' || gov.back() == ' ')) gov.pop_back();
+                }
+            }
+            if (!gov.empty()) {
+                ImGui::AlignTextToFramePadding();
+                if (gov == "performance") ImGui::TextDisabled("CPU governor: performance (the cores stay at full speed)");
+                else {
+                    ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(TC(PAD_ERR)), "CPU governor: %s", gov.c_str());
+                    ImGui::SameLine();
+                    const char* cmd = "echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor";
+                    if (ImGui::Button("Copy command for performance")) SDL_SetClipboardText(cmd);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n\nPaste it into a terminal. It lasts until the next restart; to go back: the same with schedutil.", cmd);
+                    settings_note("This governor lowers the speed of cores that look idle, and the sound can wake up late on a slow core (stalls, rarely crackle). Setting the governor to "
+                                  "performance keeps every core at full speed (more power and heat when idle, mostly on laptops). It is a system setting, so the program only shows the command.");
+                }
+            }
+        }
     }
     }
 

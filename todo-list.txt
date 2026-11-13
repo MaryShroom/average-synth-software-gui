@@ -13,7 +13,7 @@
 * MIDI import / export gaps:
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
     our own soundfont player
-* Channel presets and mixer presets are done (0.8.0), with rename, import / export and an undo for the last load. Left: built-in factory presets, the Rec 1 / Rec 2 strips in the mixer preset
+* Channel presets and mixer presets are done (0.8.0), with rename, import / export and an undo for the last load, and built-in factory presets (audio60). Left: the Rec 1 / Rec 2 strips in the mixer preset
 * Live BPM and tap tempo are done (0.8.0). Maybe later: a tap key / MIDI button, tapping while the song plays (follow the played tempo into a tempo change), a BPM readout from an audio input
 * App theme: own svg glyphs, a nicer way to share a theme  [0.8.0]
 * Other software goes through PipeWire audio record (record the sound of other programs into a Rec channel as an input: a PipeWire capture of an application's output, not only a device or a monitor source).
@@ -25,7 +25,6 @@
   into the .wav export (level, mute, a latency compensation of its own). Needs an audio input in the engine (today output only).
   A Sample / sound channel to go with it: records which pads were pressed during a recording and how (once / hold / loop), so the pad
   performance replays with the song                                                                                     [future version]
-* Copy tsf.h (TinySoundFont) into the repo (third_party/tsf/) with the README licence note, so it can be read and patched. Skipped
   for now, the build downloads it                                                                                    [later]
 * Own soundfont player, in steps. Step 1 (parity) and step 2a (standard velocity curve + velocity -> cutoff, cubic / sinc interpolation), step 2b (standard envelopes, smooth gain / filter, pan law, instrument balance) step 2c (band-limited sinc, standard filter, loop crossfade) and step 3 (live sound controllers) are done. Next:
     - (done) step 3b: sound controllers recorded / saved / exported
@@ -43,13 +42,14 @@
   (<project folder>/samples/)
 
 // Features
-
-// Decided against
+* Performance and the knob  [open]
   Performance, next: knob arcs as cached images or non-anti-aliased, a Settings readout of the render driver (software = slow) with a GPU hint, redraw only the changed parts  [future version]
   A separate "keep CPU awake" option (Settings checkbox, off by default): a light thread keeps a core clocked up for the audio process while the UI idles at 2 fps, so Power save can stay on and no frames are wasted  [future version]
   Will do testing for "Fewer draw commands" (draw the knob images first and their text after, so a texture switch per knob goes away) and "Fewer redraws" (redraw only when something moved), Mixer tab, Power save off at 60 fps  [testing, by the user]
   Ongoing test on the home PC (SDL 3 compatibility layer): audio56 draw call fix, render drivers, Vulkan / gpu  [testing, by the user]
   The user may adjust icons/knob.svg: wait for the finished file before the next knob change, so both copies match
+
+// Decided against
 * Custom soundfont, a soundboard (one-shot sounds on keys, no loops)  [ideas, the user will decide later]
   - Polyphone by hand: WAV per key, root key = that key, loop mode off, long release so the sample plays out after note-off (or a short one to cut), exclusive class for sounds that cut each other.
   - A Python script that builds the SF2 from a folder of WAV files with a small text file for the mapping (key, release, exclusive class). A standalone tool, not part of the app.

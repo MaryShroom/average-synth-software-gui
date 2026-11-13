@@ -157,13 +157,13 @@ static void mixer_presets_button(Synth& s) {
     if (!load_pending.empty()) {                                                   // the confirmation: loading replaces the whole mixer
         const bool def = load_pending == "\001default";
         ImGui::Separator();
-        const std::string q = "Replace the mixer with " + (def ? std::string("the defaults") : "\"" + load_pending + "\"") + "?";
+        const std::string q = "Replace the mixer with " + (def ? std::string("the defaults") : "\"" + fp::shown(load_pending) + "\"") + "?";
         ImGui::PushStyleColor(ImGuiCol_Text, TC(ON_ORANGE));
         ImGui::TextUnformatted(q.c_str());
         ImGui::PopStyleColor();
         if (ImGui::Button("Load##mixp")) {
             mixp::Preset p;  std::string m;
-            if (def || mixp::load(load_pending, p, m)) { const std::string what = def ? "Default" : "\"" + load_pending + "\"";  load_pending.clear();  do_apply(p, what); }
+            if (def || fp::mix_load(load_pending, p, m)) { const std::string what = def ? "Default" : "\"" + fp::shown(load_pending) + "\"";  load_pending.clear();  do_apply(p, what); }
             else ui_toast(m, true);
         }
         ImGui::SameLine();

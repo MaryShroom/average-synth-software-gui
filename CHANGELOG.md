@@ -4,6 +4,8 @@ All notable changes to this project are listed here. Newest version first.
 The format follows https://keepachangelog.com and the version numbers follow https://semver.org.
 
 ## [Unreleased]
+### Added
+- Factory presets: 10 channel presets (Grand Piano, Bright E-Piano, Church Organ, Nylon Guitar, Fingered Bass, Strings Ensemble, Brass Section, Square Lead, Warm Pad, Standard Drum Kit) and 3 mixer presets (GM Band, Piano and Strings, Synth Stack). They are listed under "Factory presets" below your own in both Presets windows, can't be renamed, exported or deleted, and load like any other (the mixer still asks first). Load one and save it under your own name to keep a version. They are in src/io/factory_presets.h.
 ### Changed
 - Knobs: the knob image is sharp now. It was cut from the small icon atlas (24 px at 100 %) and then stretched to the knob's size and turned, which blurred it. It has a texture of its own now, drawn about twice the size it is shown at (again when the UI scale or the knob size setting changes).
 - Knobs follow the theme: the body colours (Knob, body / under the mouse) take the accent hue of the Midnight, Forest and Amber themes and are light in the Light theme (dark text on them), like the other knob colours.

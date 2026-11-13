@@ -134,7 +134,7 @@ static bool channel_presets_popup(Synth& s, int c) {
     const std::string clicked = preset_list<ChpApi>(st, "##chplist", w, "", "Export channel preset");
     if (!clicked.empty()) {
         chp::Preset p;  std::string m;
-        if (chp::load(clicked, p, m)) { std::snprintf(nm, sizeof nm, "%s", clicked.c_str());  do_apply(p, "\"" + clicked + "\""); }
+        if (fp::chan_load(clicked, p, m)) { std::snprintf(nm, sizeof nm, "%s", fp::shown(clicked).c_str());  do_apply(p, "\"" + fp::shown(clicked) + "\""); }
         else ui_toast(m, true);
     }
     ImGui::Separator();

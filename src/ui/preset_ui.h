@@ -4,6 +4,7 @@
 #include "ui_internal.h"
 #include "chpreset.h"
 #include "mixpreset.h"
+#include "factory_presets.h"
 
 // The two kinds of preset behind one interface (a namespace can not be a template argument).
 struct ChpApi {
@@ -14,6 +15,7 @@ struct ChpApi {
     static bool rename(const std::string& a, const std::string& b) { return chp::rename(a, b); }
     static bool remove(const std::string& n) { return chp::remove(n); }
     static std::string clean_name(const std::string& n) { return chp::clean_name(n); }
+    static std::vector<std::string> factory() { return fp::chan_names(); }
 };
 struct MixApi {
     static const char* ext() { return mixp::EXT; }
@@ -23,6 +25,7 @@ struct MixApi {
     static bool rename(const std::string& a, const std::string& b) { return mixp::rename(a, b); }
     static bool remove(const std::string& n) { return mixp::remove(n); }
     static std::string clean_name(const std::string& n) { return mixp::clean_name(n); }
+    static std::vector<std::string> factory() { return fp::mix_names(); }
 };
 
 struct PresetListState {
@@ -37,8 +40,10 @@ struct PresetListState {
 template <class NS>
 std::string preset_list(PresetListState& st, const char* id, float w, const std::string& picked, const char* export_title) {
     std::string clicked;
-    if (st.names.empty()) { ImGui::TextDisabled("(none yet)");  return clicked; }
-    if (!ImGui::BeginChild(id, ImVec2(w, std::min((float)st.names.size(), 8.0f) * ImGui::GetFrameHeightWithSpacing() + 4.0f), ImGuiChildFlags_Borders)) { ImGui::EndChild();  return clicked; }
+    static const std::vector<std::string> factory = NS::factory();                  // the ones that come with the program: read only, below the saved ones
+    const float rows = (float)std::max<size_t>(st.names.size(), 1) + (factory.empty() ? 0.0f : (float)factory.size() + 1.0f);
+    if (!ImGui::BeginChild(id, ImVec2(w, std::min(rows, 9.0f) * ImGui::GetFrameHeightWithSpacing() + 4.0f), ImGuiChildFlags_Borders)) { ImGui::EndChild();  return clicked; }
+    if (st.names.empty()) ImGui::TextDisabled("(none saved yet)");
     for (size_t i = 0; i < st.names.size(); ++i) {
         ImGui::PushID((int)i);
         const std::string name = st.names[i];
@@ -82,6 +87,17 @@ std::string preset_list(PresetListState& st, const char* id, float w, const std:
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip(ask ? "Click again to delete the preset file." : "Delete this preset (asks once more).");
         ImGui::PopID();
+    }
+    if (!factory.empty()) {
+        ImGui::Separator();
+        ImGui::TextDisabled("Factory presets");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Come with the program and can't be changed. Load one and save it under your own name to keep a version of it.");
+        for (size_t i = 0; i < factory.size(); ++i) {
+            ImGui::PushID(100000 + (int)i);
+            const std::string mark = std::string(fp::MARK) + factory[i];
+            if (ImGui::Selectable(factory[i].c_str(), picked == mark, ImGuiSelectableFlags_None, ImVec2(w - 16.0f, 0))) clicked = mark;
+            ImGui::PopID();
+        }
     }
     ImGui::EndChild();
     return clicked;

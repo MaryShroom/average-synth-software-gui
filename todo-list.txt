@@ -44,7 +44,7 @@
 // Features
 * Performance and the knob  [open]
   Performance, next: knob arcs as cached images or non-anti-aliased, a Settings readout of the render driver (software = slow) with a GPU hint, redraw only the changed parts  [future version]
-  A separate "keep CPU awake" option (Settings checkbox, off by default): a light thread keeps a core clocked up for the audio process while the UI idles at 2 fps, so Power save can stay on and no frames are wasted  [future version]
+  The "keep CPU awake" option is done (audio64): Settings > Refresh rate, a low-priority thread with a Busy share
   Will do testing for "Fewer draw commands" (draw the knob images first and their text after, so a texture switch per knob goes away) and "Fewer redraws" (redraw only when something moved), Mixer tab, Power save off at 60 fps  [testing, by the user]
   Ongoing test on the home PC (SDL 3 compatibility layer): audio56 draw call fix, render drivers, Vulkan / gpu  [testing, by the user]
   The user may adjust icons/knob.svg: wait for the finished file before the next knob change, so both copies match

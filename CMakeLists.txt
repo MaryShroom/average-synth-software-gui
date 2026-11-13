@@ -148,6 +148,7 @@ add_executable(AverageSynthSoftwareGUI
     src/io/project.cpp
     src/io/midi_import.cpp
     src/app/prefs.cpp
+    src/app/cpu_awake.cpp
     src/ui/uifont.cpp
     src/io/export_audio.cpp
     src/app/instance.cpp

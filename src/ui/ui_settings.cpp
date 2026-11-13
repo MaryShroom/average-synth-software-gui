@@ -142,6 +142,31 @@ static void draw_settings_sections(Synth& s, const int grp) {
                       "with it on, the display's rate (for example 144 Hz) is the highest you get, and the limit above still applies. Power save (on by default): when nothing "
                       "is happening the window is redrawn only 10 times a second; off = it keeps drawing at the frame rate limit all the time, which uses more CPU. "
                       "The audio is not affected by any of these.");
+        ImGui::AlignTextToFramePadding();
+        ImGui::Checkbox("Keep CPU awake", &g_prefs.keep_awake);
+        ImGui::SameLine(0.0f, 20.0f);
+        ImGui::BeginDisabled(!g_prefs.keep_awake);
+        ImGui::Text("Busy:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(140.0f);
+        ImGui::SliderInt("##awakeduty", &g_prefs.keep_awake_duty, 10, 100, "%d %%");
+        ImGui::SameLine(0.0f, 20.0f);
+        ImGui::Text("Cores:");
+        ImGui::SameLine();
+        {
+            static const int CHOICES[] = { 1, 2, 4, 0 };
+            static const char* NAMES[] = { "1", "2", "4", "All" };
+            int ci = 0;
+            for (int k = 0; k < 4; ++k) if (CHOICES[k] == g_prefs.keep_awake_cores) ci = k;
+            ImGui::SetNextItemWidth(70.0f);
+            if (ImGui::Combo("##awakecores", &ci, NAMES, 4)) g_prefs.keep_awake_cores = CHOICES[ci];
+        }
+        ImGui::EndDisabled();
+        settings_note("Off by default. A helper thread, at the lowest priority so it never takes time from the sound or the window, keeps one core busy for the share of the time set "
+                      "by Busy. The processor then does not clock its cores down while the program idles, so the sound has the speed the moment it needs it. That lets Power save "
+                      "stay on (the window is not redrawn for it). Cores: how many helper threads; All = one on every core, each kept on its own, because Linux sets the clock "
+                      "of each core from how busy that core is, and the sound may run on any of them. It costs power: Busy x Cores is the load. Try All at 20 to 30 % first; it "
+                      "only helps on computers that clock down (schedutil / powersave governor: laptops, many Ryzen and Intel systems).");
     }
     }
 

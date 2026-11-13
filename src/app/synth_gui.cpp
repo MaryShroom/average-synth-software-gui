@@ -90,6 +90,7 @@
 #include "uifont.h"
 #include "icons.h"
 #include "draw_data.h"
+#include "cpu_awake.h"
 #include "project.h"
 #include "export_audio.h"
 #include "instance.h"
@@ -566,6 +567,7 @@ int main(int argc, char* argv[]) {
         }
 
         SDL_Event e;
+        cpu_awake_update(g_prefs.keep_awake, g_prefs.keep_awake_duty, g_prefs.keep_awake_cores);
         bool got = SDL_WaitEventTimeout(&e, busy ? 1 : IDLE_WAIT_MS) != 0;
         while (got) {
             active_until = SDL_GetTicks() + ACTIVE_MS;
@@ -690,6 +692,7 @@ int main(int argc, char* argv[]) {
     prefs_save(synth);
     midi_shutdown();
     project_copy_font_shutdown();  ui_sample_copy_shutdown();             // a soundfont copy that is running is finished first (a few seconds at most)
+    cpu_awake_stop();
     audio_export_shutdown();                  // a running export is cancelled (its half-written file is removed)
     audio_close();                            // stop audio before freeing the soundfont
     icons_shutdown();

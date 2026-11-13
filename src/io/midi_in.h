@@ -27,7 +27,7 @@ std::string midi_last_message();                      // a text for the last mes
 uint32_t midi_sdl_event();                            // the SDL user event the callback pushes to wake the loop (0 = none)
 
 // ---- MIDI learn: which control moves which function ----
-enum MidiTarget { MT_MASTER_VOLUME, MT_CHANNEL_VOLUME, MT_CHANNEL_PAN, MT_MODULATION, MT_PITCH_BEND, MT_SUSTAIN, MT_COUNT };
+enum MidiTarget { MT_MASTER_VOLUME, MT_CHANNEL_VOLUME, MT_CHANNEL_PAN, MT_MODULATION, MT_PITCH_BEND, MT_SUSTAIN, MT_TAP_TEMPO, MT_COUNT };
 const char* midi_target_name(int target);
 int         midi_target_source(int target);            // the control (a number, see midi_source_name) that moves it; -1 = none
 std::string midi_source_name(int source);              // "CC 7", "Pitch bend", "SysEx master volume", "(none)"
@@ -36,6 +36,11 @@ void midi_learn_cancel();
 int  midi_learning();                                  // the target waiting for a message, -1 = not learning
 void midi_bind_default(int target);                    // back to the usual control (CC 7 for the channel volume ...)
 void midi_bind_clear(int target);                      // no control
+
+// ---- tap tempo from outside the Tap button: the F8 key and a learned MIDI control (a foot switch or a pad that sends a CC) ----
+double tap_clock();                                    // seconds on one steady clock, for the time of a tap (the button uses it too)
+void   tap_request();                                  // a tap now (GUI thread)
+std::vector<double> tap_take();                        // the taps since the last call, oldest first (their times from tap_clock)
 
 // Applies one raw MIDI message to the synth (what midi_pump does for each queued message; also used by the tests).
 void midi_handle(Synth& s, const uint8_t* m, int n);

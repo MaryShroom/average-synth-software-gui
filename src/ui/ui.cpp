@@ -1,3 +1,4 @@
+#include "midi_in.h"
 #include "ui_internal.h"
 #include "audiorec.h"
 #include "tempo_detect.h"
@@ -489,8 +490,7 @@ void draw_ui(Synth& s, const Stats& st) {
             static bool tap_undo = false;
             ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
             ImGui::BeginDisabled(running);
-            if (ImGui::Button("Tap")) {
-                const double t = ImGui::GetTime();
+            auto tap_at = [&](double t) {
                 if (!taps.empty() && t - taps.back() > 2.0) { taps.clear();  tap_undo = false; }       // a pause starts a new count
                 taps.push_back(t);
                 if (taps.size() > 8) taps.erase(taps.begin());
@@ -499,11 +499,14 @@ void draw_ui(Synth& s, const Stats& st) {
                     if (!tap_undo) { s.push_tempo_undo();  tap_undo = true; }                            // one undo step for a whole series of taps
                     s.set_bpm(b);
                 }
-            }
+            };
+            if (ImGui::Button("Tap")) tap_at(tap_clock());
+            for (double t : tap_take()) if (!running) tap_at(t);                                       // F8 and MIDI taps (they are dropped while playing or recording)
             ImGui::EndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                 ImGui::SetTooltip("Tap tempo: click in the rhythm you want. From the second tap the starting tempo follows the average of your last taps (up to 8);\n"
-                                  "a pause of 2 seconds starts a new count. One undo step for a series of taps. Locked while playing or recording.");
+                                  "a pause of 2 seconds starts a new count. One undo step for a series of taps. Locked while playing or recording.\n"
+                                  "The F8 key taps too, and so can a MIDI control (Settings > MIDI > Controls, Tap tempo > Learn).");
             const double live = running ? 0.0 : tempo_detect::estimate();       // live tempo: what the notes you play by hand add up to
             if (live > 0.0 && std::fabs(live - g_tempo[0].bpm) >= 0.5) {
                 char lb[24];  std::snprintf(lb, sizeof lb, "Use %.0f", live);

@@ -56,7 +56,7 @@ inline bool BendModSliders(const char* id, const char* label, float* bend, float
 
         const bool lit = hov || act;
         const bool held = k == 0 && bend_lock;
-        dl->AddRectFilled(a, b, TC(XY_BG), 3.0f);
+        dl->AddRectFilled(a, b, TC(XY_BG));
         const float f = k == 0 ? (*v + 1.0f) * 0.5f : *v;                       // 0..1 along the bar
         const float f0 = k == 0 ? 0.5f : 0.0f;                                  // where the fill starts
         const ImU32 fillc = held ? TCA(XY_HELD, (int)(150 * fade)) : TCA(KNOB_VALUE, (int)((lit ? 190 : 150) * fade));
@@ -64,17 +64,17 @@ inline bool BendModSliders(const char* id, const char* label, float* bend, float
         float lo = std::min(f, f0), hi = std::max(f, f0);
         float pos;                                                              // screen position of the handle
         if (!horizontal) {
-            dl->AddRectFilled(ImVec2(a.x + 1, b.y - hi * (b.y - a.y)), ImVec2(b.x - 1, b.y - lo * (b.y - a.y)), fillc, 2.0f);
+            dl->AddRectFilled(ImVec2(a.x + 1, b.y - hi * (b.y - a.y)), ImVec2(b.x - 1, b.y - lo * (b.y - a.y)), fillc);
             pos = b.y - f * (b.y - a.y);
             if (k == 0) dl->AddLine(ImVec2(a.x, (a.y + b.y) * 0.5f), ImVec2(b.x, (a.y + b.y) * 0.5f), TCA(XY_GRID, (int)(220 * fade)));
-            dl->AddRectFilled(ImVec2(a.x, std::clamp(pos - 2.0f, a.y, b.y - 4.0f)), ImVec2(b.x, std::clamp(pos + 2.0f, a.y + 4.0f, b.y)), knobc, 2.0f);
+            dl->AddRectFilled(ImVec2(a.x, std::clamp(pos - 2.0f, a.y, b.y - 4.0f)), ImVec2(b.x, std::clamp(pos + 2.0f, a.y + 4.0f, b.y)), knobc);
         } else {
-            dl->AddRectFilled(ImVec2(a.x + lo * (b.x - a.x), a.y + 1), ImVec2(a.x + hi * (b.x - a.x), b.y - 1), fillc, 2.0f);
+            dl->AddRectFilled(ImVec2(a.x + lo * (b.x - a.x), a.y + 1), ImVec2(a.x + hi * (b.x - a.x), b.y - 1), fillc);
             pos = a.x + f * (b.x - a.x);
             if (k == 0) dl->AddLine(ImVec2((a.x + b.x) * 0.5f, a.y), ImVec2((a.x + b.x) * 0.5f, b.y), TCA(XY_GRID, (int)(220 * fade)));
-            dl->AddRectFilled(ImVec2(std::clamp(pos - 2.0f, a.x, b.x - 4.0f), a.y), ImVec2(std::clamp(pos + 2.0f, a.x + 4.0f, b.x), b.y), knobc, 2.0f);
+            dl->AddRectFilled(ImVec2(std::clamp(pos - 2.0f, a.x, b.x - 4.0f), a.y), ImVec2(std::clamp(pos + 2.0f, a.x + 4.0f, b.x), b.y), knobc);
         }
-        dl->AddRect(a, b, TC(KNOB_TRACK), 3.0f);
+        dl->AddRect(a, b, TC(KNOB_TRACK));
         const char* tag = k == 0 ? "B" : "M";                                    // which bar is which
         const ImVec2 ts = ImGui::CalcTextSize(tag);
         const ImVec2 tp = !horizontal ? ImVec2(a.x + (bar - ts.x) * 0.5f, a.y + 2.0f) : ImVec2(a.x + 3.0f, a.y + (bar - ts.y) * 0.5f);

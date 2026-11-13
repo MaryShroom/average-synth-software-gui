@@ -1,3 +1,4 @@
+#include "midi_in.h"
 #include "input.h"
 
 #include "synth.h"
@@ -106,6 +107,7 @@ bool handle_key(Synth& s, const SDL_KeyboardEvent& k) {
         case SDL_SCANCODE_R:
         case SDL_SCANCODE_F7:    if (s.recording) s.stop_transport(); else s.start_recording();  break;
         case SDL_SCANCODE_F1:    s.show_help = !s.show_help; break;
+        case SDL_SCANCODE_F8:    tap_request();           break;                    // tap tempo, like the Tap button (taken in the top bar; stopped only)
         case SDL_SCANCODE_F11:   toggle_fullscreen(s);    break;
         case SDL_SCANCODE_TAB:
             s.keys_enabled = !s.keys_enabled;

@@ -4,9 +4,13 @@ All notable changes to this project are listed here. Newest version first.
 The format follows https://keepachangelog.com and the version numbers follow https://semver.org.
 
 ## [Unreleased]
+### Changed
+- The Bend / Mod sliders (the Sliders layouts) are square boxes now: no rounded corners on the bars, the fill or the handle.
+- Audio tab: the take list is 20 % lower (8 rows to 80 % of that height, rounded to an even number of pixels).
 ### Fixed
 - The Play / Stop / Rec pill is round at its two ends again (the left end of Play and the right end of Rec; Stop in the middle stays square). It went square with the other rounded corners; it is the only rounded plate left.
 ### Added
+- Tap tempo from the keyboard and from MIDI: the F8 key taps like the Tap button (same averaging, one undo step, stopped only; it shows in the help keyboard). In Settings > MIDI > Controls there is a new function, Tap tempo, that you can Learn (a foot switch, a pad or a button that sends a CC; a press taps once, holding does not repeat). The taps are timed when they arrive, not when the frame is drawn.
 - Mixer presets include the Rec 1 / Rec 2 strips: level, balance and the reverb / chorus sends. Level and balance load like a channel's volume and pan; the sends follow "Keep effects". The input and its gain are not in it (they belong to the microphone and the machine), nor mute, solo or takes. Presets saved before this, and the factory presets, have no Rec lines and leave the Rec strips as they are. Undo of a load puts the Rec strips back too.
 - icons/knob.svg: your new knob drawing.
 - Factory presets: 10 channel presets (Grand Piano, Bright E-Piano, Church Organ, Nylon Guitar, Fingered Bass, Strings Ensemble, Brass Section, Square Lead, Warm Pad, Standard Drum Kit) and 3 mixer presets (GM Band, Piano and Strings, Synth Stack). They are listed under "Factory presets" below your own in both Presets windows, can't be renamed, exported or deleted, and load like any other (the mixer still asks first). Load one and save it under your own name to keep a version. They are in src/io/factory_presets.h.

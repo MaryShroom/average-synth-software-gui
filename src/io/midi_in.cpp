@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -152,6 +153,12 @@ void midi_counts_odd(int& pressed_twice, int& released_unpressed) { pressed_twic
 std::vector<std::string> midi_log() { return std::vector<std::string>(g_log.begin(), g_log.end()); }
 void midi_log_clear() { g_log.clear();  g_on_count = g_off_count = g_dup_on = g_stray_off = 0; }
 
+// ---- tap tempo requests (the F8 key and MIDI) ----
+namespace { std::vector<double> g_taps; }
+double tap_clock() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+void tap_request() { g_taps.push_back(tap_clock());  if (g_taps.size() > 16) g_taps.erase(g_taps.begin()); }
+std::vector<double> tap_take() { std::vector<double> v;  v.swap(g_taps);  return v; }
+
 // ---- controls: which message moves which function (MIDI learn) ----
 // A "source" is a number: 0..127 = control change (CC) n, SRC_PITCHBEND, SRC_SYSEX_MASTER. g_bind[target] = the source bound to that target (-1 = none).
 // A source moves at most one target. The bindings are kept in g_prefs.midi_bind (index = target, value = source, -2 = the default) and saved with the prefs.
@@ -168,6 +175,7 @@ int default_source(int t) {
         case MT_MODULATION:     return 1;
         case MT_PITCH_BEND:     return SRC_PITCHBEND;
         case MT_SUSTAIN:        return 64;
+        case MT_TAP_TEMPO:      return -1;                       // none until learned
     }
     return -1;
 }
@@ -206,12 +214,19 @@ void apply_target(Synth& s, int t, float v) {            // v is 0..1
             break;
         }
         case MT_SUSTAIN:        s.pedal(v >= 0.5f); break;
+        case MT_TAP_TEMPO: {                                                       // a press taps once; the release, and a held button's repeats, do not
+            static bool down = false;
+            const bool now = v >= 0.5f;
+            if (now && !down) tap_request();
+            down = now;
+            break;
+        }
     }
 }
 }  // namespace
 
 const char* midi_target_name(int t) {
-    static const char* N[MT_COUNT] = { "Master volume", "Channel volume", "Channel pan", "Modulation", "Pitch bend", "Sustain pedal" };
+    static const char* N[MT_COUNT] = { "Master volume", "Channel volume", "Channel pan", "Modulation", "Pitch bend", "Sustain pedal", "Tap tempo" };
     return t >= 0 && t < MT_COUNT ? N[t] : "?";
 }
 int midi_target_source(int t) { return t >= 0 && t < MT_COUNT ? g_bind[t] : -1; }

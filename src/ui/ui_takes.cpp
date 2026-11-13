@@ -283,7 +283,7 @@ void draw_audio_tab(Synth& s) {
     const float tick_px = ppb / PPQ;
     const float canvas_w = key_w + total_ticks * tick_px;
 
-    const float list_h = ImGui::GetFrameHeightWithSpacing() * 8.0f;
+    const float list_h = 2.0f * std::floor(ImGui::GetFrameHeightWithSpacing() * 8.0f * 0.8f * 0.5f);     // 8 rows, 20 % lower, a whole even number of pixels
     const float bottom_h = ImGui::GetFrameHeightWithSpacing() + (list_open ? list_h + ImGui::GetStyle().ItemSpacing.y : 0.0f);
     if (g_view_req_x >= 0.0f) { ImGui::SetNextWindowScroll(ImVec2(g_view_req_x, -1.0f));  g_view_req_x = -1.0f; }
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));

@@ -512,14 +512,23 @@ void draw_ui(Synth& s, const Stats& st) {
                                   "(the last 4 taps; later tempo points of the song stay; audio takes keep their time). Locked while recording.\n"
                                   "A pause of 2 seconds starts a new count. One undo step for a series of taps (stopped, Ctrl+Z in the Control tab).\n"
                                   "The F8 key taps too, and so can a MIDI control (Settings > MIDI > Controls, Tap tempo > Learn).");
-            const double live = running ? 0.0 : tempo_detect::estimate();       // live tempo: what the notes you play by hand add up to
-            if (live > 0.0 && std::fabs(live - g_tempo[0].bpm) >= 0.5) {
+            const double live = tempo_detect::estimate();                       // live tempo: what the notes you play by hand add up to (stopped, playing and recording)
+            const double cur = running ? tempo_at(frames_to_ticks(g_song_pos.load())) * audio_play_speed() : g_tempo[0].bpm;   // what you hear: the song's tempo at the playhead (real time)
+            if (live > 0.0 && std::fabs(live - cur) >= 0.5) {
                 char lb[24];  std::snprintf(lb, sizeof lb, "Use %.0f", live);
                 ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
-                if (ImGui::Button(lb)) { s.push_tempo_undo();  s.set_bpm(live); }
-                if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("Live tempo: the notes you just played by hand (keyboard or MIDI) have a steady pulse of about %.0f BPM.\n"
-                                      "Click to use it as the starting tempo. Nothing changes until you click.", live);
+                ImGui::BeginDisabled(s.recording);                                                      // recording: the notes are being written in ticks, the tempo stays
+                if (ImGui::Button(lb)) {
+                    s.push_tempo_undo();
+                    if (running) s.set_tempo_live(live / audio_play_speed()); else s.set_bpm(live);
+                }
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip("Live tempo: the notes you just played by hand (keyboard or MIDI) have a steady pulse of about %.0f BPM, the song is at %.0f.\n"
+                                      "%s Nothing changes until you click.", live, cur,
+                                      s.recording ? "Recording: stop, then it sets the starting tempo (it stays shown for a few seconds)."
+                                                  : running ? "Click for a tempo change from the next beat on (one undo step)."
+                                                            : "Click to use it as the starting tempo.");
             }
         }
 

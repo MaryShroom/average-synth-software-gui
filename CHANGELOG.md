@@ -5,6 +5,8 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- Mixer presets include the Rec 1 / Rec 2 strips: level, balance and the reverb / chorus sends. Level and balance load like a channel's volume and pan; the sends follow "Keep effects". The input and its gain are not in it (they belong to the microphone and the machine), nor mute, solo or takes. Presets saved before this, and the factory presets, have no Rec lines and leave the Rec strips as they are. Undo of a load puts the Rec strips back too.
+- icons/knob.svg: your new knob drawing.
 - Factory presets: 10 channel presets (Grand Piano, Bright E-Piano, Church Organ, Nylon Guitar, Fingered Bass, Strings Ensemble, Brass Section, Square Lead, Warm Pad, Standard Drum Kit) and 3 mixer presets (GM Band, Piano and Strings, Synth Stack). They are listed under "Factory presets" below your own in both Presets windows, can't be renamed, exported or deleted, and load like any other (the mixer still asks first). Load one and save it under your own name to keep a version. They are in src/io/factory_presets.h.
 ### Changed
 - Knobs: the knob image is sharp now. It was cut from the small icon atlas (24 px at 100 %) and then stretched to the knob's size and turned, which blurred it. It has a texture of its own now, drawn about twice the size it is shown at (again when the UI scale or the knob size setting changes).

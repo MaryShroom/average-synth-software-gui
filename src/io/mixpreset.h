@@ -13,12 +13,14 @@
 //   ...
 //
 // What is in it: every channel as a channel preset (instrument, volume, pan, sound, sends, equalizer ... ) and the effects: the Reverb and Chorus
-// (on / off and their settings) and the master equalizer. What is not: the master volume (it belongs to the speakers, not to a mix), the Rec 1 / Rec 2
-// strips, notes, lanes, mute, solo. Loading can keep the instruments ("Keep instruments") and the effects ("Keep effects": the sends, the channel
+// (on / off and their settings), the master equalizer, and the Rec 1 / Rec 2 strips (level, balance and the two sends). What is not: the master volume
+// (it belongs to the speakers, not to a mix), the Rec inputs and their gain (they belong to the microphone and the machine), notes, takes, lanes, mute, solo.
+// A preset without "rec" lines (made before, or a factory preset) leaves the Rec strips as they are. Loading can keep the instruments ("Keep instruments") and the effects ("Keep effects": the sends, the channel
 // equalizers and the effects' own settings stay as they are). Header-only, no ImGui.
 #pragma once
 
 #include "chpreset.h"
+#include "audiorec.h"
 
 namespace mixp {
 
@@ -31,6 +33,8 @@ struct Preset {
     fx::ReverbParams reverb;
     fx::ChorusParams chorus;
     fx::EqParams eq;                                  // the master equalizer
+    bool has_rec = false;                             // the Rec 1 / Rec 2 strips are part of this preset
+    struct Rec { float level = 1.0f, balance = 0.0f, send[2] = { 0.0f, 0.0f }; } rec[arec::CHANNELS];   // send: reverb, chorus
 };
 
 inline fs::path dir() { return prefs_config_dir() / "mixpresets"; }
@@ -49,6 +53,11 @@ inline Preset capture(Synth& s) {
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) m.ch[c] = chp::capture(s, c);
     FxSettings f;  fx_get(f);
     m.reverb_on = f.reverb_on;  m.reverb = f.reverb;  m.chorus_on = f.chorus_on;  m.chorus = f.chorus;  m.eq = f.eq;
+    m.has_rec = true;
+    for (int a = 0; a < arec::CHANNELS; ++a) {
+        m.rec[a].level = arec::g_chan[a].level;  m.rec[a].balance = arec::g_chan[a].balance;
+        m.rec[a].send[0] = g_rec_send[a][FX_REVERB].load();  m.rec[a].send[1] = g_rec_send[a][FX_CHORUS].load();
+    }
     return m;
 }
 
@@ -61,6 +70,14 @@ inline std::string apply(Synth& s, const Preset& m, bool keep_instruments, bool 
         chp::apply(s, c, m.ch[c], !keep_instruments, keep_effects);
     }
     if (s.channel != selected) s.select_channel(selected);
+    if (m.has_rec) {                                                      // level and balance like a channel's volume and pan; the sends go with "Keep effects"
+        for (int a = 0; a < arec::CHANNELS; ++a) {
+            arec::Chan& ac = arec::g_chan[a];
+            ac.level = m.rec[a].level;  ac.balance = m.rec[a].balance;
+            audio_chan_mix(a, ac.level, ac.balance, ac.mute);
+            if (!keep_effects) { g_rec_send[a][FX_REVERB] = m.rec[a].send[0];  g_rec_send[a][FX_CHORUS] = m.rec[a].send[1]; }
+        }
+    }
     if (!keep_effects) {
         FxSettings f;  fx_get(f);
         f.reverb_on = m.reverb_on;  f.reverb = m.reverb;  f.chorus_on = m.chorus_on;  f.chorus = m.chorus;  f.eq = m.eq;
@@ -80,6 +97,8 @@ inline std::string to_text(const Preset& m) {
         const fx::EqBand& b = m.eq.b[i];
         o << "eqband " << (i + 1) << " type=" << b.type << " freq=" << b.freq << " gain=" << b.gain << " q=" << b.q << "\n";
     }
+    if (m.has_rec) for (int a = 0; a < arec::CHANNELS; ++a)
+        o << "rec " << (a + 1) << " level=" << m.rec[a].level << " balance=" << m.rec[a].balance << " reverb=" << m.rec[a].send[0] << " chorus=" << m.rec[a].send[1] << "\n";
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) o << "[channel " << (c + 1) << "]\n" << chp::to_text(m.ch[c]);
     return o.str();
 }
@@ -123,6 +142,15 @@ inline bool parse(const std::string& text, Preset& out, std::string& msg) {
             m.chorus_on = num("chorus", m.chorus_on, 0, 1) != 0;
             m.chorus.rate = (float)num("rate", m.chorus.rate, 0.05, 10);  m.chorus.depth = (float)num("depth", m.chorus.depth, 0, 1);
             m.chorus.mix = (float)num("cmix", m.chorus.mix, 0, 1);
+        } else if (key == "rec") {
+            int idx = 0;
+            if (!(ls >> idx) || idx < 1 || idx > arec::CHANNELS) continue;
+            const auto kv = chp::read_pairs(ls);
+            auto num = [&kv](const char* k, double def, double lo, double hi) { auto it = kv.find(k);  return it == kv.end() ? def : std::clamp(it->second, lo, hi); };
+            Preset::Rec& r = m.rec[idx - 1];
+            r.level = (float)num("level", r.level, 0, 2);  r.balance = (float)num("balance", r.balance, -1, 1);
+            r.send[0] = (float)num("reverb", r.send[0], 0, 1);  r.send[1] = (float)num("chorus", r.send[1], 0, 1);
+            m.has_rec = true;
         } else if (key == "eq") {
             const auto kv = chp::read_pairs(ls);
             auto it = kv.find("on");  if (it != kv.end()) m.eq.on = it->second != 0;

@@ -29,7 +29,7 @@
     - (done) step 3b: sound controllers recorded / saved / exported
     - (done) the expression CC 11 lane (audio67; the soundfont's own modulator tables are done)
     - (done) step 4: the soundfont's reverb / chorus sends into our Rev / Cho
-    - later: soundfont sends could go through the channel equalizer / a per-channel send trim
+    - (done) soundfont sends through the channel equalizer and a per-channel send trim (audio70)
     - (done) step 5: voice stealing control (the voice meter was already in the footer; release-trigger is not in SF2, dropped)
     - (done) the loader is in the repo: src/audio/tsf.h is our patched copy, TinySoundFont is not downloaded any more. WASTE is finished; later ideas: a loader of our own that streams big soundfonts (the whole file is read into memory now)
 * App preferences: add options together with the feature that needs them        [ongoing]

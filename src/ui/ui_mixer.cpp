@@ -530,11 +530,12 @@ void draw_mixer_tab(Synth& s) {
                 {
                     bool moved = false;
                     for (int k = 0; k < SND_COUNT; ++k) if (g_ch_snd[c][k].load() != 0.0f) moved = true;
+                    if (g_ch_sfsend[c].load() != 0.0f) moved = true;
                     ImGui::SetCursorScreenPos(ImVec2(ix, y));
                     if (moved) { push_btn(TC(MIX_RANGE)); }
                     if (ImGui::Button("Sound##snd", ImVec2(iw, lh + 4.0f))) ImGui::OpenPopup("##sndp");
                     if (moved) ImGui::PopStyleColor(2);
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sound controllers of channel %d (WASTE engine): brightness, resonance, release, attack, pressure.\nLit while one is away from its middle. Your MIDI keyboard's CC 71-74 and pressure move them for the selected channel.", c + 1);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sound controllers of channel %d (WASTE engine): brightness, resonance, release, attack, pressure,\nand the trim of the soundfont\'s own reverb / chorus sends. Lit while one is away from its middle. Your MIDI keyboard's CC 71-74 and pressure move them for the selected channel.", c + 1);
                     if (ImGui::BeginPopup("##sndp")) {
                         static const char* NAMES[SND_COUNT] = { "Brightness  (CC 74)", "Resonance  (CC 71)", "Release time  (CC 72)", "Attack time  (CC 73)", "Pressure  (aftertouch)" };
                         ImGui::TextDisabled("Sound of channel %d", c + 1);
@@ -545,7 +546,16 @@ void draw_mixer_tab(Synth& s) {
                             if (ImGui::SliderFloat(NAMES[k], &v, bip ? -1.0f : 0.0f, 1.0f, bip ? "%+.2f" : "%.2f")) s.set_snd(c, k, std::fabs(v) < 0.02f ? 0.0f : v);
                             if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) s.set_snd(c, k, 0.0f);
                         }
-                        if (ImGui::Button("Reset all")) for (int k = 0; k < SND_COUNT; ++k) s.set_snd(c, k, 0.0f);
+                        {   // the soundfont's own reverb / chorus sends of this channel: 0..200 %, 100 = as the soundfont says
+                            int pc = (int)std::lround(100.0f + 100.0f * g_ch_sfsend[c].load());
+                            ImGui::SetNextItemWidth(170.0f);
+                            if (ImGui::SliderInt("Soundfont sends##sfs", &pc, 0, 200, pc == 0 ? "Off" : "%d%%")) s.set_sfsend(c, std::abs(pc - 100) <= 1 ? 0.0f : (pc - 100) / 100.0f);
+                            if (ImGui::IsItemHovered()) {
+                                ImGui::SetTooltip("How much of the soundfont's own reverb and chorus this channel sends to the Reverb and Chorus (Effects tab): 100 %% = as the\nsoundfont says, 0 = none. The channel's equalizer shapes them too. Settings > Soundfont engine > send level is the level of all channels.");
+                                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) s.set_sfsend(c, 0.0f);
+                            }
+                        }
+                        if (ImGui::Button("Reset all")) { for (int k = 0; k < SND_COUNT; ++k) s.set_snd(c, k, 0.0f);  s.set_sfsend(c, 0.0f); }
                         ImGui::SameLine();
                         ImGui::TextDisabled("(double-click a slider: reset)");
                         ImGui::Separator();

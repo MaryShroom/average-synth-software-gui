@@ -43,6 +43,7 @@ struct ProjectData {
     std::string font;                                  // file name of the soundfont, "-" = none
     struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; int bend_range; float mod; int sustain; int want_bank, want_prog; float expression; float gain_db; } ch[Synth::NUM_CHANNELS];
     float send[Synth::NUM_CHANNELS][2] = {};           // reverb / chorus amount of each channel
+    float sfsend[Synth::NUM_CHANNELS] = {};            // trim of the soundfont's own reverb / chorus sends (-1..+1)
     float snd[Synth::NUM_CHANNELS][4] = {};            // WASTE sound controllers: brightness, resonance, release, attack (-1..+1)
     std::string name[Synth::NUM_CHANNELS];             // channel names ("" = the default label)
     FxSettings fx;                                     // reverb, chorus, equalizer
@@ -64,6 +65,7 @@ static ProjectData take_snapshot(const Synth& s) {
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0, s.ch[c].transpose, s.ch[c].tune, s.ch[c].muted ? 1 : 0, s.ch[c].bend_range, s.ch[c].mod, s.ch[c].sustain ? 1 : 0, s.ch[c].want_bank, s.ch[c].want_prog, s.ch[c].expression, s.ch[c].gain_db };
         for (int k = 0; k < 4; ++k) d.snd[c][k] = s.ch[c].snd[k];
+        d.sfsend[c] = s.ch[c].sfsend;
         d.send[c][FX_REVERB] = g_ch_send[c][FX_REVERB].load();  d.send[c][FX_CHORUS] = g_ch_send[c][FX_CHORUS].load();
         d.name[c] = s.ch[c].name;
         for (const NoteEvent& n : s.tracks[c].notes) if (n.length > 0) d.notes[c].push_back(n);
@@ -134,7 +136,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
           << " mod=" << d.ch[c].mod << " sustain=" << d.ch[c].sustain
           << " bank=" << d.ch[c].want_bank << " program=" << d.ch[c].want_prog << " expression=" << d.ch[c].expression << " gain=" << d.ch[c].gain_db
           << " reverb=" << d.send[c][FX_REVERB] << " chorus=" << d.send[c][FX_CHORUS]
-          << " bright=" << d.snd[c][SND_BRIGHT] << " resonance=" << d.snd[c][SND_RES] << " release=" << d.snd[c][SND_RELEASE] << " attack=" << d.snd[c][SND_ATTACK] << "\n";     // the wanted instrument (-1: none); older versions skip the keys
+          << " bright=" << d.snd[c][SND_BRIGHT] << " resonance=" << d.snd[c][SND_RES] << " release=" << d.snd[c][SND_RELEASE] << " attack=" << d.snd[c][SND_ATTACK] << " sfsend=" << d.sfsend[c] << "\n";     // the wanted instrument (-1: none); older versions skip the keys
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
         if (!d.name[c].empty()) f << "chname " << c << ' ' << d.name[c] << "\n";           // "chname <channel> <name to the end of the line>": only named channels; older versions skip it
     // effects: "fx reverb=<on> size= damp= width= predelay= rmix= chorus=<on> rate= depth= cmix=", "eq on=<0/1> bands=<n>", "eqband <i> type= freq= gain= q=" (older versions skip these lines)
@@ -200,6 +202,7 @@ uint64_t project_fingerprint(const Synth& s) {
         mix((uint64_t)(int64_t)s.ch[c].transpose);
         mix((uint64_t)(int64_t)s.ch[c].bend_range);  mix(bits(s.ch[c].mod));  mix(s.ch[c].sustain ? 1 : 0);  mix(bits(s.ch[c].expression));  mix(bits(s.ch[c].gain_db));
         for (int k = 0; k < 4; ++k) mix(bits(s.ch[c].snd[k]));
+        mix(bits(s.ch[c].sfsend));
         mix(bits(g_ch_send[c][FX_REVERB].load()));  mix(bits(g_ch_send[c][FX_CHORUS].load()));
         mix(0x700000000ull + s.ch[c].name.size());  for (unsigned char ch : s.ch[c].name) mix(ch);
     }
@@ -346,7 +349,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     // Parse everything first, so a bad file never leaves the synth half-loaded.
     struct Cfg { int preset = 0; float volume = 1.0f, pan = 0.0f; int velocity = 102; bool mono = false; int transpose = 0; int tune = 0; bool muted = false;
                 int bend_range = Synth::ChannelCfg{}.bend_range; float mod = Synth::ChannelCfg{}.mod; bool sustain = false; float expression = 1.0f; float gain_db = 0.0f;
-                 int want_bank = -1, want_prog = -1; float send_rev = 0.0f, send_cho = 0.0f; float snd[4] = { 0, 0, 0, 0 }; };
+                 int want_bank = -1, want_prog = -1; float send_rev = 0.0f, send_cho = 0.0f; float snd[4] = { 0, 0, 0, 0 }; float sfsend = 0.0f; };
     double bpm = 120.0;
     int ts_num = 4, ts_den = 4;
     std::vector<tsig::Point> ts_changes;                             // "tschange" lines (older files have none)
@@ -441,6 +444,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 v.snd[SND_RES]     = (float)num("resonance", v.snd[SND_RES],     -1, 1);
                 v.snd[SND_RELEASE] = (float)num("release",   v.snd[SND_RELEASE], -1, 1);
                 v.snd[SND_ATTACK]  = (float)num("attack",    v.snd[SND_ATTACK],  -1, 1);
+                v.sfsend   = (float)num("sfsend",    v.sfsend,           -1, 1);
                 v.want_bank  = (int)num("bank",       v.want_bank, -1, 128);
                 v.want_prog  = (int)num("program",    v.want_prog, -1, 127);
                 cfg[c] = v;
@@ -579,6 +583,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         s.ch[c].bend_range = cfg[c].bend_range;
         s.ch[c].mod        = cfg[c].mod;
         for (int k = 0; k < 4; ++k) s.ch[c].snd[k] = cfg[c].snd[k];
+        s.ch[c].sfsend     = std::clamp(cfg[c].sfsend, -1.0f, 1.0f);
         s.ch[c].sustain    = cfg[c].sustain;
         s.ch[c].expression = std::clamp(cfg[c].expression, 0.0f, 1.0f);
         s.ch[c].gain_db    = std::clamp(cfg[c].gain_db, GAIN_DB_MIN, GAIN_DB_MAX);

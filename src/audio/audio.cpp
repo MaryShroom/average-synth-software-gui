@@ -163,6 +163,7 @@ static fx::Reverb g_reverb;
 static fx::Chorus g_chorus;
 static fx::Eq     g_eq;
 static fx::Eq     g_ch_eq[AUDIO_CHANNELS];                 // the channel equalizers
+static fx::Eq     g_ch_eq_wr[AUDIO_CHANNELS], g_ch_eq_wc[AUDIO_CHANNELS];   // the same equalizer for the soundfont's own reverb / chorus sends of the channel (a filter holds its own sound, so each signal needs its own)
 static fx::Eq     g_rec_eq[2];                             // the equalizers of Rec 1 / Rec 2 (slots 16 and 17 of FxSettings::ch_eq)
 static bool       g_rec_eq_dirty[2] = {};
 static bool       g_ch_eq_dirty[AUDIO_CHANNELS] = {};      // its filters hold sound (cleared when the channel goes idle, so an old note does not leak into the next)
@@ -407,6 +408,7 @@ std::atomic<int>   g_ch_transpose[AUDIO_CHANNELS];
 std::atomic<float> g_ch_bend[AUDIO_CHANNELS];
 std::atomic<float> g_ch_mod[AUDIO_CHANNELS];
 std::atomic<float> g_ch_snd[AUDIO_CHANNELS][SND_COUNT];
+std::atomic<float> g_ch_sfsend[AUDIO_CHANNELS];
 std::atomic<float> g_ch_expr[AUDIO_CHANNELS];
 static const bool g_expr_init = [] { for (auto& e : g_ch_expr) e = 1.0f; return true; }();   // atomics start at 0: expression starts at full
 std::atomic<float> g_ch_gain[AUDIO_CHANNELS];
@@ -669,7 +671,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             if (v != fx_seen && g_fx_mutex.try_lock()) {
                 fxc = g_fx_cfg;  g_fx_mutex.unlock();  fx_seen = v;
                 g_reverb.set(fxc.reverb);  g_chorus.set(fxc.chorus);  g_eq.set(fxc.eq, (float)g_sample_rate);
-                for (int c = 0; c < AUDIO_CHANNELS; ++c) g_ch_eq[c].set(fxc.ch_eq[c], (float)g_sample_rate);
+                for (int c = 0; c < AUDIO_CHANNELS; ++c) { g_ch_eq[c].set(fxc.ch_eq[c], (float)g_sample_rate);  g_ch_eq_wr[c].set(fxc.ch_eq[c], (float)g_sample_rate);  g_ch_eq_wc[c].set(fxc.ch_eq[c], (float)g_sample_rate); }
                 for (int a = 0; a < 2; ++a) g_rec_eq[a].set(fxc.ch_eq[AUDIO_CHANNELS + a], (float)g_sample_rate);
             }
         }
@@ -756,7 +758,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 const float mute_target = silent ? 0.0f : 1.0f;
                 if (sf_active_voice_count(g_sf[c]) == 0) {              // idle channels cost almost nothing
                     mute_gain[c] = mute_target;                           // nothing to fade: a note that starts later is muted at once
-                    if (g_ch_eq_dirty[c]) { g_ch_eq[c].clear();  g_ch_eq_dirty[c] = false; }
+                    if (g_ch_eq_dirty[c]) { g_ch_eq[c].clear();  g_ch_eq_wr[c].clear();  g_ch_eq_wc[c].clear();  g_ch_eq_dirty[c] = false; }
                     continue;
                 }
                 const bool want_r = fxc.reverb_on, want_c = fxc.chorus_on;
@@ -774,6 +776,11 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                         float m = 0.5f * (wet_r[2 * i] + wet_r[2 * i + 1]);  wet_r[2 * i] = wet_r[2 * i + 1] = m;
                         m = 0.5f * (wet_c[2 * i] + wet_c[2 * i + 1]);  wet_c[2 * i] = wet_c[2 * i + 1] = m;
                     }
+                }
+                if (wet) {                                                  // the soundfont's own sends: the channel's trim, then its equalizer like the dry sound
+                    const float tw = std::clamp(1.0f + g_ch_sfsend[c].load(std::memory_order_relaxed), 0.0f, 2.0f);
+                    if (tw != 1.0f) for (ma_uint32 i = 0; i < 2 * n; ++i) { wet_r[i] *= tw;  wet_c[i] *= tw; }
+                    if (g_ch_eq[c].active()) { g_ch_eq_wr[c].process(wet_r, (int)n);  g_ch_eq_wc[c].process(wet_c, (int)n);  g_ch_eq_dirty[c] = true; }
                 }
                 if (g_ch_eq[c].active()) { g_ch_eq[c].process(scratch, (int)n);  g_ch_eq_dirty[c] = true; }     // the channel's equalizer
                 if (c == cspec)

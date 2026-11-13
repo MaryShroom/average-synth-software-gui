@@ -35,6 +35,7 @@ void Synth::apply_channels_locked() {
         g_ch_mod[c]  = ch[c].mod;
         for (int k = 0; k < 4; ++k) g_ch_snd[c][k] = ch[c].snd[k];
         g_ch_snd[c][SND_PRESSURE] = 0.0f;
+        g_ch_sfsend[c] = ch[c].sfsend;
         g_ch_muted[c] = ch[c].muted;
         g_ch_solo[c]  = ch[c].solo;
         g_play_sustain[c] = false;                                     // the song's own sustain starts again from its first event
@@ -78,6 +79,12 @@ void Synth::set_mod(int channel, float m) {
     if (rec_ctl_last[channel][CTL_MOD] == v) return;
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_ch_pitchfx[channel].load()) record_ctl_locked(channel, CTL_MOD, v);
+}
+
+void Synth::set_sfsend(int c, float x) {
+    if (c < 0 || c >= NUM_CHANNELS) return;
+    ch[c].sfsend = std::clamp(x, -1.0f, 1.0f);
+    g_ch_sfsend[c] = ch[c].sfsend;
 }
 
 void Synth::set_snd(int c, int k, float x) {

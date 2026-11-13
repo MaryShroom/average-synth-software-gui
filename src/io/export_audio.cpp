@@ -36,7 +36,7 @@ struct Snapshot {
     std::vector<PlayEvent> events;                          // the whole song, sorted by frame, as playback would fire them
     struct Ch {
         int preset = 0;  float vol = 1.0f, pan = 0.0f;  bool mono = false;  int transpose = 0;  bool pitchfx = true;
-        int tune = 0;  int bend_range = 2;  float mod = 0.0f;  float snd[4] = { 0, 0, 0, 0 };  float expr = 1.0f;  float gain = 1.0f;  bool latch = false;  bool muted = false;  bool solo = false;
+        int tune = 0;  int bend_range = 2;  float mod = 0.0f;  float snd[4] = { 0, 0, 0, 0 };  float sfsend = 0.0f;  float expr = 1.0f;  float gain = 1.0f;  bool latch = false;  bool muted = false;  bool solo = false;
     } ch[AUDIO_CHANNELS];
     // The recorded audio takes (Rec 1, Rec 2). They are copied when the export starts (the data is shared, not copied) and resampled to the export
     // engine's rate by the worker (prep); they are added to the mix after the instruments, so they get the effects' equalizer, the master gain and the limiter.
@@ -228,9 +228,9 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
     Limiter limiter;
     fx::Reverb reverb;  fx::Chorus chorus;  fx::Eq eq;      // the same effects as the live engine, with the settings the song has now
     reverb.set(S.fx.reverb);  chorus.set(S.fx.chorus);  eq.set(S.fx.eq, (float)EXPORT_ENGINE_RATE);
-    fx::Eq ch_eq[AUDIO_CHANNELS];
+    fx::Eq ch_eq[AUDIO_CHANNELS], ch_eq_wr[AUDIO_CHANNELS], ch_eq_wc[AUDIO_CHANNELS];       // _wr / _wc: the same equalizer for the soundfont's own reverb / chorus sends
     bool ch_eq_dirty[AUDIO_CHANNELS] = {};
-    for (int c = 0; c < AUDIO_CHANNELS; ++c) ch_eq[c].set(S.fx.ch_eq[c], (float)EXPORT_ENGINE_RATE);
+    for (int c = 0; c < AUDIO_CHANNELS; ++c) { ch_eq[c].set(S.fx.ch_eq[c], (float)EXPORT_ENGINE_RATE);  ch_eq_wr[c].set(S.fx.ch_eq[c], (float)EXPORT_ENGINE_RATE);  ch_eq_wc[c].set(S.fx.ch_eq[c], (float)EXPORT_ENGINE_RATE); }
     fx::Eq rec_eq[2];
     for (int a = 0; a < 2; ++a) rec_eq[a].set(S.fx.ch_eq[AUDIO_CHANNELS + a], (float)EXPORT_ENGINE_RATE);
     bool reverb_used = false, chorus_used = false;          // some channel sends to it (so its tail has to be waited for)
@@ -310,7 +310,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
             for (int c = 0; c < AUDIO_CHANNELS; ++c) {
                 const bool silent = S.ch[c].muted || (any_solo && !S.ch[c].solo);
                 const float mute_target = silent ? 0.0f : 1.0f;
-                if (sf_active_voice_count(sf[c]) == 0) { mute_gain[c] = mute_target; if (ch_eq_dirty[c]) { ch_eq[c].clear();  ch_eq_dirty[c] = false; } continue; }
+                if (sf_active_voice_count(sf[c]) == 0) { mute_gain[c] = mute_target; if (ch_eq_dirty[c]) { ch_eq[c].clear();  ch_eq_wr[c].clear();  ch_eq_wc[c].clear();  ch_eq_dirty[c] = false; } continue; }
                 if (sf_wet) { std::fill(wet_r, wet_r + 2 * (size_t)n, 0.0f);  std::fill(wet_c, wet_c + 2 * (size_t)n, 0.0f); }
                 bool wet = false;
                 for (int o = 0; o < n; o += RENDER_CHUNK) {     // tsf holds its envelopes constant inside one call: small calls make smooth fades (no clicks)
@@ -324,6 +324,11 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                         float m = 0.5f * (wet_r[2 * i] + wet_r[2 * i + 1]);  wet_r[2 * i] = wet_r[2 * i + 1] = m;
                         m = 0.5f * (wet_c[2 * i] + wet_c[2 * i + 1]);  wet_c[2 * i] = wet_c[2 * i + 1] = m;
                     }
+                }
+                if (wet) {                                                  // the soundfont's own sends: the channel's trim, then its equalizer, like live
+                    const float tw = std::clamp(1.0f + S.ch[c].sfsend, 0.0f, 2.0f);
+                    if (tw != 1.0f) for (int i = 0; i < 2 * n; ++i) { wet_r[i] *= tw;  wet_c[i] *= tw; }
+                    if (ch_eq[c].active()) { ch_eq_wr[c].process(wet_r, n);  ch_eq_wc[c].process(wet_c, n);  ch_eq_dirty[c] = true; }
                 }
                 if (ch_eq[c].active()) { ch_eq[c].process(scratch, n);  ch_eq_dirty[c] = true; }
                 if (mute_gain[c] == 1.0f && mute_target == 1.0f) {
@@ -573,7 +578,7 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
         const Synth::ChannelCfg& cfg = s.ch[c];
         k.preset = cfg.preset;  k.vol = cfg.volume;  k.pan = cfg.pan;  k.mono = g_ch_mono[c].load();
         k.transpose = g_ch_transpose[c].load();  k.pitchfx = g_ch_pitchfx[c].load();
-        k.tune = cfg.tune;  k.bend_range = cfg.bend_range;  k.mod = cfg.mod;  for (int j = 0; j < 4; ++j) k.snd[j] = cfg.snd[j];  k.expr = cfg.expression;  k.gain = gain_from_db(cfg.gain_db);  k.latch = cfg.sustain;
+        k.tune = cfg.tune;  k.bend_range = cfg.bend_range;  k.mod = cfg.mod;  for (int j = 0; j < 4; ++j) k.snd[j] = cfg.snd[j];  k.sfsend = cfg.sfsend;  k.expr = cfg.expression;  k.gain = gain_from_db(cfg.gain_db);  k.latch = cfg.sustain;
         k.muted = g_ch_muted[c].load();  k.solo = g_ch_solo[c].load();
     }
     {

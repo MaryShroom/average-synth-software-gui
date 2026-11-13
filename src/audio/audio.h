@@ -244,6 +244,7 @@ inline float gain_from_db(float db) { return std::pow(10.0f, db / 20.0f); }
 extern std::atomic<float> g_ch_gain[AUDIO_CHANNELS];        // the channel's gain trim as a factor (1 = 0 dB), applied with the volume
 extern std::atomic<float> g_ch_expr[AUDIO_CHANNELS];        // expression: a second volume (MIDI CC 11), 0..1, multiplied with the channel volume
 enum { SND_BRIGHT = WCTL_BRIGHT, SND_RES = WCTL_RES, SND_RELEASE = WCTL_RELEASE, SND_ATTACK = WCTL_ATTACK, SND_PRESSURE = WCTL_PRESSURE, SND_COUNT = WCTL_COUNT };
+extern std::atomic<float> g_ch_sfsend[AUDIO_CHANNELS];   // trim of the soundfont's own reverb / chorus sends of a channel (WASTE): -1..+1, 0 = as the soundfont says, the sends are multiplied by 1 + this
 extern std::atomic<float> g_ch_snd[AUDIO_CHANNELS][SND_COUNT];   // live sound controllers (WASTE): brightness, resonance, release, attack -1..+1 (0 = unchanged), pressure 0..1
 // a sound controller as a lane value (0..127, 64 = unchanged for brightness, resonance, release and attack; pressure 0..127) and back
 inline int   snd_to_value(int k, float x)  { return k == SND_PRESSURE ? std::clamp((int)std::lround(x * 127.0f), 0, 127) : std::clamp(64 + (int)std::lround(x * 63.0f), 1, 127); }

@@ -1024,6 +1024,22 @@ void Synth::set_tempo_at(int64_t tick, double bpm) {      // tick 0 = starting t
     status = "Tempo " + bpm_text(tempo_at(tick)) + " BPM";
 }
 
+void Synth::set_tempo_live(double bpm) {
+    if (recording) return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_transport_running.load()) return;
+    const int64_t pos = g_song_pos.load();
+    const int64_t at = ts_ceil_beat((int64_t)std::ceil(tempo_ticks_d((double)pos)));      // never behind the playhead: what has sounded keeps its time, the position does not jump
+    if (at <= 0) return;
+    tempo_set(at, bpm);                                                                   // (the tempo map is only changed under g_mutex)
+    std::vector<PlayEvent> ev = build_events();                                           // the events from `at` on moved; the ones before are the same
+    g_events.swap(ev);
+    g_next_event = std::lower_bound(g_events.begin(), g_events.end(), pos,
+                                    [](const PlayEvent& e, int64_t f) { return e.frame < f; }) - g_events.begin();
+    sync_loop();
+    status = "Tempo " + bpm_text(tempo_at(at)) + " BPM from the next beat";
+}
+
 void Synth::push_tempo_undo() {
     tempo_undo_stack.push_back(g_tempo);
     tempo_redo_stack.clear();

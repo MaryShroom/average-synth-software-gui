@@ -94,7 +94,7 @@ The window must have focus to receive the keyboard. The `F1` window shows the wh
 | `Enter` or `F5` | Play / Pause |
 | `Backspace` or `F6` | Stop (back to the start position) |
 | `R` or `F7` | Record / stop recording |
-| `F8` | Tap tempo (stopped only; the same as the Tap button). A MIDI control can tap too: Settings > MIDI > Controls > Tap tempo > Learn |
+| `F8` | Tap tempo (the same as the Tap button: stopped it sets the starting tempo, while the song plays it writes a tempo change from the next beat on; not while recording). A MIDI control can tap too: Settings > MIDI > Controls > Tap tempo > Learn |
 | `Left` / `Right` | Previous / next instrument on the selected channel |
 | `Up` / `Down` | Next / previous soundfont |
 | `F11` | Fullscreen: the window takes the whole screen; press again to go back |

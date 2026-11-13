@@ -13,7 +13,7 @@
   - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
     our own soundfont player
 * Channel presets and mixer presets are done (0.8.0), with rename, import / export and an undo for the last load, built-in factory presets (audio60) and the Rec 1 / Rec 2 strips (audio61).
-* Live BPM and tap tempo are done (0.8.0). The F8 key and a learnable MIDI control tap too (audio63). Maybe later: tapping while the song plays (follow the played tempo into a tempo change), a BPM readout from an audio input
+* Live BPM and tap tempo are done (0.8.0). The F8 key and a learnable MIDI control tap too (audio63). Tapping while the song plays is done (audio68).
 * App theme: own svg glyphs, a nicer way to share a theme  [0.8.0]
 * Other software goes through PipeWire audio record (record the sound of other programs into a Rec channel as an input: a PipeWire capture of an application's output, not only a device or a monitor source).
 * Aux sends and returns for reverb and chorus (like a mixing desk: the effects become return channels with their own level and

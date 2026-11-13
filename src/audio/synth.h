@@ -344,6 +344,7 @@ struct Synth {
     void change_master_db(int steps);          // - / = keys: 1 dB per step
     void toggle_mute();
     void set_bpm(double bpm);                  // starting tempo; only while the transport is stopped
+    void set_tempo_live(double bpm);           // while the song plays (not recording): a tempo change from the next beat on; the playhead does not move
     void set_tempo_at(int64_t tick, double bpm);   // tempo change inside the song (tick 0 = the starting tempo)
     void remove_tempo_at(int64_t tick);
 };

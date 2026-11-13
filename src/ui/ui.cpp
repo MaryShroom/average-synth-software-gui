@@ -489,23 +489,28 @@ void draw_ui(Synth& s, const Stats& st) {
             static std::vector<double> taps;
             static bool tap_undo = false;
             ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
-            ImGui::BeginDisabled(running);
+            ImGui::BeginDisabled(s.recording);                                                          // stopped: the starting tempo; playing: a change from the next beat; recording: locked
             auto tap_at = [&](double t) {
                 if (!taps.empty() && t - taps.back() > 2.0) { taps.clear();  tap_undo = false; }       // a pause starts a new count
                 taps.push_back(t);
-                if (taps.size() > 8) taps.erase(taps.begin());
+                const size_t window = running ? 4 : 8;                                                  // playing: the last 4 taps, so the tempo follows you faster
+                while (taps.size() > window) taps.erase(taps.begin());
                 if (taps.size() >= 2) {
-                    const double b = std::clamp(std::round(600.0 * (taps.size() - 1) / (taps.back() - taps.front())) / 10.0, (double)BPM_MIN, (double)BPM_MAX);
+                    double b = 60.0 * (taps.size() - 1) / (taps.back() - taps.front());
+                    if (running) b /= audio_play_speed();                                               // practice speed: the taps are in real time, the song's tempo is not
+                    b = std::clamp(std::round(b * 10.0) / 10.0, (double)BPM_MIN, (double)BPM_MAX);
                     if (!tap_undo) { s.push_tempo_undo();  tap_undo = true; }                            // one undo step for a whole series of taps
-                    s.set_bpm(b);
+                    if (running) s.set_tempo_live(b); else s.set_bpm(b);
                 }
             };
             if (ImGui::Button("Tap")) tap_at(tap_clock());
-            for (double t : tap_take()) if (!running) tap_at(t);                                       // F8 and MIDI taps (they are dropped while playing or recording)
+            for (double t : tap_take()) if (!s.recording) tap_at(t);                                    // F8 and MIDI taps (dropped while recording)
             ImGui::EndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("Tap tempo: click in the rhythm you want. From the second tap the starting tempo follows the average of your last taps (up to 8);\n"
-                                  "a pause of 2 seconds starts a new count. One undo step for a series of taps. Locked while playing or recording.\n"
+                ImGui::SetTooltip("Tap tempo: click in the rhythm you want. From the second tap the tempo follows the average of your last taps.\n"
+                                  "Stopped: the starting tempo (the last 8 taps). While the song plays: a tempo change from the next beat on, at every tap\n"
+                                  "(the last 4 taps; later tempo points of the song stay; audio takes keep their time). Locked while recording.\n"
+                                  "A pause of 2 seconds starts a new count. One undo step for a series of taps (stopped, Ctrl+Z in the Control tab).\n"
                                   "The F8 key taps too, and so can a MIDI control (Settings > MIDI > Controls, Tap tempo > Learn).");
             const double live = running ? 0.0 : tempo_detect::estimate();       // live tempo: what the notes you play by hand add up to
             if (live > 0.0 && std::fabs(live - g_tempo[0].bpm) >= 0.5) {

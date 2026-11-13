@@ -302,7 +302,9 @@ bool PillButton(const char* id, Icon ic, const char* fallback, ImVec4 colour, in
     if (down)     { f.x *= 0.8f;  f.y *= 0.8f;  f.z *= 0.8f; }
     else if (hov) { f.x = std::min(1.0f, f.x * 1.25f + 0.04f);  f.y = std::min(1.0f, f.y * 1.25f + 0.04f);  f.z = std::min(1.0f, f.z * 1.25f + 0.04f); }
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), ImGui::GetColorU32(f));
+    // the only rounded plates left in the program: the outer ends of the pill are half circles, the middle (Stop) stays square
+    const ImDrawFlags rf = side == 0 ? ImDrawFlags_RoundCornersLeft : side == 1 ? ImDrawFlags_RoundCornersRight : ImDrawFlags_RoundCornersNone;
+    dl->AddRectFilled(p0, ImVec2(p0.x + sz.x, p0.y + sz.y), ImGui::GetColorU32(f), side == 2 ? 0.0f : std::floor(sz.y * 0.5f), rf);
     const float is = std::min((float)ICON_LOGICAL_PX, ImGui::GetFrameHeight() - 4.0f);   // the icon keeps the size it had in the shorter pill
     const ImVec2 c(std::floor(p0.x + sz.x * 0.5f), std::floor(p0.y + sz.y * 0.5f));
     ImVec2 uv0, uv1;  icon_uv(ic, uv0, uv1);

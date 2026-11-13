@@ -4,6 +4,8 @@ All notable changes to this project are listed here. Newest version first.
 The format follows https://keepachangelog.com and the version numbers follow https://semver.org.
 
 ## [Unreleased]
+### Fixed
+- The Play / Stop / Rec pill is round at its two ends again (the left end of Play and the right end of Rec; Stop in the middle stays square). It went square with the other rounded corners; it is the only rounded plate left.
 ### Added
 - Mixer presets include the Rec 1 / Rec 2 strips: level, balance and the reverb / chorus sends. Level and balance load like a channel's volume and pan; the sends follow "Keep effects". The input and its gain are not in it (they belong to the microphone and the machine), nor mute, solo or takes. Presets saved before this, and the factory presets, have no Rec lines and leave the Rec strips as they are. Undo of a load puts the Rec strips back too.
 - icons/knob.svg: your new knob drawing.

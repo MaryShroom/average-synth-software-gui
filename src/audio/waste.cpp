@@ -428,7 +428,7 @@ private:
 
     void render_voice(Voice& v, float* out, int n) {
         const tsf_region* region = v.region;
-        const float* input = t_->fontSamples;
+        const short* input = t_->fontSamples;                                      // 16-bit samples: read as short, scaled by TSF_S16_TO_FLOAT once per point
         const bool updateModEnv = (region->modEnvToPitch || region->modEnvToFilterFc);
         const Chan& chn = c_[v.channel];
         const float bright = v.legacy ? 0.0f : chn.ctl[WCTL_BRIGHT] * 2400.0f, resDb = v.legacy ? 0.0f : chn.ctl[WCTL_RES] * 12.0f, press = v.legacy ? 0.0f : chn.ctl[WCTL_PRESSURE];
@@ -480,17 +480,17 @@ private:
             auto ix = [&](unsigned i) { return wrap ? fwd(i) : i; };
             if (interp == WASTE_LINEAR) {                                         // two points (as TinySoundFont)
                 const unsigned np = wrap ? (p >= loopEnd && isLooping ? loopStart : p + 1) : p + 1;
-                return input[p] * (1.0f - a) + input[np] * a;
+                return ((float)input[p] * (1.0f - a) + (float)input[np] * a) * TSF_S16_TO_FLOAT;
             }
             if (interp == WASTE_CUBIC) {                                          // four points, Hermite (Catmull-Rom)
-                const float ym = input[p > 0 ? p - 1 : 0], y0 = input[p], y1 = input[ix(p + 1)], y2 = input[ix(p + 2)];
+                const float ym = (float)input[p > 0 ? p - 1 : 0], y0 = (float)input[p], y1 = (float)input[ix(p + 1)], y2 = (float)input[ix(p + 2)];
                 const float c1 = 0.5f * (y1 - ym), c2 = ym - 2.5f * y0 + 2.0f * y1 - 0.5f * y2, c3 = 0.5f * (y2 - ym) + 1.5f * (y0 - y1);
-                return ((c3 * a + c2) * a + c1) * a + y0;
+                return (((c3 * a + c2) * a + c1) * a + y0) * TSF_S16_TO_FLOAT;
             }
             float sum = 0;
             if (scale <= 1.0) {                                                   // eight points, windowed sinc (table of 256 phases)
                 const float* k = sinc + (int)(a * SINC_PHASES + 0.5f) * 8;
-                for (int j = 0; j < 8; ++j) { const int i = (int)p + j - 3; sum += input[i < 0 ? 0 : ix((unsigned)i)] * k[j]; }
+                for (int j = 0; j < 8; ++j) { const int i = (int)p + j - 3; sum += (float)input[i < 0 ? 0 : ix((unsigned)i)] * k[j]; }
             } else {                                                              // played up: low-pass at the new Nyquist with a wider kernel, so nothing aliases
                 const float inv = (float)(1.0 / scale);
                 for (int j = -half + 1; j <= half; ++j) {
@@ -499,10 +499,10 @@ private:
                     const int xi = (int)x; const float xr = x - xi;
                     const float w = (ktab[xi] + (ktab[xi + 1] - ktab[xi]) * xr) * inv;
                     const int i = (int)p + j;
-                    sum += input[i < 0 ? 0 : ix((unsigned)i)] * w;
+                    sum += (float)input[i < 0 ? 0 : ix((unsigned)i)] * w;
                 }
             }
-            return sum;
+            return sum * TSF_S16_TO_FLOAT;
         };
 
         while (n) {

@@ -5,6 +5,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Changed
+- Soundfont samples stay 16-bit in memory (the file's own data) instead of being converted to 32-bit float: about half the RAM, no 3x peak while loading, and a faster load. Sound is the same (differences below -130 dB, float rounding). Compressed SF3 fonts are decoded, then stored as 16-bit too.
 - Checkboxes draw their tick from the new icons/checkmark.svg (theme check colour; ImGui's own tick if the file is missing). New `CheckBox` helper replaces `ImGui::Checkbox` in the UI.
 - The small drop-down / expand arrows (footer instrument name, mixer and channel strips, Rack) now use the down.svg and next.svg icons instead of drawn triangles (plain triangle if the icon files are missing). New `draw_arrow` helper also supports up.svg.
 - MIDI import: CC 11 is no longer folded into the Volume lane. A CC 11 that never changes is the Expression knob only (as before); one that moves goes into the Expression lane and the Volume lane holds CC 7 alone. The warning about expression changes going into the Volume lane is gone.

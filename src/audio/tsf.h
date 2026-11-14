@@ -327,6 +327,8 @@ typedef unsigned char tsf_u8;
 typedef unsigned short tsf_u16;
 typedef signed short tsf_s16;
 typedef unsigned int tsf_u32;
+#define TSF_S16_TO_FLOAT (1.0f / 32767.0f)        // ASS PATCH: the same scale the float loader used (short / 32767)
+
 typedef char tsf_char20[20];
 
 #define TSF_FourCCEquals(value1, value2) (value1[0] == value2[0] && value1[1] == value2[1] && value1[2] == value2[2] && value1[3] == value2[3])
@@ -334,7 +336,7 @@ typedef char tsf_char20[20];
 struct tsf
 {
 	struct tsf_preset* presets;
-	float* fontSamples;
+	short* fontSamples;       // ASS PATCH: the samples stay 16-bit (the file's own data; SF3 is decoded, then stored as 16-bit too): half the memory of float, read per voice as short * (1 / 32767)
 	struct tsf_voice* voices;
 	struct tsf_channels* channels;
 
@@ -1257,7 +1259,7 @@ static void tsf_voice_calcpitchratio(struct tsf_voice* v, float pitchShift, floa
 static void tsf_voice_render(tsf* f, struct tsf_voice* v, float* outputBuffer, int numSamples)
 {
 	struct tsf_region* region = v->region;
-	float* input = f->fontSamples;
+	const short* input = f->fontSamples;
 	float* outL = outputBuffer;
 	float* outR = (f->outputmode == TSF_STEREO_UNWEAVED ? outL + numSamples : TSF_NULL);
 
@@ -1329,7 +1331,7 @@ static void tsf_voice_render(tsf* f, struct tsf_voice* v, float* outputBuffer, i
 					unsigned int pos = (unsigned int)tmpSourceSamplePosition, nextPos = (pos >= tmpLoopEnd && isLooping ? tmpLoopStart : pos + 1);
 
 					// Simple linear interpolation.
-					float alpha = (float)(tmpSourceSamplePosition - pos), val = (input[pos] * (1.0f - alpha) + input[nextPos] * alpha);
+					float alpha = (float)(tmpSourceSamplePosition - pos), val = ((float)input[pos] * (1.0f - alpha) + (float)input[nextPos] * alpha) * TSF_S16_TO_FLOAT;
 
 					// Low-pass filter.
 					if (tmpLowpass.active) val = tsf_voice_lowpass_process(&tmpLowpass, val);
@@ -1350,7 +1352,7 @@ static void tsf_voice_render(tsf* f, struct tsf_voice* v, float* outputBuffer, i
 					unsigned int pos = (unsigned int)tmpSourceSamplePosition, nextPos = (pos >= tmpLoopEnd && isLooping ? tmpLoopStart : pos + 1);
 
 					// Simple linear interpolation.
-					float alpha = (float)(tmpSourceSamplePosition - pos), val = (input[pos] * (1.0f - alpha) + input[nextPos] * alpha);
+					float alpha = (float)(tmpSourceSamplePosition - pos), val = ((float)input[pos] * (1.0f - alpha) + (float)input[nextPos] * alpha) * TSF_S16_TO_FLOAT;
 
 					// Low-pass filter.
 					if (tmpLowpass.active) val = tsf_voice_lowpass_process(&tmpLowpass, val);
@@ -1370,7 +1372,7 @@ static void tsf_voice_render(tsf* f, struct tsf_voice* v, float* outputBuffer, i
 					unsigned int pos = (unsigned int)tmpSourceSamplePosition, nextPos = (pos >= tmpLoopEnd && isLooping ? tmpLoopStart : pos + 1);
 
 					// Simple linear interpolation.
-					float alpha = (float)(tmpSourceSamplePosition - pos), val = (input[pos] * (1.0f - alpha) + input[nextPos] * alpha);
+					float alpha = (float)(tmpSourceSamplePosition - pos), val = ((float)input[pos] * (1.0f - alpha) + (float)input[nextPos] * alpha) * TSF_S16_TO_FLOAT;
 
 					// Low-pass filter.
 					if (tmpLowpass.active) val = tsf_voice_lowpass_process(&tmpLowpass, val);
@@ -1395,6 +1397,21 @@ static void tsf_voice_render(tsf* f, struct tsf_voice* v, float* outputBuffer, i
 	if (tmpLowpass.active || dynamicLowpass) v->lowpass = tmpLowpass;
 }
 
+// ASS PATCH: float samples (a decoded SF3 / sfo font) -> 16-bit, rounded and clamped. NULL when out of memory.
+static short* tsf_samples_to_short(const float* in, unsigned int n)
+{
+	unsigned int i;
+	short* out = (short*)TSF_MALLOC((n ? n : 1) * sizeof(short));
+	if (!out) return TSF_NULL;
+	for (i = 0; i < n; i++)
+	{
+		float v = in[i] * 32767.0f;
+		v = (v < -32768.0f ? -32768.0f : (v > 32767.0f ? 32767.0f : v));
+		out[i] = (short)(v < 0.0f ? v - 0.5f : v + 0.5f);
+	}
+	return out;
+}
+
 TSFDEF tsf* tsf_load(struct tsf_stream* stream)
 {
 	tsf* res = TSF_NULL;
@@ -1403,6 +1420,7 @@ TSFDEF tsf* tsf_load(struct tsf_stream* stream)
 	struct tsf_hydra hydra;
 	void* rawBuffer = TSF_NULL;
 	float* floatBuffer = TSF_NULL;
+	short* shortBuffer = TSF_NULL;       // ASS PATCH: the finished 16-bit samples
 	tsf_u32 smplCount = 0;
 
 	if (!tsf_riffchunk_read(TSF_NULL, &chunkHead, stream) || !TSF_FourCCEquals(chunkHead.id, "sfbk"))
@@ -1469,14 +1487,27 @@ TSFDEF tsf* tsf_load(struct tsf_stream* stream)
 	else
 	{
 		#ifdef STB_VORBIS_INCLUDE_STB_VORBIS_H
-		if (!floatBuffer && !tsf_decode_sf3_samples(rawBuffer, &floatBuffer, &smplCount, &hydra)) goto out_of_memory;
+		if (!floatBuffer)
+		{
+			// ASS PATCH: a plain SF2 (no compressed sample) keeps the file's 16-bit data as it is: no float copy, no conversion, no 3x peak while loading
+			tsf_u32 k; int anyCompressed = 0;
+			for (k = 0; k < (tsf_u32)hydra.shdrNum; k++) if (hydra.shdrs[k].sampleType & 0x30) { anyCompressed = 1; break; }
+			if (!anyCompressed) { shortBuffer = (short*)rawBuffer; rawBuffer = TSF_NULL; smplCount /= (tsf_u32)sizeof(short); }
+			else if (!tsf_decode_sf3_samples(rawBuffer, &floatBuffer, &smplCount, &hydra)) goto out_of_memory;
+		}
 		#endif
+		if (!shortBuffer)
+		{
+			shortBuffer = tsf_samples_to_short(floatBuffer, smplCount);
+			if (!shortBuffer) goto out_of_memory;
+			TSF_FREE(floatBuffer); floatBuffer = TSF_NULL;
+		}
 		res = (tsf*)TSF_MALLOC(sizeof(tsf));
 		if (res) TSF_MEMSET(res, 0, sizeof(tsf));
 		if (!res || !tsf_load_presets(res, &hydra, smplCount)) goto out_of_memory;
 		res->outSampleRate = 44100.0f;
-		res->fontSamples = floatBuffer;
-		floatBuffer = TSF_NULL; // don't free below
+		res->fontSamples = shortBuffer;
+		shortBuffer = TSF_NULL; // don't free below
 	}
 	if (0)
 	{
@@ -1488,7 +1519,7 @@ TSFDEF tsf* tsf_load(struct tsf_stream* stream)
 	TSF_FREE(hydra.phdrs); TSF_FREE(hydra.pbags); TSF_FREE(hydra.pmods);
 	TSF_FREE(hydra.pgens); TSF_FREE(hydra.insts); TSF_FREE(hydra.ibags);
 	TSF_FREE(hydra.imods); TSF_FREE(hydra.igens); TSF_FREE(hydra.shdrs);
-	TSF_FREE(rawBuffer);   TSF_FREE(floatBuffer);
+	TSF_FREE(rawBuffer);   TSF_FREE(floatBuffer);   TSF_FREE(shortBuffer);
 	return res;
 }
 

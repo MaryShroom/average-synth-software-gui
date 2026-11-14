@@ -137,6 +137,9 @@ inline ImGui::FileBrowser fb_eq_export(ImGuiFileBrowserFlags_EnterNewFilename | 
 inline ImGui::FileBrowser fb_preset_import(ImGuiFileBrowserFlags_CloseOnEsc);                     // a channel or mixer preset file to import (the kind is detected)
 inline ImGui::FileBrowser fb_preset_export(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir | ImGuiFileBrowserFlags_CloseOnEsc);
 inline fs::path g_preset_export_src;                                                               // the preset file the export copies
+inline ImGui::FileBrowser fb_theme_import(ImGuiFileBrowserFlags_CloseOnEsc);                      // a .theme file to import (Settings > Theme)
+inline ImGui::FileBrowser fb_theme_export(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir | ImGuiFileBrowserFlags_CloseOnEsc);
+inline bool g_theme_list_dirty = false;                                                            // the saved theme list changed (an import): Settings reads it again
 inline fs::path g_eq_io_dir;                                                                       // where those two open (where the last one was)
 inline ImGui::FileBrowser fb_pads_save(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir | ImGuiFileBrowserFlags_CloseOnEsc);   // Presets: Save as file
 inline ImGui::FileBrowser fb_pads_open(ImGuiFileBrowserFlags_CloseOnEsc);                                                                         // Presets: Open file

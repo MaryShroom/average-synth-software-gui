@@ -346,7 +346,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
         const bool edited = th::g_theme != th::g_saved;
         static std::vector<std::string> mine;                              // the saved themes, read again when this section is opened and after a save / delete
         static bool mine_ok = false;
-        if (!mine_ok) { mine = th::user_names();  mine_ok = true; }
+        if (!mine_ok || g_theme_list_dirty) { mine = th::user_names();  mine_ok = true;  g_theme_list_dirty = false; }
         static char name_buf[64] = "";
         static bool armed = false;                                         // Delete was clicked once
         static std::string last_cur;
@@ -405,6 +405,23 @@ static void draw_settings_sections(Synth& s, const int grp) {
                 } else armed = true;
             }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Delete the saved theme file of this theme.");
+        }
+        {
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("Share:");
+            ImGui::SameLine();
+            if (ImGui::Button("Import...")) {
+                if (g_eq_io_dir.empty()) { const char* h = std::getenv("HOME");  g_eq_io_dir = h && *h ? fs::path(h) : fs::path("."); }
+                open_browser(fb_theme_import, "Import a theme file", th::EXT, g_eq_io_dir);
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Add a theme file (.theme) someone sent you: it is saved in your themes and loaded at once.");
+            ImGui::SameLine();
+            if (ImGui::Button("Export...")) {
+                if (g_eq_io_dir.empty()) { const char* h = std::getenv("HOME");  g_eq_io_dir = h && *h ? fs::path(h) : fs::path("."); }
+                std::string nm = th::clean_name(th::g_current);  if (nm.empty()) nm = "My theme";
+                open_browser(fb_theme_export, "Export the theme as a file", th::EXT, g_eq_io_dir, nm + th::EXT);
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Write the theme as it is now (with the colour changes you have not saved) to a .theme file you can send to someone.");
         }
         {
             ImGui::AlignTextToFramePadding();
@@ -485,7 +502,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
             }
         }
         settings_note(("Theme: the font and the colours of the whole program: the interface, the title bar, the piano keyboard, the piano roll and Control tab, the ruler, the Channels tab and the colour of each channel. "
-                      "Dark is the original look. Your own themes are saved as files in " + th::dir().string() + std::string(" (a .theme file copied there shows up in the list; send the file to share a theme). ") +
+                      "Dark is the original look. Your own themes are saved as files in " + th::dir().string() + std::string(" (a .theme file copied there shows up in the list). Export writes the theme as one file to send to someone, and Import adds such a file to your themes. ") +
                       "Colours you change and do not save are kept for the next start.").c_str());
     }
     }

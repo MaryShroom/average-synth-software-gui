@@ -445,6 +445,8 @@ void draw_file_dialogs(Synth& s) {
     fb_eq_export.Display();
     fb_preset_import.Display();
     fb_preset_export.Display();
+    fb_theme_import.Display();
+    fb_theme_export.Display();
     fb_pkg_save.Display();
     fb_pkg_open.Display();
     fb_pads_save.Display();
@@ -588,6 +590,35 @@ void draw_file_dialogs(Synth& s) {
         const fs::path p = fb_preset_export.GetSelected();
         fb_preset_export.ClearSelected();
         request_save(s, p, SAVE_PRESET);
+    }
+    if (fb_theme_export.HasSelected()) {                           // the working theme (unsaved colour edits included) as one .theme file
+        fs::path p = fb_theme_export.GetSelected();
+        fb_theme_export.ClearSelected();
+        g_eq_io_dir = p.parent_path();
+        if (p.extension() != theme::EXT) p += theme::EXT;
+        ui_toast(theme::write_file(p, theme::g_theme) ? "Theme exported: " + p.filename().string() : "Could not write " + p.filename().string(), !fs::exists(p));
+    }
+    if (fb_theme_import.HasSelected()) {                           // a .theme file: a copy goes to the saved themes (never over an old one) and is loaded
+        const fs::path p = fb_theme_import.GetSelected();
+        fb_theme_import.ClearSelected();
+        g_eq_io_dir = p.parent_path();
+        std::string text, base;
+        theme::Theme probe;
+        if (!theme::read_file(p, text)) ui_toast("Can't read " + p.filename().string() + " (a theme file is plain text, under 64 KB)", true);
+        else if (!theme::from_text(text, probe, &base)) ui_toast(p.filename().string() + " is not a theme file", true);
+        else {
+            theme::Theme t;  theme::builtin(base == "light" ? "Light" : "Dark", t);
+            theme::from_text(text, t);
+            std::string nm = theme::clean_name(p.stem().string());  if (nm.empty()) nm = "Imported";
+            if (theme::is_builtin(nm)) nm += " (imported)";
+            std::string first = nm;
+            for (int i = 2; fs::exists(theme::dir() / (nm + theme::EXT)) && i < 1000; ++i) nm = first + " (" + std::to_string(i) + ")";
+            t.name = nm;
+            if (theme::write_file(theme::dir() / (nm + theme::EXT), t)) {
+                theme::select(nm);  g_prefs.theme = theme::g_current;  g_theme_list_dirty = true;
+                ui_toast("Theme imported as \"" + nm + "\"", false);
+            } else ui_toast("Could not save the imported theme", true);
+        }
     }
     if (fb_preset_import.HasSelected()) {                          // a channel or a mixer preset: the kind is read from the file, a copy goes to the saved presets
         const fs::path p = fb_preset_import.GetSelected();

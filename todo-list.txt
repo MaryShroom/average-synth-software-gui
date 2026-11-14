@@ -14,7 +14,7 @@
     our own soundfont player
 * Channel presets and mixer presets are done (0.8.0), with rename, import / export and an undo for the last load, built-in factory presets (audio60) and the Rec 1 / Rec 2 strips (audio61).
 * Live BPM and tap tempo are done (0.8.0). The F8 key and a learnable MIDI control tap too (audio63). Tapping while the song plays is done (audio68). The live BPM ("Use N") works while playing and recording too (audio69); it only suggests, it never changes the tempo by itself.
-* App theme: a nicer way to share a theme (export/import one file)  [0.8.0]
+* App theme: sharing done (Settings > Theme Import... / Export..., audio73)  [0.8.0]
   (arrows done with down/next svg, checkbox tick with checkmark.svg; ruler flags kept as triangles on purpose; combo/menu glyphs still ImGui)
 * Other software goes through PipeWire audio record (record the sound of other programs into a Rec channel as an input: a PipeWire capture of an application's output, not only a device or a monitor source).
 * Aux sends and returns for reverb and chorus (like a mixing desk: the effects become return channels with their own level and

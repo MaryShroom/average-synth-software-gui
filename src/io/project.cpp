@@ -42,7 +42,8 @@ struct ProjectData {
     notenames::CustomMap notenames;                    // the project's own note names (empty = the defaults of the app settings)
     std::string font;                                  // file name of the soundfont, "-" = none
     struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; int bend_range; float mod; int sustain; int want_bank, want_prog; float expression; float gain_db; } ch[Synth::NUM_CHANNELS];
-    float send[Synth::NUM_CHANNELS][2] = {};           // reverb / chorus amount of each channel
+    float send[Synth::NUM_CHANNELS][NUM_AUX] = {};     // each channel's amount for each aux bus
+    int   send_pre[Synth::NUM_CHANNELS] = {};          // bit k: the send to aux k is taken before the channel's fader
     float sfsend[Synth::NUM_CHANNELS] = {};            // trim of the soundfont's own reverb / chorus sends (-1..+1)
     float snd[Synth::NUM_CHANNELS][4] = {};            // WASTE sound controllers: brightness, resonance, release, attack (-1..+1)
     std::string name[Synth::NUM_CHANNELS];             // channel names ("" = the default label)
@@ -66,7 +67,7 @@ static ProjectData take_snapshot(const Synth& s) {
         d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0, s.ch[c].transpose, s.ch[c].tune, s.ch[c].muted ? 1 : 0, s.ch[c].bend_range, s.ch[c].mod, s.ch[c].sustain ? 1 : 0, s.ch[c].want_bank, s.ch[c].want_prog, s.ch[c].expression, s.ch[c].gain_db };
         for (int k = 0; k < 4; ++k) d.snd[c][k] = s.ch[c].snd[k];
         d.sfsend[c] = s.ch[c].sfsend;
-        d.send[c][FX_REVERB] = g_ch_send[c][FX_REVERB].load();  d.send[c][FX_CHORUS] = g_ch_send[c][FX_CHORUS].load();
+        for (int k = 0; k < NUM_AUX; ++k) { d.send[c][k] = g_ch_send[c][k].load();  if (g_ch_send_pre[c][k].load()) d.send_pre[c] |= 1 << k; }
         d.name[c] = s.ch[c].name;
         for (const NoteEvent& n : s.tracks[c].notes) if (n.length > 0) d.notes[c].push_back(n);
         for (int t = 0; t < CTL_COUNT; ++t) d.ctl[c][t] = s.tracks[c].ctl[t];
@@ -135,14 +136,28 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
           << " tune=" << d.ch[c].tune << " muted=" << d.ch[c].muted << " bend_range=" << d.ch[c].bend_range
           << " mod=" << d.ch[c].mod << " sustain=" << d.ch[c].sustain
           << " bank=" << d.ch[c].want_bank << " program=" << d.ch[c].want_prog << " expression=" << d.ch[c].expression << " gain=" << d.ch[c].gain_db
-          << " reverb=" << d.send[c][FX_REVERB] << " chorus=" << d.send[c][FX_CHORUS]
+          << " reverb=" << d.send[c][FX_REVERB] << " chorus=" << d.send[c][FX_CHORUS] << " send3=" << d.send[c][2] << " send4=" << d.send[c][3] << " sendpre=" << d.send_pre[c]
           << " bright=" << d.snd[c][SND_BRIGHT] << " resonance=" << d.snd[c][SND_RES] << " release=" << d.snd[c][SND_RELEASE] << " attack=" << d.snd[c][SND_ATTACK] << " sfsend=" << d.sfsend[c] << "\n";     // the wanted instrument (-1: none); older versions skip the keys
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
         if (!d.name[c].empty()) f << "chname " << c << ' ' << d.name[c] << "\n";           // "chname <channel> <name to the end of the line>": only named channels; older versions skip it
     // effects: "fx reverb=<on> size= damp= width= predelay= rmix= chorus=<on> rate= depth= cmix=", "eq on=<0/1> bands=<n>", "eqband <i> type= freq= gain= q=" (older versions skip these lines)
-    f << "fx reverb=" << (d.fx.reverb_on ? 1 : 0) << " size=" << d.fx.reverb.size << " damp=" << d.fx.reverb.damp << " width=" << d.fx.reverb.width
-      << " predelay=" << d.fx.reverb.predelay_ms << " rmix=" << d.fx.reverb.mix << " chorus=" << (d.fx.chorus_on ? 1 : 0)
-      << " rate=" << d.fx.chorus.rate << " depth=" << d.fx.chorus.depth << " cmix=" << d.fx.chorus.mix << "\n";
+    {   // the "fx" line is what older versions read (a reverb and a chorus): it carries the first reverb aux and the first chorus aux (their settings, even when switched off or an aux has another type).
+        // The aux lines below it are the full picture: "aux <k> type= on= mute= bal=", then "auxrev <k> ...", "auxcho <k> ...", "auxdly <k> ..." (older versions skip them).
+        int ri = 0, ci = 1;
+        for (int k = NUM_AUX - 1; k >= 0; --k) { if (d.fx.aux[k].type == AUXT_REVERB) ri = k;  if (d.fx.aux[k].type == AUXT_CHORUS) ci = k; }
+        const AuxCfg& ra = d.fx.aux[ri];  const AuxCfg& ca = d.fx.aux[ci];
+        f << "fx reverb=" << (ra.type == AUXT_REVERB && ra.on ? 1 : 0) << " size=" << ra.rev.size << " damp=" << ra.rev.damp << " width=" << ra.rev.width
+          << " predelay=" << ra.rev.predelay_ms << " rmix=" << ra.rev.mix << " chorus=" << (ca.type == AUXT_CHORUS && ca.on ? 1 : 0)
+          << " rate=" << ca.cho.rate << " depth=" << ca.cho.depth << " cmix=" << ca.cho.mix << "\n";
+        for (int k = 0; k < NUM_AUX; ++k) {
+            const AuxCfg& a = d.fx.aux[k];
+            f << "aux " << k << " type=" << a.type << " on=" << (a.on ? 1 : 0) << " mute=" << (a.mute ? 1 : 0) << " bal=" << a.bal << "\n";
+            f << "auxrev " << k << " size=" << a.rev.size << " damp=" << a.rev.damp << " width=" << a.rev.width << " predelay=" << a.rev.predelay_ms << " mix=" << a.rev.mix << "\n";
+            f << "auxcho " << k << " rate=" << a.cho.rate << " depth=" << a.cho.depth << " mix=" << a.cho.mix << "\n";
+            f << "auxdly " << k << " sync=" << (a.dly.sync ? 1 : 0) << " div=" << a.dly.div << " ms=" << a.dly.time_ms << " feedback=" << a.dly.feedback << " damp=" << a.dly.damp
+              << " pingpong=" << (a.dly.pingpong ? 1 : 0) << " mix=" << a.dly.mix << "\n";
+        }
+    }
     f << "eq on=" << (d.fx.eq.on ? 1 : 0) << " bands=" << d.fx.eq.bands << "\n";
     for (int i = 0; i < fx::EQ_MAX_BANDS; ++i)
         f << "eqband " << i << " type=" << d.fx.eq.b[i].type << " freq=" << d.fx.eq.b[i].freq << " gain=" << d.fx.eq.b[i].gain << " q=" << d.fx.eq.b[i].q << "\n";
@@ -203,7 +218,7 @@ uint64_t project_fingerprint(const Synth& s) {
         mix((uint64_t)(int64_t)s.ch[c].bend_range);  mix(bits(s.ch[c].mod));  mix(s.ch[c].sustain ? 1 : 0);  mix(bits(s.ch[c].expression));  mix(bits(s.ch[c].gain_db));
         for (int k = 0; k < 4; ++k) mix(bits(s.ch[c].snd[k]));
         mix(bits(s.ch[c].sfsend));
-        mix(bits(g_ch_send[c][FX_REVERB].load()));  mix(bits(g_ch_send[c][FX_CHORUS].load()));
+        for (int k = 0; k < NUM_AUX; ++k) { mix(bits(g_ch_send[c][k].load()));  mix(g_ch_send_pre[c][k].load() ? 1 : 0); }
         mix(0x700000000ull + s.ch[c].name.size());  for (unsigned char ch : s.ch[c].name) mix(ch);
     }
     mix(0x600000000ull);  mix(bits(g_export_delay_start.load()));  mix(bits(g_export_delay_end.load()));
@@ -211,8 +226,12 @@ uint64_t project_fingerprint(const Synth& s) {
     for (const auto& kv : notenames::g_proj) { mix(0x800000000ull + (uint64_t)kv.first);  for (unsigned char ch : kv.second) mix(ch); }
     {
         FxSettings f;  fx_get(f);
-        mix(0x500000000ull + (f.reverb_on ? 1 : 0) + (f.chorus_on ? 2 : 0) + (f.eq.on ? 4 : 0) + ((uint64_t)f.eq.bands << 8));
-        for (float v : { f.reverb.size, f.reverb.damp, f.reverb.width, f.reverb.predelay_ms, f.reverb.mix, f.chorus.rate, f.chorus.depth, f.chorus.mix }) mix(bits(v));
+        mix(0x500000000ull + (f.eq.on ? 4 : 0) + ((uint64_t)f.eq.bands << 8));
+        for (int k = 0; k < NUM_AUX; ++k) {
+            const AuxCfg& a = f.aux[k];
+            mix(0x510000000ull + (uint64_t)k * 16 + (uint64_t)a.type + (a.on ? 4096 : 0) + (a.mute ? 8192 : 0) + (a.dly.sync ? 16384 : 0) + (a.dly.pingpong ? 32768 : 0) + ((uint64_t)a.dly.div << 20));
+            for (float v : { a.rev.size, a.rev.damp, a.rev.width, a.rev.predelay_ms, a.rev.mix, a.cho.rate, a.cho.depth, a.cho.mix, a.bal, a.dly.time_ms, a.dly.feedback, a.dly.damp, a.dly.mix }) mix(bits(v));
+        }
         for (const fx::EqBand& b : f.eq.b) { mix((uint64_t)b.type);  mix(bits(b.freq));  mix(bits(b.gain));  mix(bits(b.q)); }
         for (int c = 0; c < EQ_SLOTS; ++c) {                                            // the channel equalizers (only those that are not the default)
             const fx::EqParams& e = f.ch_eq[c];
@@ -349,7 +368,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     // Parse everything first, so a bad file never leaves the synth half-loaded.
     struct Cfg { int preset = 0; float volume = 1.0f, pan = 0.0f; int velocity = 102; bool mono = false; int transpose = 0; int tune = 0; bool muted = false;
                 int bend_range = Synth::ChannelCfg{}.bend_range; float mod = Synth::ChannelCfg{}.mod; bool sustain = false; float expression = 1.0f; float gain_db = 0.0f;
-                 int want_bank = -1, want_prog = -1; float send_rev = 0.0f, send_cho = 0.0f; float snd[4] = { 0, 0, 0, 0 }; float sfsend = 0.0f; };
+                 int want_bank = -1, want_prog = -1; float send_rev = 0.0f, send_cho = 0.0f, send_x[2] = { 0.0f, 0.0f }; int send_pre = 0; float snd[4] = { 0, 0, 0, 0 }; float sfsend = 0.0f; };
     double bpm = 120.0;
     int ts_num = 4, ts_den = 4;
     std::vector<tsig::Point> ts_changes;                             // "tschange" lines (older files have none)
@@ -360,7 +379,8 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     std::string font;
     Cfg cfg[Synth::NUM_CHANNELS];
     std::string names[Synth::NUM_CHANNELS];                         // "chname" lines (older files have none)
-    FxSettings fxs;                                                  // "fx", "eq", "eqband" lines (older files have none: all defaults)
+    FxSettings fxs;                                                  // "fx", "aux...", "eq", "eqband" lines (older files have none: all defaults)
+    bool saw_aux = false;                                            // an "aux" line was read: the file is from a version that has aux buses
     float delay_start = 0.0f, delay_end = 0.0f;                      // "delay" line (older files have none)
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS];
     std::vector<CtlEvent>  ctl[Synth::NUM_CHANNELS][CTL_COUNT];     // "cc" lines (files from before controller recording have none)
@@ -440,6 +460,9 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 v.gain_db    = (float)num("gain",       v.gain_db,    GAIN_DB_MIN, GAIN_DB_MAX);
                 v.send_rev   = (float)num("reverb",   v.send_rev, 0, 1);
                 v.send_cho   = (float)num("chorus",   v.send_cho, 0, 1);
+                v.send_x[0]  = (float)num("send3",    v.send_x[0], 0, 1);
+                v.send_x[1]  = (float)num("send4",    v.send_x[1], 0, 1);
+                v.send_pre   = (int)num("sendpre",    v.send_pre, 0, (1 << NUM_AUX) - 1);
                 v.snd[SND_BRIGHT]  = (float)num("bright",    v.snd[SND_BRIGHT],  -1, 1);
                 v.snd[SND_RES]     = (float)num("resonance", v.snd[SND_RES],     -1, 1);
                 v.snd[SND_RELEASE] = (float)num("release",   v.snd[SND_RELEASE], -1, 1);
@@ -467,19 +490,40 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 b.type = (int)num("type", b.type, 0, fx::EQ_TYPE_COUNT - 1);  b.freq = (float)num("freq", b.freq, fx::EQ_FMIN, fx::EQ_FMAX);
                 b.gain = (float)num("gain", b.gain, -fx::EQ_GAIN_MAX, fx::EQ_GAIN_MAX);  b.q = (float)num("q", b.q, fx::EQ_Q_MIN, fx::EQ_Q_MAX);
             }
+        } else if (key == "aux" || key == "auxrev" || key == "auxcho" || key == "auxdly") {
+            int k = -1;
+            if (!(in >> k) || k < 0 || k >= NUM_AUX) continue;
+            const std::map<std::string, double> kv = read_pairs(in);
+            auto num = [&kv](const char* n, double def, double lo, double hi) { auto it = kv.find(n); return it == kv.end() ? def : std::clamp(it->second, lo, hi); };
+            AuxCfg& a = fxs.aux[k];
+            if (key == "aux") {
+                a.type = (int)num("type", a.type, 0, AUXT_COUNT - 1);  a.on = num("on", a.on, 0, 1) != 0;
+                a.mute = num("mute", a.mute, 0, 1) != 0;  a.bal = (float)num("bal", a.bal, -1, 1);
+            } else if (key == "auxrev") {
+                a.rev.size = (float)num("size", a.rev.size, 0, 1);  a.rev.damp = (float)num("damp", a.rev.damp, 0, 1);  a.rev.width = (float)num("width", a.rev.width, 0, 1);
+                a.rev.predelay_ms = (float)num("predelay", a.rev.predelay_ms, 0, 100);  a.rev.mix = (float)num("mix", a.rev.mix, 0, 1);
+            } else if (key == "auxcho") {
+                a.cho.rate = (float)num("rate", a.cho.rate, 0.05, 10);  a.cho.depth = (float)num("depth", a.cho.depth, 0, 1);  a.cho.mix = (float)num("mix", a.cho.mix, 0, 1);
+            } else {
+                a.dly.sync = num("sync", a.dly.sync, 0, 1) != 0;  a.dly.div = (int)num("div", a.dly.div, 0, fx::DELAY_DIV_COUNT - 1);
+                a.dly.time_ms = (float)num("ms", a.dly.time_ms, 10, 2000);  a.dly.feedback = (float)num("feedback", a.dly.feedback, 0, 0.95);
+                a.dly.damp = (float)num("damp", a.dly.damp, 0, 1);  a.dly.pingpong = num("pingpong", a.dly.pingpong, 0, 1) != 0;  a.dly.mix = (float)num("mix", a.dly.mix, 0, 1);
+            }
+            saw_aux = true;
         } else if (key == "fx" || key == "eq" || key == "eqband") {
             int band = -1;
             if (key == "eqband" && (!(in >> band) || band < 0 || band >= fx::EQ_MAX_BANDS)) continue;
             const std::map<std::string, double> kv = read_pairs(in);
             auto num = [&kv](const char* k, double def, double lo, double hi) { auto it = kv.find(k); return it == kv.end() ? def : std::clamp(it->second, lo, hi); };
-            if (key == "fx") {
-                fxs.reverb_on = num("reverb", fxs.reverb_on, 0, 1) != 0;
-                fxs.reverb.size = (float)num("size", fxs.reverb.size, 0, 1);  fxs.reverb.damp = (float)num("damp", fxs.reverb.damp, 0, 1);
-                fxs.reverb.width = (float)num("width", fxs.reverb.width, 0, 1);  fxs.reverb.predelay_ms = (float)num("predelay", fxs.reverb.predelay_ms, 0, 100);
-                fxs.reverb.mix = (float)num("rmix", fxs.reverb.mix, 0, 1);
-                fxs.chorus_on = num("chorus", fxs.chorus_on, 0, 1) != 0;
-                fxs.chorus.rate = (float)num("rate", fxs.chorus.rate, 0.05, 10);  fxs.chorus.depth = (float)num("depth", fxs.chorus.depth, 0, 1);
-                fxs.chorus.mix = (float)num("cmix", fxs.chorus.mix, 0, 1);
+            if (key == "fx") {                                       // the old reverb + chorus line: aux 1 and 2 (the "aux" lines of a newer file, if any, come after it and win)
+                AuxCfg& ra = fxs.aux[0];  AuxCfg& ca = fxs.aux[1];
+                ra.on = num("reverb", ra.on, 0, 1) != 0;
+                ra.rev.size = (float)num("size", ra.rev.size, 0, 1);  ra.rev.damp = (float)num("damp", ra.rev.damp, 0, 1);
+                ra.rev.width = (float)num("width", ra.rev.width, 0, 1);  ra.rev.predelay_ms = (float)num("predelay", ra.rev.predelay_ms, 0, 100);
+                ra.rev.mix = (float)num("rmix", ra.rev.mix, 0, 1);
+                ca.on = num("chorus", ca.on, 0, 1) != 0;
+                ca.cho.rate = (float)num("rate", ca.cho.rate, 0.05, 10);  ca.cho.depth = (float)num("depth", ca.cho.depth, 0, 1);
+                ca.cho.mix = (float)num("cmix", ca.cho.mix, 0, 1);
             } else if (key == "eq") {
                 fxs.eq.on = num("on", fxs.eq.on, 0, 1) != 0;
                 fxs.eq.bands = (int)num("bands", fxs.eq.bands, fx::EQ_MIN_BANDS, fx::EQ_MAX_BANDS);
@@ -591,6 +635,8 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         s.ch[c].solo       = false;                                  // solo is never saved
         g_ch_send[c][FX_REVERB] = std::clamp(cfg[c].send_rev, 0.0f, 1.0f);
         g_ch_send[c][FX_CHORUS] = std::clamp(cfg[c].send_cho, 0.0f, 1.0f);
+        for (int k = 2; k < NUM_AUX; ++k) g_ch_send[c][k] = std::clamp(cfg[c].send_x[k - 2], 0.0f, 1.0f);
+        for (int k = 0; k < NUM_AUX; ++k) g_ch_send_pre[c][k] = (cfg[c].send_pre >> k & 1) != 0;
     }
     fx_set(fxs);
     g_export_delay_start = delay_start;  g_export_delay_end = delay_end;
@@ -1014,8 +1060,10 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
             {   // reverb (CC 91) and chorus (CC 93) send: written always, because players start with their own reverb send (40) when a file says nothing.
                 // Only what is heard: a send counts while its effect is switched on.
                 FxSettings fxs;  fx_get(fxs);
-                cc(0, 91, fxs.reverb_on ? (int)std::lround(g_ch_send[cc0][FX_REVERB].load() * 127.0f) : 0);
-                cc(0, 93, fxs.chorus_on ? (int)std::lround(g_ch_send[cc0][FX_CHORUS].load() * 127.0f) : 0);
+                int ri = -1, ci = -1;                                              // the first active reverb / chorus aux (the delay and the others have no MIDI controller)
+                for (int k = 0; k < NUM_AUX; ++k) { if (fxs.aux[k].active() && fxs.aux[k].type == AUXT_REVERB && ri < 0) ri = k;  if (fxs.aux[k].active() && fxs.aux[k].type == AUXT_CHORUS && ci < 0) ci = k; }
+                cc(0, 91, ri >= 0 ? (int)std::lround(g_ch_send[cc0][ri].load() * 127.0f) : 0);
+                cc(0, 93, ci >= 0 ? (int)std::lround(g_ch_send[cc0][ci].load() * 127.0f) : 0);
             }
             if (pitchfx) {
                 if (chn.tune != 0) {                                              // fine tune = RPN 1: 14 bits, 8192 = in tune, +-100 cents

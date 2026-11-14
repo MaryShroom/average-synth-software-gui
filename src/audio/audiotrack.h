@@ -34,9 +34,10 @@ public:
     bool monitor_gains(int ch, float& gl, float& gr) const {
         const C& c = chan_[ch];
         if (c.mute || c.silent) return false;
-        gl = c.level * (c.bal > 0.0f ? 1.0f - c.bal : 1.0f);  gr = c.level * (c.bal < 0.0f ? 1.0f + c.bal : 1.0f);
+        gl = (c.bal > 0.0f ? 1.0f - c.bal : 1.0f);  gr = (c.bal < 0.0f ? 1.0f + c.bal : 1.0f);      // (the level is applied by the mixer, after the channel's equalizer: level())
         return true;
     }
+    float level(int ch) const { return chan_[ch].level; }       // 0..2: the fader of the channel. render() and monitor_gains() leave it out: the mixer applies it after the equalizer, so a pre-fader send can be taken before it
     void set_mix(int ch, float level, float balance, bool mute) {
         chan_[ch].level = std::clamp(level, 0.0f, 2.0f);  chan_[ch].bal = std::clamp(balance, -1.0f, 1.0f);  chan_[ch].mute = mute;
     }
@@ -53,8 +54,8 @@ public:
             C& c = chan_[ch];
             if (c.takes.empty()) continue;
             const bool off = c.mute || c.silent;
-            const float gl = off ? 0.0f : c.level * (c.bal > 0.0f ? 1.0f - c.bal : 1.0f);
-            const float gr = off ? 0.0f : c.level * (c.bal < 0.0f ? 1.0f + c.bal : 1.0f);
+            const float gl = off ? 0.0f : (c.bal > 0.0f ? 1.0f - c.bal : 1.0f);          // mute, solo and balance here; the level (fader) in the mixer
+            const float gr = off ? 0.0f : (c.bal < 0.0f ? 1.0f + c.bal : 1.0f);
             const float g0l = c.pgl < 0.0f ? gl : c.pgl, g0r = c.pgr < 0.0f ? gr : c.pgr;     // the gain of the last block: ramp to the new one, so a mute or solo never clicks
             c.pgl = gl;  c.pgr = gr;
             for (const TakeView& t : c.takes) {

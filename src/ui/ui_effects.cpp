@@ -254,68 +254,120 @@ void draw_effects_tab(Synth& s) {
     fx::EqParams& eq = g_eq_target < 0 ? f.eq : f.ch_eq[g_eq_target];
     sel = std::clamp(sel, 0, eq.bands - 1);
 
-    // ---- Reverb and Chorus: send effects. Each channel decides how much it sends (the Rev / Cho bars on its Mixer strip). ----
+    // ---- Aux 1..4: send effects. Each channel decides how much it sends to each one (the send bars on its Mixer strip; right-click = pre / post fader). ----
     {
         const float W = ImGui::GetContentRegionAvail().x, gapx = ImGui::GetStyle().ItemSpacing.x;
-        const float rev_w = std::floor((W - gapx) * 0.60f), cho_w = W - gapx - rev_w;
+        const float pw = std::floor((W - gapx) * 0.5f);
         const float kd = std::floor(40.0f * g_prefs.knob_scale / 100.0f);
-        char tx[16];
         ImGui::PushStyleColor(ImGuiCol_ChildBg, TC(FX_PANEL));
-        if (ImGui::BeginChild("##fxrev", ImVec2(rev_w, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-            CheckBox("Reverb", &f.reverb_on);
-            if (ImGui::IsItemHovered()) ui_hint("Reverb: the sound of a room. Each channel sends some of itself to it (the Rev bar on its Mixer strip); nothing is heard until a channel sends");
-            fx::ReverbParams& r = f.reverb;
-            {   // how long the tail rings (it falls by 60 dB in this time; with DAMP up the highs die sooner)
-                char tl[32];  std::snprintf(tl, sizeof tl, "Tail: about %.1f s", fx::reverb_tail_seconds(r));
+        for (int k = 0; k < NUM_AUX; ++k) {
+            AuxCfg& a = f.aux[k];
+            if (k % 2 == 1) ImGui::SameLine();
+            ImGui::PushID(k);
+            char cid[16];  std::snprintf(cid, sizeof cid, "##aux%d", k);
+            if (ImGui::BeginChild(cid, ImVec2(pw, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+                char tx[16];
+                char nm[16];  std::snprintf(nm, sizeof nm, "Aux %d", k + 1);
+                CheckBox(nm, &a.on);
+                if (ImGui::IsItemHovered()) ui_hint("Aux bus: channels send some of themselves here (the send bars on the Mixer strips); the effect's result is added to the output. Off = nothing is sent, nothing is returned");
                 ImGui::SameLine();
-                ImGui::TextDisabled("%s", tl);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("How long the reverb rings on after the sound stops: the time it takes to fall by 60 dB\n(the lows; with DAMP up the highs die sooner). Set by SIZE and PRE.");
+                ImGui::SetNextItemWidth(110.0f);
+                if (ImGui::BeginCombo("##auxtype", aux_type_name(a.type))) {
+                    for (int t = 0; t < AUXT_COUNT; ++t) if (ImGui::Selectable(aux_type_name(t), a.type == t)) a.type = t;
+                    ImGui::EndCombo();
+                }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Which effect this aux bus runs. The settings of the other effects are kept,\nso you can switch back without losing them.");
+                ImGui::BeginDisabled(a.type == AUXT_OFF);
+                ImGui::SameLine();
+                CheckBox("Mute##ret", &a.mute);
+                if (ImGui::IsItemHovered()) ui_hint("Mute the return: the effect is not heard (it keeps running, so its tail is not cut when you unmute)");
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(90.0f);
+                float bp = a.bal * 100.0f;
+                char bt[16];
+                if (std::fabs(bp) < 0.5f) std::snprintf(bt, sizeof bt, "Bal C"); else std::snprintf(bt, sizeof bt, "Bal %c%.0f", bp < 0 ? 'L' : 'R', std::fabs(bp));
+                if (ImGui::SliderFloat("##retbal", &bp, -100.0f, 100.0f, bt, ImGuiSliderFlags_AlwaysClamp)) a.bal = bp / 100.0f;
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && ImGui::IsMouseDoubleClicked(0)) a.bal = 0.0f;
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Balance of the return: L = left only, C = centre, R = right only.\nDouble-click to centre. The return's level is the effect's MIX knob.");
+                ImGui::EndDisabled();
+                ImGui::BeginDisabled(!a.on || a.type == AUXT_OFF);
+                if (a.type == AUXT_REVERB) {
+                    fx::ReverbParams& r = a.rev;
+                    const fx::ReverbParams d;
+                    ImGui::TextDisabled("Tail: about %.1f s", fx::reverb_tail_seconds(r));
+                    std::snprintf(tx, sizeof tx, "%.0f", r.size * 100.0f);
+                    Knob("##rsize", "SIZE", &r.size, 0.0f, 1.0f, d.size, tx, kd);
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Room size: how long the tail rings (0 = a small booth, 100 = a hall).\nDouble-click to reset.");
+                    ImGui::SameLine();
+                    std::snprintf(tx, sizeof tx, "%.0f", r.damp * 100.0f);
+                    Knob("##rdamp", "DAMP", &r.damp, 0.0f, 1.0f, d.damp, tx, kd);
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Damping: how fast the highs die away in the tail (more = darker, softer).\nDouble-click to reset.");
+                    ImGui::SameLine();
+                    std::snprintf(tx, sizeof tx, "%.0f", r.width * 100.0f);
+                    Knob("##rwidth", "WIDTH", &r.width, 0.0f, 1.0f, d.width, tx, kd);
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Stereo width of the tail (0 = mono, 100 = full stereo).\nDouble-click to reset.");
+                    ImGui::SameLine();
+                    std::snprintf(tx, sizeof tx, "%.0f", r.predelay_ms);
+                    Knob("##rpre", "PRE", &r.predelay_ms, 0.0f, 100.0f, d.predelay_ms, tx, kd, false, 1.0f);
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Pre-delay in milliseconds: a gap before the reverb starts, which keeps the dry sound clear.\nDouble-click to reset.");
+                    ImGui::SameLine();
+                    std::snprintf(tx, sizeof tx, "%.0f", r.mix * 100.0f);
+                    Knob("##rmix", "MIX", &r.mix, 0.0f, 1.0f, d.mix, tx, kd);
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How loud the reverb is in the output (on top of each channel's send).\nDouble-click to reset.");
+                } else if (a.type == AUXT_CHORUS) {
+                    fx::ChorusParams& ch = a.cho;
+                    const fx::ChorusParams d;
+                    std::snprintf(tx, sizeof tx, "%.1f", ch.rate);
+                    Knob("##crate", "RATE", &ch.rate, 0.1f, 5.0f, d.rate, tx, kd);
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Speed of the wobble in Hz (0.1 - 5).\nDouble-click to reset.");
+                    ImGui::SameLine();
+                    std::snprintf(tx, sizeof tx, "%.0f", ch.depth * 100.0f);
+                    Knob("##cdepth", "DEPTH", &ch.depth, 0.0f, 1.0f, d.depth, tx, kd);
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How much the pitch wobbles (more = stronger, more seasick).\nDouble-click to reset.");
+                    ImGui::SameLine();
+                    std::snprintf(tx, sizeof tx, "%.0f", ch.mix * 100.0f);
+                    Knob("##cmix", "MIX", &ch.mix, 0.0f, 1.0f, d.mix, tx, kd);
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How loud the chorus is in the output (on top of each channel's send).\nDouble-click to reset.");
+                } else if (a.type == AUXT_DELAY) {
+                    fx::DelayParams& dl = a.dly;
+                    const fx::DelayParams d;
+                    CheckBox("Sync to tempo", &dl.sync);
+                    if (ImGui::IsItemHovered()) ui_hint("On: the echo time is a note length at the song's tempo (it follows tempo changes). Off: a time in milliseconds");
+                    ImGui::SameLine();
+                    CheckBox("Ping-pong", &dl.pingpong);
+                    if (ImGui::IsItemHovered()) ui_hint("The echoes bounce between left and right");
+                    if (dl.sync) {
+                        ImGui::SetNextItemWidth(std::max(kd * 2.0f, 120.0f));
+                        if (ImGui::BeginCombo("##ddiv", fx::delay_div_name(dl.div))) {
+                            for (int i = 0; i < fx::DELAY_DIV_COUNT; ++i) if (ImGui::Selectable(fx::delay_div_name(i), dl.div == i)) dl.div = i;
+                            ImGui::EndCombo();
+                        }
+                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The length of one echo, as a note value at the song's tempo.");
+                    } else {
+                        std::snprintf(tx, sizeof tx, "%.0f", dl.time_ms);
+                        Knob("##dtime", "TIME", &dl.time_ms, 10.0f, 2000.0f, d.time_ms, tx, kd, false, 1.0f);
+                        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Time between the echoes in milliseconds (10 - 2000).\nDouble-click to reset.");
+                    }
+                    ImGui::SameLine();
+                    std::snprintf(tx, sizeof tx, "%.0f", dl.feedback * 100.0f);
+                    Knob("##dfb", "FEEDBACK", &dl.feedback, 0.0f, 0.95f, d.feedback, tx, kd);
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How much of each echo is fed back: more = more repeats.\nDouble-click to reset.");
+                    ImGui::SameLine();
+                    std::snprintf(tx, sizeof tx, "%.0f", dl.damp * 100.0f);
+                    Knob("##ddamp", "DAMP", &dl.damp, 0.0f, 1.0f, d.damp, tx, kd);
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Darkens each repeat a little more (the highs fade first, like a tape echo).\nDouble-click to reset.");
+                    ImGui::SameLine();
+                    std::snprintf(tx, sizeof tx, "%.0f", dl.mix * 100.0f);
+                    Knob("##dmix", "MIX", &dl.mix, 0.0f, 1.0f, d.mix, tx, kd);
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How loud the echoes are in the output (on top of each channel's send).\nDouble-click to reset.");
+                } else {
+                    ImGui::TextDisabled("Pick an effect to use this aux bus.");
+                }
+                ImGui::EndDisabled();
             }
-            const fx::ReverbParams d;
-            ImGui::BeginDisabled(!f.reverb_on);
-            std::snprintf(tx, sizeof tx, "%.0f", r.size * 100.0f);
-            Knob("##rsize", "SIZE", &r.size, 0.0f, 1.0f, d.size, tx, kd);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Room size: how long the tail rings (0 = a small booth, 100 = a hall).\nDouble-click to reset.");
-            ImGui::SameLine();
-            std::snprintf(tx, sizeof tx, "%.0f", r.damp * 100.0f);
-            Knob("##rdamp", "DAMP", &r.damp, 0.0f, 1.0f, d.damp, tx, kd);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Damping: how fast the highs die away in the tail (more = darker, softer).\nDouble-click to reset.");
-            ImGui::SameLine();
-            std::snprintf(tx, sizeof tx, "%.0f", r.width * 100.0f);
-            Knob("##rwidth", "WIDTH", &r.width, 0.0f, 1.0f, d.width, tx, kd);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Stereo width of the tail (0 = mono, 100 = full stereo).\nDouble-click to reset.");
-            ImGui::SameLine();
-            std::snprintf(tx, sizeof tx, "%.0f", r.predelay_ms);
-            Knob("##rpre", "PRE", &r.predelay_ms, 0.0f, 100.0f, d.predelay_ms, tx, kd, false, 1.0f);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Pre-delay in milliseconds: a gap before the reverb starts, which keeps the dry sound clear.\nDouble-click to reset.");
-            ImGui::SameLine();
-            std::snprintf(tx, sizeof tx, "%.0f", r.mix * 100.0f);
-            Knob("##rmix", "MIX", &r.mix, 0.0f, 1.0f, d.mix, tx, kd);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How loud the reverb is in the output (on top of each channel's send).\nDouble-click to reset.");
-            ImGui::EndDisabled();
+            ImGui::EndChild();
+            ImGui::PopID();
         }
-        ImGui::EndChild();
-        ImGui::SameLine();
-        if (ImGui::BeginChild("##fxcho", ImVec2(cho_w, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-            CheckBox("Chorus", &f.chorus_on);
-            if (ImGui::IsItemHovered()) ui_hint("Chorus: a slow, wide shimmer that thickens a sound. Each channel sends some of itself to it (the Cho bar on its Mixer strip)");
-            fx::ChorusParams& ch = f.chorus;
-            const fx::ChorusParams d;
-            ImGui::BeginDisabled(!f.chorus_on);
-            std::snprintf(tx, sizeof tx, "%.1f", ch.rate);
-            Knob("##crate", "RATE", &ch.rate, 0.1f, 5.0f, d.rate, tx, kd);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Speed of the wobble in Hz (0.1 - 5).\nDouble-click to reset.");
-            ImGui::SameLine();
-            std::snprintf(tx, sizeof tx, "%.0f", ch.depth * 100.0f);
-            Knob("##cdepth", "DEPTH", &ch.depth, 0.0f, 1.0f, d.depth, tx, kd);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How much the pitch wobbles (more = stronger, more seasick).\nDouble-click to reset.");
-            ImGui::SameLine();
-            std::snprintf(tx, sizeof tx, "%.0f", ch.mix * 100.0f);
-            Knob("##cmix", "MIX", &ch.mix, 0.0f, 1.0f, d.mix, tx, kd);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How loud the chorus is in the output (on top of each channel's send).\nDouble-click to reset.");
-            ImGui::EndDisabled();
-        }
-        ImGui::EndChild();
         ImGui::PopStyleColor();
     }
 
@@ -342,7 +394,7 @@ void draw_effects_tab(Synth& s) {
             ImGui::SameLine();
             ImGui::TextDisabled(arec::g_chan[g_eq_target - AUDIO_CHANNELS].armed && !g_rec_mon[g_eq_target - AUDIO_CHANNELS].load() ? "Spectrum: switch Mon on (Mixer) to see the input" : "Spectrum: the takes and the Mon input");
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The master equalizer works on the whole output. A channel's own equalizer works on that channel alone,\nbefore its Rev / Cho sends (use it to fix one instrument). Channel equalizers are off until you switch them on.");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The master equalizer works on the whole output. A channel's own equalizer works on that channel alone,\nbefore its aux sends (use it to fix one instrument). Channel equalizers are off until you switch them on.");
     }
     CheckBox("On##eq", &eq.on);
     if (ImGui::IsItemHovered()) ui_hint(g_eq_target < 0 ? "Equalizer on the whole output, before the master volume. Off = the sound goes through untouched"

@@ -78,12 +78,12 @@ inline const std::vector<NamedMix>& mixes() {
         }
         {   mixp::Preset m = blank();                             // a piano and strings in a big room
             place(m, 1, piano(), -0.1f, 0.9f);  place(m, 2, strings(), 0.1f, 0.65f);
-            m.reverb.size = 0.78f;  m.reverb.damp = 0.35f;  m.reverb.predelay_ms = 20.0f;  m.reverb.mix = 0.4f;
+            m.aux[0].rev.size = 0.78f;  m.aux[0].rev.damp = 0.35f;  m.aux[0].rev.predelay_ms = 20.0f;  m.aux[0].rev.mix = 0.4f;
             r.push_back({ "Piano and Strings", m });
         }
         {   mixp::Preset m = blank();                             // a lead, a pad, a bass and an electric piano, with a wide chorus
             place(m, 1, lead(), -0.25f, 0.75f);  place(m, 2, pad(), 0.25f, 0.6f);  place(m, 3, bass(), 0.0f, 0.9f);  place(m, 4, epiano(), 0.2f, 0.7f);
-            m.reverb.size = 0.45f;  m.reverb.mix = 0.3f;  m.chorus.rate = 0.6f;  m.chorus.depth = 0.6f;  m.chorus.mix = 0.5f;
+            m.aux[0].rev.size = 0.45f;  m.aux[0].rev.mix = 0.3f;  m.aux[1].cho.rate = 0.6f;  m.aux[1].cho.depth = 0.6f;  m.aux[1].cho.mix = 0.5f;
             r.push_back({ "Synth Stack", m });
         }
         return r;

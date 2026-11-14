@@ -120,24 +120,49 @@ extern std::atomic<float> g_master_level[2];       // left / right peak of the f
 extern std::atomic<float> g_limiter_gr;            // how far the safety limiter is pulling the level down right now, in dB (0 = idle)
 extern std::atomic<bool>  g_limiter_on;            // safety limiter on the master output (see limiter.h)
 // ---- sound effects (see fx.h) ----
-// Reverb and chorus are sends: each channel has an amount for each (g_ch_send[c][FX_REVERB / FX_CHORUS], 0..1, default 0), and the
-// effects' return is added to the mix before the master volume. The master equalizer works on the whole mix, also before the master volume;
+// Effects are aux buses: NUM_AUX of them, each running one effect (reverb, chorus, delay) chosen by its type. Every channel has a send amount
+// for each aux (g_ch_send[c][aux], 0..1, default 0) and a pre / post switch for each send (g_ch_send_pre: tapped before the channel's fader, so it
+// keeps going when the fader is down, or after it). An aux's return (its effect's sound) is added to the mix before the master volume, through its
+// own mute and balance. The master equalizer works on the whole mix, also before the master volume;
 // every channel can also have its own equalizer (FxSettings::ch_eq), applied to that channel before its sends.
 // The settings are copied to the audio thread without ever making it wait. Change them with fx_set(); read them with fx_get().
-constexpr int FX_REVERB = 0, FX_CHORUS = 1;
-extern std::atomic<float> g_ch_send[AUDIO_CHANNELS][2];
+constexpr int NUM_AUX = 4;
+constexpr int FX_REVERB = 0, FX_CHORUS = 1;                  // the first two aux (they start as a reverb and a chorus; the sampler's pads send to them)
+enum AuxType { AUXT_OFF = 0, AUXT_REVERB, AUXT_CHORUS, AUXT_DELAY, AUXT_COUNT };   // saved in projects: new types only go at the end
+inline const char* aux_type_name(int t) {
+    static const char* n[AUXT_COUNT] = { "Off", "Reverb", "Chorus", "Delay" };
+    return n[t < 0 || t >= AUXT_COUNT ? 0 : t];
+}
+inline const char* aux_type_short(int t) {                  // for the narrow mixer strips
+    static const char* n[AUXT_COUNT] = { "---", "Rev", "Cho", "Dly" };
+    return n[t < 0 || t >= AUXT_COUNT ? 0 : t];
+}
+struct AuxCfg {
+    int  type = AUXT_OFF;
+    bool on = true;                                          // a quick bypass: off = nothing is sent, nothing is returned
+    fx::ReverbParams rev;                                    // the settings of every type are kept, so switching the type back does not lose them
+    fx::ChorusParams cho;
+    fx::DelayParams  dly;
+    bool  mute = false;                                      // the return is not heard (the effect keeps running)
+    float bal = 0.0f;                                        // the return's balance: -1 = left only, 0 = centre, +1 = right only
+    bool active() const { return on && type != AUXT_OFF; }
+    float level() const { return type == AUXT_REVERB ? rev.mix : type == AUXT_CHORUS ? cho.mix : type == AUXT_DELAY ? dly.mix : 0.0f; }   // the return level: each effect's own MIX
+    bool operator==(const AuxCfg& o) const { return type == o.type && on == o.on && rev == o.rev && cho == o.cho && dly == o.dly && mute == o.mute && bal == o.bal; }
+};
+extern std::atomic<float> g_ch_send[AUDIO_CHANNELS][NUM_AUX];
+extern std::atomic<bool>  g_ch_send_pre[AUDIO_CHANNELS][NUM_AUX];
 extern std::atomic<bool>  g_rec_mon[2];              // Rec 1 / Rec 2: play the live input (through its gain, equalizer and sends) while the channel is armed; saved in the project
-extern std::atomic<float> g_rec_send[2][2];          // the same for the audio channels Rec 1 / Rec 2 (their takes): [rec][FX_REVERB / FX_CHORUS]
+extern std::atomic<float> g_rec_send[2][NUM_AUX];       // the same for the audio channels Rec 1 / Rec 2 (their takes): [rec][aux]
+extern std::atomic<bool>  g_rec_send_pre[2][NUM_AUX];
 constexpr int EQ_SLOTS = AUDIO_CHANNELS + 2;         // equalizer slots: 0..15 the channels, 16 / 17 = Rec 1 / Rec 2
 struct FxSettings {
-    bool reverb_on = true;
-    fx::ReverbParams reverb;
-    bool chorus_on = true;
-    fx::ChorusParams chorus;
+    AuxCfg aux[NUM_AUX];                             // the aux buses: they start as Reverb, Chorus, Delay and an empty one
+    FxSettings() { aux[0].type = AUXT_REVERB;  aux[1].type = AUXT_CHORUS;  aux[2].type = AUXT_DELAY; }
     fx::EqParams eq;                                 // the master equalizer
     fx::EqParams ch_eq[EQ_SLOTS];                    // each channel's own equalizer (slots 16 and 17: Rec 1 and Rec 2) (off by default): before the channel's sends, mute fade and meter
     bool operator==(const FxSettings& o) const {
-        if (!(reverb_on == o.reverb_on && reverb == o.reverb && chorus_on == o.chorus_on && chorus == o.chorus && eq == o.eq)) return false;
+        if (!(eq == o.eq)) return false;
+        for (int k = 0; k < NUM_AUX; ++k) if (!(aux[k] == o.aux[k])) return false;
         for (int c = 0; c < EQ_SLOTS; ++c) if (!(ch_eq[c] == o.ch_eq[c])) return false;
         return true;
     }

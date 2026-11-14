@@ -46,7 +46,8 @@ struct Preset {
     int   transpose = 0, tune = 0, bend_range = 2;
     float sfsend = 0.0f;                           // trim of the soundfont's own reverb / chorus sends, -1..+1
     float snd[4] = { 0, 0, 0, 0 };                 // brightness, resonance, release, attack
-    float send[2] = { 0, 0 };                      // reverb, chorus
+    float send[NUM_AUX] = {};                      // the sends to aux 1..4 (aux 1 / 2 are the reverb / chorus of a default setup)
+    int   send_pre = 0;                            // bit k: the send to aux k is taken before the fader
     fx::EqParams eq;                               // the channel equalizer (its on flag is part of the preset)
 };
 
@@ -71,7 +72,7 @@ inline Preset capture(Synth& s, int c) {
     p.transpose = s.ch[c].transpose;  p.tune = s.ch[c].tune;  p.bend_range = s.ch[c].bend_range;
     for (int k = 0; k < 4; ++k) p.snd[k] = s.ch[c].snd[k];
     p.sfsend = s.ch[c].sfsend;
-    p.send[0] = g_ch_send[c][FX_REVERB].load();  p.send[1] = g_ch_send[c][FX_CHORUS].load();
+    for (int k = 0; k < NUM_AUX; ++k) { p.send[k] = g_ch_send[c][k].load();  if (g_ch_send_pre[c][k].load()) p.send_pre |= 1 << k; }
     FxSettings f;  fx_get(f);
     p.eq = f.ch_eq[c];
     return p;
@@ -92,7 +93,7 @@ inline std::string apply(Synth& s, int c, const Preset& p, bool apply_instrument
     for (int k = 0; k < 4; ++k) s.set_snd(c, k, p.snd[k]);
     s.set_sfsend(c, p.sfsend);
     if (!keep_effects) {
-        g_ch_send[c][FX_REVERB] = std::clamp(p.send[0], 0.0f, 1.0f);  g_ch_send[c][FX_CHORUS] = std::clamp(p.send[1], 0.0f, 1.0f);
+        for (int k = 0; k < NUM_AUX; ++k) { g_ch_send[c][k] = std::clamp(p.send[k], 0.0f, 1.0f);  g_ch_send_pre[c][k] = (p.send_pre >> k & 1) != 0; }
         FxSettings f;  fx_get(f);
         f.ch_eq[c] = p.eq;  f.ch_eq[c].clamp();
         fx_set(f);
@@ -106,7 +107,8 @@ inline std::string to_text(const Preset& p) {
     o << "channel bank=" << p.bank << " program=" << p.program << " volume=" << p.volume << " gain=" << p.gain_db << " expression=" << p.expression
       << " pan=" << p.pan << " velocity=" << p.velocity << " mono=" << (p.mono ? 1 : 0) << " transpose=" << p.transpose << " tune=" << p.tune
       << " bend_range=" << p.bend_range << " bright=" << p.snd[SND_BRIGHT] << " resonance=" << p.snd[SND_RES] << " release=" << p.snd[SND_RELEASE]
-      << " attack=" << p.snd[SND_ATTACK] << " sfsend=" << p.sfsend << " reverb=" << p.send[0] << " chorus=" << p.send[1] << "\n";
+      << " attack=" << p.snd[SND_ATTACK] << " sfsend=" << p.sfsend << " reverb=" << p.send[0] << " chorus=" << p.send[1]
+      << " send3=" << p.send[2] << " send4=" << p.send[3] << " sendpre=" << p.send_pre << "\n";
     o << "ceq on=" << (p.eq.on ? 1 : 0) << " bands=" << p.eq.bands << "\n";
     for (int i = 0; i < p.eq.bands; ++i) {
         const fx::EqBand& b = p.eq.b[i];
@@ -160,6 +162,7 @@ inline bool parse(const std::string& text, Preset& out, std::string& msg) {
             p.snd[SND_BRIGHT] = (float)num("bright", 0, -1, 1);  p.snd[SND_RES] = (float)num("resonance", 0, -1, 1);
             p.snd[SND_RELEASE] = (float)num("release", 0, -1, 1);  p.snd[SND_ATTACK] = (float)num("attack", 0, -1, 1);  p.sfsend = (float)num("sfsend", 0, -1, 1);
             p.send[0] = (float)num("reverb", 0, 0, 1);  p.send[1] = (float)num("chorus", 0, 0, 1);
+            p.send[2] = (float)num("send3", 0, 0, 1);  p.send[3] = (float)num("send4", 0, 0, 1);  p.send_pre = (int)num("sendpre", 0, 0, (1 << NUM_AUX) - 1);
             have_channel = true;
         } else if (key == "ceq") {
             const auto kv = read_pairs(ls);

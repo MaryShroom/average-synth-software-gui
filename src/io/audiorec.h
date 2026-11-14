@@ -113,6 +113,8 @@ struct Parsed {
     float level[CHANNELS] = { 1, 1 }, balance[CHANNELS] = { 0, 0 };  bool mute[CHANNELS] = { false, false };
     std::vector<Take> takes[CHANNELS];
     float send_rev[CHANNELS] = { 0, 0 }, send_cho[CHANNELS] = { 0, 0 };
+    float send_x[CHANNELS][2] = {};                       // the sends to aux 3 and 4
+    int   send_pre[CHANNELS] = { 0, 0 };                  // bit k: the send to aux k is taken before the level
     bool  monitor[CHANNELS] = { false, false };
 };
 void parse_line(const std::string& key, std::istream& in, Parsed& p);   // "arec" / "atake" lines (others are ignored)

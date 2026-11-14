@@ -2,6 +2,7 @@
 //
 //   Reverb    a stereo Freeverb: 8 comb + 4 all-pass filters per side, with pre-delay.
 //   Chorus    a stereo chorus: three slowly modulated delay lines per side.
+//   Delay     a stereo echo (free time or a note length at the song's tempo, feedback, damping, ping-pong).
 //   Eq        up to 8 biquad bands (peak, shelves, low cut, high cut) and the response curve for the graph.
 //   spectrum  a Hann-windowed FFT for the spectrum display.
 //
@@ -176,6 +177,95 @@ private:
     int w_ = 0;
     float phase_ = 0.0f, inc_ = 0.0f, depth_ = 0.5f, mix_ = 0.5f, rate_ = 44100.0f;
     ChorusParams p_;
+};
+
+// ------------------------------------------------------------------ Delay (echo)
+
+// Note lengths for the tempo-synced delay, in quarter notes. The numbers are saved in projects: new ones only go at the end.
+constexpr int DELAY_DIV_COUNT = 9;
+inline const char* delay_div_name(int i) {
+    static const char* n[DELAY_DIV_COUNT] = { "1/2", "1/4", "1/4 dotted", "1/8", "1/8 dotted", "1/8 triplet", "1/16", "1/16 dotted", "1/16 triplet" };
+    return n[std::clamp(i, 0, DELAY_DIV_COUNT - 1)];
+}
+inline float delay_div_quarters(int i) {
+    static const float q[DELAY_DIV_COUNT] = { 2.0f, 1.0f, 1.5f, 0.5f, 0.75f, 1.0f / 3.0f, 0.25f, 0.375f, 1.0f / 6.0f };
+    return q[std::clamp(i, 0, DELAY_DIV_COUNT - 1)];
+}
+
+struct DelayParams {
+    bool  sync = true;           // true: one repeat lasts `div` (a note length at the song's tempo); false: time_ms
+    int   div = 4;               // index into delay_div_*: 4 = 1/8 dotted
+    float time_ms = 375.0f;      // 10..2000, when not synced
+    float feedback = 0.4f;       // 0..0.95: how much of each repeat comes back
+    float damp = 0.3f;           // 0..1: how fast the highs die away in the repeats
+    bool  pingpong = false;      // the repeats bounce left, right, left ...
+    float mix = 0.35f;           // 0..1: level of the delay returned to the output
+    bool operator==(const DelayParams& o) const { return sync == o.sync && div == o.div && time_ms == o.time_ms && feedback == o.feedback && damp == o.damp && pingpong == o.pingpong && mix == o.mix; }
+};
+
+// How long the repeats last after the input stops: the time for them to fall by 60 dB (seconds), for a repeat time of t seconds.
+inline float delay_tail_seconds(const DelayParams& p, float t) {
+    const float fb = std::clamp(p.feedback, 0.05f, 0.95f);
+    return std::min(12.0f, t * (3.0f / -std::log10(fb)) + 0.1f);
+}
+
+class Delay {
+public:
+    static constexpr float MAX_SECONDS = 3.0f;           // the longest repeat time (1/2 note at 40 BPM)
+    Delay() { set_rate(44100.0f);  set(DelayParams{}); }
+    // Allocates: call before the audio runs.
+    void set_rate(float sr) {
+        rate_ = std::clamp(sr, 8000.0f, 192000.0f);
+        n_ = (int)(MAX_SECONDS * rate_) + 4;
+        buf_[0].assign((size_t)n_, 0.0f);  buf_[1].assign((size_t)n_, 0.0f);
+        w_ = 0;  lp_[0] = lp_[1] = 0.0f;  cur_ = -1.0f;
+        set(p_);
+    }
+    void set(const DelayParams& p) {
+        p_ = p;
+        fb_ = std::clamp(p.feedback, 0.0f, 0.95f);
+        k_ = 1.0f - 0.85f * std::clamp(p.damp, 0.0f, 1.0f);            // the one-pole low-pass in the repeats: 1 = open
+        mix_ = std::clamp(p.mix, 0.0f, 1.0f);
+        slew_ = 1.0f - std::exp(-1.0f / (0.05f * rate_));              // a new time glides in over about 50 ms (no click)
+    }
+    // The repeat time, in frames (the caller turns the note length / the milliseconds into this, at the tempo of the moment).
+    void set_time(float frames) {
+        target_ = std::clamp(frames, 16.0f, (float)(n_ - 4));
+        if (cur_ < 0.0f) cur_ = target_;
+    }
+    void clear() { std::fill(buf_[0].begin(), buf_[0].end(), 0.0f);  std::fill(buf_[1].begin(), buf_[1].end(), 0.0f);  w_ = 0;  lp_[0] = lp_[1] = 0.0f;  cur_ = -1.0f; }
+    void process(const float* bus, float* out, int frames) {
+        if (cur_ < 0.0f) cur_ = target_;
+        for (int i = 0; i < frames; ++i) {
+            cur_ += (target_ - cur_) * slew_;
+            float rp = (float)w_ - cur_;
+            if (rp < 0.0f) rp += (float)n_;
+            const int i0 = (int)rp;  const float fr = rp - (float)i0;
+            const int i1 = i0 + 1 >= n_ ? 0 : i0 + 1;
+            const float yl = buf_[0][(size_t)i0] * (1.0f - fr) + buf_[0][(size_t)i1] * fr;
+            const float yr = buf_[1][(size_t)i0] * (1.0f - fr) + buf_[1][(size_t)i1] * fr;
+            lp_[0] += (yl - lp_[0]) * k_;  lp_[1] += (yr - lp_[1]) * k_;
+            if (std::fabs(lp_[0]) < 1e-20f) lp_[0] = 0.0f;
+            if (std::fabs(lp_[1]) < 1e-20f) lp_[1] = 0.0f;
+            const float il = bus[2 * i], ir = bus[2 * i + 1];
+            if (p_.pingpong) {                                          // the input enters the left line; each repeat crosses to the other side
+                buf_[0][(size_t)w_] = 0.5f * (il + ir) + fb_ * lp_[1];
+                buf_[1][(size_t)w_] = fb_ * lp_[0];
+            } else {
+                buf_[0][(size_t)w_] = il + fb_ * lp_[0];
+                buf_[1][(size_t)w_] = ir + fb_ * lp_[1];
+            }
+            out[2 * i] += mix_ * yl;  out[2 * i + 1] += mix_ * yr;
+            if (++w_ >= n_) w_ = 0;
+        }
+    }
+    const DelayParams& params() const { return p_; }
+
+private:
+    std::vector<float> buf_[2];
+    int n_ = 0, w_ = 0;
+    float rate_ = 44100.0f, cur_ = -1.0f, target_ = 16384.0f, fb_ = 0.4f, k_ = 1.0f, mix_ = 0.35f, slew_ = 0.0004f, lp_[2] = { 0.0f, 0.0f };
+    DelayParams p_;
 };
 
 // ------------------------------------------------------------------ Equalizer

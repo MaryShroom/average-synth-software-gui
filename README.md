@@ -21,7 +21,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 
 **Sound**
 - SoundFont playback with a searchable instrument list; each channel remembers its instrument across soundfonts.
-- **Effects** tab: reverb and chorus (an amount per channel, set on its Mixer strip), and a parametric equalizer with a draggable curve, for the master output or for one channel on its own (both with a live spectrum) (off until switched on; the Mixer strip has an EQ bar that lights while it is on). Presets work for both.
+- **Effects** tab: four aux buses, each a reverb, chorus or delay (an amount per channel, set on its Mixer strip, pre or post fader), and a parametric equalizer with a draggable curve, for the master output or for one channel on its own (both with a live spectrum) (off until switched on; the Mixer strip has an EQ bar that lights while it is on). Presets work for both.
 - Master volume in dB with a safety limiter, level meters, and a GM or linear velocity response.
 
 **Files**
@@ -141,7 +141,7 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | `src/audio/limiter.h` | The master safety limiter (look-ahead, header-only) |
 | `src/audio/resample.h` | Sample-rate conversion for the .wav export (header-only) |
 | `src/audio/underrun.h` | Detects real audio underruns for the status bar's stalls counter (header-only) |
-| `src/audio/fx.h` | Reverb, chorus, equalizer and spectrum analysis (header-only) |
+| `src/audio/fx.h` | Reverb, chorus, delay, equalizer and spectrum analysis (header-only) |
 | `src/io/package.h` / `src/io/zipstore.h` / `src/io/padsio.h` | Export / Import package: a store-only .zip writer and reader, the pad layout as text lines, and the background job that makes and opens a package (header-only) |
 | `src/io/padpreset.h` | Pads presets: pad layouts saved in ~/AverageSynthSoftware/pads (header-only) |
 | `src/io/samplefolder.h` | The samples folder: copies a pad's sample there in the background, with progress and cancel (header-only) |

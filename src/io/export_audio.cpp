@@ -52,9 +52,12 @@ struct Snapshot {
     std::string note;                                       // added to the "Exported ..." message
     float master_gain = 1.0f;
     int64_t lead_frames = 0, tail_frames = 0;               // silence added before the song and after its end (the project's delay start / end)
-    FxSettings fx;                                          // reverb, chorus, equalizer (see audio.h)
-    float send[AUDIO_CHANNELS][2] = {};                     // each channel's reverb / chorus amount
-    float rec_send[2][2] = {};                              // the same for Rec 1 / Rec 2
+    FxSettings fx;                                          // the aux buses, equalizer (see audio.h)
+    float send[AUDIO_CHANNELS][NUM_AUX] = {};               // each channel's amount for each aux bus
+    bool  send_pre[AUDIO_CHANNELS][NUM_AUX] = {};           // ... and whether it is taken before the channel's fader
+    float rec_send[2][NUM_AUX] = {};                        // the same for Rec 1 / Rec 2
+    bool  rec_send_pre[2][NUM_AUX] = {};
+    std::vector<std::pair<int64_t, double>> quarter_s;      // the delay's tempo sync: from this export frame on, a quarter note lasts this many seconds (one entry per tempo point)
     bool  limiter = true;
     int   max_voices = MAX_VOICES_DEFAULT;
     AudioExportOptions opt;
@@ -175,8 +178,8 @@ void mix_takes(const Snapshot& S, int64_t pos0, float* const* chblock) {       /
         if (S.take_mute[ch]) continue;
         const int64_t n = (int64_t)(t.pcm.size() / 2);
         if (pos0 + BLOCK <= t.start || pos0 >= t.start + n) continue;
-        const float gl = S.take_level[ch] * (S.take_bal[ch] > 0.0f ? 1.0f - S.take_bal[ch] : 1.0f);
-        const float gr = S.take_level[ch] * (S.take_bal[ch] < 0.0f ? 1.0f + S.take_bal[ch] : 1.0f);
+        const float gl = (S.take_bal[ch] > 0.0f ? 1.0f - S.take_bal[ch] : 1.0f);          // (the level is applied after the channel's equalizer, in render_pass)
+        const float gr = (S.take_bal[ch] < 0.0f ? 1.0f + S.take_bal[ch] : 1.0f);
         for (int i = 0; i < BLOCK; ++i) {
             const int64_t k = pos0 + i - t.start;
             if (k < 0 || k >= n) continue;
@@ -199,7 +202,8 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
     int8_t trans_applied[AUDIO_CHANNELS][128] = {};
     bool any_solo = false;
 
-    auto apply_volume = [&](int c) { const float v = vol[c] * expr[c];  sf_channel_set_volume(sf[c], c, v * v * S.ch[c].gain); };                      // squared, like the live engine
+    float fader_gain[AUDIO_CHANNELS];                           // the fader (volume x expression, squared) is applied here, after the engine, like the live engine: a pre-fader send is taken before it
+    auto apply_volume = [&](int c) { sf_channel_set_volume(sf[c], c, S.ch[c].gain); };
     auto apply_pan    = [&](int c) { sf_channel_set_pan(sf[c], c, S.ch[c].mono ? 0.5f : 0.5f + 0.5f * pan[c]); };
     auto apply_sustain = [&](int c) { sf_channel_set_sustain(sf[c], c, (play_sustain[c] || S.ch[c].latch) ? 1 : 0); };
 
@@ -211,7 +215,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
         vol[c] = k.vol;  expr[c] = k.expr;  pan[c] = k.pan;  bend[c] = 0.0f;  mod[c] = k.mod;  play_sustain[c] = false;      // as a stopped song has them
         for (int j = 0; j < 4; ++j) snd[c][j] = k.snd[j];
         snd[c][SND_PRESSURE] = 0.0f;
-        apply_volume(c);  apply_pan(c);
+        apply_volume(c);  apply_pan(c);  fader_gain[c] = vol[c] * expr[c] * vol[c] * expr[c];
         sf_channel_set_tuning(sf[c], c, k.tune / 100.0f);
         sf_channel_set_pitchrange(sf[c], c, (float)k.bend_range);
         apply_sustain(c);
@@ -226,30 +230,40 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
     size_t next = 0;
     float vib_phase = 0.0f;
     Limiter limiter;
-    fx::Reverb reverb;  fx::Chorus chorus;  fx::Eq eq;      // the same effects as the live engine, with the settings the song has now
-    reverb.set(S.fx.reverb);  chorus.set(S.fx.chorus);  eq.set(S.fx.eq, (float)EXPORT_ENGINE_RATE);
+    fx::Reverb aux_rev[NUM_AUX];  fx::Chorus aux_cho[NUM_AUX];  fx::Delay aux_dly[NUM_AUX];  fx::Eq eq;      // the same effects as the live engine, with the settings the song has now
+    int ex_rev = -1, ex_cho = -1;                           // the first active reverb / chorus aux: the soundfont's own sends go there
+    for (int k = 0; k < NUM_AUX; ++k) {
+        const AuxCfg& ac = S.fx.aux[k];
+        aux_rev[k].set(ac.rev);  aux_cho[k].set(ac.cho);  aux_dly[k].set(ac.dly);
+        if (ac.active() && ac.type == AUXT_REVERB && ex_rev < 0) ex_rev = k;
+        if (ac.active() && ac.type == AUXT_CHORUS && ex_cho < 0) ex_cho = k;
+    }
+    eq.set(S.fx.eq, (float)EXPORT_ENGINE_RATE);
     fx::Eq ch_eq[AUDIO_CHANNELS], ch_eq_wr[AUDIO_CHANNELS], ch_eq_wc[AUDIO_CHANNELS];       // _wr / _wc: the same equalizer for the soundfont's own reverb / chorus sends
     bool ch_eq_dirty[AUDIO_CHANNELS] = {};
     for (int c = 0; c < AUDIO_CHANNELS; ++c) { ch_eq[c].set(S.fx.ch_eq[c], (float)EXPORT_ENGINE_RATE);  ch_eq_wr[c].set(S.fx.ch_eq[c], (float)EXPORT_ENGINE_RATE);  ch_eq_wc[c].set(S.fx.ch_eq[c], (float)EXPORT_ENGINE_RATE); }
     fx::Eq rec_eq[2];
     for (int a = 0; a < 2; ++a) rec_eq[a].set(S.fx.ch_eq[AUDIO_CHANNELS + a], (float)EXPORT_ENGINE_RATE);
-    bool reverb_used = false, chorus_used = false;          // some channel sends to it (so its tail has to be waited for)
-    const bool sf_wet = g_sf_engine.load() == SF_ENGINE_OWN && g_waste_sendlvl.load() > 0 && (S.fx.reverb_on || S.fx.chorus_on);   // WASTE: the soundfont's own sends
-    for (int a = 0; a < 2; ++a) {
-        reverb_used = reverb_used || (S.fx.reverb_on && S.rec_send[a][FX_REVERB] > 0.0f);
-        chorus_used = chorus_used || (S.fx.chorus_on && S.rec_send[a][FX_CHORUS] > 0.0f);
+    bool aux_used[NUM_AUX] = {};                            // some channel sends to it (so its tail has to be waited for)
+    const bool sf_wet = g_sf_engine.load() == SF_ENGINE_OWN && g_waste_sendlvl.load() > 0 && (ex_rev >= 0 || ex_cho >= 0);   // WASTE: the soundfont's own sends
+    for (int k = 0; k < NUM_AUX; ++k) {
+        if (!S.fx.aux[k].active()) continue;
+        for (int a = 0; a < 2; ++a) aux_used[k] = aux_used[k] || S.rec_send[a][k] > 0.0f;
+        for (int c = 0; c < AUDIO_CHANNELS; ++c) aux_used[k] = aux_used[k] || S.send[c][k] > 0.0f;
     }
-    for (int c = 0; c < AUDIO_CHANNELS; ++c) {
-        reverb_used = reverb_used || (S.fx.reverb_on && S.send[c][FX_REVERB] > 0.0f);
-        chorus_used = chorus_used || (S.fx.chorus_on && S.send[c][FX_CHORUS] > 0.0f);
-    }
-    reverb_used = reverb_used || (sf_wet && S.fx.reverb_on);  chorus_used = chorus_used || (sf_wet && S.fx.chorus_on);
+    if (sf_wet) { if (ex_rev >= 0) aux_used[ex_rev] = true;  if (ex_cho >= 0) aux_used[ex_cho] = true; }
+    float dly_frames[NUM_AUX] = {};                         // a used delay's repeat time (frames): the end waits long enough for its next repeat
+    auto quarter_s_at = [&](int64_t frame) {
+        double q = 0.5;
+        for (const auto& e : S.quarter_s) { if (e.first <= frame) q = e.second; else break; }
+        return q;
+    };
     int skip = Limiter::LOOKAHEAD;                          // the limiter delays the sound a little: drop that much silence at the start
     int64_t silent_run = 0;
     bool wind_down = false;                                 // the cap was reached: all sounds end, then we stop
     int wind_blocks = 0;
 
-    static thread_local float block[2 * BLOCK], scratch[2 * BLOCK], rev_bus[2 * BLOCK], cho_bus[2 * BLOCK], rec_blk[2][2 * BLOCK], wet_r[2 * BLOCK], wet_c[2 * BLOCK];
+    static thread_local float block[2 * BLOCK], scratch[2 * BLOCK], aux_bus[NUM_AUX][2 * BLOCK], aux_ret[2 * BLOCK], pre_blk[2 * BLOCK], rec_pre[2][2 * BLOCK], rec_blk[2][2 * BLOCK], wet_r[2 * BLOCK], wet_c[2 * BLOCK];
     // delay start: silence before the song (the limiter's own delay is dropped from the first block below, so this is exact)
     std::fill(block, block + 2 * BLOCK, 0.0f);
     for (int64_t left = S.lead_frames; left > 0; ) {
@@ -275,7 +289,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
         }
 
         std::fill(block, block + 2 * BLOCK, 0.0f);
-        std::fill(rev_bus, rev_bus + 2 * BLOCK, 0.0f);  std::fill(cho_bus, cho_bus + 2 * BLOCK, 0.0f);
+        for (int k = 0; k < NUM_AUX; ++k) std::fill(aux_bus[k], aux_bus[k] + 2 * BLOCK, 0.0f);
         for (int done = 0; done < BLOCK; ) {
             int n = BLOCK - done;
             const int64_t pos = pos0 + done;
@@ -315,7 +329,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                 bool wet = false;
                 for (int o = 0; o < n; o += RENDER_CHUNK) {     // tsf holds its envelopes constant inside one call: small calls make smooth fades (no clicks)
                     const int m = std::min(RENDER_CHUNK, n - o);
-                    if (sf_wet) wet = sf_render_sends(sf[c], scratch + 2 * o, m, S.fx.reverb_on ? wet_r + 2 * o : nullptr, S.fx.chorus_on ? wet_c + 2 * o : nullptr) || wet;
+                    if (sf_wet) wet = sf_render_sends(sf[c], scratch + 2 * o, m, ex_rev >= 0 ? wet_r + 2 * o : nullptr, ex_cho >= 0 ? wet_c + 2 * o : nullptr) || wet;
                     else sf_render_float(sf[c], scratch + 2 * o, m, 0);
                 }
                 if (S.ch[c].mono) {
@@ -331,6 +345,18 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                     if (ch_eq[c].active()) { ch_eq_wr[c].process(wet_r, n);  ch_eq_wc[c].process(wet_c, n);  ch_eq_dirty[c] = true; }
                 }
                 if (ch_eq[c].active()) { ch_eq[c].process(scratch, n);  ch_eq_dirty[c] = true; }
+                bool have_pre = false;                                       // a pre-fader send: keep the sound before the fader
+                for (int k = 0; k < NUM_AUX && !have_pre; ++k) have_pre = S.fx.aux[k].active() && S.send_pre[c][k] && S.send[c][k] > 0.0f;
+                if (have_pre) std::copy(scratch, scratch + 2 * (size_t)n, pre_blk);
+                {
+                    const float fv = vol[c] * expr[c], ft = fv * fv, g0 = fader_gain[c], dg = (ft - g0) / (float)n;
+                    if (g0 != 1.0f || ft != 1.0f) for (int i = 0; i < n; ++i) {
+                        const float g = g0 + dg * (float)(i + 1);
+                        scratch[2 * i] *= g;  scratch[2 * i + 1] *= g;
+                        if (wet) { wet_r[2 * i] *= g;  wet_r[2 * i + 1] *= g;  wet_c[2 * i] *= g;  wet_c[2 * i + 1] *= g; }
+                    }
+                    fader_gain[c] = ft;
+                }
                 if (mute_gain[c] == 1.0f && mute_target == 1.0f) {
                 } else if (mute_gain[c] == 0.0f && mute_target == 0.0f) {
                     continue;
@@ -339,14 +365,21 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                     for (int i = 0; i < n; ++i) {
                         mute_gain[c] += std::clamp(mute_target - mute_gain[c], -MUTE_STEP, MUTE_STEP);
                         scratch[2 * i] *= mute_gain[c];  scratch[2 * i + 1] *= mute_gain[c];
+                        if (have_pre) { pre_blk[2 * i] *= mute_gain[c];  pre_blk[2 * i + 1] *= mute_gain[c]; }
                         if (wet) { mg += std::clamp(mute_target - mg, -MUTE_STEP, MUTE_STEP);  wet_r[2 * i] *= mg;  wet_r[2 * i + 1] *= mg;  wet_c[2 * i] *= mg;  wet_c[2 * i + 1] *= mg; }
                     }
                 }
-                if (wet) for (int i = 0; i < 2 * n; ++i) { rev_bus[2 * (size_t)done + i] += wet_r[i];  cho_bus[2 * (size_t)done + i] += wet_c[i]; }   // the soundfont's own sends (WASTE)
+                if (wet) {                                                    // the soundfont's own sends (WASTE)
+                    if (ex_rev >= 0) for (int i = 0; i < 2 * n; ++i) aux_bus[ex_rev][2 * (size_t)done + i] += wet_r[i];
+                    if (ex_cho >= 0) for (int i = 0; i < 2 * n; ++i) aux_bus[ex_cho][2 * (size_t)done + i] += wet_c[i];
+                }
                 for (int i = 0; i < n; ++i) { dst[2 * i] += scratch[2 * i];  dst[2 * i + 1] += scratch[2 * i + 1]; }
-                const float sr_ = S.fx.reverb_on ? S.send[c][FX_REVERB] : 0.0f, sc_ = S.fx.chorus_on ? S.send[c][FX_CHORUS] : 0.0f;
-                if (sr_ > 0.0f) for (int i = 0; i < 2 * n; ++i) rev_bus[2 * (size_t)done + i] += scratch[i] * sr_;
-                if (sc_ > 0.0f) for (int i = 0; i < 2 * n; ++i) cho_bus[2 * (size_t)done + i] += scratch[i] * sc_;
+                for (int k = 0; k < NUM_AUX; ++k) {                           // the channel's own sends: after the fader, or before it (pre)
+                    const float s = S.fx.aux[k].active() ? S.send[c][k] : 0.0f;
+                    if (s <= 0.0f) continue;
+                    const float* src = (have_pre && S.send_pre[c][k]) ? pre_blk : scratch;
+                    for (int i = 0; i < 2 * n; ++i) aux_bus[k][2 * (size_t)done + i] += src[i] * s;
+                }
             }
             done += n;
         }
@@ -356,16 +389,36 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
             mix_takes(S, pos0, rb);
             for (int a = 0; a < 2; ++a) {
                 if (rec_eq[a].active()) rec_eq[a].process(rec_blk[a], BLOCK);
-                const float sr_ = S.fx.reverb_on ? S.rec_send[a][FX_REVERB] : 0.0f, sc_ = S.fx.chorus_on ? S.rec_send[a][FX_CHORUS] : 0.0f;
-                for (int i = 0; i < 2 * BLOCK; ++i) {
-                    if (sr_ > 0.0f) rev_bus[i] += rec_blk[a][i] * sr_;
-                    if (sc_ > 0.0f) cho_bus[i] += rec_blk[a][i] * sc_;
-                    block[i] += rec_blk[a][i];
+                bool rec_has_pre = false;
+                for (int k = 0; k < NUM_AUX && !rec_has_pre; ++k) rec_has_pre = S.fx.aux[k].active() && S.rec_send_pre[a][k] && S.rec_send[a][k] > 0.0f;
+                if (rec_has_pre) std::copy(rec_blk[a], rec_blk[a] + 2 * BLOCK, rec_pre[a]);
+                if (S.take_level[a] != 1.0f) for (int i = 0; i < 2 * BLOCK; ++i) rec_blk[a][i] *= S.take_level[a];     // the level (fader), after the equalizer
+                for (int k = 0; k < NUM_AUX; ++k) {
+                    const float s = S.fx.aux[k].active() ? S.rec_send[a][k] : 0.0f;
+                    if (s <= 0.0f) continue;
+                    const float* src = (rec_has_pre && S.rec_send_pre[a][k]) ? rec_pre[a] : rec_blk[a];
+                    for (int i = 0; i < 2 * BLOCK; ++i) aux_bus[k][i] += src[i] * s;
                 }
+                for (int i = 0; i < 2 * BLOCK; ++i) block[i] += rec_blk[a][i];
             }
         }
-        if (reverb_used) reverb.process(rev_bus, block, BLOCK);                 // the effects' sound is added, then the equalizer, then the master gain
-        if (chorus_used) chorus.process(cho_bus, block, BLOCK);
+        for (int k = 0; k < NUM_AUX; ++k) {                                   // the effects' sound is added (through the return's mute and balance), then the equalizer, then the master gain
+            if (!aux_used[k]) continue;
+            const AuxCfg& ac = S.fx.aux[k];
+            std::fill(aux_ret, aux_ret + 2 * BLOCK, 0.0f);
+            if (ac.type == AUXT_REVERB) aux_rev[k].process(aux_bus[k], aux_ret, BLOCK);
+            else if (ac.type == AUXT_CHORUS) aux_cho[k].process(aux_bus[k], aux_ret, BLOCK);
+            else {
+                const double dly_s = ac.dly.sync ? fx::delay_div_quarters(ac.dly.div) * quarter_s_at(pos0) : std::clamp(ac.dly.time_ms, 10.0f, 2000.0f) * 0.001;
+                dly_frames[k] = (float)(dly_s * EXPORT_ENGINE_RATE);
+                aux_dly[k].set_time(dly_frames[k]);
+                aux_dly[k].process(aux_bus[k], aux_ret, BLOCK);
+            }
+            if (!ac.mute) {
+                const float gl = ac.bal > 0.0f ? 1.0f - ac.bal : 1.0f, gr = ac.bal < 0.0f ? 1.0f + ac.bal : 1.0f;
+                for (int i = 0; i < BLOCK; ++i) { block[2 * i] += aux_ret[2 * i] * gl;  block[2 * i + 1] += aux_ret[2 * i + 1] * gr; }
+            }
+        }
         eq.process(block, BLOCK);
 
         float peak = 0.0f;
@@ -384,8 +437,10 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
         if (next >= ev.size() && end >= S.take_end) {
             int voices = 0;
             for (int c = 0; c < AUDIO_CHANNELS; ++c) voices += sf_active_voice_count(sf[c]);
-            const bool tails = reverb_used;                  // a reverb rings on after the last note: wait until it is quiet (the chorus' tail is shorter than the silence below)
-            if ((voices == 0 && !tails) || silent_run >= EXPORT_ENGINE_RATE / 4) break;
+            bool tails = false;                              // a reverb rings on after the last note, a delay repeats: wait until it is quiet (the chorus' tail is shorter than the silence below)
+            int64_t silent_need = EXPORT_ENGINE_RATE / 4;    // (a delay is silent between its repeats: wait longer than one of them)
+            for (int k = 0; k < NUM_AUX; ++k) if (aux_used[k] && S.fx.aux[k].type != AUXT_CHORUS) { tails = true;  if (S.fx.aux[k].type == AUXT_DELAY) silent_need = std::max<int64_t>(silent_need, (int64_t)(1.5f * dly_frames[k])); }
+            if ((voices == 0 && !tails) || silent_run >= silent_need) break;
             if (end >= cap_end) {                           // still ringing (a latched pedal): end every sound with a short fade
                 for (int c = 0; c < AUDIO_CHANNELS; ++c) sf_channel_sounds_off_all(sf[c], c);
                 wind_down = true;
@@ -560,8 +615,12 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
     snap->lead_frames = (int64_t)std::lround(std::clamp(g_export_delay_start.load(), 0.0f, EXPORT_DELAY_MAX) * (float)EXPORT_ENGINE_RATE);
     snap->tail_frames = (int64_t)std::lround(std::clamp(g_export_delay_end.load(), 0.0f, EXPORT_DELAY_MAX) * (float)EXPORT_ENGINE_RATE);
     fx_get(snap->fx);
-    for (int a = 0; a < 2; ++a) { snap->rec_send[a][FX_REVERB] = g_rec_send[a][FX_REVERB].load();  snap->rec_send[a][FX_CHORUS] = g_rec_send[a][FX_CHORUS].load(); }
-    for (int c = 0; c < AUDIO_CHANNELS; ++c) { snap->send[c][FX_REVERB] = g_ch_send[c][FX_REVERB].load();  snap->send[c][FX_CHORUS] = g_ch_send[c][FX_CHORUS].load(); }
+    for (int a = 0; a < 2; ++a) for (int k = 0; k < NUM_AUX; ++k) { snap->rec_send[a][k] = g_rec_send[a][k].load();  snap->rec_send_pre[a][k] = g_rec_send_pre[a][k].load(); }
+    for (int c = 0; c < AUDIO_CHANNELS; ++c) for (int k = 0; k < NUM_AUX; ++k) { snap->send[c][k] = g_ch_send[c][k].load();  snap->send_pre[c][k] = g_ch_send_pre[c][k].load(); }
+    for (const TempoPoint& tp : g_tempo) {                                          // the delay's tempo sync (the scopes above make these frames of the export)
+        const double f0 = tempo_frames_d((double)tp.tick);
+        snap->quarter_s.push_back({ (int64_t)std::llround(f0), (tempo_frames_d((double)tp.tick + (double)PPQ) - f0) / (double)EXPORT_ENGINE_RATE });
+    }
     snap->max_voices = g_max_voices.load();
     snap->opt = opt;
     if (opt.sample_rate != 44100 && opt.sample_rate != 48000 && opt.sample_rate != 88200 && opt.sample_rate != 96000) snap->opt.sample_rate = 44100;

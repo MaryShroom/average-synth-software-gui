@@ -60,6 +60,26 @@ static bool mixer_fader(const char* id, ImVec2 p, float w, float h, float* v01, 
     return v != before;
 }
 
+// The send bars of a strip: one per aux bus. Drag = amount, right-click = pre / post fader (a pre send is taken before the strip's fader, so the fader does not change it).
+static void aux_send_bars(const char* idp, int owner, bool rec, std::atomic<float>* snd, std::atomic<bool>* pre, const FxSettings& fxs, float ix, float& y, float iw, float send_h) {
+    for (int k = 0; k < NUM_AUX; ++k) {
+        const AuxCfg& ac = fxs.aux[k];
+        const ImU32 col = ac.type == AUXT_REVERB ? TC(FX_REVERB) : ac.type == AUXT_CHORUS ? TC(FX_CHORUS) : ac.type == AUXT_DELAY ? TC(FX_DELAY) : TC(FX_AUX_OFF);
+        char id[24], nm[24];
+        std::snprintf(id, sizeof id, "##%ss%d", idp, k);
+        const bool p = pre[k].load();
+        std::snprintf(nm, sizeof nm, "%s%s", aux_type_short(ac.type), p ? " pre" : "");
+        float v = snd[k].load();
+        if (send_bar(id, ImVec2(ix, y), iw, send_h, &v, nm, col, ac.active())) snd[k] = v;
+        if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) pre[k] = !p;
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Send of %s %d to aux %d (%s): how much of it goes into that effect%s.\nDrag or click to set, wheel = 5 %% (Shift 1 %%), double-click = 0.\nRight-click: %s fader (now: %s).\nPre = taken before the fader, so moving the fader does not change the send.\nThe effect itself is set in the Effects tab.",
+                              rec ? "Rec" : "channel", owner + 1, k + 1, aux_type_name(ac.type), ac.active() ? "" : " (the aux is off now)",
+                              p ? "back to post" : "take it pre", p ? "pre" : "post");
+        y += send_h + 2.0f;
+    }
+}
+
 bool send_bar(const char* id, ImVec2 p, float w, float h, float* v, const char* name, ImU32 col, bool enabled) {
     ImGuiIO& io = ImGui::GetIO();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -128,7 +148,7 @@ static void mixer_presets_button(Synth& s) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the 16 channels keep their instruments; the rest of the preset is loaded.");
     ImGui::SameLine();
     CheckBox("Keep effects", &keep_fx);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the Rev / Cho sends, the channel equalizers and the Reverb, Chorus and master equalizer settings stay as they are.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the sends, the channel equalizers and the Reverb, Chorus and master equalizer settings stay as they are.");
     auto do_apply = [&](const mixp::Preset& p, const std::string& what) {
         undo.have = true;  undo.p = mixp::capture(s);
         for (int c = 0; c < Synth::NUM_CHANNELS; ++c) undo.inst[c] = s.ch[c].preset;
@@ -193,7 +213,7 @@ static void mixer_presets_button(Synth& s) {
 }
 
 // The master strip (left) and 16 channel strips side by side (they scroll sideways when the window is narrow).
-// Every channel strip: header (click = select the channel), instrument, pan knob, Rev / Cho sends, [the channel's settings: velocity, transpose, tune,
+// Every channel strip: header (click = select the channel), instrument, pan knob, sends, [the channel's settings: velocity, transpose, tune,
 // expression, gain, Sustain and Mono, the bend / mod pad and the bend range bar], fader + meter, dB, Mute / Solo. "Hide knobs" folds away only the five knobs (velocity, transpose, tune, expression, gain); Sustain / Mono, the bend / mod pad, bend lock, range and Sound stay.
 void draw_mixer_tab(Synth& s) {
     const ImGuiStyle& gs = ImGui::GetStyle();
@@ -235,7 +255,7 @@ void draw_mixer_tab(Synth& s) {
     static bool bend_lock[16] = {};                                                              // per channel: the bend stays where it was left
     const float knob_rows_h = kn ? 3.0f * (kcell_h + 3.0f) : 0.0f;                              // the five knobs: the only part "Hide knobs" folds away
     const float knobs_h = knob_rows_h + (fh + 3.0f) + 4.0f + pad_row_h + lock_h + (lh + 4.0f) + gap + (lh + 4.0f) + gap;   // 3 rows of knobs (the last one holds GAIN alone), a row of Sustain / Mono, the pad, then the bend range bar
-    const float send_h = lh + 4.0f, sends_h = 3.0f * send_h + 4.0f;                              // the reverb and chorus send bars and the EQ bar
+    const float send_h = lh + 4.0f, sends_h = (NUM_AUX + 1) * send_h + 2.0f * NUM_AUX;                              // the reverb and chorus send bars and the EQ bar
     const float fixed_h = 2.0f * pad + hdr_h + name_h + pan_h + sends_h + db_h + ms_h + 6.0f * gap + knobs_h + gap;   // everything but the fader, margins included
     const float fader_h = std::max(80.0f, H - fixed_h);
     const float rec_fixed = 2.0f * pad + hdr_h + name_h + pan_h + (kcell_h + 3.0f + gap) + db_h + ms_h + (sends_h + gap) + (send_h + 2.0f) + db_h + ms_h + 8.0f * gap;   // what a Rec strip needs besides its fader: balance, GAIN, sends and EQ
@@ -388,17 +408,7 @@ void draw_mixer_tab(Synth& s) {
             // reverb / chorus sends (the effects themselves are in the Effects tab)
             {
                 FxSettings fxs;  fx_get(fxs);
-                struct { const char* id; const char* name; int k; ImU32 col; bool on; const char* what; } sb[2] = {
-                    { "##rev", "Rev", FX_REVERB, TC(FX_REVERB), fxs.reverb_on, "reverb" },
-                    { "##cho", "Cho", FX_CHORUS, TC(FX_CHORUS), fxs.chorus_on, "chorus" } };
-                for (int k = 0; k < 2; ++k) {
-                    float v = g_ch_send[c][sb[k].k].load();
-                    if (send_bar(sb[k].id, ImVec2(ix, y), iw, send_h, &v, sb[k].name, sb[k].col, sb[k].on)) g_ch_send[c][sb[k].k] = v;
-                    if (ImGui::IsItemHovered())
-                        ImGui::SetTooltip("%s send of channel %d: how much of it goes into the %s.\nDrag or click to set, wheel = 5 %% (Shift 1 %%), double-click = 0.\nThe %s itself is set in the Effects tab%s.",
-                                          k == 0 ? "Reverb" : "Chorus", c + 1, sb[k].what, sb[k].what, sb[k].on ? "" : " (it is off there now)");
-                    y += send_h + 2.0f;
-                }
+                aux_send_bars("c", c, false, g_ch_send[c], g_ch_send_pre[c], fxs, ix, y, iw, send_h);
                 {   // the channel's own equalizer: lit while it is on; click = edit it in the Effects tab, right-click = on / off
                     const bool on = fxs.ch_eq[c].on;
                     ImGui::SetCursorScreenPos(ImVec2(ix, y));
@@ -414,7 +424,7 @@ void draw_mixer_tab(Synth& s) {
                     edl->AddRect(p0, p1, hov ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE));
                     const ImVec2 ts = ImGui::CalcTextSize("EQ");
                     edl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), on ? TC(MIX_BTN_ON) : TC(MIX_BTN_OFF), "EQ");
-                    if (hov) ImGui::SetTooltip("Equalizer of channel %d (%s).\nClick: edit it in the Effects tab. Right-click: switch it on / off.\nIt works on this channel alone, before its Rev / Cho sends.", c + 1, on ? "on" : "off");
+                    if (hov) ImGui::SetTooltip("Equalizer of channel %d (%s).\nClick: edit it in the Effects tab. Right-click: switch it on / off.\nIt works on this channel alone, before its sends.", c + 1, on ? "on" : "off");
                     y += send_h;
                 }
             }
@@ -715,20 +725,10 @@ void draw_mixer_tab(Synth& s) {
             }
             y += ms_h + gap;
 
-            // Rev / Cho sends and the equalizer of the takes (the effects themselves are in the Effects tab)
+            // sends and the equalizer of the takes (the effects themselves are in the Effects tab)
             {
                 FxSettings fxs;  fx_get(fxs);
-                struct { const char* id; const char* name; int k; ImU32 col; bool on; const char* what; } sb[2] = {
-                    { "##arev", "Rev", FX_REVERB, TC(FX_REVERB), fxs.reverb_on, "reverb" },
-                    { "##acho", "Cho", FX_CHORUS, TC(FX_CHORUS), fxs.chorus_on, "chorus" } };
-                for (int k = 0; k < 2; ++k) {
-                    float v = g_rec_send[a][sb[k].k].load();
-                    if (send_bar(sb[k].id, ImVec2(ix, y), iw, send_h, &v, sb[k].name, sb[k].col, sb[k].on)) g_rec_send[a][sb[k].k] = v;
-                    if (ImGui::IsItemHovered())
-                        ImGui::SetTooltip("%s send of Rec %d: how much of its takes goes into the %s.\nDrag or click to set, wheel = 5 %% (Shift 1 %%), double-click = 0.\nThe %s itself is set in the Effects tab%s.",
-                                          k == 0 ? "Reverb" : "Chorus", a + 1, sb[k].what, sb[k].what, sb[k].on ? "" : " (it is off there now)");
-                    y += send_h + 2.0f;
-                }
+                aux_send_bars("r", a, true, g_rec_send[a], g_rec_send_pre[a], fxs, ix, y, iw, send_h);
                 {
                     const int slot = AUDIO_CHANNELS + a;
                     const bool on = fxs.ch_eq[slot].on;
@@ -743,7 +743,7 @@ void draw_mixer_tab(Synth& s) {
                     edl->AddRect(p0, p1, hov ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE));
                     const ImVec2 ts = ImGui::CalcTextSize("EQ");
                     edl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), on ? TC(MIX_BTN_ON) : TC(MIX_BTN_OFF), "EQ");
-                    if (hov) ImGui::SetTooltip("Equalizer of Rec %d (%s).\nClick: edit it in the Effects tab. Right-click: switch it on / off.\nIt works on the takes of this channel, before their Rev / Cho sends.", a + 1, on ? "on" : "off");
+                    if (hov) ImGui::SetTooltip("Equalizer of Rec %d (%s).\nClick: edit it in the Effects tab. Right-click: switch it on / off.\nIt works on the takes of this channel, before their sends.", a + 1, on ? "on" : "off");
                     y += send_h + 2.0f;
                 }
                 {   // Monitor: the live input plays through the GAIN, the EQ and the sends (use headphones: with speakers the microphone howls)

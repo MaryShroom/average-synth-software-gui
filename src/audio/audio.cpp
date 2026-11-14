@@ -167,6 +167,7 @@ static fx::Delay  g_aux_dly[NUM_AUX];
 static fx::Eq     g_eq;
 static fx::Eq     g_ch_eq[AUDIO_CHANNELS];                 // the channel equalizers
 static fx::Eq     g_ch_eq_wr[AUDIO_CHANNELS], g_ch_eq_wc[AUDIO_CHANNELS];   // the same equalizer for the soundfont's own reverb / chorus sends of the channel (a filter holds its own sound, so each signal needs its own)
+static fx::Eq     g_aux_eq[NUM_AUX];                       // the equalizers of the aux returns (slots 18..21): on the effect's own sound, before the return's mute and balance
 static fx::Eq     g_rec_eq[2];                             // the equalizers of Rec 1 / Rec 2 (slots 16 and 17 of FxSettings::ch_eq)
 static bool       g_rec_eq_dirty[2] = {};
 static bool       g_ch_eq_dirty[AUDIO_CHANNELS] = {};      // its filters hold sound (cleared when the channel goes idle, so an old note does not leak into the next)
@@ -699,13 +700,14 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 for (int k = 0; k < NUM_AUX; ++k) {
                     const AuxCfg& ac = fxc.aux[k];
                     g_aux_rev[k].set(ac.rev);  g_aux_cho[k].set(ac.cho);  g_aux_dly[k].set(ac.dly);
-                    if (ac.type != aux_type_seen[k]) { g_aux_rev[k].clear();  g_aux_cho[k].clear();  g_aux_dly[k].clear();  aux_tail[k] = 0;  aux_type_seen[k] = ac.type; }
+                    if (ac.type != aux_type_seen[k]) { g_aux_rev[k].clear();  g_aux_cho[k].clear();  g_aux_dly[k].clear();  g_aux_eq[k].clear();  aux_tail[k] = 0;  aux_type_seen[k] = ac.type; }
                     if (ac.active() && ac.type == AUXT_REVERB && aux_rev < 0) aux_rev = k;
                     if (ac.active() && ac.type == AUXT_CHORUS && aux_cho < 0) aux_cho = k;
                 }
                 g_eq.set(fxc.eq, (float)g_sample_rate);
                 for (int c = 0; c < AUDIO_CHANNELS; ++c) { g_ch_eq[c].set(fxc.ch_eq[c], (float)g_sample_rate);  g_ch_eq_wr[c].set(fxc.ch_eq[c], (float)g_sample_rate);  g_ch_eq_wc[c].set(fxc.ch_eq[c], (float)g_sample_rate); }
                 for (int a = 0; a < 2; ++a) g_rec_eq[a].set(fxc.ch_eq[AUDIO_CHANNELS + a], (float)g_sample_rate);
+                for (int k = 0; k < NUM_AUX; ++k) g_aux_eq[k].set(fxc.ch_eq[AUDIO_CHANNELS + 2 + k], (float)g_sample_rate);
             }
         }
         for (int k = 0; k < NUM_AUX; ++k) std::fill(aux_bus[k].begin(), aux_bus[k].begin() + 2 * (size_t)frameCount, 0.0f);
@@ -952,7 +954,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
         // A reverb keeps ringing after its input stops, so it keeps running for a while (its tail), then is emptied.
         for (int k = 0; k < NUM_AUX; ++k) {
             const AuxCfg& ac = fxc.aux[k];
-            if (!ac.active()) { if (aux_tail[k] > 0) { g_aux_rev[k].clear();  g_aux_cho[k].clear();  g_aux_dly[k].clear();  aux_tail[k] = 0; }  continue; }
+            if (!ac.active()) { if (aux_tail[k] > 0) { g_aux_rev[k].clear();  g_aux_cho[k].clear();  g_aux_dly[k].clear();  g_aux_eq[k].clear();  aux_tail[k] = 0; }  continue; }
             float dly_s = 0.0f;                                                   // a delay: the time of one repeat, at the song's tempo of the moment
             if (ac.type == AUXT_DELAY) {
                 dly_s = ac.dly.sync ? (float)(fx::delay_div_quarters(ac.dly.div) * quarter_seconds_at(cur_pos)) : std::clamp(ac.dly.time_ms, 10.0f, 2000.0f) * 0.001f;
@@ -965,12 +967,13 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             if (ac.type == AUXT_REVERB) g_aux_rev[k].process(aux_bus[k].data(), ret, (int)frameCount);
             else if (ac.type == AUXT_CHORUS) g_aux_cho[k].process(aux_bus[k].data(), ret, (int)frameCount);
             else g_aux_dly[k].process(aux_bus[k].data(), ret, (int)frameCount);
+            if (g_aux_eq[k].active()) g_aux_eq[k].process(ret, (int)frameCount);   // the return's own equalizer
             if (!ac.mute) {
                 const float gl = ac.bal > 0.0f ? 1.0f - ac.bal : 1.0f, gr = ac.bal < 0.0f ? 1.0f + ac.bal : 1.0f;
                 for (ma_uint32 i = 0; i < frameCount; ++i) { out[2 * i] += ret[2 * i] * gl;  out[2 * i + 1] += ret[2 * i + 1] * gr; }
             }
             aux_tail[k] -= (int)frameCount;
-            if (aux_tail[k] <= 0) { g_aux_rev[k].clear();  g_aux_cho[k].clear();  g_aux_dly[k].clear(); }
+            if (aux_tail[k] <= 0) { g_aux_rev[k].clear();  g_aux_cho[k].clear();  g_aux_dly[k].clear();  g_aux_eq[k].clear(); }
         }
         g_eq.process(out, (int)frameCount);
 

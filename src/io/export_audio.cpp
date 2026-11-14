@@ -242,7 +242,8 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
     fx::Eq ch_eq[AUDIO_CHANNELS], ch_eq_wr[AUDIO_CHANNELS], ch_eq_wc[AUDIO_CHANNELS];       // _wr / _wc: the same equalizer for the soundfont's own reverb / chorus sends
     bool ch_eq_dirty[AUDIO_CHANNELS] = {};
     for (int c = 0; c < AUDIO_CHANNELS; ++c) { ch_eq[c].set(S.fx.ch_eq[c], (float)EXPORT_ENGINE_RATE);  ch_eq_wr[c].set(S.fx.ch_eq[c], (float)EXPORT_ENGINE_RATE);  ch_eq_wc[c].set(S.fx.ch_eq[c], (float)EXPORT_ENGINE_RATE); }
-    fx::Eq rec_eq[2];
+    fx::Eq rec_eq[2], aux_eq[NUM_AUX];
+    for (int k = 0; k < NUM_AUX; ++k) aux_eq[k].set(S.fx.ch_eq[AUDIO_CHANNELS + 2 + k], (float)EXPORT_ENGINE_RATE);
     for (int a = 0; a < 2; ++a) rec_eq[a].set(S.fx.ch_eq[AUDIO_CHANNELS + a], (float)EXPORT_ENGINE_RATE);
     bool aux_used[NUM_AUX] = {};                            // some channel sends to it (so its tail has to be waited for)
     const bool sf_wet = g_sf_engine.load() == SF_ENGINE_OWN && g_waste_sendlvl.load() > 0 && (ex_rev >= 0 || ex_cho >= 0);   // WASTE: the soundfont's own sends
@@ -414,6 +415,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                 aux_dly[k].set_time(dly_frames[k]);
                 aux_dly[k].process(aux_bus[k], aux_ret, BLOCK);
             }
+            if (aux_eq[k].active()) aux_eq[k].process(aux_ret, BLOCK);
             if (!ac.mute) {
                 const float gl = ac.bal > 0.0f ? 1.0f - ac.bal : 1.0f, gr = ac.bal < 0.0f ? 1.0f + ac.bal : 1.0f;
                 for (int i = 0; i < BLOCK; ++i) { block[2 * i] += aux_ret[2 * i] * gl;  block[2 * i + 1] += aux_ret[2 * i + 1] * gr; }

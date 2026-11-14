@@ -154,12 +154,12 @@ extern std::atomic<bool>  g_ch_send_pre[AUDIO_CHANNELS][NUM_AUX];
 extern std::atomic<bool>  g_rec_mon[2];              // Rec 1 / Rec 2: play the live input (through its gain, equalizer and sends) while the channel is armed; saved in the project
 extern std::atomic<float> g_rec_send[2][NUM_AUX];       // the same for the audio channels Rec 1 / Rec 2 (their takes): [rec][aux]
 extern std::atomic<bool>  g_rec_send_pre[2][NUM_AUX];
-constexpr int EQ_SLOTS = AUDIO_CHANNELS + 2;         // equalizer slots: 0..15 the channels, 16 / 17 = Rec 1 / Rec 2
+constexpr int EQ_SLOTS = AUDIO_CHANNELS + 2 + NUM_AUX;   // equalizer slots: 0..15 the channels, 16 / 17 = Rec 1 / Rec 2, 18..21 = the returns of Aux 1..4
 struct FxSettings {
     AuxCfg aux[NUM_AUX];                             // the aux buses: they start as Reverb, Chorus, Delay and an empty one
     FxSettings() { aux[0].type = AUXT_REVERB;  aux[1].type = AUXT_CHORUS;  aux[2].type = AUXT_DELAY; }
     fx::EqParams eq;                                 // the master equalizer
-    fx::EqParams ch_eq[EQ_SLOTS];                    // each channel's own equalizer (slots 16 and 17: Rec 1 and Rec 2) (off by default): before the channel's sends, mute fade and meter
+    fx::EqParams ch_eq[EQ_SLOTS];                    // each channel's own equalizer (slots 16 and 17: Rec 1 and Rec 2, 18 to 21: the returns of Aux 1 to 4) (off by default): before the channel's sends, mute fade and meter
     bool operator==(const FxSettings& o) const {
         if (!(eq == o.eq)) return false;
         for (int k = 0; k < NUM_AUX; ++k) if (!(aux[k] == o.aux[k])) return false;

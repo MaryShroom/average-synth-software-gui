@@ -240,8 +240,10 @@ static void eq_presets_button(fx::EqParams& eq, int& sel) {
     ImGui::EndPopup();
 }
 
-static std::string eq_slot_item(const Synth& s, int c) { return c < AUDIO_CHANNELS ? ch_item(s, c, "") : "Rec " + std::to_string(c - AUDIO_CHANNELS + 1) + "  (audio channel)"; }
-static std::string eq_slot_text(const Synth& s, int c) { return c < AUDIO_CHANNELS ? ch_text(s, c) : "Rec " + std::to_string(c - AUDIO_CHANNELS + 1); }
+static const FxSettings* g_eq_names_fx = nullptr;        // the settings of this frame (the names of the aux returns follow their effect)
+static std::string eq_aux_text(int k) { return "Aux " + std::to_string(k + 1) + " return" + (g_eq_names_fx ? std::string(" (") + aux_type_name(g_eq_names_fx->aux[k].type) + ")" : std::string()); }
+static std::string eq_slot_item(const Synth& s, int c) { return c < AUDIO_CHANNELS ? ch_item(s, c, "") : c < AUDIO_CHANNELS + 2 ? "Rec " + std::to_string(c - AUDIO_CHANNELS + 1) + "  (audio channel)" : eq_aux_text(c - AUDIO_CHANNELS - 2); }
+static std::string eq_slot_text(const Synth& s, int c) { return c < AUDIO_CHANNELS ? ch_text(s, c) : c < AUDIO_CHANNELS + 2 ? "Rec " + std::to_string(c - AUDIO_CHANNELS + 1) : eq_aux_text(c - AUDIO_CHANNELS - 2); }
 
 void draw_effects_tab(Synth& s) {
     static bool show_spectrum = true;
@@ -250,6 +252,7 @@ void draw_effects_tab(Synth& s) {
     FxSettings f;  fx_get(f);
     const FxSettings before = f;
     g_eq_target = std::clamp(g_eq_target, -1, EQ_SLOTS - 1);
+    g_eq_names_fx = &f;
     if (g_eq_target != last_target) { sel = 0;  last_target = g_eq_target; }
     fx::EqParams& eq = g_eq_target < 0 ? f.eq : f.ch_eq[g_eq_target];
     sel = std::clamp(sel, 0, eq.bands - 1);
@@ -271,7 +274,7 @@ void draw_effects_tab(Synth& s) {
                 CheckBox(nm, &a.on);
                 if (ImGui::IsItemHovered()) ui_hint("Aux bus: channels send some of themselves here (the send bars on the Mixer strips); the effect's result is added to the output. Off = nothing is sent, nothing is returned");
                 ImGui::SameLine();
-                ImGui::SetNextItemWidth(110.0f);
+                ImGui::SetNextItemWidth(84.0f);
                 if (ImGui::BeginCombo("##auxtype", aux_type_name(a.type))) {
                     for (int t = 0; t < AUXT_COUNT; ++t) if (ImGui::Selectable(aux_type_name(t), a.type == t)) a.type = t;
                     ImGui::EndCombo();
@@ -282,14 +285,22 @@ void draw_effects_tab(Synth& s) {
                 CheckBox("Mute##ret", &a.mute);
                 if (ImGui::IsItemHovered()) ui_hint("Mute the return: the effect is not heard (it keeps running, so its tail is not cut when you unmute)");
                 ImGui::SameLine();
-                ImGui::SetNextItemWidth(90.0f);
+                ImGui::SetNextItemWidth(72.0f);
                 float bp = a.bal * 100.0f;
                 char bt[16];
-                if (std::fabs(bp) < 0.5f) std::snprintf(bt, sizeof bt, "Bal C"); else std::snprintf(bt, sizeof bt, "Bal %c%.0f", bp < 0 ? 'L' : 'R', std::fabs(bp));
+                if (std::fabs(bp) < 0.5f) std::snprintf(bt, sizeof bt, "C"); else std::snprintf(bt, sizeof bt, "%c%.0f", bp < 0 ? 'L' : 'R', std::fabs(bp));
                 if (ImGui::SliderFloat("##retbal", &bp, -100.0f, 100.0f, bt, ImGuiSliderFlags_AlwaysClamp)) a.bal = bp / 100.0f;
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && ImGui::IsMouseDoubleClicked(0)) a.bal = 0.0f;
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Balance of the return: L = left only, C = centre, R = right only.\nDouble-click to centre. The return's level is the effect's MIX knob.");
                 ImGui::EndDisabled();
+                ImGui::SameLine();
+                {   // the return's own equalizer: this button opens it in the Equalizer section below
+                    const bool eq_on = f.ch_eq[AUDIO_CHANNELS + 2 + k].on;
+                    if (eq_on) ImGui::PushStyleColor(ImGuiCol_Button, TC(FX_EQ_ON));
+                    if (ImGui::SmallButton("EQ")) g_eq_target = AUDIO_CHANNELS + 2 + k;
+                    if (eq_on) ImGui::PopStyleColor();
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Equalizer of this return (lit = on): opens it in the Equalizer section below.\nIt works on the effect's sound only, before the return's mute and balance.");
+                }
                 ImGui::BeginDisabled(!a.on || a.type == AUXT_OFF);
                 if (a.type == AUXT_REVERB) {
                     fx::ReverbParams& r = a.rev;
@@ -390,7 +401,10 @@ void draw_effects_tab(Synth& s) {
             }
             ImGui::EndCombo();
         }
-        if (g_eq_target >= AUDIO_CHANNELS) {
+        if (g_eq_target >= AUDIO_CHANNELS + 2) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("No spectrum for a return");
+        } else if (g_eq_target >= AUDIO_CHANNELS) {
             ImGui::SameLine();
             ImGui::TextDisabled(arec::g_chan[g_eq_target - AUDIO_CHANNELS].armed && !g_rec_mon[g_eq_target - AUDIO_CHANNELS].load() ? "Spectrum: switch Mon on (Mixer) to see the input" : "Spectrum: the takes and the Mon input");
         }
@@ -398,6 +412,7 @@ void draw_effects_tab(Synth& s) {
     }
     CheckBox("On##eq", &eq.on);
     if (ImGui::IsItemHovered()) ui_hint(g_eq_target < 0 ? "Equalizer on the whole output, before the master volume. Off = the sound goes through untouched"
+                                                       : g_eq_target >= AUDIO_CHANNELS + 2 ? "This aux return's own equalizer: it works on the effect's sound only, before the return's mute and balance (off = untouched)"
                                                        : "This channel's own equalizer (off = the channel goes through untouched)");
     ImGui::SameLine(0.0f, 16.0f);
     CheckBox("Spectrum", &show_spectrum);
@@ -479,7 +494,7 @@ void draw_effects_tab(Synth& s) {
     const float row_h = ImGui::GetFrameHeightWithSpacing();
     const float table_h = row_h * (float)(eq.bands + 1) + 8.0f;
     const float gh = std::clamp(ImGui::GetContentRegionAvail().y - table_h - 12.0f, 160.0f, 460.0f);
-    draw_eq_graph(eq, ImGui::GetContentRegionAvail().x, gh, show_spectrum ? g_eq_target : -2, sel);
+    draw_eq_graph(eq, ImGui::GetContentRegionAvail().x, gh, show_spectrum && g_eq_target < AUDIO_CHANNELS + 2 ? g_eq_target : -2, sel);   // (an aux return has no spectrum source)
 
     if (ImGui::BeginTable("##eqbands", 5, ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
         ImGui::TableSetupColumn("Band", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Band 8").x + 20.0f);

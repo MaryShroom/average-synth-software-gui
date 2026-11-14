@@ -5,6 +5,9 @@
 #include <cstring>
 #include <cmath>
 #include <algorithm>
+#include <thread>
+#include <mutex>
+#include <chrono>
 // tsf recomputes envelopes and LFOs once per block and holds them constant inside it; 64 (default) makes fast releases audible as crackle, 16 is finer.
 #define TSF_RENDER_EFFECTSAMPLEBLOCK 16
 #define STB_VORBIS_HEADER_ONLY
@@ -15,6 +18,7 @@
 #include "audio.h"                                    // vel_to_gain (for TinySoundFont and the legacy test mode)
 
 std::atomic<int> g_sf_engine{SF_ENGINE_TSF};
+std::atomic<bool> g_sf_lowmem{false};
 std::atomic<int> g_waste_interp{WASTE_CUBIC};
 std::atomic<int> g_waste_atten{WASTE_ATTEN_FLUID};
 std::atomic<int> g_waste_loopxf{WASTE_LOOPXF_OFF};
@@ -585,16 +589,94 @@ static int engine(SfInst* f) {
     return e;
 }
 
+// ---- Low memory mode: the soundfont's samples stay on disk (memory-mapped) and are brought in ahead of the notes. ----
+// When a channel gets a preset (the audio thread only stores a number: nothing here can block it), this thread reads that preset's samples
+// from the file (madvise + touching one byte per page), so the first note finds them in memory and the audio thread never waits for the disk.
+// The registry lock is also what keeps a mapping alive while this thread reads it: sf_close unmaps under it.
+static std::mutex g_warm_mx;
+static std::vector<SfInst*> g_warm_insts;
+static std::atomic<bool> g_warm_stop{false};
+static std::thread g_warm_thread;
+static bool g_warm_started = false;
+
+static bool warm_live(SfInst* f) { return std::find(g_warm_insts.begin(), g_warm_insts.end(), f) != g_warm_insts.end(); }
+
+static void warm_preset(SfInst* f, int preset) {
+    std::vector<std::pair<size_t, size_t>> ranges;                         // byte ranges relative to the mapping
+    {
+        std::lock_guard<std::mutex> lk(g_warm_mx);
+        if (!warm_live(f) || !f->t->mapBase || preset < 0 || preset >= f->t->presetNum) return;
+        const tsf* t = f->t;
+        const size_t base = (size_t)((const char*)t->fontSamples - (const char*)t->mapBase), lim = (size_t)t->mapLen;
+        const tsf_preset& p = t->presets[preset];
+        for (int i = 0; i < p.regionNum; ++i) {
+            const size_t a = base + 2 * (size_t)p.regions[i].offset, b = std::min(lim, base + 2 * ((size_t)p.regions[i].end + 16));
+            if (a < b) ranges.push_back({ a, b });
+        }
+    }
+    std::sort(ranges.begin(), ranges.end());
+    std::vector<std::pair<size_t, size_t>> merged;
+    for (auto& r : ranges) { if (!merged.empty() && r.first <= merged.back().second) merged.back().second = std::max(merged.back().second, r.second); else merged.push_back(r); }
+    const size_t STEP = 1u << 20;
+    for (auto& r : merged) {
+        for (size_t a = r.first; a < r.second && !g_warm_stop.load(); a += STEP) {
+            const size_t b = std::min(r.second, a + STEP);
+            std::lock_guard<std::mutex> lk(g_warm_mx);                     // one megabyte at a time, so sf_close never waits long
+            if (!warm_live(f) || !f->t->mapBase) return;
+            const char* m = (const char*)f->t->mapBase;
+            const size_t pa = a & ~(size_t)4095;
+            madvise((void*)(m + pa), b - pa, MADV_WILLNEED);
+            volatile unsigned char sink = 0;
+            for (size_t o = pa; o < b; o += 4096) sink = (unsigned char)(sink + m[o]);
+            (void)sink;
+        }
+    }
+}
+
+static void warm_loop() {
+    while (!g_warm_stop.load()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(4));
+        std::vector<std::pair<SfInst*, int>> todo;
+        {
+            std::lock_guard<std::mutex> lk(g_warm_mx);
+            for (SfInst* f : g_warm_insts)
+                for (int c = 0; c < 16; ++c) { const int r = f->warm[c].exchange(0); if (r > 0) todo.push_back({ f, r - 1 }); }
+        }
+        for (size_t i = 0; i < todo.size(); ++i) {                       // the same preset on several instances (they share the mapping): once
+            bool dup = false;
+            for (size_t j = 0; j < i && !dup; ++j) dup = todo[j].second == todo[i].second && todo[j].first->t->mapBase == todo[i].first->t->mapBase;
+            if (!dup) warm_preset(todo[i].first, todo[i].second);
+        }
+    }
+}
+namespace { struct WarmJoin { ~WarmJoin() { g_warm_stop = true; if (g_warm_thread.joinable()) g_warm_thread.join(); } } g_warm_join; }
+
 static SfInst* make_inst(tsf* t) {
     if (!t) return nullptr;
     SfInst* f = new SfInst;
     f->t = t;
+    for (auto& w : f->warm) w.store(0);
     f->own = new waste::Player(t);
+    if (t->mapBase) {
+        std::lock_guard<std::mutex> lk(g_warm_mx);
+        g_warm_insts.push_back(f);
+        if (!g_warm_started) { g_warm_started = true; g_warm_thread = std::thread(warm_loop); }
+    }
     return f;
 }
-SfInst* sf_load(const char* path) { return make_inst(tsf_load_filename(path)); }
+SfInst* sf_load(const char* path) { return make_inst(g_sf_lowmem.load() ? tsf_load_filename_mmap(path) : tsf_load_filename(path)); }
 SfInst* sf_copy(SfInst* f)        { return f && f->t ? make_inst(tsf_copy(f->t)) : nullptr; }
-void sf_close(SfInst* f) { if (!f) return; delete f->own; tsf_close(f->t); delete f; }
+void sf_close(SfInst* f) {
+    if (!f) return;
+    delete f->own;
+    {
+        std::lock_guard<std::mutex> lk(g_warm_mx);                       // the warm-up thread is not inside this mapping while we hold it
+        g_warm_insts.erase(std::remove(g_warm_insts.begin(), g_warm_insts.end(), f), g_warm_insts.end());
+        tsf_close(f->t);
+    }
+    delete f;
+}
+bool sf_is_mapped(const SfInst* f) { return f && f->t && f->t->mapBase; }
 void sf_set_output(SfInst* f, int rate) { tsf_set_output(f->t, TSF_STEREO_INTERLEAVED, rate, 0.0f); }
 bool sf_set_max_voices(SfInst* f, int n) {
     tsf* t = f->t;
@@ -610,7 +692,10 @@ int         sf_get_presetcount(const SfInst* f)                 { return tsf_get
 int         sf_get_presetindex(const SfInst* f, int b, int p)   { return tsf_get_presetindex(f->t, b, p); }
 const char* sf_get_presetname(const SfInst* f, int p)           { return tsf_get_presetname(f->t, p); }
 
-void  sf_channel_set_presetindex(SfInst* f, int c, int p) { tsf_channel_set_presetindex(f->t, c, p); f->own->set_preset(c, p); }
+void  sf_channel_set_presetindex(SfInst* f, int c, int p) {
+    tsf_channel_set_presetindex(f->t, c, p);  f->own->set_preset(c, p);
+    if (f->t->mapBase && c >= 0 && c < 16 && p >= 0) f->warm[c].store(p + 1, std::memory_order_relaxed);   // low memory mode: bring that preset's samples in
+}
 void  sf_channel_set_tuning(SfInst* f, int c, float s)    { tsf_channel_set_tuning(f->t, c, s);      f->own->set_tuning(c, s); }
 void  sf_channel_set_pitchrange(SfInst* f, int c, float r){ tsf_channel_set_pitchrange(f->t, c, r);  f->own->set_range(c, r); }
 float sf_channel_get_pitchrange(SfInst* f, int c)         { return f->own->get_range(c); }

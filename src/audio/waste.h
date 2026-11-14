@@ -20,12 +20,14 @@ extern std::atomic<int> g_waste_loopxf;
 extern std::atomic<int> g_waste_sendlvl;              // percent (0..200): how much of the soundfont's own reverb / chorus sends reaches the Reverb / Chorus effects (WASTE), 100 = as the soundfont says
 extern std::atomic<int> g_waste_atten;
 extern std::atomic<int> g_waste_interp;               // how WASTE reads between two samples of the soundfont
+extern std::atomic<bool> g_sf_lowmem;                 // Low memory mode: the next soundfont that is loaded stays on disk (memory-mapped) and its samples come in when a note needs them
 extern std::atomic<bool> g_waste_legacy;              // tests only: WASTE takes the velocity the way TinySoundFont does (parity with it)
 
 struct SfInst {
     tsf*         t   = nullptr;
     waste::Player* own = nullptr;
     int          cur = SF_ENGINE_TSF;                 // engine that currently holds this instance's sounding notes
+    std::atomic<int> warm[16];                        // low memory mode: the preset (+1) a channel just got, 0 = none; the warm-up thread reads and clears it
 };
 
 // live sound controllers of a channel (WASTE only): brightness (CC 74, filter cutoff +-2400 cents), resonance (CC 71, +-12 dB), release time (CC 72, x0.25 .. x4),
@@ -35,6 +37,7 @@ enum WasteCtl { WCTL_BRIGHT = 0, WCTL_RES, WCTL_RELEASE, WCTL_ATTACK, WCTL_PRESS
 SfInst* sf_load(const char* path);
 SfInst* sf_copy(SfInst* f);                           // shares the sample data
 void    sf_close(SfInst* f);
+bool    sf_is_mapped(const SfInst* f);                // the samples are memory-mapped (low memory mode)
 void    sf_set_output(SfInst* f, int rate);           // stereo interleaved
 bool    sf_set_max_voices(SfInst* f, int n);          // also lowers the limit (voices above it end at once)
 

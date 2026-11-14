@@ -606,6 +606,11 @@ bool switch_soundfont(const std::string& path, const std::function<void()>& unde
     return true;
 }
 
+bool audio_soundfont_mapped() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_sf[0] && sf_is_mapped(g_sf[0]);
+}
+
 void unload_soundfont() {
     std::lock_guard<std::mutex> lock(g_mutex);
     for (auto& f : g_sf) { if (f) sf_close(f); f = nullptr; }

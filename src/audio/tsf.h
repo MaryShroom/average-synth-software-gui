@@ -72,6 +72,8 @@ typedef struct tsf tsf;
 #ifndef TSF_NO_STDIO
 // Directly load a SoundFont from a .sf2 file path
 TSFDEF tsf* tsf_load_filename(const char* filename);
+// ASS PATCH: the same, but a plain SF2 stays on disk: its samples are memory-mapped (pages come in when a note needs them). tsf_is_mapped tells which it got.
+TSFDEF tsf* tsf_load_filename_mmap(const char* filename);
 #endif
 
 // Load a SoundFont from a block of memory
@@ -88,6 +90,11 @@ struct tsf_stream
 
 	// Function pointer will be called to skip ahead over 'count' bytes (returns 1 on success, 0 on error)
 	int (*skip)(void* data, unsigned int count);
+
+	// ASS PATCH (low memory mode, both optional): the file's path and a function that returns the stream's position in the file.
+	// With both set, a plain SF2's sample chunk is not read: the file is memory-mapped and the samples are read from the mapping.
+	const char* mmapPath;
+	unsigned long long (*tell)(void* data);
 };
 
 // Generic SoundFont loading method using the stream structure above
@@ -260,6 +267,30 @@ TSFDEF float tsf_channel_get_tuning(tsf* f, int channel);
 #ifdef TSF_IMPLEMENTATION
 #undef TSF_IMPLEMENTATION
 
+#if defined(__linux__)
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+#define TSF_HAVE_MMAP 1
+// ASS PATCH: maps a whole file read-only. NULL on failure.
+static void* tsf_map_file(const char* path, unsigned long long* len)
+{
+	struct stat st; void* p; int fd = open(path, O_RDONLY);
+	if (fd < 0) return NULL;
+	if (fstat(fd, &st) != 0 || st.st_size <= 0) { close(fd); return NULL; }
+	p = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+	close(fd);
+	if (p == MAP_FAILED) return NULL;
+	*len = (unsigned long long)st.st_size;
+	return p;
+}
+static void tsf_unmap(void* base, unsigned long long len) { munmap(base, (size_t)len); }
+#else
+static void* tsf_map_file(const char* path, unsigned long long* len) { (void)path; (void)len; return NULL; }
+static void tsf_unmap(void* base, unsigned long long len) { (void)base; (void)len; }
+#endif
+
 // The lower this block size is the more accurate the effects are.
 // Increasing the value significantly lowers the CPU usage of the voice rendering.
 // If LFO affects the low-pass filter it can be hearable even as low as 8.
@@ -337,6 +368,8 @@ struct tsf
 {
 	struct tsf_preset* presets;
 	short* fontSamples;       // ASS PATCH: the samples stay 16-bit (the file's own data; SF3 is decoded, then stored as 16-bit too): half the memory of float, read per voice as short * (1 / 32767)
+	void* mapBase;            // ASS PATCH: the memory mapping of the file when the samples are read from it (low memory mode), else NULL
+	unsigned long long mapLen;
 	struct tsf_voice* voices;
 	struct tsf_channels* channels;
 
@@ -368,6 +401,18 @@ TSFDEF tsf* tsf_load_filename(const char* filename)
 		//if (e) *e = TSF_FILENOTFOUND;
 		return TSF_NULL;
 	}
+	stream.data = f;
+	res = tsf_load(&stream);
+	fclose(f);
+	return res;
+}
+static unsigned long long tsf_stream_stdio_tell(FILE* f) { long p = ftell(f); return p < 0 ? 0 : (unsigned long long)p; }
+TSFDEF tsf* tsf_load_filename_mmap(const char* filename)
+{
+	tsf* res;
+	struct tsf_stream stream = { TSF_NULL, (int(*)(void*,void*,unsigned int))&tsf_stream_stdio_read, (int(*)(void*,unsigned int))&tsf_stream_stdio_skip, filename, (unsigned long long(*)(void*))&tsf_stream_stdio_tell };
+	FILE* f = fopen(filename, "rb");
+	if (!f) return TSF_NULL;
 	stream.data = f;
 	res = tsf_load(&stream);
 	fclose(f);
@@ -1421,6 +1466,7 @@ TSFDEF tsf* tsf_load(struct tsf_stream* stream)
 	void* rawBuffer = TSF_NULL;
 	float* floatBuffer = TSF_NULL;
 	short* shortBuffer = TSF_NULL;       // ASS PATCH: the finished 16-bit samples
+	void* mapBase = TSF_NULL; unsigned long long mapLen = 0, mmapOff = 0, mmapBytes = 0;   // ASS PATCH: low memory mode
 	tsf_u32 smplCount = 0;
 
 	if (!tsf_riffchunk_read(TSF_NULL, &chunkHead, stream) || !TSF_FourCCEquals(chunkHead.id, "sfbk"))
@@ -1463,7 +1509,13 @@ TSFDEF tsf* tsf_load(struct tsf_stream* stream)
 		{
 			while (tsf_riffchunk_read(&chunkList, &chunk, stream))
 			{
-				if ((TSF_FourCCEquals(chunk.id, "smpl")
+				if (stream->mmapPath && stream->tell && TSF_FourCCEquals(chunk.id, "smpl") && !mmapBytes && !rawBuffer && !floatBuffer && chunk.size >= sizeof(short))
+				{
+					// ASS PATCH: not read, only remembered where it is (the file is mapped below)
+					mmapOff = stream->tell(stream->data); mmapBytes = chunk.size;
+					if (!stream->skip(stream->data, chunk.size)) goto out_of_memory;
+				}
+				else if ((TSF_FourCCEquals(chunk.id, "smpl")
 						#ifdef STB_VORBIS_INCLUDE_STB_VORBIS_H
 						|| TSF_FourCCEquals(chunk.id, "smpo")
 						#endif
@@ -1480,14 +1532,31 @@ TSFDEF tsf* tsf_load(struct tsf_stream* stream)
 	{
 		//if (e) *e = TSF_INVALID_INCOMPLETE;
 	}
-	else if (!rawBuffer && !floatBuffer)
+	else if (!rawBuffer && !floatBuffer && !mmapBytes)
 	{
 		//if (e) *e = TSF_INVALID_NOSAMPLEDATA;
 	}
 	else
 	{
+		if (mmapBytes)
+		{
+			// ASS PATCH: low memory mode. A plain SF2 is read straight from the mapped file; a compressed one is copied out of it and decoded as usual.
+			tsf_u32 k; int anyCompressed = 0;
+			void* base = tsf_map_file(stream->mmapPath, &mapLen);
+			for (k = 0; k < (tsf_u32)hydra.shdrNum; k++) if (hydra.shdrs[k].sampleType & 0x30) { anyCompressed = 1; break; }
+			if (!base || mmapOff + mmapBytes > mapLen || (mmapOff & 1)) { if (base) tsf_unmap(base, mapLen); goto out_of_memory; }
+			if (!anyCompressed) { mapBase = base; shortBuffer = (short*)((char*)base + mmapOff); smplCount = (tsf_u32)(mmapBytes / sizeof(short)); }
+			else
+			{
+				rawBuffer = TSF_MALLOC((size_t)mmapBytes);
+				if (rawBuffer) TSF_MEMCPY(rawBuffer, (char*)base + mmapOff, (size_t)mmapBytes);
+				tsf_unmap(base, mapLen); mapLen = 0;
+				if (!rawBuffer) goto out_of_memory;
+				smplCount = (tsf_u32)mmapBytes;
+			}
+		}
 		#ifdef STB_VORBIS_INCLUDE_STB_VORBIS_H
-		if (!floatBuffer)
+		if (!floatBuffer && !shortBuffer)
 		{
 			// ASS PATCH: a plain SF2 (no compressed sample) keeps the file's 16-bit data as it is: no float copy, no conversion, no 3x peak while loading
 			tsf_u32 k; int anyCompressed = 0;
@@ -1507,7 +1576,8 @@ TSFDEF tsf* tsf_load(struct tsf_stream* stream)
 		if (!res || !tsf_load_presets(res, &hydra, smplCount)) goto out_of_memory;
 		res->outSampleRate = 44100.0f;
 		res->fontSamples = shortBuffer;
-		shortBuffer = TSF_NULL; // don't free below
+		res->mapBase = mapBase; res->mapLen = mapLen;
+		mapBase = TSF_NULL; shortBuffer = TSF_NULL; // don't free below
 	}
 	if (0)
 	{
@@ -1519,7 +1589,8 @@ TSFDEF tsf* tsf_load(struct tsf_stream* stream)
 	TSF_FREE(hydra.phdrs); TSF_FREE(hydra.pbags); TSF_FREE(hydra.pmods);
 	TSF_FREE(hydra.pgens); TSF_FREE(hydra.insts); TSF_FREE(hydra.ibags);
 	TSF_FREE(hydra.imods); TSF_FREE(hydra.igens); TSF_FREE(hydra.shdrs);
-	TSF_FREE(rawBuffer);   TSF_FREE(floatBuffer);   TSF_FREE(shortBuffer);
+	TSF_FREE(rawBuffer);   TSF_FREE(floatBuffer);
+	if (mapBase) tsf_unmap(mapBase, mapLen); else TSF_FREE(shortBuffer);
 	return res;
 }
 
@@ -1551,7 +1622,7 @@ TSFDEF void tsf_close(tsf* f)
 		struct tsf_preset *preset = f->presets, *presetEnd = preset + f->presetNum;
 		for (; preset != presetEnd; preset++) TSF_FREE(preset->regions);
 		TSF_FREE(f->presets);
-		TSF_FREE(f->fontSamples);
+		if (f->mapBase) tsf_unmap(f->mapBase, f->mapLen); else TSF_FREE(f->fontSamples);
 		TSF_FREE(f->refCount);
 	}
 	TSF_FREE(f->channels);

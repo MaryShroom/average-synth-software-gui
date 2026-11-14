@@ -275,6 +275,7 @@ bool switch_soundfont(const std::string& path, const std::function<void()>& unde
 // name[k] is empty when the soundfont gives no usable name. Takes g_mutex itself.
 struct PresetKeys { bool avail[128]; char name[128][24]; };
 void preset_keys(int preset, PresetKeys& out);
+bool audio_soundfont_mapped();               // the loaded soundfont is memory-mapped (Low memory mode)
 void unload_soundfont();                     // call after audio_close()
 
 bool audio_open();                           // open the default output device (stereo, g_audio_buffer-frame periods)

@@ -162,6 +162,7 @@ void prefs_load() {
         else if (key == "fps_mode")   g_prefs.fps_mode = (int)std::clamp(v, 0.0, 2.0);
         else if (key == "vsync")      g_prefs.vsync = v != 0;
         else if (key == "power_save") g_prefs.power_save = v != 0;
+        else if (key == "sf_lowmem") g_prefs.sf_lowmem = v != 0;
         else if (key == "keep_awake") g_prefs.keep_awake = v != 0;
         else if (key == "keep_awake_cores") g_prefs.keep_awake_cores = (int)std::clamp(v, 0.0, 8.0);
         else if (key == "keep_awake_duty") g_prefs.keep_awake_duty = (int)std::clamp(v, 10.0, 100.0);
@@ -301,6 +302,7 @@ void prefs_save(const Synth& s) {
         f << "fps_mode " << g_prefs.fps_mode << "\n";
         f << "vsync " << (g_prefs.vsync ? 1 : 0) << "\n";
         f << "power_save " << (g_prefs.power_save ? 1 : 0) << "\n";
+        f << "sf_lowmem " << (g_prefs.sf_lowmem ? 1 : 0) << "\n";
         f << "keep_awake " << (g_prefs.keep_awake ? 1 : 0) << "\n";
         f << "keep_awake_cores " << g_prefs.keep_awake_cores << "\n";
         f << "keep_awake_duty " << g_prefs.keep_awake_duty << "\n";

@@ -908,6 +908,16 @@ static void draw_settings_sections(Synth& s, const int grp) {
         ImGui::TextDisabled("%d soundfont%s found", (int)s.fonts.size(), s.fonts.size() == 1 ? "" : "s");
         settings_note("The folders searched for .sf2 and .sf3 files, in this order; the Soundfont list in the main window shows what was found. Any folder can be removed, including "
                       "the default ones. The soundfont that is loaded stays in the list until another one is picked.");
+        ImGui::Spacing();
+        if (CheckBox("Low memory mode", &g_prefs.sf_lowmem)) g_sf_lowmem.store(g_prefs.sf_lowmem);
+        ImGui::SameLine();
+        ImGui::TextDisabled(audio_soundfont_mapped() ? "(loaded soundfont: kept on disk, memory-mapped)" : "(loaded soundfont: held in memory)");
+        settings_note("On: a soundfont is not read into memory. It stays on disk and the program reads the instruments you use (the ones set on the channels) "
+                      "in the background, so a big soundfont costs only the memory of the instruments in use and loads at once. Takes effect the next time a soundfont "
+                      "is loaded (pick it again in the Soundfont list, or restart). Off (the default): the whole soundfont is held in memory, which is the safest for live "
+                      "playing. Compressed .sf3 files are always held in memory. While a soundfont is loaded in this mode, don't overwrite, shorten or move the file, and don't "
+                      "unplug the drive it is on: the program can stop. An instrument picked by a program change in the middle of a song is read ahead the moment it is "
+                      "selected; if the disk is slow, its first notes can be late.");
     }
     }
 

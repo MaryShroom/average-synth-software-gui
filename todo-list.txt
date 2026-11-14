@@ -32,7 +32,7 @@
     - (done) step 4: the soundfont's reverb / chorus sends into our Rev / Cho
     - (done) soundfont sends through the channel equalizer and a per-channel send trim (audio70)
     - (done) step 5: voice stealing control (the voice meter was already in the footer; release-trigger is not in SF2, dropped)
-    - (done) the loader is in the repo: src/audio/tsf.h is our patched copy, TinySoundFont is not downloaded any more. WASTE is finished; later ideas: step 1 done (audio75: samples stay 16-bit, half the RAM); step 2 later: memory-mapped file + background warm-up ("Low memory mode"), a loader that streams big soundfonts
+    - (done) the loader is in the repo: src/audio/tsf.h is our patched copy, TinySoundFont is not downloaded any more. WASTE is finished; later ideas: step 1 done (audio75: samples stay 16-bit, half the RAM); step 2 done (audio76: Low memory mode, memory-mapped file + background warm-up)
 * App preferences: add options together with the feature that needs them        [ongoing]
     - done so far: default octave, autosave interval, knob size, metronome sound, start tab, reopen last project, seeker options
 

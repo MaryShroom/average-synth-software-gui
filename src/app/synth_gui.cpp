@@ -283,8 +283,23 @@ int main(int argc, char* argv[]) {
         }
         if (renderer && !render_note.empty()) g_prefs.render_driver = "auto";   // a choice that failed is not tried again
         SDL_RendererInfo ri;
-        if (renderer && SDL_GetRendererInfo(renderer, &ri) == 0) g_render_active = ri.name;
-        else if (renderer) g_render_active = "unknown";
+        if (renderer && SDL_GetRendererInfo(renderer, &ri) == 0) {
+            g_render_active = ri.name;
+            g_render_accel = (ri.flags & SDL_RENDERER_ACCELERATED) != 0;
+            g_render_vsync = (ri.flags & SDL_RENDERER_PRESENTVSYNC) != 0;
+            g_render_maxtex = std::min(ri.max_texture_width, ri.max_texture_height);
+            if (g_render_active.compare(0, 6, "opengl") == 0) {                          // the OpenGL renderer names its GPU: llvmpipe & co. mean "OpenGL on the CPU"
+                typedef const unsigned char* (*GetStringFn)(unsigned int);
+                GetStringFn gs = (GetStringFn)SDL_GL_GetProcAddress("glGetString");
+                const char* r = gs ? (const char*)gs(0x1F01) : nullptr;                 // GL_RENDERER
+                if (r) {
+                    g_render_gpu = r;
+                    std::string low = r;  for (char& ch : low) ch = (char)std::tolower((unsigned char)ch);
+                    g_render_cpu_gl = low.find("llvmpipe") != std::string::npos || low.find("softpipe") != std::string::npos ||
+                                      low.find("swrast") != std::string::npos || low.find("software") != std::string::npos;
+                }
+            }
+        } else if (renderer) g_render_active = "unknown";
     }
     if (!window || !renderer) {
         std::cerr << "SDL window/renderer failed: " << SDL_GetError() << "\n";

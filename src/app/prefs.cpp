@@ -15,6 +15,9 @@ extern int g_settings_group;   // ui_settings.cpp: the group shown in the Settin
 
 Prefs g_prefs;
 std::string g_render_active;
+std::string g_render_gpu;
+bool g_render_accel = false, g_render_vsync = false, g_render_cpu_gl = false;
+int  g_render_maxtex = 0;
 std::vector<std::string> g_render_drivers;
 static int g_latency_auto = 20;       // what audio_open() measured, to tell "left alone" from "set by the user"
 

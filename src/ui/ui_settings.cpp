@@ -77,6 +77,20 @@ static void draw_settings_sections(Synth& s, const int grp) {
         } else if (g_prefs.render_driver == "auto" && g_render_active == "software") {
             ImGui::TextDisabled("Auto ended up on the software renderer: no GPU driver could start.");
         }
+        {   // what the renderer really is: hardware or CPU, the GPU's name, V-sync, the largest texture
+            const bool slow = g_render_active == "software" || g_render_cpu_gl || (!g_render_active.empty() && !g_render_accel);
+            std::string line = slow ? "Drawing on the CPU (slow)" : "Drawing on the GPU";
+            if (!g_render_gpu.empty()) line += ": " + g_render_gpu;
+            line += g_render_vsync ? "  |  V-sync on" : "  |  V-sync off";
+            if (g_render_maxtex > 0) line += "  |  largest texture " + std::to_string(g_render_maxtex) + " px";
+            if (slow) {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(TC(PAD_WARN)));
+                ImGui::TextUnformatted(line.c_str());
+                ImGui::PopStyleColor();
+                ImGui::TextDisabled("The CPU draws every frame, which costs a lot at a high frame rate and can cause audio stalls. Try another driver above, install the");
+                ImGui::TextDisabled("graphics driver for your GPU (Mesa / the vendor's driver), or turn on Power save. In a virtual machine this is usually all there is.");
+            } else ImGui::TextDisabled("%s", line.c_str());
+        }
         {
             if (g_tiling_wm) {
                 ImGui::TextDisabled("A tiling window manager was found: the window manager's own frame is used.");

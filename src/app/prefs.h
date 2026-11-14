@@ -94,6 +94,10 @@ inline int ruler_snap_ticks() {
     return m == 0 ? roll_snap_ticks() : t[m - 1];
 }
 extern std::vector<std::string> g_render_drivers;   // the drivers SDL offers on this machine (filled at start-up)
+extern std::string g_render_gpu;      // the GPU name from OpenGL ("" = the driver does not tell, or no OpenGL)
+extern bool g_render_accel, g_render_vsync;   // what the renderer reports: hardware accelerated / synced to the display
+extern bool g_render_cpu_gl;          // OpenGL is there but runs on the CPU (llvmpipe / softpipe / swrast): as slow as the software renderer
+extern int  g_render_maxtex;          // the largest texture the renderer takes (0 = unknown)
 extern std::string g_render_active;   // the render driver SDL really gave us (set once at start-up), shown in Settings and on the splash
 
 std::filesystem::path prefs_config_dir();   // ~/.config/average-synth-software (or under $XDG_CONFIG_HOME): settings.conf and the eq/ folder live here

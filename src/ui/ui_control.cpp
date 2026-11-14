@@ -972,7 +972,7 @@ void draw_control_tab(Synth& s) {
 
     if (is_tempo) {
         if (icon_available(IC_TEMPO_POINTS)) { if (IconButton("tempopts", IC_TEMPO_POINTS, "Tempo points", tp_open)) tp_open = !tp_open; }
-        else ImGui::Checkbox("Tempo points", &tp_open);
+        else CheckBox("Tempo points", &tp_open);
         tip("The exact tempo changes of the song as a list: edit the BPM, remove a change, or add one at a bar and beat.");
         if (tp_open) draw_tempo_panel(s, tp_h);
     }

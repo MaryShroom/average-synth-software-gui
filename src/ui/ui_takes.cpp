@@ -397,7 +397,7 @@ void draw_audio_tab(Synth& s) {
     g_roll_scroll_x = ImGui::GetScrollX();
     ImGui::EndChild();
 
-    ImGui::Checkbox("Take list", &list_open);
+    CheckBox("Take list", &list_open);
     tip("The takes as a list: exact start (in milliseconds), Here / Zero, rename, the Edit menu, relink a missing file, delete.");
     if (list_open) draw_takes_panel(s, list_h);
 }

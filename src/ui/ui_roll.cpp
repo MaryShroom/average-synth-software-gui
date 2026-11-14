@@ -444,12 +444,12 @@ void draw_piano_roll(Synth& s) {
     tb_next(icon_available(IC_GHOST) ? icon_btn_w(IC_GHOST, "") : tb_chk("Ghost notes"));
     ImGui::BeginDisabled(drum);                                           // other channels' notes don't fit the drum rows
     if (icon_available(IC_GHOST)) { if (IconButton("ghost", IC_GHOST, "Ghost notes", ghost)) ghost = !ghost; }
-    else ImGui::Checkbox("Ghost notes", &ghost);
+    else CheckBox("Ghost notes", &ghost);
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Ghost notes: show the other channels' notes faintly, in their channel colour.\nThey can't be edited from here.");
     tb_next(icon_available(IC_CONTROL) ? icon_btn_w(IC_CONTROL, "") : tb_chk("Control"));
     if (icon_available(IC_CONTROL)) { if (IconButton("ctlstrip", IC_CONTROL, "Control", ctl_strip)) ctl_strip = !ctl_strip; }
-    else ImGui::Checkbox("Control", &ctl_strip);
+    else CheckBox("Control", &ctl_strip);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Control: show the strip under the roll. Click a lane name on its left:\n"
                           "Velocity: one bar per note, drag a bar to change its velocity (selected notes move together)\n"

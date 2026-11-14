@@ -82,7 +82,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
                 ImGui::TextDisabled("A tiling window manager was found: the window manager's own frame is used.");
             } else {
             bool nat = g_prefs.native_frame;
-            if (ImGui::Checkbox("Native window frame", &nat)) g_prefs.native_frame = nat;
+            if (CheckBox("Native window frame", &nat)) g_prefs.native_frame = nat;
             settings_note("On: the window manager's own title bar. Off (the default): the program draws its own title bar (with the render driver, FPS, help and the "
                           "Minimize / Maximize / Close buttons) in a window without a frame. Drag the bar to move the window, the outer edges to resize it. "
                           "It takes effect at once. Some window managers (and Wayland compositors) don't move or resize a frameless window, and there are no snap or shadow effects: "
@@ -107,7 +107,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
             const bool have = ui_font_available();
             bool sm = g_prefs.smooth_text && have;
             ImGui::BeginDisabled(!have);
-            if (ImGui::Checkbox("Smooth text", &sm)) g_prefs.smooth_text = sm;
+            if (CheckBox("Smooth text", &sm)) g_prefs.smooth_text = sm;
             ImGui::EndDisabled();
             ImGui::SameLine();
             if (!have)                                  ImGui::TextDisabled("(no system font found: the built-in font is used)");
@@ -135,16 +135,16 @@ static void draw_settings_sections(Synth& s, const int grp) {
         ImGui::SetNextItemWidth(120.0f);
         ImGui::Combo("##fpscap", &g_prefs.fps_mode, RATES, 3);
         ImGui::SameLine(0.0f, 20.0f);
-        ImGui::Checkbox("V-sync", &g_prefs.vsync);
+        CheckBox("V-sync", &g_prefs.vsync);
         ImGui::SameLine(0.0f, 20.0f);
-        ImGui::Checkbox("Power save", &g_prefs.power_save);
+        CheckBox("Power save", &g_prefs.power_save);
         settings_note("How often the window is redrawn while something is happening (playing, moving a control, the meters moving). Unlimited has no cap: it draws as fast as the "
                       "computer allows, which keeps one CPU core busy and is only useful for measuring. V-sync makes each frame wait for the display's refresh, which avoids tearing; "
                       "with it on, the display's rate (for example 144 Hz) is the highest you get, and the limit above still applies. Power save (on by default): when nothing "
                       "is happening the window is redrawn only 10 times a second; off = it keeps drawing at the frame rate limit all the time, which uses more CPU. "
                       "The audio is not affected by any of these.");
         ImGui::AlignTextToFramePadding();
-        ImGui::Checkbox("Keep CPU awake", &g_prefs.keep_awake);
+        CheckBox("Keep CPU awake", &g_prefs.keep_awake);
         ImGui::SameLine(0.0f, 20.0f);
         ImGui::BeginDisabled(!g_prefs.keep_awake);
         ImGui::Text("Busy:");
@@ -302,7 +302,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
         ImGui::SetNextItemWidth(140.0f);
         ImGui::Combo("##starttab", &g_prefs.start_tab, TABS, 11);
         ImGui::SameLine(0.0f, 20.0f);
-        ImGui::Checkbox("Reopen the last project", &g_prefs.reopen_last);
+        CheckBox("Reopen the last project", &g_prefs.reopen_last);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("At start, open the project that was open when the program was closed (if its file is still there).");
 
         ImGui::AlignTextToFramePadding();
@@ -312,11 +312,11 @@ static void draw_settings_sections(Synth& s, const int grp) {
         ImGui::SliderInt("##knobsz", &g_prefs.knob_scale, 75, 150, "%d%%", ImGuiSliderFlags_AlwaysClamp);
         ImGui::SameLine();
         if (ImGui::Button("100%##knobsz")) g_prefs.knob_scale = 100;
-        ImGui::Checkbox("Knobs as an image (icons/knob.svg)", &g_prefs.knob_image);
+        CheckBox("Knobs as an image (icons/knob.svg)", &g_prefs.knob_image);
         ImGui::SameLine();
         ImGui::TextDisabled("(off: the ring with a live arc, costs more to draw)");
 
-        ImGui::Checkbox("Seeker", &g_prefs.show_seeker);
+        CheckBox("Seeker", &g_prefs.show_seeker);
         ImGui::SameLine(0.0f, 20.0f);
         ImGui::AlignTextToFramePadding();
         ImGui::Text("Thickness:");
@@ -630,7 +630,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
             }
             ImGui::SameLine();
             bool armed = c.armed;
-            if (ImGui::Checkbox("Arm", &armed)) {
+            if (CheckBox("Arm", &armed)) {
                 std::string e;
                 arm_err[ch].clear();
                 if (!arec::arm(ch, armed, e)) { arm_err[ch] = e;  ui_toast(e, true); }
@@ -705,7 +705,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
             int twice = 0, stray = 0;  midi_counts_odd(twice, stray);
             ImGui::TextDisabled("Keys pressed: %d, released: %d (pressed again without a release: %d, release without a press: %d)", n_on, n_off, twice, stray);
             static bool show_log = false;
-            ImGui::Checkbox("Message log", &show_log);
+            CheckBox("Message log", &show_log);
             if (show_log) {
                 ImGui::SameLine();
                 if (ImGui::Button("Clear##midilog")) midi_log_clear();
@@ -771,7 +771,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
     ImGui::SeparatorText("Output");
     {
         bool lim = g_limiter_on.load();
-        if (ImGui::Checkbox("Safety limiter on the master output", &lim)) g_limiter_on = lim;
+        if (CheckBox("Safety limiter on the master output", &lim)) g_limiter_on = lim;
         settings_note("Smoothly holds the master output just under full scale, so many notes or a high master volume don't clip. "
                       "While it works, the readout under the master volume shows how many dB it takes off. It adds about 1.5 ms of delay.");
         static const char* VEL_NAMES[] = { "Linear", "GM (like fluidsynth)" };
@@ -885,7 +885,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
     ImGui::Spacing();
     ImGui::SeparatorText("Sample pads");
     {
-        ImGui::Checkbox("Copy a sample into the samples folder", &g_prefs.smp_copy);
+        CheckBox("Copy a sample into the samples folder", &g_prefs.smp_copy);
         const fs::path sd = smpdir::dir();
         settings_note(("When a file is put on a pad (the file browser or drag and drop), a copy goes into " + (sd.empty() ? std::string("the samples folder (no home folder found)") : sd.string()) +
                        " and the pad uses the copy, so the sound stays even if the original is moved or deleted. A file with the same name is kept: the new one becomes \"name (2)\". "

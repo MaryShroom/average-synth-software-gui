@@ -763,7 +763,7 @@ void draw_file_dialogs(Synth& s) {
                 }
                 ImGui::EndCombo();
             }
-            ImGui::Checkbox("Start at the play position", &g_imp_opts.at_play_from);
+            CheckBox("Start at the play position", &g_imp_opts.at_play_from);
             ImGui::TextDisabled("Tempo, time signature and loop stay. A channel that already has notes keeps its instrument.");
             ImGui::Unindent(ImGui::GetFrameHeight() * 1.4f);
         } else {
@@ -856,7 +856,7 @@ void draw_project_tab(Synth& s) {
     if (IconLabelButton(IC_PROJECT_FILE, "Save As..."))
         open_browser(fb_save, "Save project as", ".asproj", dir, stem + ".asproj");
     ImGui::Indent(ImGui::GetFrameHeight() * 1.4f);
-    ImGui::Checkbox("with soundfont##proj", &g_prefs.project_font);
+    CheckBox("with soundfont##proj", &g_prefs.project_font);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("When saving, also copy the soundfont (.sf2) next to the project file (a big file is copied in the background;\n"
         "nothing is copied when it is already there). Opening a project whose soundfont is not installed\n"
@@ -867,7 +867,7 @@ void draw_project_tab(Synth& s) {
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("One .zip with the project, the pad layout and every sample the pads use (and the soundfont, when ticked),\nto move the song to another computer. Import package puts it all back.");
     ImGui::Indent(ImGui::GetFrameHeight() * 1.4f);
-    ImGui::Checkbox("with soundfont##pkg", &g_prefs.pkg_font);
+    CheckBox("with soundfont##pkg", &g_prefs.pkg_font);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Put the soundfont (.sf2) into the package too. It can be hundreds of MB, so it is off by default;\nwithout it the project opens with an installed soundfont (or asks for one).");
     ImGui::Unindent(ImGui::GetFrameHeight() * 1.4f);
@@ -904,7 +904,7 @@ void draw_project_tab(Synth& s) {
             "Format 0: everything in a single track. The most compatible: pick it when a player or hardware\n"
             "(some keyboards, ringtone and karaoke players, game engines) will not play format 1.");
     }
-    ImGui::Checkbox("with soundfont", &g_prefs.copy_font);
+    CheckBox("with soundfont", &g_prefs.copy_font);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Also copy the soundfont (.sf2) next to the .mid.\n"
         "A .mid can't contain the sounds, so another player needs this file to sound the same.\n"
@@ -981,7 +981,7 @@ void draw_project_tab(Synth& s) {
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sample rate of the .wav file. The song is always rendered at 44.1 kHz; for the other rates the\nfile is converted when it is written (a high-quality filter, nothing is shifted).\nUse 48 kHz for video or when your sound card runs at 48 kHz.");
     }
-    ImGui::Checkbox("normalize", &g_prefs.wav_normalize);
+    CheckBox("normalize", &g_prefs.wav_normalize);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Scale the file so its loudest sample is at -1 dB (it renders twice, so it takes longer).");
     {   // song speed of the file: slower or faster than the song is written (the .mid is not affected)
         static const int SPEEDS[] = { 25, 50, 75, 90, 100, 125, 150, 200 };

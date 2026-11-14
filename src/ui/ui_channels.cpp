@@ -111,10 +111,10 @@ static bool channel_presets_popup(Synth& s, int c) {
         loaded = true;
         ImGui::CloseCurrentPopup();
     };
-    ImGui::Checkbox("Apply instrument", &apply_inst);
+    CheckBox("Apply instrument", &apply_inst);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the preset's instrument is loaded too. Off: only the settings (volume, pan, sound ...) are loaded.\nThe instrument is looked up by bank and program in the loaded soundfont.");
     ImGui::SameLine();
-    ImGui::Checkbox("Keep effects", &keep_fx);
+    CheckBox("Keep effects", &keep_fx);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the channel's Rev / Cho sends and its equalizer stay as they are.\nOff: the preset's sends and equalizer are loaded.");
     if (ImGui::Selectable("Default (all settings reset)")) do_apply(chp::Preset{}, "Default");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Volume, pan, velocity ... back to their starting values; the instrument is not part of it.");
@@ -454,7 +454,7 @@ void draw_channel_list(Synth& s) {
             ImDrawList* idl = ImGui::GetWindowDrawList();
             idl->AddText(ImVec2(p0.x + 6.0f, p0.y + 3.0f), ih ? TC(CH_NAME) : TC(CH_NAME_DIM), inm);
             const float ax = p0.x + 6.0f + tw + 9.0f, ay = p0.y + 3.0f + th * 0.5f;      // a small arrow after the name: this is a dropdown
-            idl->AddTriangleFilled(ImVec2(ax - 3.0f, ay - 1.5f), ImVec2(ax + 3.0f, ay - 1.5f), ImVec2(ax, ay + 2.0f), ih ? TC(CH_NAME) : TCA(CH_NAME_DIM, 110));
+            draw_arrow(idl, ARROW_DOWN, ImVec2(ax, ay), 10.0f, ih ? TC(CH_NAME) : TCA(CH_NAME_DIM, 110));
             instrument_popup(s, c);
         }
 

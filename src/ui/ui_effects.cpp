@@ -262,7 +262,7 @@ void draw_effects_tab(Synth& s) {
         char tx[16];
         ImGui::PushStyleColor(ImGuiCol_ChildBg, TC(FX_PANEL));
         if (ImGui::BeginChild("##fxrev", ImVec2(rev_w, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-            ImGui::Checkbox("Reverb", &f.reverb_on);
+            CheckBox("Reverb", &f.reverb_on);
             if (ImGui::IsItemHovered()) ui_hint("Reverb: the sound of a room. Each channel sends some of itself to it (the Rev bar on its Mixer strip); nothing is heard until a channel sends");
             fx::ReverbParams& r = f.reverb;
             {   // how long the tail rings (it falls by 60 dB in this time; with DAMP up the highs die sooner)
@@ -297,7 +297,7 @@ void draw_effects_tab(Synth& s) {
         ImGui::EndChild();
         ImGui::SameLine();
         if (ImGui::BeginChild("##fxcho", ImVec2(cho_w, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-            ImGui::Checkbox("Chorus", &f.chorus_on);
+            CheckBox("Chorus", &f.chorus_on);
             if (ImGui::IsItemHovered()) ui_hint("Chorus: a slow, wide shimmer that thickens a sound. Each channel sends some of itself to it (the Cho bar on its Mixer strip)");
             fx::ChorusParams& ch = f.chorus;
             const fx::ChorusParams d;
@@ -344,11 +344,11 @@ void draw_effects_tab(Synth& s) {
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("The master equalizer works on the whole output. A channel's own equalizer works on that channel alone,\nbefore its Rev / Cho sends (use it to fix one instrument). Channel equalizers are off until you switch them on.");
     }
-    ImGui::Checkbox("On##eq", &eq.on);
+    CheckBox("On##eq", &eq.on);
     if (ImGui::IsItemHovered()) ui_hint(g_eq_target < 0 ? "Equalizer on the whole output, before the master volume. Off = the sound goes through untouched"
                                                        : "This channel's own equalizer (off = the channel goes through untouched)");
     ImGui::SameLine(0.0f, 16.0f);
-    ImGui::Checkbox("Spectrum", &show_spectrum);
+    CheckBox("Spectrum", &show_spectrum);
     ImGui::SameLine();
     {
         static const char* CURVES[] = { "Total curve", "Each band", "Total + bands" };
@@ -381,7 +381,7 @@ void draw_effects_tab(Synth& s) {
                 ImGui::PushID(c);
                 std::string t = eq_slot_item(s, c);
                 if (f.ch_eq[c].on) t += " [on]";
-                ImGui::Checkbox(t.c_str(), &pick[c]);
+                CheckBox(t.c_str(), &pick[c]);
                 ImGui::PopID();
                 ImGui::EndDisabled();
                 if (pick[c] && c != g_eq_target) ++picked;

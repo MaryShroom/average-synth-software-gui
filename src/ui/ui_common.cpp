@@ -196,6 +196,38 @@ bool IconButton(const char* id, Icon ic, const char* fallback, bool active, ImU3
     return clicked;
 }
 
+void draw_arrow(ImDrawList* dl, ArrowDir dir, ImVec2 c, float size, ImU32 col) {
+    const Icon ic = dir == ARROW_DOWN ? IC_DOWN : dir == ARROW_UP ? IC_UP : IC_NEXT;
+    if (icon_available(ic)) {
+        const float h = std::floor(size * 0.5f);
+        c = ImVec2(std::floor(c.x), std::floor(c.y));
+        ImVec2 uv0, uv1;  icon_uv(ic, uv0, uv1);
+        dl->AddImage(g_icon_tex, ImVec2(c.x - h, c.y - h), ImVec2(c.x + h, c.y + h), uv0, uv1, col);
+        return;
+    }
+    const float w = size * 0.3f, d = size * 0.2f;
+    if (dir == ARROW_DOWN)     dl->AddTriangleFilled(ImVec2(c.x - w, c.y - d * 0.75f), ImVec2(c.x + w, c.y - d * 0.75f), ImVec2(c.x, c.y + d), col);
+    else if (dir == ARROW_UP)  dl->AddTriangleFilled(ImVec2(c.x - w, c.y + d * 0.75f), ImVec2(c.x + w, c.y + d * 0.75f), ImVec2(c.x, c.y - d), col);
+    else                       dl->AddTriangleFilled(ImVec2(c.x - d * 0.75f, c.y - w), ImVec2(c.x - d * 0.75f, c.y + w), ImVec2(c.x + d, c.y), col);
+}
+
+bool CheckBox(const char* label, bool* v) {
+    if (!icon_available(IC_CHECK)) return ImGui::Checkbox(label, v);
+    const ImU32 col = ImGui::GetColorU32(ImGuiCol_CheckMark);
+    ImGui::PushStyleColor(ImGuiCol_CheckMark, ImVec4(0, 0, 0, 0));                  // ImGui draws its own tick invisibly; ours goes on top
+    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+    const bool changed = ImGui::Checkbox(label, v);
+    ImGui::PopStyleColor();
+    if (*v) {
+        const float sq = ImGui::GetFrameHeight();
+        const float is = std::floor(sq * 0.8f);
+        const ImVec2 c(std::floor(p0.x + sq * 0.5f), std::floor(p0.y + sq * 0.5f));
+        ImVec2 uv0, uv1;  icon_uv(IC_CHECK, uv0, uv1);
+        ImGui::GetWindowDrawList()->AddImage(g_icon_tex, ImVec2(c.x - is * 0.5f, c.y - is * 0.5f), ImVec2(c.x + is * 0.5f, c.y + is * 0.5f), uv0, uv1, col);
+    }
+    return changed;
+}
+
 // The icon alone in a box of the given size (Mixer, Rack and Channels switches). The caller checks icon_available first.
 bool IconSized(const char* id, Icon ic, ImVec2 sz, bool active, ImU32 active_col) {
     const ImVec2 p0 = ImGui::GetCursorScreenPos();

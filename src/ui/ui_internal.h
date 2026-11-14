@@ -193,6 +193,11 @@ inline void push_btn(ImU32 base) {
 }
 bool  IconButton(const char* id, Icon ic, const char* fallback, bool active = false, ImU32 active_col = 0);   // 0 = the theme's "icon button, on" colour
 bool IconSized(const char* id, Icon ic, ImVec2 sz, bool active, ImU32 active_col);
+// A small arrow from icons/down.svg, up.svg or next.svg (rounded chevron), centred on c, `size` px wide. Without the icon files: a plain triangle.
+enum ArrowDir { ARROW_DOWN, ARROW_UP, ARROW_RIGHT };
+void draw_arrow(ImDrawList* dl, ArrowDir dir, ImVec2 c, float size, ImU32 col);
+// ImGui::Checkbox with the tick drawn from icons/checkmark.svg (colour: the theme's check colour). Plain ImGui tick if the icon file is missing.
+bool CheckBox(const char* label, bool* v);
 bool IconLabelButton(Icon ic, const char* label);
 bool TextButton(const char* label, bool active);
 float label_icon_w(Icon ic, const char* text);

@@ -124,10 +124,10 @@ static void mixer_presets_button(Synth& s) {
     if (!ImGui::BeginPopup("##mixpre")) return;
     const float w = 340.0f;
     ImGui::TextDisabled("Mixer presets (all 16 channels and the effects)");
-    ImGui::Checkbox("Keep instruments", &keep_inst);
+    CheckBox("Keep instruments", &keep_inst);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the 16 channels keep their instruments; the rest of the preset is loaded.");
     ImGui::SameLine();
-    ImGui::Checkbox("Keep effects", &keep_fx);
+    CheckBox("Keep effects", &keep_fx);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the Rev / Cho sends, the channel equalizers and the Reverb, Chorus and master equalizer settings stay as they are.");
     auto do_apply = [&](const mixp::Preset& p, const std::string& what) {
         undo.have = true;  undo.p = mixp::capture(s);
@@ -365,7 +365,7 @@ void draw_mixer_tab(Synth& s) {
                 dl->AddText(ImVec2(tw < avail ? ix + (avail - tw) * 0.5f : ix, y + (name_h - lh) * 0.5f), ih ? TC(MIX_NAME) : TC(MIX_NAME_DIM), nm);
                 dl->PopClipRect();
                 const float ay = y + name_h * 0.5f, ax = ix + iw - 5.0f;
-                dl->AddTriangleFilled(ImVec2(ax - 3.0f, ay - 1.5f), ImVec2(ax + 3.0f, ay - 1.5f), ImVec2(ax, ay + 2.0f), ih ? TC(MIX_NAME) : TC(MIX_ARROW));
+                draw_arrow(dl, ARROW_DOWN, ImVec2(ax, ay), 10.0f, ih ? TC(MIX_NAME) : TC(MIX_ARROW));
                 instrument_popup(s, c);
             }
             y += name_h + gap;
@@ -644,7 +644,7 @@ void draw_mixer_tab(Synth& s) {
                 dl->AddText(ImVec2(tw < avail ? ix + (avail - tw) * 0.5f : ix, y + (name_h - lh) * 0.5f), ih ? TC(MIX_NAME) : TC(MIX_NAME_DIM), nm);
                 dl->PopClipRect();
                 const float ay = y + name_h * 0.5f, ax = ix + iw - 5.0f;
-                dl->AddTriangleFilled(ImVec2(ax - 3.0f, ay - 1.5f), ImVec2(ax + 3.0f, ay - 1.5f), ImVec2(ax, ay + 2.0f), ih ? TC(MIX_NAME) : TC(MIX_ARROW));
+                draw_arrow(dl, ARROW_DOWN, ImVec2(ax, ay), 10.0f, ih ? TC(MIX_NAME) : TC(MIX_ARROW));
                 if (ImGui::BeginPopup("##ainp")) {
                     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
                     ImGui::TextDisabled("Input of Rec %d", a + 1);

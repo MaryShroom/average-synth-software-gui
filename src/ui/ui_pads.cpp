@@ -12,7 +12,7 @@ void draw_pads_tab(Synth& s) {
 
     const TbWrap tb;                                                       // the rows wrap (see TbWrap)
     if (icon_available(IC_NUMPAD)) { if (IconButton("numpadon", IC_NUMPAD, "Numpad pads on", ps.enabled, TC(MIX_STRIP_FRAME))) ps.enabled = !ps.enabled; }
-    else ImGui::Checkbox("Numpad pads on", &ps.enabled);
+    else CheckBox("Numpad pads on", &ps.enabled);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Numpad 1-9 play the pads of the current bank, Numpad 0 switches to the next bank.\nTurn off to leave the Numpad free.");
     tb.next(TbWrap::txt("Bank:"));
     ImGui::AlignTextToFramePadding();

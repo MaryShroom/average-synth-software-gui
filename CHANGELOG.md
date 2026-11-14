@@ -5,6 +5,8 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Changed
+- Checkboxes draw their tick from the new icons/checkmark.svg (theme check colour; ImGui's own tick if the file is missing). New `CheckBox` helper replaces `ImGui::Checkbox` in the UI.
+- The small drop-down / expand arrows (footer instrument name, mixer and channel strips, Rack) now use the down.svg and next.svg icons instead of drawn triangles (plain triangle if the icon files are missing). New `draw_arrow` helper also supports up.svg.
 - MIDI import: CC 11 is no longer folded into the Volume lane. A CC 11 that never changes is the Expression knob only (as before); one that moves goes into the Expression lane and the Volume lane holds CC 7 alone. The warning about expression changes going into the Volume lane is gone.
 - The Bend / Mod sliders (the Sliders layouts) are square boxes now: no rounded corners on the bars, the fill or the handle.
 - Audio tab: the take list is 20 % lower (8 rows to 80 % of that height, rounded to an even number of pixels).

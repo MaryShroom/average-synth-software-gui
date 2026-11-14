@@ -230,8 +230,7 @@ void draw_rack_tab(Synth& s) {
                 const bool fh2 = ImGui::IsItemHovered();
                 const float ax = org.x + 40.0f, ay = y + (rh - 2.0f) * 0.5f;
                 const ImU32 ac = fh2 ? TC(MIX_NAME) : TC(RACK_ARROW);
-                if (expanded[c]) dl->AddTriangleFilled(ImVec2(ax - 4.0f, ay - 2.5f), ImVec2(ax + 4.0f, ay - 2.5f), ImVec2(ax, ay + 3.0f), ac);
-                else             dl->AddTriangleFilled(ImVec2(ax - 2.5f, ay - 4.0f), ImVec2(ax - 2.5f, ay + 4.0f), ImVec2(ax + 3.0f, ay), ac);
+                draw_arrow(dl, expanded[c] ? ARROW_DOWN : ARROW_RIGHT, ImVec2(ax, ay), 12.0f, ac);
                 if (fh2) ImGui::SetTooltip(expanded[c] ? "Close the drum rows." : "Open one row per drum of this kit.");
             }
             {
@@ -247,7 +246,7 @@ void draw_rack_tab(Synth& s) {
                 dl->AddText(ImVec2(nx, ty), ih ? TC(MIX_NAME) : TC(RACK_NAME), nm);
                 dl->PopClipRect();
                 const float ax2 = nx + name_w - 18.0f, ay2 = y + (rh - 2.0f) * 0.5f;
-                dl->AddTriangleFilled(ImVec2(ax2 - 3.0f, ay2 - 1.5f), ImVec2(ax2 + 3.0f, ay2 - 1.5f), ImVec2(ax2, ay2 + 2.0f), ih ? TC(MIX_NAME) : TC(RACK_NAME_ARROW));
+                draw_arrow(dl, ARROW_DOWN, ImVec2(ax2, ay2), 10.0f, ih ? TC(MIX_NAME) : TC(RACK_NAME_ARROW));
                 instrument_popup(s, c);
             }
 

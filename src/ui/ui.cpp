@@ -570,7 +570,7 @@ void draw_ui(Synth& s, const Stats& st) {
         if (icon_available(IC_METRONOME)) {
             if (IconButton("metronome", IC_METRONOME, "Metronome", met, TC(ON_ORANGE))) g_metronome = !met;
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Metronome: %s", met ? "on (click to turn off)" : "off (click to turn on)");
-        } else if (ImGui::Checkbox("Metronome", &met)) g_metronome = met;
+        } else if (CheckBox("Metronome", &met)) g_metronome = met;
 
         // R1 / R2: arm the audio channels (Rec 1 / Rec 2) so the next Rec records them together with the MIDI; right-click shows the inputs
         ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
@@ -602,7 +602,7 @@ void draw_ui(Synth& s, const Stats& st) {
                     bool on = c.armed;
                     const std::string in = arec::input_name(a);
                     const std::string lab = "Rec " + std::to_string(a + 1) + "   " + (in.empty() ? "default input" : in) + "##arm" + std::to_string(a);
-                    if (ImGui::Checkbox(lab.c_str(), &on)) {
+                    if (CheckBox(lab.c_str(), &on)) {
                         std::string e;
                         if (!arec::arm(a, on, e)) ui_toast(e, true);
                     }
@@ -694,11 +694,11 @@ void draw_ui(Synth& s, const Stats& st) {
         {
             bool lp = s.loop_on && s.has_loop();
             const bool lp_icon = icon_available(IC_LOOP);
-            if (lp_icon ? IconButton("loop", IC_LOOP, "Loop", lp, TC(ON_GREEN)) : ImGui::Checkbox("Loop", &lp)) s.set_loop_on(lp_icon ? !lp : lp);
+            if (lp_icon ? IconButton("loop", IC_LOOP, "Loop", lp, TC(ON_GREEN)) : CheckBox("Loop", &lp)) s.set_loop_on(lp_icon ? !lp : lp);
             if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) ImGui::OpenPopup("##looppop");
             if (ImGui::BeginPopup("##looppop")) {
                 bool fl = s.loop_follow;
-                if (ImGui::Checkbox("The loop end follows the song end", &fl)) s.set_loop_follow(fl);
+                if (CheckBox("The loop end follows the song end", &fl)) s.set_loop_follow(fl);
                 ImGui::TextDisabled("Notes, controller changes and audio takes count. Marking the end by hand\n(right-drag on the ruler) turns this off.");
                 ImGui::EndPopup();
             }
@@ -886,7 +886,7 @@ void draw_ui(Synth& s, const Stats& st) {
         fdl->AddText(ImVec2(q1.x + 2.0f, q1.y + (fh_ - lh_) * 0.5f), h2 ? TC(FOOT_HOVER) : TC(FOOT_TEXT), foot_nm);
         fdl->PopClipRect();
         const float ax = q1.x + foot_nm_w - 8.0f, ay = q1.y + fh_ * 0.5f;
-        fdl->AddTriangleFilled(ImVec2(ax - 3.0f, ay - 1.5f), ImVec2(ax + 3.0f, ay - 1.5f), ImVec2(ax, ay + 2.0f), h2 ? TC(FOOT_HOVER) : TC(FOOT_ARROW));
+        draw_arrow(fdl, ARROW_DOWN, ImVec2(ax, ay), 10.0f, h2 ? TC(FOOT_HOVER) : TC(FOOT_ARROW));
         instrument_popup(s, s.channel);
         ImGui::PopID();
     }

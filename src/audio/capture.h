@@ -21,7 +21,8 @@ std::string capture_backend_name();
 
 // ---- the sound of one program (PulseAudio, or PipeWire through pipewire-pulse; needs the tools pactl and parec, see capture_prog.h)
 struct CaptureProgram {
-    std::string key;                    // what is saved for a channel: "<program>|<media name>"
+    std::string key;                    // what is saved for a channel: "<program>|<media name>", or "<program>|*" = all streams of the program mixed
+    bool present = true;                // false: not playing now (kept in the list because a channel has it picked)
     std::string label;                  // for the list: "Firefox - Playback"
     bool playing = true;                // false = paused
 };

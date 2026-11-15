@@ -11,7 +11,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 **Playing and recording**
 - Play with the computer keyboard (press and release), the mouse, the on-screen piano, a MIDI keyboard (with MIDI learn) or the Numpad performance pads (drum notes, actions, or your own WAV / FLAC / MP3 samples with one-shot, hold and loop modes).
 - 16 channels, each with its own instrument, volume, pan, velocity, transpose, tune, expression, mute, solo, sustain and mono/stereo.
-- Record the sound of one other program (browser, player ...) into a Rec channel: pick it in the Rec input list (needs `pactl` and `parec`, package `pulseaudio-utils` / `libpulse`; works on PulseAudio and PipeWire).
+- Record the sound of one other program (browser, player ...) into a Rec channel: pick it in the Rec input list (PipeWire: needs `pw-dump`, `pw-record`, `pw-link` plus `pactl`; PulseAudio: `pactl` and `parec`; packages `pipewire-bin` and `pulseaudio-utils` on Debian / Ubuntu).
 - Record notes and controllers (pitch bend, modulation, sustain, volume, pan) with a metronome, tempo changes, time signatures, a loop region with overdub, and latency compensation.
 
 **Editing**

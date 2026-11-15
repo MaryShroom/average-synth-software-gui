@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "ui_internal.h"
 #include <cstdio>
 #include "audiorec.h"
@@ -660,9 +661,9 @@ static void draw_settings_sections(Synth& s, const int grp) {
                 ImGui::SeparatorText("Sound of one application");
                 for (const CaptureProgram& pr : arec::programs()) {
                     const std::string nm2 = std::string(arec::APP_INPUT_PREFIX) + pr.key;
-                    if (ImGui::Selectable((pr.label + (pr.playing ? "" : "  (paused)")).c_str(), cur == nm2)) arec::set_input(ch, nm2);
+                    if (ImGui::Selectable((pr.label + (!pr.present ? "  (not playing now)" : pr.playing ? "" : "  (paused)")).c_str(), cur == nm2)) arec::set_input(ch, nm2);
                 }
-                if (arec::programs().empty()) {
+                if (std::none_of(arec::programs().begin(), arec::programs().end(), [](const CaptureProgram& q) { return q.present; })) {
                     if (!arec::programs_why().empty()) { ImGui::PushTextWrapPos(420.0f);  ImGui::TextDisabled("%s", arec::programs_why().c_str());  ImGui::PopTextWrapPos(); }
                     else ImGui::TextDisabled("No application is playing sound now (start it, then press Refresh list).");
                 }

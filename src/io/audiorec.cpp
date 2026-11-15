@@ -121,7 +121,19 @@ static std::vector<CaptureProgram> g_programs;
 static std::string g_programs_why;
 static bool g_programs_read = false;
 const std::vector<CaptureProgram>& programs(bool refresh) {
-    if (refresh || !g_programs_read) { g_programs_why.clear();  g_programs = capture_programs(&g_programs_why);  g_programs_read = true; }
+    if (refresh || !g_programs_read) {
+        g_programs_why.clear();  g_programs = capture_programs(&g_programs_why);  g_programs_read = true;
+        for (int ch = 0; ch < CHANNELS; ++ch) {                         // a program a channel has picked stays in the list, so it can be armed before it plays
+            if (!is_app_name(g_prefs.audio_in[ch])) continue;
+            const std::string k = app_key(g_prefs.audio_in[ch]);
+            bool have = false;
+            for (const CaptureProgram& q : g_programs) have = have || q.key == k;
+            if (have) continue;
+            CaptureProgram m;
+            m.key = k;  m.label = capture_program_label(k);  m.playing = false;  m.present = false;
+            g_programs.push_back(m);
+        }
+    }
     return g_programs;
 }
 const std::string& programs_why() { return g_programs_why; }

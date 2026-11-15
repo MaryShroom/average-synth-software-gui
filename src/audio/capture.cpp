@@ -72,13 +72,36 @@ std::vector<CaptureProgram> capture_programs(std::string* why) {
     std::vector<CaptureProgram> out;
     std::string text, w;
     if (!cprog::run_pactl(text, w)) { if (why) *why = w;  return out; }
-    if (!cprog::in_path("parec")) { if (why) *why = "Needs the tool \"parec\" (Debian / Ubuntu / Fedora: package pulseaudio-utils; Arch / CachyOS: libpulse)";  return out; }
-    for (const cprog::SinkInput& s : cprog::parse_pactl(text)) {
-        CaptureProgram p;
-        p.key = cprog::make_key(s);  p.label = cprog::label(s);  p.playing = !s.corked;
-        bool dup = false;                                           // two streams with the same name are one entry
-        for (const CaptureProgram& q : out) dup = dup || q.key == p.key;
-        if (!dup) out.push_back(p);
+    std::vector<cprog::SinkInput> all;
+    if (cprog::server_is_pipewire()) {                              // PipeWire: its own tools (parec would record the whole output)
+        if (!cprog::pw_tools_present()) { if (why) *why = cprog::PW_NEEDS;  return out; }
+        cprog::PwDump d;
+        if (!cprog::run_pwdump(d, w)) { if (why) *why = w;  return out; }
+        all = d.streams;
+    } else {
+        if (!cprog::in_path("parec")) { if (why) *why = "Needs the tool \"parec\" (Debian / Ubuntu / Fedora: package pulseaudio-utils; Arch / CachyOS: libpulse)";  return out; }
+        all = cprog::parse_pactl(text);
+    }
+    std::vector<std::string> progs;                                 // one entry per program: all its streams mixed, then its streams
+    for (const cprog::SinkInput& s : all) {
+        const std::string pr = s.binary.empty() ? s.app : s.binary;
+        if (std::find(progs.begin(), progs.end(), pr) == progs.end()) progs.push_back(pr);
+    }
+    for (const std::string& pr : progs) {
+        CaptureProgram m;
+        m.key = cprog::mix_key(pr);  m.label = cprog::key_label(m.key);  m.playing = false;
+        const size_t at = out.size();
+        out.push_back(m);
+        for (const cprog::SinkInput& s : all) {
+            if ((s.binary.empty() ? s.app : s.binary) != pr) continue;
+            CaptureProgram p;
+            p.key = cprog::make_key(s);  p.label = cprog::label(s);  p.playing = !s.corked;
+            bool dup = false;                                       // two streams with the same name are one entry
+            for (const CaptureProgram& q : out) dup = dup || q.key == p.key;
+            if (dup) continue;
+            out.push_back(p);
+            if (p.playing) out[at].playing = true;
+        }
     }
     return out;
 }
@@ -196,81 +219,228 @@ void set_prog_state(CaptureImpl* p, const std::string& s) { std::lock_guard<std:
 void prog_loop(CaptureImpl* p) {
     using clk = std::chrono::steady_clock;
     const int rate = p->rate;
-    cprog::Child ch;
-    std::string bytes;                                         // what came in and is not a whole frame yet
+    const bool mix = cprog::key_is_mix(p->prog_key);
+    const bool pw = cprog::server_is_pipewire();
+    struct Src { int idx = -1;  cprog::Child ch;  std::string bytes;  std::vector<float> q;  size_t qo = 0; };
+    std::vector<Src> src;                                      // one parec per stream (one for a mix on PipeWire)
     int64_t fed = 0;                                           // frames given so far (data and silence)
     const auto t0 = clk::now();
     auto next_look = t0;
     std::string last_why;
-    float zeros[2 * 1024] = {};
-    auto pad_to = [&](int64_t want) {                          // silence up to `want` frames since the start
+    const int64_t lag = rate / 16;                             // what we give trails the wall clock by this (the time parec needs to deliver)
+    std::vector<float> mixbuf(2 * 1024);
+    auto qframes = [](const Src& s) { return (int64_t)((s.q.size() - s.qo) / 2); };
+    auto emit_to = [&](int64_t want) {                         // gives the sum of what the streams have, silence where they have nothing yet
         while (fed < want) {
             const ma_uint32 n = (ma_uint32)std::min<int64_t>(1024, want - fed);
-            process(p, zeros, n, (ma_uint32)rate, true);
+            std::fill(mixbuf.begin(), mixbuf.begin() + 2 * (size_t)n, 0.0f);
+            for (Src& s : src) {
+                const int64_t k = std::min<int64_t>(n, qframes(s));
+                for (int64_t i = 0; i < 2 * k; ++i) mixbuf[(size_t)i] += s.q[s.qo + (size_t)i];
+                s.qo += (size_t)(2 * k);
+                if (s.qo > (size_t)rate * 2) { s.q.erase(s.q.begin(), s.q.begin() + (long)s.qo);  s.qo = 0; }
+            }
+            process(p, mixbuf.data(), n, (ma_uint32)rate, true);
             fed += n;
         }
+    };
+    auto state = [&](const std::vector<cprog::SinkInput>& found) {
+        if (src.empty()) return std::string("waiting for the app to play");
+        if (mix) return cprog::key_label(p->prog_key) + (src.size() > 1 ? " (" + std::to_string(src.size()) + " streams)" : std::string());
+        for (const cprog::SinkInput& s : found) if (s.index == src[0].idx) return cprog::label(s);
+        return cprog::key_label(p->prog_key);
+    };
+    std::vector<cprog::SinkInput> found;
+    while (!p->prog_stop.load()) {
+        const auto now = clk::now();
+        const int64_t expected = (int64_t)(std::chrono::duration<double>(now - t0).count() * rate);
+        // look for the streams: when none is attached (a single stream stays until it ends), or all the time for a mix (a new tab comes and goes)
+        if (now >= next_look && (src.empty() || mix)) {
+            next_look = now + std::chrono::milliseconds(500);
+            std::string text, why;
+            if (!cprog::run_pactl(text, why)) { if (why != last_why) { set_prog_state(p, why);  last_why = why; } }
+            else {
+                found = cprog::parse_pactl(text);
+                const std::vector<int> want = cprog::find_inputs(found, p->prog_key, pw);
+                if (mix) for (size_t i = src.size(); i-- > 0;) {                          // a stream that is gone: stop its recorder
+                    if (std::find(want.begin(), want.end(), src[i].idx) == want.end() && !(pw && !want.empty() && src.size() == 1)) { cprog::kill_child(src[i].ch);  src.erase(src.begin() + (long)i); }
+                }
+                bool changed = false;
+                for (int idx : want) {
+                    bool have = false;
+                    for (const Src& s : src) have = have || s.idx == idx;
+                    if (have || (pw && !src.empty())) continue;
+                    Src s;  std::string e;
+                    if (cprog::spawn_parec(idx, rate, s.ch, e)) { s.idx = idx;  src.push_back(std::move(s));  changed = true; }
+                    else if (e != last_why) { set_prog_state(p, e);  last_why = e; }
+                }
+                if (changed || last_why == "waiting") { last_why = "attached";  set_prog_state(p, state(found)); }
+                if (src.empty() && last_why != "waiting" && want.empty()) { set_prog_state(p, "waiting for the app to play");  last_why = "waiting"; }
+            }
+        }
+        // take what the recorders have
+        if (src.empty()) { emit_to(expected);  std::this_thread::sleep_for(std::chrono::milliseconds(10));  continue; }
+        {
+            fd_set rs;  FD_ZERO(&rs);
+            int mx = -1;
+            for (Src& s : src) { FD_SET(s.ch.out, &rs);  mx = std::max(mx, s.ch.out); }
+            timeval tv{ 0, 10000 };
+            select(mx + 1, &rs, nullptr, nullptr, &tv);
+            for (size_t i = src.size(); i-- > 0;) {
+                Src& s = src[i];
+                bool eof = false;
+                if (FD_ISSET(s.ch.out, &rs)) {
+                    char buf[16384];
+                    const ssize_t n = read(s.ch.out, buf, sizeof buf);
+                    if (n > 0) s.bytes.append(buf, (size_t)n);
+                    else if (n == 0) eof = true;
+                }
+                const size_t whole = s.bytes.size() / 8 * 8;
+                if (whole) {
+                    const size_t at = s.q.size();
+                    s.q.resize(at + whole / 4);
+                    std::memcpy(s.q.data() + at, s.bytes.data(), whole);
+                    s.bytes.erase(0, whole);
+                    if (qframes(s) > rate / 4) s.qo = s.q.size() - (size_t)(2 * (rate / 10));   // it runs ahead of the clock: keep the newest 100 ms
+                }
+                int st = 0;
+                if (!eof && waitpid(s.ch.pid, &st, WNOHANG) == s.ch.pid) { s.ch.pid = -1;  eof = true; }
+                if (eof) {
+                    const std::string e = cprog::drain_err(s.ch);
+                    cprog::kill_child(s.ch);
+                    src.erase(src.begin() + (long)i);
+                    set_prog_state(p, src.empty() ? (e.empty() ? std::string("waiting for the app to play") : "waiting (" + e + ")") : state(found));
+                    last_why = src.empty() ? "waiting" : "attached";
+                    next_look = clk::now() + std::chrono::milliseconds(300);
+                }
+            }
+        }
+        emit_to(std::max<int64_t>(fed, expected - lag));
+    }
+    for (Src& s : src) cprog::kill_child(s.ch);
+}
+
+// The same for PipeWire (see capture_prog.h): ONE recorder that is connected to nothing, and every second look (pw-dump) the streams of the program are
+// linked to it. A new tab's stream joins by itself; the recorder sums whatever is linked. What it delivers is a WAV stream (or raw floats) on its output.
+void prog_loop_pw(CaptureImpl* p) {
+    using clk = std::chrono::steady_clock;
+    const int rate = p->rate;
+    const bool mix = cprog::key_is_mix(p->prog_key);
+    static std::atomic<int> counter{0};
+    const std::string rec_name = "asscap" + std::to_string((int)getpid()) + "_" + std::to_string(counter++);
+    cprog::Child ch;
+    std::string bytes, last_why;
+    std::vector<float> q;  size_t qo = 0;
+    int fmt = 0;                                               // 0 = header not read yet, 1 = float32, 2 = s16
+    int64_t fed = 0;
+    const auto t0 = clk::now();
+    auto next_look = t0;
+    const int64_t lag = rate / 16;
+    std::vector<float> mixbuf(2 * 1024);
+    auto emit_to = [&](int64_t want) {
+        while (fed < want) {
+            const ma_uint32 n = (ma_uint32)std::min<int64_t>(1024, want - fed);
+            std::fill(mixbuf.begin(), mixbuf.begin() + 2 * (size_t)n, 0.0f);
+            const int64_t k = std::min<int64_t>(n, (int64_t)((q.size() - qo) / 2));
+            for (int64_t i = 0; i < 2 * k; ++i) mixbuf[(size_t)i] = q[qo + (size_t)i];
+            qo += (size_t)(2 * k);
+            if (qo > (size_t)rate * 2) { q.erase(q.begin(), q.begin() + (long)qo);  qo = 0; }
+            process(p, mixbuf.data(), n, (ma_uint32)rate, true);
+            fed += n;
+        }
+    };
+    int linked_streams = 0;
+    std::string shown;
+    auto show = [&]() {
+        if (linked_streams == 0) { if (last_why != "waiting") { set_prog_state(p, "waiting for the app to play");  last_why = "waiting"; } return; }
+        const std::string s = mix ? cprog::key_label(p->prog_key) + (linked_streams > 1 ? " (" + std::to_string(linked_streams) + " streams)" : std::string()) : shown;
+        if (last_why != s) { set_prog_state(p, s);  last_why = s; }
     };
     while (!p->prog_stop.load()) {
         const auto now = clk::now();
         const int64_t expected = (int64_t)(std::chrono::duration<double>(now - t0).count() * rate);
-        if (ch.pid < 0) {
-            pad_to(expected);
+        if (ch.pid < 0) {                                      // (re)start the recorder
+            std::string e;
             if (now >= next_look) {
                 next_look = now + std::chrono::milliseconds(500);
-                std::string text, why;
-                if (!cprog::run_pactl(text, why)) { if (why != last_why) { set_prog_state(p, why);  last_why = why; } }
-                else {
-                    const std::vector<cprog::SinkInput> found = cprog::parse_pactl(text);
-                    const int idx = cprog::find_input(found, p->prog_key);
-                    if (idx >= 0) {
-                        std::string shown = cprog::key_label(p->prog_key);
-                        for (const cprog::SinkInput& s : found) if (s.index == idx) shown = cprog::label(s);
-                        std::string e;
-                        if (cprog::spawn_parec(idx, rate, ch, e)) {
-                            bytes.clear();
-                            last_why = "attached";
-                            set_prog_state(p, shown);
-                        } else if (e != last_why) { set_prog_state(p, e);  last_why = e; }
-                    } else if (last_why != "waiting") { set_prog_state(p, "waiting for the app to play");  last_why = "waiting"; }
-                }
+                if (cprog::spawn_pw_record(rec_name, rate, ch, e)) { bytes.clear();  fmt = 0; }
+                else if (e != last_why) { set_prog_state(p, e);  last_why = e; }
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            continue;
         }
-        // attached: take what parec has
+        if (ch.pid >= 0 && now >= next_look) {                 // connect the streams of the program
+            next_look = now + std::chrono::milliseconds(500);
+            cprog::PwDump d;  std::string why;
+            if (!cprog::run_pwdump(d, why)) { if (why != last_why) { set_prog_state(p, why);  last_why = why; } }
+            else {
+                int rec_node = -1;
+                for (const auto& nn : d.nodes) if (nn.first == rec_name) rec_node = nn.second;
+                int n_linked = 0;
+                if (rec_node >= 0) {
+                    const std::vector<int> want = cprog::find_inputs(d.streams, p->prog_key, false);
+                    for (int idx : want) {
+                        if (cprog::pw_connect(d, idx, rec_node) > 0) {
+                            ++n_linked;
+                            if (!mix) for (const cprog::SinkInput& s : d.streams) if (s.index == idx) shown = cprog::label(s);
+                        }
+                    }
+                }
+                linked_streams = n_linked;
+                show();
+            }
+        }
+        if (ch.pid < 0) { emit_to(expected);  std::this_thread::sleep_for(std::chrono::milliseconds(10));  continue; }
         bool eof = false;
         {
             fd_set rs;  FD_ZERO(&rs);  FD_SET(ch.out, &rs);
-            timeval tv{ 0, 20000 };
-            const int r = select(ch.out + 1, &rs, nullptr, nullptr, &tv);
-            if (r > 0) {
+            timeval tv{ 0, 10000 };
+            if (select(ch.out + 1, &rs, nullptr, nullptr, &tv) > 0) {
                 char buf[16384];
                 const ssize_t n = read(ch.out, buf, sizeof buf);
                 if (n > 0) bytes.append(buf, (size_t)n);
                 else if (n == 0) eof = true;
             }
         }
-        const size_t whole = bytes.size() / 8 * 8;
-        if (whole) {
-            if (fed + (int64_t)(whole / 8) < expected - rate / 10) pad_to(expected - rate / 10 - (int64_t)(whole / 8));   // a gap before this (a paused stream): keep the time
-            std::vector<float> tmp(whole / 4);
-            std::memcpy(tmp.data(), bytes.data(), whole);
-            for (size_t off = 0; off < tmp.size(); off += 2048) {
-                const ma_uint32 n = (ma_uint32)std::min<size_t>(1024, (tmp.size() - off) / 2);
-                process(p, tmp.data() + off, n, (ma_uint32)rate, true);
+        if (fmt == 0 && bytes.size() >= 12) {                  // a WAV header first (or raw floats)
+            if (bytes.compare(0, 4, "RIFF") != 0) fmt = 1;
+            else {
+                size_t i = 12;
+                int bits = 32, tag = 3;
+                bool found = false;
+                while (i + 8 <= bytes.size()) {
+                    uint32_t sz;  std::memcpy(&sz, &bytes[i + 4], 4);
+                    if (bytes.compare(i, 4, "fmt ") == 0 && i + 8 + 16 <= bytes.size()) {
+                        uint16_t tg, bt;  std::memcpy(&tg, &bytes[i + 8], 2);  std::memcpy(&bt, &bytes[i + 8 + 14], 2);
+                        tag = tg;  bits = bt;
+                    }
+                    if (bytes.compare(i, 4, "data") == 0) { bytes.erase(0, i + 8);  found = true;  break; }
+                    i += 8 + (size_t)sz + (sz & 1);
+                }
+                if (found) fmt = (tag == 3 && bits == 32) ? 1 : (bits == 16 ? 2 : 1);
             }
-            fed += (int64_t)(whole / 8);
-            bytes.erase(0, whole);
-        } else if (expected - fed > rate / 5) pad_to(expected - rate / 10);                                          // nothing for a while: silence
+        }
+        if (fmt != 0) {
+            const size_t fs = fmt == 1 ? 8 : 4;
+            const size_t whole = bytes.size() / fs * fs;
+            if (whole) {
+                const size_t at = q.size();
+                q.resize(at + whole / (fmt == 1 ? 4 : 2));
+                if (fmt == 1) std::memcpy(q.data() + at, bytes.data(), whole);
+                else for (size_t i = 0; i < whole / 2; ++i) { int16_t v;  std::memcpy(&v, &bytes[i * 2], 2);  q[at + i] = (float)v / 32768.0f; }
+                bytes.erase(0, whole);
+                if ((q.size() - qo) / 2 > (size_t)rate / 4) qo = q.size() - (size_t)(2 * (rate / 10));     // ahead of the clock: keep the newest 100 ms
+            }
+        }
         int st = 0;
         if (!eof && waitpid(ch.pid, &st, WNOHANG) == ch.pid) { ch.pid = -1;  eof = true; }
         if (eof) {
             const std::string e = cprog::drain_err(ch);
             cprog::kill_child(ch);
+            linked_streams = 0;
             set_prog_state(p, e.empty() ? std::string("waiting for the app to play") : "waiting (" + e + ")");
             last_why = "waiting";
-            next_look = clk::now() + std::chrono::milliseconds(300);
+            next_look = clk::now() + std::chrono::milliseconds(500);
         }
+        emit_to(std::max<int64_t>(fed, expected - lag));
     }
     cprog::kill_child(ch);
 }
@@ -432,7 +602,8 @@ bool AudioCapture::open_program(const std::string& key, int sample_rate, std::st
     close();
     std::string text, why;
     if (!cprog::run_pactl(text, why)) { err = why;  return false; }
-    if (!cprog::in_path("parec")) { err = "Needs the tool \"parec\" (Debian / Ubuntu / Fedora: package pulseaudio-utils; Arch / CachyOS: libpulse)";  return false; }
+    const bool pw = cprog::server_is_pipewire();
+    if (pw ? !cprog::pw_tools_present() : !cprog::in_path("parec")) { err = pw ? cprog::PW_NEEDS : "Needs the tool \"parec\" (Debian / Ubuntu / Fedora: package pulseaudio-utils; Arch / CachyOS: libpulse)";  return false; }
     CaptureImpl& p = *p_;
     p.rate = std::clamp(sample_rate, 8000, 192000);
     if (ma_pcm_rb_init(ma_format_f32, 2, (ma_uint32)p.rate * 4, nullptr, nullptr, &p.rb) != MA_SUCCESS) { err = "Out of memory";  return false; }
@@ -440,10 +611,10 @@ bool AudioCapture::open_program(const std::string& key, int sample_rate, std::st
     p.prog = true;  p.dev_ok = true;  p.prog_key = key;
     p.name = "App: " + cprog::key_label(key);
     p.latency_ms = 30.0;                                              // parec asks for 20 ms; the server adds a little
-    p.info = "PulseAudio interface (PulseAudio or PipeWire), the sound of this app only";
+    p.info = cprog::key_is_mix(key) ? (pw ? "PipeWire (pw-record + pw-link), the sound of this app, all its streams mixed" : "PulseAudio interface (parec), the sound of this app, all its streams mixed") : (pw ? "PipeWire (pw-record + pw-link), the sound of this app only" : "PulseAudio interface (parec), the sound of this app only");
     set_prog_state(&p, "waiting for the app to play");
     p.prog_stop = false;
-    p.prog_thr = std::thread(prog_loop, &p);
+    p.prog_thr = std::thread(pw ? prog_loop_pw : prog_loop, &p);
     return true;
 }
 

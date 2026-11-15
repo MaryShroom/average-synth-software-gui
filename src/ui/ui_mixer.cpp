@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "ui_internal.h"
 #include "preset_ui.h"
 #include "audiorec.h"
@@ -670,12 +671,12 @@ void draw_mixer_tab(Synth& s) {
                     ImGui::SeparatorText("Sound of one application");
                     for (const CaptureProgram& pr : arec::programs()) {
                         const std::string nm2 = std::string(arec::APP_INPUT_PREFIX) + pr.key;
-                        if (ImGui::Selectable((pr.label + (pr.playing ? "" : "  (paused)")).c_str(), cur == nm2)) arec::set_input(a, nm2);
+                        if (ImGui::Selectable((pr.label + (!pr.present ? "  (not playing now)" : pr.playing ? "" : "  (paused)")).c_str(), cur == nm2)) arec::set_input(a, nm2);
                     }
                     if (is_app_cur) {
                         ImGui::TextDisabled("Chosen: %s", arec::input_label(cur).c_str());
                     }
-                    if (arec::programs().empty()) {
+                    if (std::none_of(arec::programs().begin(), arec::programs().end(), [](const CaptureProgram& q) { return q.present; })) {
                         if (!arec::programs_why().empty()) { ImGui::PushTextWrapPos(300.0f);  ImGui::TextDisabled("%s", arec::programs_why().c_str());  ImGui::PopTextWrapPos(); }
                         else ImGui::TextDisabled("No application is playing sound now (start it, then reopen this list).");
                     }

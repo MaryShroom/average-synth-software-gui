@@ -70,12 +70,13 @@ inline const GenDesc& gen_desc(int g) {
             { "sync", "SYNC", 0.0f, 11.0f, 0.0f, false, SYNC_CHOICES, "", "Free: the RATE knob sets the speed. A note length: the sweep takes exactly that long, locked to the song's tempo and position (one full sweep per 1/4 = one per beat). Use it with the song playing; the sweep restarts with the song." },
             { "mix",   "MIX",   0.0f, 1.0f,  0.6f, false, nullptr, "%",  "How loud the result is in the output (on top of each channel's send)." } },
           "A wobbling volume (tremolo), or with PAN up a sound that travels left and right (auto-pan). Use a high send and a high MIX to hear it clearly." },
-        { "drive", "Drive", "Drv", 4, {
+        { "drive", "Drive", "Drv", 5, {
             { "type",  "TYPE",  0.0f, 2.0f, 0.0f, false, "Soft\0" "Hard\0" "Fold\0", "", "Soft: warm tube-like saturation. Hard: a harsher clip. Fold: the wave folds back on itself (a bright, buzzy tone)." },
+            { "oversample", "QUALITY", 0.0f, 1.0f, 1.0f, false, "Normal\0" "High (4x)\0", "", "High: the distortion runs at 4 times the sample rate, so bright sounds at high drive do not get the harsh, metallic aliasing (a little more CPU, the effect is about 0.5 ms later). Normal: no oversampling." },
             { "drive", "DRIVE", 0.0f, 1.0f, 0.4f, false, nullptr, "%",  "How hard the sound is pushed into the distortion." },
             { "tone",  "TONE",  0.0f, 1.0f, 0.6f, false, nullptr, "%",  "Brightness after the distortion (low = dark, high = bright)." },
             { "mix",   "MIX",   0.0f, 1.0f, 0.5f, false, nullptr, "%",  "How loud the distortion is in the output (on top of each channel's send)." } },
-          "Overdrive / distortion. There is no oversampling, so very high drive on bright sounds can alias a little." },
+          "Overdrive / distortion. QUALITY High runs it at 4x the sample rate to keep the highs clean at high drive." },
         { "filter", "Filter", "Flt", 7, {
             { "type",     "TYPE",   0.0f,  2.0f,     0.0f,    false, "Low-pass\0" "High-pass\0" "Band-pass\0", "", "Low-pass lets the lows through, high-pass the highs, band-pass a band around the cutoff." },
             { "cutoff",   "CUTOFF", 40.0f, 16000.0f, 1200.0f, true,  nullptr, "Hz", "The frequency where the filter starts to cut." },
@@ -145,7 +146,7 @@ public:
     void clear() {
         std::memset(fl_buf_, 0, sizeof fl_buf_);  fl_w_ = 0;  fl_fb_[0] = fl_fb_[1] = 0.0f;
         std::memset(ph_z_, 0, sizeof ph_z_);  ph_fb_[0] = ph_fb_[1] = 0.0f;
-        std::memset(dr_lp_, 0, sizeof dr_lp_);  std::memset(dr_dc_, 0, sizeof dr_dc_);
+        std::memset(dr_lp_, 0, sizeof dr_lp_);  std::memset(dr_dc_, 0, sizeof dr_dc_);  std::memset(os_up_, 0, sizeof os_up_);  std::memset(os_dn_, 0, sizeof os_dn_);
         std::memset(sv_, 0, sizeof sv_);
         cp_env_ = 0.0f;  cp_gain_ = 1.0f;
         for (float& p : phase_) p = 0.0f;
@@ -241,22 +242,65 @@ private:
         }
     }
 
-    // ---- drive: gain, a shaper, a tone low-pass, and a gain that keeps the loudness about the same
+    // ---- drive: gain, a shaper, a tone low-pass, and a gain that keeps the loudness about the same.
+    // QUALITY High: the shaper runs at 4x the sample rate (a linear-phase FIR up, the shaper on four points, the same FIR down), so the harmonics
+    // above the Nyquist frequency are removed before they fold back as aliasing. The FIR has 96 taps (Kaiser window): cutoff at the old Nyquist frequency.
+    static constexpr int OS = 4, OS_TAPS = 96, OS_PH = OS_TAPS / OS;
+    static const float* os_fir() {
+        static float h[OS_TAPS];
+        static bool built = false;
+        if (!built) {
+            auto i0 = [](double x) { double s = 1.0, t = 1.0;  for (int k = 1; k < 40; ++k) { t *= (x / (2.0 * k)) * (x / (2.0 * k));  s += t; }  return s; };
+            const double beta = 8.0, c = (OS_TAPS - 1) * 0.5;
+            double sum = 0.0;
+            for (int n = 0; n < OS_TAPS; ++n) {
+                const double x = n - c, a = 0.25 * x * PI;                                // cutoff 0.125 cycles per sample at 4x = the old Nyquist frequency
+                const double sinc = std::fabs(a) < 1e-9 ? 1.0 : std::sin(a) / a;
+                const double r = 2.0 * n / (OS_TAPS - 1) - 1.0;
+                h[n] = (float)(0.25 * sinc * i0(beta * std::sqrt(std::max(0.0, 1.0 - r * r))) / i0(beta));
+                sum += h[n];
+            }
+            for (float& v : h) v = (float)(h[&v - h] / sum);                              // unit gain at DC
+            built = true;
+        }
+        return h;
+    }
+    float os_up_[2][OS_PH] = {};                      // the last input samples (newest first), per channel
+    float os_dn_[2][OS_TAPS] = {};                    // the last shaped samples at 4x (newest first)
+    static float shape(int type, float x) {
+        if (type == 0) return std::tanh(x);
+        if (type == 1) return std::clamp(x, -1.0f, 1.0f);
+        return std::sin(std::clamp(x, -12.0f, 12.0f) * 1.2f);                          // fold: the wave keeps turning back
+    }
     float dr_lp_[2], dr_dc_[2];
     void drive(const float* p, const float* in, float* out, int n) {
         const int type = std::clamp((int)(p[0] + 0.5f), 0, 2);
-        const float drv = p[1], tone = p[2], mix = p[3];
+        const bool hq = p[1] > 0.5f;
+        const float drv = p[2], tone = p[3], mix = p[4];
         const float g = std::pow(10.0f, drv * 1.5f);                                  // 1 .. 31.6 (0 .. 30 dB)
         const float og = 1.0f / (1.0f + 1.6f * std::sqrt(g - 1.0f));                 // the louder the drive the lower the output
         const float fc = 1000.0f * std::pow(12.0f, tone);                             // 1 kHz .. 12 kHz
         const float k = 1.0f - std::exp(-2.0f * PI * std::min(fc, 0.45f * sr_) / sr_);
+        const float* h = os_fir();
         for (int i = 0; i < n; ++i)
             for (int c = 0; c < 2; ++c) {
-                const float x = in[2 * i + c] * g;
                 float y;
-                if (type == 0) y = std::tanh(x);
-                else if (type == 1) y = std::clamp(x, -1.0f, 1.0f);
-                else y = std::sin(std::clamp(x, -12.0f, 12.0f) * 1.2f);                // fold: the wave keeps turning back
+                if (!hq) {
+                    y = shape(type, in[2 * i + c] * g);
+                } else {
+                    float* up = os_up_[c];
+                    for (int m = OS_PH - 1; m > 0; --m) up[m] = up[m - 1];
+                    up[0] = in[2 * i + c];
+                    float* dn = os_dn_[c];
+                    for (int m = OS_TAPS - 1; m >= OS; --m) dn[m] = dn[m - OS];            // make room for the four new points
+                    for (int ph = 0; ph < OS; ++ph) {                                      // polyphase interpolation: 4 points per input sample
+                        float u = 0.0f;
+                        for (int m = 0; m < OS_PH; ++m) u += h[OS * m + ph] * up[m];
+                        dn[OS - 1 - ph] = shape(type, (float)OS * u * g);                  // (newest first: phase 3 is the newest point)
+                    }
+                    y = 0.0f;
+                    for (int m = 0; m < OS_TAPS; ++m) y += h[m] * dn[m];                   // low-pass and keep every 4th point
+                }
                 dr_lp_[c] += k * (y - dr_lp_[c]);
                 dr_dc_[c] += 0.0005f * (dr_lp_[c] - dr_dc_[c]);                       // a tiny DC blocker (the shapers are symmetric, so this is only a safety)
                 out[2 * i + c] += mix * og * (dr_lp_[c] - dr_dc_[c]);

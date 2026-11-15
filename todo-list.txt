@@ -1,55 +1,35 @@
-// Bugs / to check
-* Crackle / stalls: resolved. Buffer 256 (default) has no stalls or crackle; buffer 128 on the home Ryzen showed thousands of false "stalls"
-  (PipeWire's pulse layer delivers callbacks in bursts of 3-4 with an 11 ms wait). The counter is burst-aware now (underrun.h), and at 128
-  it shows 0 stalls and no crackle. Settings > Audio buffer shows the device, longest burst / gap and the last stall for future reports.
-  Ideas only if it comes back: top -H at 128, the performance governor / deep C-states on the Ryzen, suggest a bigger buffer on stalls  [done 0.7.0]
+// Open
 
-// Next version (small gaps left in 0.7.0)
-
-// Major
-
-// Minor
-* MIDI import / export gaps:
-  - Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write
-    our own soundfont player
-* Channel presets and mixer presets are done (0.8.0), with rename, import / export and an undo for the last load, built-in factory presets (audio60) and the Rec 1 / Rec 2 strips (audio61).
-* Live BPM and tap tempo are done (0.8.0). The F8 key and a learnable MIDI control tap too (audio63). Tapping while the song plays is done (audio68). The live BPM ("Use N") works while playing and recording too (audio69); it only suggests, it never changes the tempo by itself.
-* App theme: sharing done (Settings > Theme Import... / Export..., audio73)  [0.8.0]
-  (arrows done with down/next svg, checkbox tick with checkmark.svg; ruler flags kept as triangles on purpose; combo/menu glyphs still ImGui)
-* Program capture (audio81, done): a Rec input "Sound of one application" through pactl + parec (PulseAudio and PipeWire/pipewire-pulse). Mix of all streams of one app and "(not playing now)" entries done (audio82). PipeWire isolation via pw-record + pw-link (audio83). Left: the PulseAudio and PipeWire paths are tested only against fake tools (the link idea was confirmed by hand on Ubuntu 24.04).
-* Aux sends and returns: done (audio77): 4 aux buses (Reverb, Chorus, Delay), a send per aux on every channel and Rec strip with a pre / post fader toggle, return mute and balance.
-  The returns have their own equalizer (audio78). Pads send to all four aux buses (audio79). Six more effects (flanger, phaser, tremolo, drive, filter, compressor: audio80). Tempo sync for the LFO effects is done (audio84). Left over: oversampling for drive, more effect types (they go at the end of AuxType).
-* Audio recording channels (0.8.0; all four steps done: input engine, recording, playback, project, Mixer strips, .wav export and packages; left: (take list done: the Audio tab (waveforms with the list under them); rename, undo and adding a sound file done; trim / split done), (the waveform is done: the Audio lane in the Piano Roll), (the waveform in the Channels tab is done: Rec 1 / Rec 2 rows with Mute and Solo), (song length counting the takes is done; the Loop button now loops to the song end), (Solo for Rec 1 / Rec 2 is done: one solo shared with the 16 channels, in the Channels tab and the Mixer; the bounce is done: the input "Program output (bounce)"): channels that only record audio, from any source: a microphone / line input, or another program's
-  sound (a monitor / loopback input), picked per channel in the audio input list. Two of them (Rec 1, Rec 2): one for a voice and one for an
-  instrument, or the mic and the other program's sound at the same time; the recording sits on a track that plays back with the song and goes
-  into the .wav export (level, mute, a latency compensation of its own). Needs an audio input in the engine (today output only).
-  A Sample / sound channel to go with it: records which pads were pressed during a recording and how (once / hold / loop), so the pad
-  performance replays with the song                                                                                     [future version]
-  for now, the build downloads it                                                                                    [later]
-* Own soundfont player, in steps. Step 1 (parity) and step 2a (standard velocity curve + velocity -> cutoff, cubic / sinc interpolation), step 2b (standard envelopes, smooth gain / filter, pan law, instrument balance) step 2c (band-limited sinc, standard filter, loop crossfade) and step 3 (live sound controllers) are done. Next:
-    - (done) step 3b: sound controllers recorded / saved / exported
-    - (done) the expression CC 11 lane (audio67; the soundfont's own modulator tables are done)
-    - (done) step 4: the soundfont's reverb / chorus sends into our Rev / Cho
-    - (done) soundfont sends through the channel equalizer and a per-channel send trim (audio70)
-    - (done) step 5: voice stealing control (the voice meter was already in the footer; release-trigger is not in SF2, dropped)
-    - (done) the loader is in the repo: src/audio/tsf.h is our patched copy, TinySoundFont is not downloaded any more. WASTE is finished; later ideas: step 1 done (audio75: samples stay 16-bit, half the RAM); step 2 done (audio76: Low memory mode, memory-mapped file + background warm-up)
-* App preferences: add options together with the feature that needs them        [ongoing]
-    - done so far: default octave, autosave interval, knob size, metronome sound, start tab, reopen last project, seeker options
-
-// Later, samples folder follow-ups
-* Pads still live in the program settings, not in a project. If pads ever move into projects, the samples folder can move next to the project
-  (<project folder>/samples/)
-
-// Features
+* Sample / pad channel (future version): a channel that records which pads were pressed during a recording and how (once / hold / loop), so the
+  pad performance replays with the song, goes into the .wav export and is saved in the project. Pads still live in the program settings, not in
+  a project; if pads ever move into projects, the samples folder can move next to the project (<project folder>/samples/).
+* More effect types for the aux buses (they go at the end of AuxType): candidates are bitcrusher, stereo widener, gate, ring modulator / auto-wah, tape saturator.
+* Effects tab: with four aux panels it gets crowded in a small window (they stack one under the other). Maybe convert to buttons: a row of
+  Aux 1-4 buttons that selects one panel to edit at a time (idea from the user, not started).
+* Program capture: tested live on Ubuntu 24.04 (PipeWire) only; the PulseAudio path (parec) is tested only against fake tools.
 * Performance and the knob  [open]
-  Performance, next: knob arcs as cached images or non-anti-aliased, the Settings readout of the render driver is done (audio74), redraw only the changed parts  [future version]
-  The "keep CPU awake" option is done (audio64): Settings > Refresh rate, a low-priority thread with a Busy share and Cores (audio65); it helps only part of the way (schedutil: 988 stalls, 191 at 100 % on all cores, 20 with the performance governor), so Settings shows the governor with a copy-command button (audio66)
-  Will do testing for "Fewer draw commands" (draw the knob images first and their text after, so a texture switch per knob goes away) and "Fewer redraws" (redraw only when something moved), Mixer tab, Power save off at 60 fps  [testing, by the user]
-  Ongoing test on the home PC (SDL 3 compatibility layer): audio56 draw call fix, render drivers, Vulkan / gpu  [testing, by the user]
+  Next: knob arcs as cached images or non-anti-aliased; redraw only the changed parts  [future version]
+  The user will test "Fewer draw commands" (draw the knob images first and their text after, so a texture switch per knob goes away) and "Fewer redraws" (redraw only when something moved), Mixer tab, Power save off at 60 fps  [testing, by the user]
+  Ongoing test on the home PC (SDL 3 compatibility layer): render drivers, Vulkan / gpu  [testing, by the user]
+  Office PC: 1-2 late blocks per run in the second half of Megalovania (schedutil, buffer 256, no audible glitch). To check: Keep CPU awake on, see whether they go to 0  [testing, by the user]
   The user may adjust icons/knob.svg: wait for the finished file before the next knob change, so both copies match
+* MIDI import / export gaps. Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write our own soundfont player
+* App preferences: add options together with the feature that needs them  [ongoing]
+* Then: minor bugs / issues, one by one (the user lists them).
 
-// Decided against
+// Decided against / ideas for later
 * Custom soundfont, a soundboard (one-shot sounds on keys, no loops)  [ideas, the user will decide later]
   - Polyphone by hand: WAV per key, root key = that key, loop mode off, long release so the sample plays out after note-off (or a short one to cut), exclusive class for sounds that cut each other.
   - A Python script that builds the SF2 from a folder of WAV files with a small text file for the mapping (key, release, exclusive class). A standalone tool, not part of the app.
   - A WASTE one-shot option that ignores note-off for chosen keys, so the long release trick is not needed.
+
+// Done (short; details in CHANGELOG.md)
+* Crackle / stalls resolved (0.7.0): the stall counter is burst-aware (underrun.h); buffer 256 default, 128 works.
+* Channel presets and mixer presets (0.8.0, factory presets audio60, Rec strips audio61). Live BPM, tap tempo (F8, MIDI learn, while playing) and the Use / Tap stack (audio88).
+* App theme import / export (audio73).
+* Audio recording channels Rec 1 / Rec 2: input engine, recording, playback, takes, Audio tab and lane, trim / split, solo, bounce input, .wav export, packages.
+* Program capture: a Rec input "Sound of one application" (audio81), all streams of one app mixed and "(not playing now)" entries (audio82), PipeWire isolation with pw-record + pw-link (audio83).
+* Aux buses (audio77-85): 4 buses with Reverb, Chorus, Delay, Flanger, Phaser, Tremolo, Drive (4x oversampling, audio94), Filter, Compressor; per-channel and pad sends with pre / post, return mute / balance / EQ, tempo sync for the LFO effects and the Delay (audio84, 85).
+* Own soundfont player WASTE: steps 1-5 done (velocity curve, envelopes, sinc, filter, controllers, CC11, reverb / chorus sends, voice stealing), the loader tsf.h is in the repo, 16-bit samples and Low memory mode (audio75, 76).
+* Stress tests on the home PC and the office PC (i5-2320, 6 GB) done; the README has System requirements (audio86, 87).
+* UI: smaller-window fixes (audio91-93), smaller gap under the master volume bar (audio89).

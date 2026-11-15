@@ -103,7 +103,7 @@ static bool binding(const Synth& s, int sc, bool ctrl, bool shift, Bind& b) {
         case SDL_SCANCODE_BACKSPACE: case SDL_SCANCODE_F6: return set(C_TRANSPORT, "Stop", "Stop: back to the start position (the Stop button): Backspace or F6");
         case SDL_SCANCODE_R: case SDL_SCANCODE_F7: return set(C_TRANSPORT, "Rec", "Record into the current channel / stop recording (the Rec button): R or F7");
         case SDL_SCANCODE_TAB:    return set(C_KEYS,   "Keys", "Turn the computer-keyboard piano keys on / off");
-        case SDL_SCANCODE_F8:     return set(C_TRANSPORT, "Tap", "Tap tempo (the Tap button): F8, in the rhythm you want; stopped: the starting tempo, playing: a tempo change from the next beat");
+        case SDL_SCANCODE_F8:     return set(C_TRANSPORT, "Tap", "Tap tempo (the Tap button): F8, in the rhythm you want; the tempo shows on the Use button, and changes (stopped: the starting tempo, playing: from the next beat) when you click it");
         case SDL_SCANCODE_F1:     return set(C_HELP,   "Help", "Show / hide this window");
         case SDL_SCANCODE_F11:    return set(C_WINDOW, "Full", "Fullscreen: the window takes the whole screen; press again to go back");
         default: return false;

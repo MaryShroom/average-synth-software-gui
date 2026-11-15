@@ -35,6 +35,26 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 
 Details of each feature are in the tooltips and the `F1` help window; every change is listed in [CHANGELOG.md](CHANGELOG.md).
 
+## System requirements
+
+These come from the machines the program was tested on (the playing test was Megalovania: 16 channels, 14 FluidR3 instruments, all four aux buses at full send):
+
+| | Office PC (the slowest tested) | Home PC |
+|---|---|---|
+| CPU | Intel Core i5-2320 (4 cores, 3.0 - 3.3 GHz, 2011) | Ryzen 7 5700X3D |
+| RAM | 6 GB DDR3 | 32 GB |
+| Graphics | Radeon HD 5450 class (Mesa, OpenGL), 1366x768, 60 fps | RX 5700 XT, 1080p, 240 fps |
+| System | Ubuntu 24.04 (PipeWire, X11) | CachyOS (PulseAudio API) |
+| Audio load at buffer 256 | DSP about 40-50%, peak 60-65%, no stalls | DSP peak 25-28%, no late blocks |
+| Export of the 2 min 36 s song to .wav | about 46 s | about 40 s |
+
+- **CPU:** a 4-core CPU of about 3 GHz (Intel Core i5-2320 class or better) plays the heaviest test with about a third of the time to spare. Slower CPUs were not tested: raise the audio buffer, or use a lighter soundfont.
+- **RAM:** about 250 MB with FluidR3_GM.sf2, about 145 MB with Low memory mode (Settings). The 6 GB machine had plenty to spare.
+- **Graphics:** any OpenGL-capable GPU with the Mesa or a vendor driver; the old Radeon HD 5450 is enough. A frame-rate limit (V-Sync 60) keeps the CPU use of the window low.
+- **Sound:** ALSA, PulseAudio or PipeWire (through its PulseAudio support). Recording the sound of one program needs `pactl` plus `parec` (PulseAudio), or `pw-dump`, `pw-record` and `pw-link` (PipeWire).
+- **Recording while playing** (a program captured and a song with four sends at 100) used less DSP than the song alone on the office PC and had no late blocks at buffer 128.
+- **Late blocks:** on the office PC 1 - 2 late blocks were counted in the second half of the heaviest test, where almost every channel plays at once. They happened at random moments (not at the start of playback), and no glitch was heard. On a CPU like this one use buffer 256, and the Keep CPU awake setting if the governor is `schedutil` or `powersave`.
+
 ## Dependencies & Prerequisites
 
 You need a C++17 compiler, CMake and the SDL2 development library. For MIDI keyboard input also the ALSA development files (`libasound2-dev` on Debian / Ubuntu, `alsa-lib-devel` on Fedora, `alsa-lib` on Arch; optional: without them the program builds, just without MIDI input). `miniaudio`, `stb_vorbis`, `Dear ImGui`, `nanosvg` and `RtMidi` are fetched by CMake during configuration, so the first build needs internet access. TinySoundFont is part of the sources (`src/audio/tsf.h`, a patched copy).
@@ -95,7 +115,7 @@ The window must have focus to receive the keyboard. The `F1` window shows the wh
 | `Enter` or `F5` | Play / Pause |
 | `Backspace` or `F6` | Stop (back to the start position) |
 | `R` or `F7` | Record / stop recording |
-| `F8` | Tap tempo (the same as the Tap button: stopped it sets the starting tempo, while the song plays it writes a tempo change from the next beat on; not while recording). A MIDI control can tap too: Settings > MIDI > Controls > Tap tempo > Learn |
+| `F8` | Tap tempo (the same as the Tap button: the tapped tempo shows on the Use button, and clicking Use sets the starting tempo, or while the song plays writes a tempo change from the next beat on; not while recording). A MIDI control can tap too: Settings > MIDI > Controls > Tap tempo > Learn |
 | `Left` / `Right` | Previous / next instrument on the selected channel |
 | `Up` / `Down` | Next / previous soundfont |
 | `F11` | Fullscreen: the window takes the whole screen; press again to go back |

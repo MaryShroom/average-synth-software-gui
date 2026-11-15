@@ -227,7 +227,7 @@ void draw_mixer_tab(Synth& s) {
     if (ImGui::IsItemHovered()) ui_hint("Show or hide the five knobs of every strip: velocity, transpose, tune, expression, gain");
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("%s selected: click a strip's number to select another.", ch_text(s, s.channel).c_str());
+    ImGui::TextDisabled("%s selected.", ch_text(s, s.channel).c_str());
     ImGui::SameLine(0.0f, 20.0f);
     mutes_off_button(s);
     ImGui::SameLine();

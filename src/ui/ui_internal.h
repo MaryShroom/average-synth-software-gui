@@ -207,6 +207,7 @@ float label_icon_w(Icon ic, const char* text);
 void LabelIcon(Icon ic, const char* text, const char* tip);
 void WrappedTooltip(const char* fmt, ...) IM_FMTARGS(1);;
 float pill_h();
+extern float g_icon_btn_scale;                          // 1 = normal; the transport row lowers it to fit a small window (IconButton and IconLabelButton shrink)
 bool PillButton(const char* id, Icon ic, const char* fallback, ImVec4 colour, int side);
 bool view_bar(const char* id, const ViewBarInfo& v, int64_t& out_start, int64_t& out_vis);
 void ruler_hover_tip(int64_t tick, int step);

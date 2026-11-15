@@ -273,7 +273,10 @@ static void draw_gen_params(int g, float* v, float kd) {
     for (int i = 0; i < d.n; ++i) {
         const fx::GenParam& pr = d.p[i];
         if (pr.choices) continue;
-        if (!first) ImGui::SameLine();
+        if (!first) {                                                               // wrap to the next line when the knob would not fit the panel (an effect with many knobs)
+            const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+            if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + std::max((float)kd, ImGui::CalcTextSize(pr.label).x) <= right) ImGui::SameLine();
+        }
         first = false;
         const bool rate_knob = synced && (!std::strcmp(pr.key, "rate") || !std::strcmp(pr.key, "lforate"));
         if (rate_knob) ImGui::BeginDisabled();
@@ -319,16 +322,28 @@ void draw_effects_tab(Synth& s) {
 
     // ---- Aux 1..4: send effects. Each channel decides how much it sends to each one (the send bars on its Mixer strip; right-click = pre / post fader). ----
     {
-        const float W = ImGui::GetContentRegionAvail().x, gapx = ImGui::GetStyle().ItemSpacing.x;
-        const float pw = std::floor((W - gapx) * 0.5f);
+        const ImGuiStyle& gs = ImGui::GetStyle();
+        const float W = ImGui::GetContentRegionAvail().x, gapx = gs.ItemSpacing.x;
         const float kd = std::floor(40.0f * g_prefs.knob_scale / 100.0f);
+        // Two panels side by side (2 x 2) while the header row (name, effect, Mute, balance, EQ) and six knobs fit in one panel; in a narrower window
+        // the four panels go one under the other at the full width. Every panel has the same height, whatever effect it runs.
+        const float wpad = gs.WindowPadding.x * 2.0f + 4.0f;
+        const float hdr_nat = (ImGui::GetFrameHeight() + gs.ItemInnerSpacing.x + ImGui::CalcTextSize("Aux 4").x) + 112.0f + (ImGui::GetFrameHeight() + gs.ItemInnerSpacing.x + ImGui::CalcTextSize("Mute").x)
+                              + 72.0f + (ImGui::CalcTextSize("EQ").x + gs.FramePadding.x * 2.0f) + 4.0f * gapx + 8.0f;
+        const float knobs6 = 6.0f * std::max(kd, ImGui::CalcTextSize("FEEDBACK").x) + 5.0f * gapx;
+        const float half = std::floor((W - gapx) * 0.5f);
+        const bool two_col = half - wpad >= std::max(hdr_nat, knobs6);
+        const float pw = two_col ? half : W;
+        static float need_prev = 0.0f;                                                 // the tallest content of the last frame (grows the panels if an effect needs more)
+        float need_now = 0.0f;
+        const float panel_h = std::max(gs.WindowPadding.y * 2.0f + ImGui::GetFrameHeight() * 2.0f + gs.ItemSpacing.y * 2.0f + kd + ImGui::GetTextLineHeight() + 3.0f + 2.0f, need_prev);
         ImGui::PushStyleColor(ImGuiCol_ChildBg, TC(FX_PANEL));
         for (int k = 0; k < NUM_AUX; ++k) {
             AuxCfg& a = f.aux[k];
-            if (k % 2 == 1) ImGui::SameLine();
+            if (two_col && k % 2 == 1) ImGui::SameLine();
             ImGui::PushID(k);
             char cid[16];  std::snprintf(cid, sizeof cid, "##aux%d", k);
-            if (ImGui::BeginChild(cid, ImVec2(pw, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+            if (ImGui::BeginChild(cid, ImVec2(pw, panel_h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
                 char tx[16];
                 char nm[16];  std::snprintf(nm, sizeof nm, "Aux %d", k + 1);
                 CheckBox(nm, &a.on);
@@ -440,10 +455,12 @@ void draw_effects_tab(Synth& s) {
                     ImGui::TextDisabled("Pick an effect to use this aux bus.");
                 }
                 ImGui::EndDisabled();
+                need_now = std::max(need_now, ImGui::GetCursorPosY() + gs.WindowPadding.y);
             }
             ImGui::EndChild();
             ImGui::PopID();
         }
+        need_prev = need_now;
         ImGui::PopStyleColor();
     }
 

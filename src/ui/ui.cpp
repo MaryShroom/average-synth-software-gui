@@ -485,51 +485,67 @@ void draw_ui(Synth& s, const Stats& st) {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip("Starting tempo: drag, or Ctrl+click to type a value.\nTempo changes inside the song: Control tab > Tempo.\nLocked while playing or recording.");
 
-        {   // tap tempo: tap the button in the rhythm; the starting tempo follows the taps (about 4 taps are enough). Stopped only, like the box
+        {   // tempo helper: "Use <bpm>" on top, "Tap" below. Tapping (the button, F8 or a MIDI control) and playing by hand only SUGGEST a tempo; nothing changes
+            // until "Use" is clicked. The tapped tempo is the one shown while it is fresh, else the one the notes you played add up to.
             static std::vector<double> taps;
-            static bool tap_undo = false;
-            ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
-            ImGui::BeginDisabled(s.recording);                                                          // stopped: the starting tempo; playing: a change from the next beat; recording: locked
+            static double tap_bpm = 0.0, tap_when = 0.0;                                                // the tapped tempo (real time) and when the last tap came
             auto tap_at = [&](double t) {
-                if (!taps.empty() && t - taps.back() > 2.0) { taps.clear();  tap_undo = false; }       // a pause starts a new count
+                if (!taps.empty() && t - taps.back() > 2.0) taps.clear();                               // a pause starts a new count
                 taps.push_back(t);
                 const size_t window = running ? 4 : 8;                                                  // playing: the last 4 taps, so the tempo follows you faster
                 while (taps.size() > window) taps.erase(taps.begin());
                 if (taps.size() >= 2) {
-                    double b = 60.0 * (taps.size() - 1) / (taps.back() - taps.front());
-                    if (running) b /= audio_play_speed();                                               // practice speed: the taps are in real time, the song's tempo is not
-                    b = std::clamp(std::round(b * 10.0) / 10.0, (double)BPM_MIN, (double)BPM_MAX);
-                    if (!tap_undo) { s.push_tempo_undo();  tap_undo = true; }                            // one undo step for a whole series of taps
-                    if (running) s.set_tempo_live(b); else s.set_bpm(b);
+                    const double b = 60.0 * (taps.size() - 1) / (taps.back() - taps.front());
+                    tap_bpm = std::clamp(std::round(b * 10.0) / 10.0, (double)BPM_MIN, (double)BPM_MAX);
+                    tap_when = tempo_detect::now_s();
                 }
             };
-            if (ImGui::Button("Tap")) tap_at(tap_clock());
-            for (double t : tap_take()) if (!s.recording) tap_at(t);                                    // F8 and MIDI taps (dropped while recording)
+            for (double tt : tap_take()) if (!s.recording) tap_at(tt);                                  // F8 and MIDI taps (dropped while recording)
+            if (tap_bpm > 0.0 && tempo_detect::now_s() - tap_when > 20.0) tap_bpm = 0.0;                // an old tap is forgotten
+            const double live = tempo_detect::estimate();                                               // what the notes you play by hand add up to
+            const double cur = running ? tempo_at(frames_to_ticks(g_song_pos.load())) * audio_play_speed() : g_tempo[0].bpm;   // what you hear (real time)
+            const bool from_tap = tap_bpm > 0.0;
+            const double cand = from_tap ? tap_bpm : live;
+            const bool can_use = cand > 0.0 && !s.recording && std::fabs(cand - cur) >= (from_tap ? 0.05 : 0.5);
+
+            const float bw = ImGui::CalcTextSize("Use 000.0").x + gs.FramePadding.x * 2;
+            const float bh = ImGui::GetFontSize() + 2.0f;
+            const float gh = bh * 2 + 2.0f;
+            ImGui::SameLine();
+            ImGui::SetCursorPosY(row_y + std::max(0.0f, (ph - gh) * 0.5f) - 3.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(gs.FramePadding.x, 0.8f));
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gs.ItemSpacing.x, 2.0f));
+            ImGui::BeginGroup();
+            char lb[32];
+            if (cand > 0.0) std::snprintf(lb, sizeof lb, from_tap ? "Use %.1f##use" : "Use %.0f##use", cand);
+            else std::snprintf(lb, sizeof lb, "Use  -##use");
+            ImGui::BeginDisabled(!can_use);
+            if (ImGui::Button(lb, ImVec2(bw, bh))) {
+                s.push_tempo_undo();                                                                    // one undo step
+                if (running) s.set_tempo_live(cand / audio_play_speed()); else s.set_bpm(cand);
+                taps.clear();  tap_bpm = 0.0;
+            }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                if (cand <= 0.0)
+                    ImGui::SetTooltip("Use the suggested tempo. Nothing to suggest yet: tap the rhythm with the Tap button (or F8), or play a few notes by hand in a steady pulse.");
+                else
+                    ImGui::SetTooltip("Suggested tempo: %.1f BPM (%s). The song is at %.1f.\n%s Nothing changes until you click.", cand,
+                                      from_tap ? "from your taps" : "from the notes you played by hand", cur,
+                                      s.recording ? "Recording: stop first. Then it sets the starting tempo."
+                                                  : !can_use ? "It is the same as the song's tempo."
+                                                  : running ? "Click for a tempo change from the next beat on (one undo step)."
+                                                            : "Click to use it as the starting tempo (one undo step).");
+            }
+            ImGui::BeginDisabled(s.recording);
+            if (ImGui::Button("Tap", ImVec2(bw, bh))) tap_at(tap_clock());
             ImGui::EndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                ImGui::SetTooltip("Tap tempo: click in the rhythm you want. From the second tap the tempo follows the average of your last taps.\n"
-                                  "Stopped: the starting tempo (the last 8 taps). While the song plays: a tempo change from the next beat on, at every tap\n"
-                                  "(the last 4 taps; later tempo points of the song stay; audio takes keep their time). Locked while recording.\n"
-                                  "A pause of 2 seconds starts a new count. One undo step for a series of taps (stopped, Ctrl+Z in the Control tab).\n"
-                                  "The F8 key taps too, and so can a MIDI control (Settings > MIDI > Controls, Tap tempo > Learn).");
-            const double live = tempo_detect::estimate();                       // live tempo: what the notes you play by hand add up to (stopped, playing and recording)
-            const double cur = running ? tempo_at(frames_to_ticks(g_song_pos.load())) * audio_play_speed() : g_tempo[0].bpm;   // what you hear: the song's tempo at the playhead (real time)
-            if (live > 0.0 && std::fabs(live - cur) >= 0.5) {
-                char lb[24];  std::snprintf(lb, sizeof lb, "Use %.0f", live);
-                ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
-                ImGui::BeginDisabled(s.recording);                                                      // recording: the notes are being written in ticks, the tempo stays
-                if (ImGui::Button(lb)) {
-                    s.push_tempo_undo();
-                    if (running) s.set_tempo_live(live / audio_play_speed()); else s.set_bpm(live);
-                }
-                ImGui::EndDisabled();
-                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                    ImGui::SetTooltip("Live tempo: the notes you just played by hand (keyboard or MIDI) have a steady pulse of about %.0f BPM, the song is at %.0f.\n"
-                                      "%s Nothing changes until you click.", live, cur,
-                                      s.recording ? "Recording: stop, then it sets the starting tempo (it stays shown for a few seconds)."
-                                                  : running ? "Click for a tempo change from the next beat on (one undo step)."
-                                                            : "Click to use it as the starting tempo.");
-            }
+                ImGui::SetTooltip("Tap tempo: click in the rhythm you want. From the second tap the average of your last taps (8 stopped, 4 playing) is shown on the Use button above.\n"
+                                  "The tempo only changes when you click Use. A pause of 2 seconds starts a new count.\n"
+                                  "The F8 key taps too, and so can a MIDI control (Settings > MIDI > Controls, Tap tempo > Learn). Locked while recording.");
+            ImGui::EndGroup();
+            ImGui::PopStyleVar(2);
         }
 
         if (g_tempo.size() > 1) {                                      // the song changes tempo: show the one at the playhead (the box is the start)
@@ -565,6 +581,23 @@ void draw_ui(Synth& s, const Stats& st) {
                                   "Can be changed while playing; locked while recording.");
         }
 
+        // Metronome ... Mark loop is one group at the end of the row. When it does not fit the window, its icon buttons and gaps shrink (down to 60%).
+        float grp_k = 1.0f;
+        {
+            const bool all_icons = icon_available(IC_METRONOME) && icon_available(IC_ARM1) && icon_available(IC_ARM2) && icon_available(IC_TIME_SIG)
+                                   && icon_available(IC_LOOP) && icon_available(IC_MARK_START) && icon_available(IC_MARK_END) && icon_available(IC_CLEAR_LOOP);
+            if (all_icons) {
+                const float h1 = ImGui::GetFrameHeight(), ic_w = h1 * 1.25f, is1 = std::min((float)ICON_LOGICAL_PX, h1 - 2.0f), sp1 = std::floor(gs.ItemSpacing.x * 0.5f);
+                const tsig::Point& hs = g_tsmap.sig_at(running ? frames_to_ticks(g_song_pos.load()) : s.play_from);
+                char tsb[16];  std::snprintf(tsb, sizeof tsb, "%d/%d", hs.num, hs.den);
+                const float ts_txt = ImGui::CalcTextSize(tsb).x + 4.0f;                       // the part of the time signature button that does not shrink
+                const float w_scal = 5.0f * ic_w + (gs.FramePadding.x * 2.0f + is1) + 6.0f * sp1;   // 5 icon buttons, the time signature button's padding and icon, 6 gaps
+                const float avail = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x - ImGui::GetItemRectMax().x;
+                grp_k = std::clamp((avail - ts_txt) / w_scal, 0.6f, 1.0f);
+            }
+        }
+        g_icon_btn_scale = grp_k;
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(std::floor(gs.ItemSpacing.x * 0.5f * grp_k), gs.ItemSpacing.y));   // closer together, so the row fits a small window
         ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
         bool met = g_metronome.load();
         if (icon_available(IC_METRONOME)) {
@@ -730,6 +763,9 @@ void draw_ui(Synth& s, const Stats& st) {
                 else                 ImGui::SetTooltip("Clear loop: remove the marked loop region.");
             }
         }
+
+        ImGui::PopStyleVar();
+        g_icon_btn_scale = 1.0f;
 
         // ---- Seeker: the song position under the readout; click or drag to jump (while playing it jumps, stopped it sets the start position) ----
         if (show_seek) {

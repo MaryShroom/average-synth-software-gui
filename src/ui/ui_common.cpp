@@ -168,6 +168,8 @@ void follow_button(const char* id, bool page_only) {
 // ---------------------------------------------------------------- icon buttons
 // No background: the icon alone, grey, white under the mouse, in `active_col` while the button is switched on. Disabled ones fade with BeginDisabled like every button. When the icon is missing the button is the usual text button, so the program
 // works without the icons/ folder. Put the explanation in a tooltip (tip) after the call: the icon has no label.
+float g_icon_btn_scale = 1.0f;     // < 1 while a crowded row shrinks its icon buttons (see the transport row)
+
 float icon_btn_w(Icon ic, const char* fallback) {
     return icon_available(ic) ? ImGui::GetFrameHeight() * 1.25f : TbWrap::btn(fallback);
 }
@@ -182,14 +184,14 @@ bool IconButton(const char* id, Icon ic, const char* fallback, bool active, ImU3
         return c;
     }
     const float h = ImGui::GetFrameHeight();
-    const ImVec2 p0 = ImGui::GetCursorScreenPos(), sz(icon_btn_w(ic, fallback), h);
+    const ImVec2 p0 = ImGui::GetCursorScreenPos(), sz(std::floor(icon_btn_w(ic, fallback) * g_icon_btn_scale), h);
     const bool clicked = ImGui::InvisibleButton(id, sz);
     const bool hov = ImGui::IsItemHovered(), down = ImGui::IsItemActive();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     if (!active_col) active_col = TC(ICON_BTN_ACTIVE);
     ImU32 col = active ? active_col : (hov || down) ? TC(UI_ICON_HOVER) : TC(UI_ICON);   // only the icon lights up
     col = ImGui::GetColorU32(ImGui::ColorConvertU32ToFloat4(col));       // the style alpha (disabled)
-    const float is = std::min((float)ICON_LOGICAL_PX, h - 2.0f);
+    const float is = std::floor(std::min((float)ICON_LOGICAL_PX, h - 2.0f) * g_icon_btn_scale);
     const ImVec2 c(std::floor(p0.x + sz.x * 0.5f), std::floor(p0.y + sz.y * 0.5f));
     ImVec2 uv0, uv1;  icon_uv(ic, uv0, uv1);
     dl->AddImage(g_icon_tex, ImVec2(c.x - is * 0.5f, c.y - is * 0.5f), ImVec2(c.x + is * 0.5f, c.y + is * 0.5f), uv0, uv1, col);
@@ -246,16 +248,17 @@ bool IconSized(const char* id, Icon ic, ImVec2 sz, bool active, ImU32 active_col
 bool IconLabelButton(Icon ic, const char* label) {
     if (!icon_available(ic)) return ImGui::Button(label);
     const ImGuiStyle& gs = ImGui::GetStyle();
-    const float h = ImGui::GetFrameHeight(), is = std::min((float)ICON_LOGICAL_PX, h - 2.0f);
+    const float k = g_icon_btn_scale, pad = std::floor(gs.FramePadding.x * k);
+    const float h = ImGui::GetFrameHeight(), is = std::floor(std::min((float)ICON_LOGICAL_PX, h - 2.0f) * k);
     const char* shown_end = std::strstr(label, "##");
     const ImVec2 ts = ImGui::CalcTextSize(label, shown_end);
-    const ImVec2 p0 = ImGui::GetCursorScreenPos(), sz(gs.FramePadding.x + is + 4.0f + ts.x + gs.FramePadding.x, h);
+    const ImVec2 p0 = ImGui::GetCursorScreenPos(), sz(pad + is + 4.0f + ts.x + pad, h);
     const bool clicked = ImGui::InvisibleButton(label, sz);
     const bool hov = ImGui::IsItemHovered(), down = ImGui::IsItemActive();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImU32 col = ImGui::GetColorU32(ImGui::ColorConvertU32ToFloat4((hov || down) ? TC(ICON_BTN_HOVER) : TC(ICON_BTN)));
     ImVec2 uv0, uv1;  icon_uv(ic, uv0, uv1);
-    const float iy = std::floor(p0.y + (h - is) * 0.5f), ix = p0.x + gs.FramePadding.x;
+    const float iy = std::floor(p0.y + (h - is) * 0.5f), ix = p0.x + pad;
     dl->AddImage(g_icon_tex, ImVec2(ix, iy), ImVec2(ix + is, iy + is), uv0, uv1, col);
     dl->AddText(ImVec2(ix + is + 4.0f, p0.y + (h - ts.y) * 0.5f), col, label, shown_end);
     return clicked;

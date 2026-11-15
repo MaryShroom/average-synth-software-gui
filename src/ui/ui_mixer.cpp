@@ -643,9 +643,10 @@ void draw_mixer_tab(Synth& s) {
             {
                 const std::string cur = arec::input_name(a);
                 const std::string curlab = arec::input_label(cur);
+                const bool is_app_cur = arec::is_app_name(cur);
                 const char* nm = curlab.c_str();
                 ImGui::SetCursorScreenPos(ImVec2(ix, y));
-                if (ImGui::InvisibleButton("##ain", ImVec2(iw, name_h))) { arec::devices(true);  ImGui::OpenPopup("##ainp"); }
+                if (ImGui::InvisibleButton("##ain", ImVec2(iw, name_h))) { arec::devices(true);  arec::programs(true);  ImGui::OpenPopup("##ainp"); }
                 const bool ih = ImGui::IsItemHovered();
                 if (ih) ImGui::SetTooltip("Input of Rec %d: %s.\nClick to change it.", a + 1, cur.empty() ? "the system's default input" : curlab.c_str());
                 const float arrow_w = 10.0f;
@@ -666,6 +667,18 @@ void draw_mixer_tab(Synth& s) {
                         if (ImGui::Selectable(lab.c_str(), d.name == cur)) arec::set_input(a, d.name);
                     }
                     if (arec::devices().empty()) ImGui::TextDisabled("No audio input found.");
+                    ImGui::SeparatorText("Sound of one application");
+                    for (const CaptureProgram& pr : arec::programs()) {
+                        const std::string nm2 = std::string(arec::APP_INPUT_PREFIX) + pr.key;
+                        if (ImGui::Selectable((pr.label + (pr.playing ? "" : "  (paused)")).c_str(), cur == nm2)) arec::set_input(a, nm2);
+                    }
+                    if (is_app_cur) {
+                        ImGui::TextDisabled("Chosen: %s", arec::input_label(cur).c_str());
+                    }
+                    if (arec::programs().empty()) {
+                        if (!arec::programs_why().empty()) { ImGui::PushTextWrapPos(300.0f);  ImGui::TextDisabled("%s", arec::programs_why().c_str());  ImGui::PopTextWrapPos(); }
+                        else ImGui::TextDisabled("No application is playing sound now (start it, then reopen this list).");
+                    }
                     ImGui::EndPopup();
                 }
             }
@@ -749,7 +762,7 @@ void draw_mixer_tab(Synth& s) {
                 {   // Monitor: the live input plays through the GAIN, the EQ and the sends (use headphones: with speakers the microphone howls)
                     const bool mon = g_rec_mon[a].load();
                     
-                    const bool bnc = arec::input_name(a) == arec::BOUNCE_INPUT;
+                    const bool bnc = arec::input_name(a) == arec::BOUNCE_INPUT || arec::is_app(a);
                     ImGui::SetCursorScreenPos(ImVec2(ix, y));
                     ImGui::InvisibleButton("##amon", ImVec2(iw, send_h));
                     const bool hov = ImGui::IsItemHovered();
@@ -761,7 +774,7 @@ void draw_mixer_tab(Synth& s) {
                     const ImVec2 ts = ImGui::CalcTextSize("Mon");
                     mdl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), mon ? TC(MIX_BTN_ON) : TC(MIX_BTN_OFF), "Mon");
                     if (hov) ImGui::SetTooltip("Monitor of Rec %d (%s): plays the live input through its GAIN, EQ and sends,\nso you can tune the EQ before a recording (the recording itself stays dry).\nIt works while the channel is armed; the level, balance, Mute and Solo of the strip apply.\nUse headphones: with speakers the microphone howls. Saved with the project.%s",
-                                                a + 1, mon ? "on" : "off", bnc ? "\nThe bounce input has no monitor." : (mon && !armed ? "\nArm the channel to hear it." : ""));
+                                                a + 1, mon ? "on" : "off", bnc ? "\nThe bounce input and the sound of an application have no monitor (they play through your speakers already)." : (mon && !armed ? "\nArm the channel to hear it." : ""));
                     y += send_h;
                 }
             }

@@ -1,4 +1,5 @@
 #include "capture.h"
+#include "capture_prog.h"
 #include "miniaudio.h"
 
 #include <algorithm>
@@ -8,6 +9,7 @@
 #include <cstring>
 #include <cstdio>
 #include <mutex>
+#include <sys/select.h>
 #include <thread>
 
 // ---------------------------------------------------------------- the sound system for input (a context of its own, apart from the output device)
@@ -66,6 +68,22 @@ std::vector<CaptureDevice> capture_devices() {
     return out;
 }
 
+std::vector<CaptureProgram> capture_programs(std::string* why) {
+    std::vector<CaptureProgram> out;
+    std::string text, w;
+    if (!cprog::run_pactl(text, w)) { if (why) *why = w;  return out; }
+    if (!cprog::in_path("parec")) { if (why) *why = "Needs the tool \"parec\" (Debian / Ubuntu / Fedora: package pulseaudio-utils; Arch / CachyOS: libpulse)";  return out; }
+    for (const cprog::SinkInput& s : cprog::parse_pactl(text)) {
+        CaptureProgram p;
+        p.key = cprog::make_key(s);  p.label = cprog::label(s);  p.playing = !s.corked;
+        bool dup = false;                                           // two streams with the same name are one entry
+        for (const CaptureProgram& q : out) dup = dup || q.key == p.key;
+        if (!dup) out.push_back(p);
+    }
+    return out;
+}
+std::string capture_program_label(const std::string& key) { return cprog::key_label(key); }
+
 std::string capture_backend_name() { std::lock_guard<std::mutex> lk(g_ctx_mutex);  return ctx().ok ? ctx().backend : std::string(); }
 
 // ---------------------------------------------------------------- the recorder
@@ -79,6 +97,12 @@ struct CaptureImpl {
     bool enc_ok = false;
     std::thread writer;
     std::atomic<bool> stop_writer{false}, write_failed{false}, rec{false};
+    bool prog = false;                              // the sound of one program: a thread feeds it from parec (see prog_loop)
+    std::thread prog_thr;
+    std::atomic<bool> prog_stop{false};
+    std::string prog_key;
+    mutable std::mutex prog_mu;
+    std::string prog_state;                         // for the screen (under prog_mu)
     bool virt = false;                              // no device: fed by AudioCapture::feed
     std::atomic<bool> virt_live{false};
     std::atomic<float> gain{1.0f};                  // the input gain (a factor), for a device
@@ -152,7 +176,7 @@ void process_raw(CaptureImpl* p, const float* x, ma_uint32 frames, ma_uint32 rat
     const float fall = std::pow(0.5f, (float)frames / (float)std::max<ma_uint32>(1, rate) / 0.25f);   // halves in a quarter second
     for (int k = 0; k < 2; ++k) p->peak[k] = std::max(pk[k], p->peak[k].load() * fall);
     tap_write(p, x, frames);
-    if (!p->virt) mon_write(p, x, frames);
+    if (!p->virt && !p->prog) mon_write(p, x, frames);
     if (!record || !p->rec.load()) return;
     ma_uint32 left = frames;
     while (left) {
@@ -163,6 +187,92 @@ void process_raw(CaptureImpl* p, const float* x, ma_uint32 frames, ma_uint32 rat
         ma_pcm_rb_commit_write(&p->rb, n);
         left -= n;
     }
+}
+
+// The thread of a program input. It looks for the stream of the program (pactl), records it with parec and feeds what comes into the same path as a
+// device's callback. Whenever the program does not deliver (it is not playing, it is paused, parec is starting) it feeds silence by the wall clock, so
+// the file keeps the time of the song. When the stream goes away it looks for it again (a new song, a new tab ...).
+void set_prog_state(CaptureImpl* p, const std::string& s) { std::lock_guard<std::mutex> lk(p->prog_mu);  p->prog_state = s; }
+void prog_loop(CaptureImpl* p) {
+    using clk = std::chrono::steady_clock;
+    const int rate = p->rate;
+    cprog::Child ch;
+    std::string bytes;                                         // what came in and is not a whole frame yet
+    int64_t fed = 0;                                           // frames given so far (data and silence)
+    const auto t0 = clk::now();
+    auto next_look = t0;
+    std::string last_why;
+    float zeros[2 * 1024] = {};
+    auto pad_to = [&](int64_t want) {                          // silence up to `want` frames since the start
+        while (fed < want) {
+            const ma_uint32 n = (ma_uint32)std::min<int64_t>(1024, want - fed);
+            process(p, zeros, n, (ma_uint32)rate, true);
+            fed += n;
+        }
+    };
+    while (!p->prog_stop.load()) {
+        const auto now = clk::now();
+        const int64_t expected = (int64_t)(std::chrono::duration<double>(now - t0).count() * rate);
+        if (ch.pid < 0) {
+            pad_to(expected);
+            if (now >= next_look) {
+                next_look = now + std::chrono::milliseconds(500);
+                std::string text, why;
+                if (!cprog::run_pactl(text, why)) { if (why != last_why) { set_prog_state(p, why);  last_why = why; } }
+                else {
+                    const std::vector<cprog::SinkInput> found = cprog::parse_pactl(text);
+                    const int idx = cprog::find_input(found, p->prog_key);
+                    if (idx >= 0) {
+                        std::string shown = cprog::key_label(p->prog_key);
+                        for (const cprog::SinkInput& s : found) if (s.index == idx) shown = cprog::label(s);
+                        std::string e;
+                        if (cprog::spawn_parec(idx, rate, ch, e)) {
+                            bytes.clear();
+                            last_why = "attached";
+                            set_prog_state(p, shown);
+                        } else if (e != last_why) { set_prog_state(p, e);  last_why = e; }
+                    } else if (last_why != "waiting") { set_prog_state(p, "waiting for the app to play");  last_why = "waiting"; }
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            continue;
+        }
+        // attached: take what parec has
+        bool eof = false;
+        {
+            fd_set rs;  FD_ZERO(&rs);  FD_SET(ch.out, &rs);
+            timeval tv{ 0, 20000 };
+            const int r = select(ch.out + 1, &rs, nullptr, nullptr, &tv);
+            if (r > 0) {
+                char buf[16384];
+                const ssize_t n = read(ch.out, buf, sizeof buf);
+                if (n > 0) bytes.append(buf, (size_t)n);
+                else if (n == 0) eof = true;
+            }
+        }
+        const size_t whole = bytes.size() / 8 * 8;
+        if (whole) {
+            if (fed + (int64_t)(whole / 8) < expected - rate / 10) pad_to(expected - rate / 10 - (int64_t)(whole / 8));   // a gap before this (a paused stream): keep the time
+            std::vector<float> tmp(whole / 4);
+            std::memcpy(tmp.data(), bytes.data(), whole);
+            for (size_t off = 0; off < tmp.size(); off += 2048) {
+                const ma_uint32 n = (ma_uint32)std::min<size_t>(1024, (tmp.size() - off) / 2);
+                process(p, tmp.data() + off, n, (ma_uint32)rate, true);
+            }
+            fed += (int64_t)(whole / 8);
+            bytes.erase(0, whole);
+        } else if (expected - fed > rate / 5) pad_to(expected - rate / 10);                                          // nothing for a while: silence
+        int st = 0;
+        if (!eof && waitpid(ch.pid, &st, WNOHANG) == ch.pid) { ch.pid = -1;  eof = true; }
+        if (eof) {
+            const std::string e = cprog::drain_err(ch);
+            cprog::kill_child(ch);
+            set_prog_state(p, e.empty() ? std::string("waiting for the app to play") : "waiting (" + e + ")");
+            last_why = "waiting";
+            next_look = clk::now() + std::chrono::milliseconds(300);
+        }
+    }
+    cprog::kill_child(ch);
 }
 
 // Takes what the callback queued and writes it (16 / 24-bit or float) until told to stop, then writes what is left.
@@ -200,6 +310,8 @@ bool AudioCapture::is_open() const { return p_->dev_ok; }
 void AudioCapture::set_gain(float factor) { p_->gain.store(std::clamp(factor, 0.0f, 100.0f), std::memory_order_relaxed); }
 float AudioCapture::gain() const { return p_->gain.load(std::memory_order_relaxed); }
 bool AudioCapture::is_virtual() const { return p_->dev_ok && p_->virt; }
+bool AudioCapture::is_program() const { return p_->dev_ok && p_->prog; }
+std::string AudioCapture::program_state() const { std::lock_guard<std::mutex> lk(p_->prog_mu);  return p_->prog_state; }
 void AudioCapture::feed(const float* x, uint32_t frames, bool record) {
     CaptureImpl* p = p_.get();
     p->in_feed.fetch_add(1);
@@ -211,7 +323,7 @@ int64_t AudioCapture::frames_written() const { return p_->written.load(); }
 int64_t AudioCapture::frames_dropped() const { return p_->dropped.load(); }
 bool AudioCapture::monitor_read(float* out, uint32_t n) {
     CaptureImpl* p = p_.get();
-    if (p->virt || !p->dev_ok || n == 0 || n > CaptureImpl::MON_RING / 4) return false;
+    if (p->virt || p->prog || !p->dev_ok || n == 0 || n > CaptureImpl::MON_RING / 4) return false;
     const bool was_idle = p->mon_idle.exchange(0, std::memory_order_relaxed) >= 400;      // (the device callback fills the ring from now on)
     const uint32_t w = p->mon_w.load(std::memory_order_acquire), burst = p->mon_burst.load(std::memory_order_relaxed);
     if (was_idle) { p->mon_rd = w;  p->mon_primed = false;  return false; }
@@ -316,6 +428,25 @@ bool AudioCapture::open_virtual(int sample_rate, std::string& err) {
     return true;
 }
 
+bool AudioCapture::open_program(const std::string& key, int sample_rate, std::string& err) {
+    close();
+    std::string text, why;
+    if (!cprog::run_pactl(text, why)) { err = why;  return false; }
+    if (!cprog::in_path("parec")) { err = "Needs the tool \"parec\" (Debian / Ubuntu / Fedora: package pulseaudio-utils; Arch / CachyOS: libpulse)";  return false; }
+    CaptureImpl& p = *p_;
+    p.rate = std::clamp(sample_rate, 8000, 192000);
+    if (ma_pcm_rb_init(ma_format_f32, 2, (ma_uint32)p.rate * 4, nullptr, nullptr, &p.rb) != MA_SUCCESS) { err = "Out of memory";  return false; }
+    p.rb_ok = true;
+    p.prog = true;  p.dev_ok = true;  p.prog_key = key;
+    p.name = "App: " + cprog::key_label(key);
+    p.latency_ms = 30.0;                                              // parec asks for 20 ms; the server adds a little
+    p.info = "PulseAudio interface (PulseAudio or PipeWire), the sound of this app only";
+    set_prog_state(&p, "waiting for the app to play");
+    p.prog_stop = false;
+    p.prog_thr = std::thread(prog_loop, &p);
+    return true;
+}
+
 bool AudioCapture::start_file(const std::string& path, std::string& err, int format) {
     CaptureImpl& p = *p_;
     if (!p.dev_ok) { err = "No input is open";  return false; }
@@ -348,6 +479,7 @@ void AudioCapture::close() {
     CaptureImpl& p = *p_;
     if (p.enc_ok) stop_file();
     if (p.virt) { p.virt_live = false;  while (p.in_feed.load() > 0) std::this_thread::yield();  p.virt = false;  p.dev_ok = false; }   // (the audio callback is out of feed() before the buffer goes)
+    else if (p.prog) { p.prog_stop = true;  if (p.prog_thr.joinable()) p.prog_thr.join();  p.prog = false;  p.dev_ok = false; }
     else if (p.dev_ok) { ma_device_uninit(&p.dev);  p.dev_ok = false; }
     if (p.rb_ok)  { ma_pcm_rb_uninit(&p.rb);   p.rb_ok = false; }
     p.peak[0] = p.peak[1] = 0.0f;

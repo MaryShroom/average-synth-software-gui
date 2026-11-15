@@ -110,7 +110,21 @@ std::string stamp() {
 
 // ---------------------------------------------------------------- inputs
 const char* const BOUNCE_INPUT = "@bounce";
-std::string input_label(const std::string& name) { return name.empty() ? "Default input" : name == BOUNCE_INPUT ? "Program output (bounce)" : name; }
+const char* const APP_INPUT_PREFIX = "@app:";
+bool is_app_name(const std::string& name) { return name.rfind(APP_INPUT_PREFIX, 0) == 0; }
+std::string app_key(const std::string& name) { return is_app_name(name) ? name.substr(std::strlen(APP_INPUT_PREFIX)) : std::string(); }
+std::string input_label(const std::string& name) {
+    return name.empty() ? "Default input" : name == BOUNCE_INPUT ? "Program output (bounce)" : is_app_name(name) ? "App: " + capture_program_label(app_key(name)) : name;
+}
+bool is_app(int ch) { return ch >= 0 && ch < CHANNELS && is_app_name(g_prefs.audio_in[ch]); }
+static std::vector<CaptureProgram> g_programs;
+static std::string g_programs_why;
+static bool g_programs_read = false;
+const std::vector<CaptureProgram>& programs(bool refresh) {
+    if (refresh || !g_programs_read) { g_programs_why.clear();  g_programs = capture_programs(&g_programs_why);  g_programs_read = true; }
+    return g_programs;
+}
+const std::string& programs_why() { return g_programs_why; }
 bool is_bounce(int ch) { return ch >= 0 && ch < CHANNELS && g_prefs.audio_in[ch] == BOUNCE_INPUT; }
 
 const std::vector<CaptureDevice>& devices(bool refresh) {
@@ -139,6 +153,14 @@ bool arm(int ch, bool on, std::string& err) {
         if (!g_cap[ch].open_virtual(g_sample_rate, err)) { c.armed = false;  return false; }
         apply_gain(ch);
         g_virt[ch] = true;  update_sink();
+        c.armed = true;
+        g_prefs.arec_arm_mask |= 1 << ch;
+        return true;
+    }
+    if (is_app(ch)) {                                       // the sound of one application: parec follows its stream
+        g_virt[ch] = false;  update_sink();
+        if (!g_cap[ch].open_program(app_key(input_name(ch)), g_sample_rate, err)) { c.armed = false;  return false; }
+        apply_gain(ch);
         c.armed = true;
         g_prefs.arec_arm_mask |= 1 << ch;
         return true;
@@ -215,7 +237,11 @@ void tap_loudness(int ch, std::vector<LoudBlock>& out) {
 
 bool is_open(int ch) { return ch >= 0 && ch < CHANNELS && g_cap[ch].is_open(); }
 float peak(int ch, int side) { return ch >= 0 && ch < CHANNELS ? g_cap[ch].peak(side) : 0.0f; }
-std::string input_info(int ch) { return is_open(ch) ? g_cap[ch].device_name() + " - " + g_cap[ch].info() : std::string(); }
+std::string input_info(int ch) {
+    if (!is_open(ch)) return std::string();
+    if (g_cap[ch].is_program()) return g_cap[ch].device_name() + " - " + g_cap[ch].program_state();
+    return g_cap[ch].device_name() + " - " + g_cap[ch].info();
+}
 
 double compensation_ms(int ch) {
     if (is_bounce(ch)) return 0.0;                          // the output is taken inside the program, on the song clock: nothing lags

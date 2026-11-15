@@ -19,6 +19,16 @@ std::vector<CaptureDevice> capture_devices();
 // The name of the sound system in use ("PulseAudio", "ALSA", ...), for a message; "" before the first call to capture_devices() / open().
 std::string capture_backend_name();
 
+// ---- the sound of one program (PulseAudio, or PipeWire through pipewire-pulse; needs the tools pactl and parec, see capture_prog.h)
+struct CaptureProgram {
+    std::string key;                    // what is saved for a channel: "<program>|<media name>"
+    std::string label;                  // for the list: "Firefox - Playback"
+    bool playing = true;                // false = paused
+};
+// The programs that play sound now. When none can be listed because the tools or the sound server are missing, *why says so (otherwise it is empty).
+std::vector<CaptureProgram> capture_programs(std::string* why = nullptr);
+std::string capture_program_label(const std::string& key);     // a saved key, for a name: "Firefox - Playback"
+
 struct CaptureImpl;
 
 class AudioCapture {
@@ -32,6 +42,11 @@ public:
     bool open(int dev, int sample_rate, std::string& err);
     // A "virtual" input: no device; the program's own output is fed in with feed() (the bounce). Levels, the tap and recording work as for a device.
     bool open_virtual(int sample_rate, std::string& err);
+    // The sound of one program (a key from capture_programs()): no device is opened. It records whatever that program plays; when it is not playing (yet, or any
+    // more) a silence is recorded in its place, so a take stays in time, and it is picked up again when the program plays (a new song, a new tab).
+    bool open_program(const std::string& key, int sample_rate, std::string& err);
+    bool is_program() const;
+    std::string program_state() const;                  // "Firefox - Playback" / "waiting for the app to play" / the reason it can't record
     bool is_virtual() const;
     void feed(const float* interleaved, uint32_t frames, bool record);   // the audio callback calls it (no waiting, no allocation); `record` = write it to the file (when one is being recorded)
     void close();                                       // stops a recording too

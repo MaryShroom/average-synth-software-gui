@@ -47,6 +47,13 @@ extern Chan g_chan[CHANNELS];
 extern const char* const BOUNCE_INPUT;
 std::string input_label(const std::string& name);              // "Default input", "Program output (bounce)" or the device's name
 bool is_bounce(int ch);                                         // the input of the channel is the program's output
+// The input name "@app:<program>|<media name>" is the sound of ONE other application (PulseAudio, or PipeWire through pipewire-pulse; needs pactl and parec).
+// While that application is not playing a silence is recorded, so the take stays in time; it is picked up again when it plays.
+extern const char* const APP_INPUT_PREFIX;
+bool is_app(int ch);                                            // the input of the channel is one application
+bool is_app_name(const std::string& name);
+const std::vector<CaptureProgram>& programs(bool refresh = false);   // the applications that play sound now
+const std::string& programs_why();                              // "" or why the list is empty (the tools are missing, the sound server does not answer)
 const std::vector<CaptureDevice>& devices(bool refresh = false);
 int  device_index(const std::string& name);                     // index in devices() of a saved name (-1 = none found; "" is the default input)
 std::string input_name(int ch);                                 // the saved choice ("" = the system's default input)

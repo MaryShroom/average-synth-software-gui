@@ -641,7 +641,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
         ImGui::AlignTextToFramePadding();
         ImGui::TextDisabled("%s", devs.empty() ? "No audio input found." : (std::to_string(devs.size()) + " input(s) found.").c_str());
         ImGui::SameLine();
-        if (ImGui::SmallButton("Refresh list##arec")) arec::devices(true);
+        if (ImGui::SmallButton("Refresh list##arec")) { arec::devices(true);  arec::programs(true); }
         for (int ch = 0; ch < arec::CHANNELS; ++ch) {
             ImGui::PushID(ch);
             arec::Chan& c = arec::g_chan[ch];
@@ -656,6 +656,15 @@ static void draw_settings_sections(Synth& s, const int grp) {
                 for (const CaptureDevice& d : devs) {
                     const std::string lab = d.name + (d.is_monitor ? "  (sound of an output)" : "");
                     if (ImGui::Selectable(lab.c_str(), d.name == cur)) arec::set_input(ch, d.name);
+                }
+                ImGui::SeparatorText("Sound of one application");
+                for (const CaptureProgram& pr : arec::programs()) {
+                    const std::string nm2 = std::string(arec::APP_INPUT_PREFIX) + pr.key;
+                    if (ImGui::Selectable((pr.label + (pr.playing ? "" : "  (paused)")).c_str(), cur == nm2)) arec::set_input(ch, nm2);
+                }
+                if (arec::programs().empty()) {
+                    if (!arec::programs_why().empty()) { ImGui::PushTextWrapPos(420.0f);  ImGui::TextDisabled("%s", arec::programs_why().c_str());  ImGui::PopTextWrapPos(); }
+                    else ImGui::TextDisabled("No application is playing sound now (start it, then press Refresh list).");
                 }
                 ImGui::EndCombo();
             }

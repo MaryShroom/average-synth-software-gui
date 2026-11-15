@@ -21,7 +21,8 @@ struct Pad {
     int   mode = PSM_ONE_SHOT;             // PAD_SAMPLE: PadSampleMode
     int   sync = PSS_OFF;                  // PAD_SAMPLE: PadSampleSync
     float gain = 1.0f;                     // PAD_SAMPLE: volume, 0..1
-    float send_rev = 0.0f, send_cho = 0.0f;   // PAD_SAMPLE: how much goes to the reverb / chorus, 0..1
+    float send_rev = 0.0f, send_cho = 0.0f;   // PAD_SAMPLE: how much goes to aux 1 / aux 2, 0..1
+    float send_x[2] = { 0.0f, 0.0f };         //             ... and to aux 3 / aux 4
     Pad() = default;
     Pad(int t, int v) : type(t), value(v) {}
 };

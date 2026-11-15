@@ -12,6 +12,7 @@
 #include <cmath>
 
 #include "fx.h"
+#include "fx_more.h"
 #include "sampler.h"
 #include "timesig.h"
 
@@ -128,14 +129,19 @@ extern std::atomic<bool>  g_limiter_on;            // safety limiter on the mast
 // The settings are copied to the audio thread without ever making it wait. Change them with fx_set(); read them with fx_get().
 constexpr int NUM_AUX = 4;
 constexpr int FX_REVERB = 0, FX_CHORUS = 1;                  // the first two aux (they start as a reverb and a chorus; the sampler's pads send to them)
-enum AuxType { AUXT_OFF = 0, AUXT_REVERB, AUXT_CHORUS, AUXT_DELAY, AUXT_COUNT };   // saved in projects: new types only go at the end
+enum AuxType { AUXT_OFF = 0, AUXT_REVERB, AUXT_CHORUS, AUXT_DELAY,
+               AUXT_GEN0,                                    // from here: the effects of fx_more.h, in the order of fx::GenFxId (AUXT_GEN0 + id)
+               AUXT_COUNT = AUXT_GEN0 + fx::GEN_COUNT };       // new types only go at the end
+inline int aux_gen(int t) { return t >= AUXT_GEN0 && t < AUXT_COUNT ? t - AUXT_GEN0 : -1; }     // the fx::GenFxId of a type, or -1
 inline const char* aux_type_name(int t) {
-    static const char* n[AUXT_COUNT] = { "Off", "Reverb", "Chorus", "Delay" };
-    return n[t < 0 || t >= AUXT_COUNT ? 0 : t];
+    static const char* n[4] = { "Off", "Reverb", "Chorus", "Delay" };
+    if (aux_gen(t) >= 0) return fx::gen_desc(aux_gen(t)).name;
+    return n[t < 0 || t >= 4 ? 0 : t];
 }
 inline const char* aux_type_short(int t) {                  // for the narrow mixer strips
-    static const char* n[AUXT_COUNT] = { "---", "Rev", "Cho", "Dly" };
-    return n[t < 0 || t >= AUXT_COUNT ? 0 : t];
+    static const char* n[4] = { "---", "Rev", "Cho", "Dly" };
+    if (aux_gen(t) >= 0) return fx::gen_desc(aux_gen(t)).shortn;
+    return n[t < 0 || t >= 4 ? 0 : t];
 }
 struct AuxCfg {
     int  type = AUXT_OFF;
@@ -143,11 +149,12 @@ struct AuxCfg {
     fx::ReverbParams rev;                                    // the settings of every type are kept, so switching the type back does not lose them
     fx::ChorusParams cho;
     fx::DelayParams  dly;
+    fx::GenParams    gen;                                    // the numbers of the effects of fx_more.h (one set per effect)
     bool  mute = false;                                      // the return is not heard (the effect keeps running)
     float bal = 0.0f;                                        // the return's balance: -1 = left only, 0 = centre, +1 = right only
     bool active() const { return on && type != AUXT_OFF; }
-    float level() const { return type == AUXT_REVERB ? rev.mix : type == AUXT_CHORUS ? cho.mix : type == AUXT_DELAY ? dly.mix : 0.0f; }   // the return level: each effect's own MIX
-    bool operator==(const AuxCfg& o) const { return type == o.type && on == o.on && rev == o.rev && cho == o.cho && dly == o.dly && mute == o.mute && bal == o.bal; }
+    float level() const { return type == AUXT_REVERB ? rev.mix : type == AUXT_CHORUS ? cho.mix : type == AUXT_DELAY ? dly.mix : aux_gen(type) >= 0 ? gen.mix(aux_gen(type)) : 0.0f; }   // the return level: each effect's own MIX
+    bool operator==(const AuxCfg& o) const { return type == o.type && on == o.on && rev == o.rev && cho == o.cho && dly == o.dly && gen == o.gen && mute == o.mute && bal == o.bal; }
 };
 extern std::atomic<float> g_ch_send[AUDIO_CHANNELS][NUM_AUX];
 extern std::atomic<bool>  g_ch_send_pre[AUDIO_CHANNELS][NUM_AUX];
@@ -193,7 +200,8 @@ int  audio_sample_info(int slot, std::string* msg = nullptr, double* seconds = n
 const std::vector<float>& audio_sample_peaks(int slot);              // a waveform overview (loudness 0..1 per slice, oldest first); empty when nothing is loaded
 void audio_sample_reload(int slot);                                  // the next ensure reads the file again (after a failure, once the file is back)
 void audio_sample_press(int slot, int mode, int sync, float gain);   // sync: 0 at once, 1 next beat, 2 next bar (only while the song plays)
-void audio_sample_set_sends(int slot, float rev, float cho);         // how much of the slot goes to the reverb / chorus (0..1)
+void audio_sample_set_sends(int slot, float a1, float a2, float a3 = 0.0f, float a4 = 0.0f);   // how much of the slot goes to aux 1..4 (0..1)
+static_assert(smp::Sampler::AUX_N == NUM_AUX, "the sampler and the mixer need the same number of aux buses");
 void audio_sample_release(int slot);                                 // key up (stops a Hold sample)
 void audio_sample_stop_all();
 bool  audio_sample_any_active();                                     // a sample is playing or waiting for its beat: keep drawing frames

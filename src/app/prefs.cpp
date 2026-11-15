@@ -209,7 +209,7 @@ void prefs_apply(Synth& s) {
         for (int i = 0; i < PAD_COUNT; ++i)
             if (s.pads.pad[b][i].type == PAD_SAMPLE) {
                 audio_sample_ensure(b * PAD_COUNT + i, s.pads.pad[b][i].path);
-                audio_sample_set_sends(b * PAD_COUNT + i, s.pads.pad[b][i].send_rev, s.pads.pad[b][i].send_cho);
+                audio_sample_set_sends(b * PAD_COUNT + i, s.pads.pad[b][i].send_rev, s.pads.pad[b][i].send_cho, s.pads.pad[b][i].send_x[0], s.pads.pad[b][i].send_x[1]);
             }
 }
 

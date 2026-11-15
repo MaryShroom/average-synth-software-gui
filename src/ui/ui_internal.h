@@ -247,6 +247,10 @@ void vol_db_text(float vol01, char* b, size_t n, int decimals);
 void strip_labels(ImDrawList* dl, ImVec2 view_min, ImVec2 view_max, float x_l, bool in_label, const Track& t);;
 void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, float tick_px, float canvas_w, float vbar, int cstep);;
 bool begin_fixed_child(const char* id, const ImVec2& size, ImGuiChildFlags cflags = 0, ImGuiWindowFlags wflags = 0);
+// The colour of the send bar of an aux bus, by its effect.
+inline ImU32 aux_send_color(int type) {
+    return type == AUXT_REVERB ? TC(FX_REVERB) : type == AUXT_CHORUS ? TC(FX_CHORUS) : type == AUXT_DELAY ? TC(FX_DELAY) : aux_gen(type) >= 0 ? TC(FX_OTHER) : TC(FX_AUX_OFF);
+}
 bool send_bar(const char* id, ImVec2 p, float w, float h, float* v, const char* name, ImU32 col, bool enabled);
 void draw_mixer_tab(Synth& s);
 void draw_audio_tab(Synth& s);

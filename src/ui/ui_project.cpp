@@ -36,7 +36,7 @@ static void apply_pad_sample(Synth& s, int bank, int idx, const fs::path& p, boo
     if (pd.type != PAD_SAMPLE) { pd = Pad{};  pd.type = PAD_SAMPLE; }
     pd.path = p.string();
     g_sample_dir = p.parent_path();
-    audio_sample_set_sends(bank * PAD_COUNT + idx, pd.send_rev, pd.send_cho);
+    audio_sample_set_sends(bank * PAD_COUNT + idx, pd.send_rev, pd.send_cho, pd.send_x[0], pd.send_x[1]);
     std::string msg;  double secs = 0.0;
     const int st = audio_sample_ensure(bank * PAD_COUNT + idx, pd.path, &msg, &secs);
     char t[200];
@@ -144,7 +144,7 @@ void apply_pad_set(Synth& s, PadSet np) {
         for (int i = 0; i < PAD_COUNT; ++i) {
             const Pad& p = s.pads.pad[b][i];
             if (p.type != PAD_SAMPLE) continue;
-            audio_sample_set_sends(b * PAD_COUNT + i, p.send_rev, p.send_cho);
+            audio_sample_set_sends(b * PAD_COUNT + i, p.send_rev, p.send_cho, p.send_x[0], p.send_x[1]);
             audio_sample_ensure(b * PAD_COUNT + i, p.path);
         }
 }

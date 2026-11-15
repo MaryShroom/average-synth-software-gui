@@ -64,7 +64,7 @@ static bool mixer_fader(const char* id, ImVec2 p, float w, float h, float* v01, 
 static void aux_send_bars(const char* idp, int owner, bool rec, std::atomic<float>* snd, std::atomic<bool>* pre, const FxSettings& fxs, float ix, float& y, float iw, float send_h) {
     for (int k = 0; k < NUM_AUX; ++k) {
         const AuxCfg& ac = fxs.aux[k];
-        const ImU32 col = ac.type == AUXT_REVERB ? TC(FX_REVERB) : ac.type == AUXT_CHORUS ? TC(FX_CHORUS) : ac.type == AUXT_DELAY ? TC(FX_DELAY) : TC(FX_AUX_OFF);
+        const ImU32 col = aux_send_color(ac.type);
         char id[24], nm[24];
         std::snprintf(id, sizeof id, "##%ss%d", idp, k);
         const bool p = pre[k].load();

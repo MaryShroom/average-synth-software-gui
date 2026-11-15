@@ -156,6 +156,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
             f << "auxcho " << k << " rate=" << a.cho.rate << " depth=" << a.cho.depth << " mix=" << a.cho.mix << "\n";
             f << "auxdly " << k << " sync=" << (a.dly.sync ? 1 : 0) << " div=" << a.dly.div << " ms=" << a.dly.time_ms << " feedback=" << a.dly.feedback << " damp=" << a.dly.damp
               << " pingpong=" << (a.dly.pingpong ? 1 : 0) << " mix=" << a.dly.mix << "\n";
+            fx::gen_write(f, k, a.gen);
         }
     }
     f << "eq on=" << (d.fx.eq.on ? 1 : 0) << " bands=" << d.fx.eq.bands << "\n";
@@ -490,6 +491,10 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 b.type = (int)num("type", b.type, 0, fx::EQ_TYPE_COUNT - 1);  b.freq = (float)num("freq", b.freq, fx::EQ_FMIN, fx::EQ_FMAX);
                 b.gain = (float)num("gain", b.gain, -fx::EQ_GAIN_MAX, fx::EQ_GAIN_MAX);  b.q = (float)num("q", b.q, fx::EQ_Q_MIN, fx::EQ_Q_MAX);
             }
+        } else if (key == "auxgen") {                                                  // the effects of fx_more.h: "auxgen <aux> <effect> <param>=<value> ..."
+            int k = -1;  std::string gk;
+            if (!(in >> k >> gk) || k < 0 || k >= NUM_AUX) continue;
+            fx::gen_read(fxs.aux[k].gen, gk, read_pairs(in));
         } else if (key == "aux" || key == "auxrev" || key == "auxcho" || key == "auxdly") {
             int k = -1;
             if (!(in >> k) || k < 0 || k >= NUM_AUX) continue;

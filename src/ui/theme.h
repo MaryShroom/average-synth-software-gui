@@ -176,6 +176,7 @@ inline const char* GROUP_NAMES[GROUP_COUNT] = { "Interface (windows, buttons, ta
     X(FX_REVERB, "fx_reverb", "Reverb send", G_MIXER, rgba(90, 150, 240, 255)) \
     X(FX_CHORUS, "fx_chorus", "Chorus send", G_MIXER, rgba(170, 120, 240, 255)) \
     X(FX_DELAY, "fx_delay", "Delay send", G_MIXER, rgba(240, 170, 80, 255)) \
+    X(FX_OTHER, "fx_other", "Send of the other effects (flanger, phaser, ...)", G_MIXER, rgba(110, 200, 190, 255)) \
     X(FX_AUX_OFF, "fx_aux_off", "Send of an aux that is off", G_MIXER, rgba(130, 130, 145, 255)) \
     X(FX_EQ_ON, "fx_eq_on", "EQ button, on", G_MIXER, rgba(60, 170, 110, 190)) \
     X(MIX_SUSTAIN, "mix_sustain", "Sustain button, on", G_MIXER, rgba(170, 125, 240, 255)) \

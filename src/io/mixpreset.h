@@ -104,6 +104,7 @@ inline std::string to_text(const Preset& m) {
             o << "auxcho " << k << " rate=" << a.cho.rate << " depth=" << a.cho.depth << " mix=" << a.cho.mix << "\n";
             o << "auxdly " << k << " sync=" << (a.dly.sync ? 1 : 0) << " div=" << a.dly.div << " ms=" << a.dly.time_ms << " feedback=" << a.dly.feedback << " damp=" << a.dly.damp
               << " pingpong=" << (a.dly.pingpong ? 1 : 0) << " mix=" << a.dly.mix << "\n";
+            fx::gen_write(o, k, a.gen);
         }
     }
     o << "eq on=" << (m.eq.on ? 1 : 0) << " bands=" << m.eq.bands << "\n";
@@ -158,6 +159,10 @@ inline bool parse(const std::string& text, Preset& out, std::string& msg) {
             ca.on = num("chorus", ca.on, 0, 1) != 0;
             ca.cho.rate = (float)num("rate", ca.cho.rate, 0.05, 10);  ca.cho.depth = (float)num("depth", ca.cho.depth, 0, 1);
             ca.cho.mix = (float)num("cmix", ca.cho.mix, 0, 1);
+        } else if (key == "auxgen") {
+            int k = -1;  std::string gk;
+            if (!(ls >> k >> gk) || k < 0 || k >= NUM_AUX) continue;
+            fx::gen_read(m.aux[k].gen, gk, chp::read_pairs(ls));
         } else if (key == "aux" || key == "auxrev" || key == "auxcho" || key == "auxdly") {
             int k = -1;
             if (!(ls >> k) || k < 0 || k >= NUM_AUX) continue;

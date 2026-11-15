@@ -22,7 +22,7 @@ inline void write(std::ostream& f, const PadSet& ps, const std::function<std::st
             f << "pad " << b << ' ' << i << ' ' << p.type << ' ' << p.value << "\n";
             if (p.type == PAD_SAMPLE) {
                 f << "padsample " << b << ' ' << i << ' ' << p.mode << ' ' << p.sync << ' ' << p.gain << ' ' << (map ? map(p.path) : p.path) << "\n";
-                f << "padfx " << b << ' ' << i << ' ' << p.send_rev << ' ' << p.send_cho << "\n";
+                f << "padfx " << b << ' ' << i << ' ' << p.send_rev << ' ' << p.send_cho << ' ' << p.send_x[0] << ' ' << p.send_x[1] << "\n";
             }
         }
 }
@@ -40,10 +40,14 @@ inline bool read_line(const std::string& key, std::istream& in, PadSet& ps) {
         return true;
     }
     if (key == "padfx") {                                        // older files have none: 0
-        int b = -1, i = -1;  double rv = 0.0, ch = 0.0;
+        int b = -1, i = -1;  double rv = 0.0, ch = 0.0, s3 = 0.0, s4 = 0.0;
         if (in >> b >> i >> rv >> ch && b >= 0 && b < PAD_BANKS && i >= 0 && i < PAD_COUNT && ps.pad[b][i].type == PAD_SAMPLE) {
             ps.pad[b][i].send_rev = (float)std::clamp(std::isfinite(rv) ? rv : 0.0, 0.0, 1.0);
             ps.pad[b][i].send_cho = (float)std::clamp(std::isfinite(ch) ? ch : 0.0, 0.0, 1.0);
+            if (in >> s3 >> s4) {                                // older files stop here
+                ps.pad[b][i].send_x[0] = (float)std::clamp(std::isfinite(s3) ? s3 : 0.0, 0.0, 1.0);
+                ps.pad[b][i].send_x[1] = (float)std::clamp(std::isfinite(s4) ? s4 : 0.0, 0.0, 1.0);
+            }
         }
         return true;
     }

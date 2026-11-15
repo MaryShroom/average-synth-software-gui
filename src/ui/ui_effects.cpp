@@ -240,6 +240,61 @@ static void eq_presets_button(fx::EqParams& eq, int& sel) {
     ImGui::EndPopup();
 }
 
+// The knobs of one of the effects of fx_more.h, from its table: choices (a list) first as drop-downs, then a knob for every number.
+static void draw_gen_params(int g, float* v, float kd) {
+    const fx::GenDesc& d = fx::gen_desc(g);
+    bool any_choice = false;
+    for (int i = 0; i < d.n; ++i) {
+        const fx::GenParam& pr = d.p[i];
+        if (!pr.choices) continue;
+        any_choice = true;
+        ImGui::PushID(i);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("%s", pr.label);
+        ImGui::SameLine();
+        const int cnt = (int)(pr.hi - pr.lo) + 1;
+        int cur = std::clamp((int)(v[i] + 0.5f), 0, cnt - 1);
+        const char* nm = pr.choices;  const char* curname = nm;
+        for (int j = 0; j < cur; ++j) { curname += std::strlen(curname) + 1; }
+        ImGui::SetNextItemWidth(96.0f);
+        if (ImGui::BeginCombo("##choice", curname)) {
+            const char* it = pr.choices;
+            for (int j = 0; j < cnt; ++j, it += std::strlen(it) + 1) if (ImGui::Selectable(it, j == cur)) v[i] = (float)j;
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", pr.tip);
+        ImGui::PopID();
+        ImGui::SameLine();
+    }
+    if (any_choice) ImGui::NewLine();
+    bool first = true;
+    for (int i = 0; i < d.n; ++i) {
+        const fx::GenParam& pr = d.p[i];
+        if (pr.choices) continue;
+        if (!first) ImGui::SameLine();
+        first = false;
+        char id[16], tx[24];
+        std::snprintf(id, sizeof id, "##gk%d", i);
+        const float x = v[i];
+        if (!std::strcmp(pr.unit, "%")) std::snprintf(tx, sizeof tx, "%.0f", x * 100.0f);
+        else if (!std::strcmp(pr.unit, "Hz")) std::snprintf(tx, sizeof tx, x < 10.0f ? "%.2f" : x < 100.0f ? "%.1f" : x < 1000.0f ? "%.0f" : "%.0f", x);
+        else if (!std::strcmp(pr.unit, "ms")) std::snprintf(tx, sizeof tx, x < 10.0f ? "%.1f" : "%.0f", x);
+        else if (!std::strcmp(pr.unit, "dB")) std::snprintf(tx, sizeof tx, "%.0f", x);
+        else std::snprintf(tx, sizeof tx, "%.1f", x);
+        bool changed;
+        if (pr.log) {                                                               // the knob turns in steps of the ratio: a 40 .. 16000 Hz knob is not all in its last corner
+            const float lr = std::log(pr.hi / pr.lo);
+            float nv = std::log(std::clamp(x, pr.lo, pr.hi) / pr.lo) / lr;
+            changed = Knob(id, pr.label, &nv, 0.0f, 1.0f, std::log(pr.def / pr.lo) / lr, tx, kd);
+            if (changed) v[i] = pr.lo * std::exp(nv * lr);
+        } else {
+            changed = Knob(id, pr.label, &v[i], pr.lo, pr.hi, pr.def, tx, kd);
+        }
+        (void)changed;
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s%s%s\nDouble-click to reset.", pr.tip, *pr.unit && std::strcmp(pr.unit, "%") ? "  (" : "", *pr.unit && std::strcmp(pr.unit, "%") ? (std::string(pr.unit) + ")").c_str() : "");
+    }
+}
+
 static const FxSettings* g_eq_names_fx = nullptr;        // the settings of this frame (the names of the aux returns follow their effect)
 static std::string eq_aux_text(int k) { return "Aux " + std::to_string(k + 1) + " return" + (g_eq_names_fx ? std::string(" (") + aux_type_name(g_eq_names_fx->aux[k].type) + ")" : std::string()); }
 static std::string eq_slot_item(const Synth& s, int c) { return c < AUDIO_CHANNELS ? ch_item(s, c, "") : c < AUDIO_CHANNELS + 2 ? "Rec " + std::to_string(c - AUDIO_CHANNELS + 1) + "  (audio channel)" : eq_aux_text(c - AUDIO_CHANNELS - 2); }
@@ -274,12 +329,12 @@ void draw_effects_tab(Synth& s) {
                 CheckBox(nm, &a.on);
                 if (ImGui::IsItemHovered()) ui_hint("Aux bus: channels send some of themselves here (the send bars on the Mixer strips); the effect's result is added to the output. Off = nothing is sent, nothing is returned");
                 ImGui::SameLine();
-                ImGui::SetNextItemWidth(84.0f);
+                ImGui::SetNextItemWidth(112.0f);
                 if (ImGui::BeginCombo("##auxtype", aux_type_name(a.type))) {
                     for (int t = 0; t < AUXT_COUNT; ++t) if (ImGui::Selectable(aux_type_name(t), a.type == t)) a.type = t;
                     ImGui::EndCombo();
                 }
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Which effect this aux bus runs. The settings of the other effects are kept,\nso you can switch back without losing them.");
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Which effect this aux bus runs. The settings of the other effects are kept,\nso you can switch back without losing them.%s%s", aux_gen(a.type) >= 0 ? "\n\n" : "", aux_gen(a.type) >= 0 ? fx::gen_desc(aux_gen(a.type)).tip : "");
                 ImGui::BeginDisabled(a.type == AUXT_OFF);
                 ImGui::SameLine();
                 CheckBox("Mute##ret", &a.mute);
@@ -371,6 +426,8 @@ void draw_effects_tab(Synth& s) {
                     std::snprintf(tx, sizeof tx, "%.0f", dl.mix * 100.0f);
                     Knob("##dmix", "MIX", &dl.mix, 0.0f, 1.0f, d.mix, tx, kd);
                     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How loud the echoes are in the output (on top of each channel's send).\nDouble-click to reset.");
+                } else if (aux_gen(a.type) >= 0) {
+                    draw_gen_params(aux_gen(a.type), a.gen.v[aux_gen(a.type)], kd);
                 } else {
                     ImGui::TextDisabled("Pick an effect to use this aux bus.");
                 }

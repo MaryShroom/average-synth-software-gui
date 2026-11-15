@@ -131,10 +131,10 @@ void audio_sample_press(int slot, int mode, int sync, float gain) {
     g_sampler.press(slot, mode, gain, start);
 }
 
-void audio_sample_set_sends(int slot, float rev, float cho) {
+void audio_sample_set_sends(int slot, float a1, float a2, float a3, float a4) {
     if (slot < 0 || slot >= smp::SLOTS) return;
     std::lock_guard<std::mutex> lock(g_mutex);
-    g_sampler.set_sends(slot, rev, cho);
+    g_sampler.set_sends(slot, a1, a2, a3, a4);
 }
 
 void audio_sample_release(int slot) {
@@ -164,6 +164,7 @@ static std::atomic<uint32_t> g_fx_ver{1};
 static fx::Reverb g_aux_rev[NUM_AUX];                  // each aux bus has one instance of every effect; the one of its type runs
 static fx::Chorus g_aux_cho[NUM_AUX];
 static fx::Delay  g_aux_dly[NUM_AUX];
+static fx::GenFx  g_aux_gen[NUM_AUX];                      // the effects of fx_more.h
 static fx::Eq     g_eq;
 static fx::Eq     g_ch_eq[AUDIO_CHANNELS];                 // the channel equalizers
 static fx::Eq     g_ch_eq_wr[AUDIO_CHANNELS], g_ch_eq_wc[AUDIO_CHANNELS];   // the same equalizer for the soundfont's own reverb / chorus sends of the channel (a filter holds its own sound, so each signal needs its own)
@@ -700,7 +701,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 for (int k = 0; k < NUM_AUX; ++k) {
                     const AuxCfg& ac = fxc.aux[k];
                     g_aux_rev[k].set(ac.rev);  g_aux_cho[k].set(ac.cho);  g_aux_dly[k].set(ac.dly);
-                    if (ac.type != aux_type_seen[k]) { g_aux_rev[k].clear();  g_aux_cho[k].clear();  g_aux_dly[k].clear();  g_aux_eq[k].clear();  aux_tail[k] = 0;  aux_type_seen[k] = ac.type; }
+                    if (ac.type != aux_type_seen[k]) { g_aux_rev[k].clear();  g_aux_cho[k].clear();  g_aux_dly[k].clear();  g_aux_gen[k].clear();  g_aux_eq[k].clear();  aux_tail[k] = 0;  aux_type_seen[k] = ac.type; }
                     if (ac.active() && ac.type == AUXT_REVERB && aux_rev < 0) aux_rev = k;
                     if (ac.active() && ac.type == AUXT_CHORUS && aux_cho < 0) aux_cho = k;
                 }
@@ -883,8 +884,11 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
         }
         if (g_cspec_idle.load(std::memory_order_relaxed) < 400) g_cspec_idle.fetch_add(1, std::memory_order_relaxed);
 
-        g_sampler.render(out, (int)frameCount, base, running,           // the pads' samples join the mix here: they get the master volume, the EQ and the limiter,
-                         fxc.aux[0].active() ? aux_bus[0].data() : nullptr, fxc.aux[1].active() ? aux_bus[1].data() : nullptr, &aux_fed[0], &aux_fed[1]);   // and send to aux 1 and 2
+        {   // the pads' samples join the mix here: they get the master volume, the EQ and the limiter, and send to the aux buses (like a channel's post-fader send)
+            float* pad_bus[NUM_AUX];
+            for (int k = 0; k < NUM_AUX; ++k) pad_bus[k] = fxc.aux[k].active() ? aux_bus[k].data() : nullptr;
+            g_sampler.render(out, (int)frameCount, base, running, pad_bus, aux_fed);
+        }
 
         {   // the recorded audio takes play with the song clock (they follow a loop jump), into the same mix
             float apk[atrk::CHANNELS][2] = {};
@@ -954,18 +958,19 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
         // A reverb keeps ringing after its input stops, so it keeps running for a while (its tail), then is emptied.
         for (int k = 0; k < NUM_AUX; ++k) {
             const AuxCfg& ac = fxc.aux[k];
-            if (!ac.active()) { if (aux_tail[k] > 0) { g_aux_rev[k].clear();  g_aux_cho[k].clear();  g_aux_dly[k].clear();  g_aux_eq[k].clear();  aux_tail[k] = 0; }  continue; }
+            if (!ac.active()) { if (aux_tail[k] > 0) { g_aux_rev[k].clear();  g_aux_cho[k].clear();  g_aux_dly[k].clear();  g_aux_gen[k].clear();  g_aux_eq[k].clear();  aux_tail[k] = 0; }  continue; }
             float dly_s = 0.0f;                                                   // a delay: the time of one repeat, at the song's tempo of the moment
             if (ac.type == AUXT_DELAY) {
                 dly_s = ac.dly.sync ? (float)(fx::delay_div_quarters(ac.dly.div) * quarter_seconds_at(cur_pos)) : std::clamp(ac.dly.time_ms, 10.0f, 2000.0f) * 0.001f;
                 g_aux_dly[k].set_time(dly_s * (float)g_sample_rate);
             }
-            if (aux_fed[k]) aux_tail[k] = ac.type == AUXT_REVERB ? 10 * g_sample_rate : ac.type == AUXT_CHORUS ? g_sample_rate / 4 : (int)(fx::delay_tail_seconds(ac.dly, dly_s) * (float)g_sample_rate);
+            if (aux_fed[k]) aux_tail[k] = ac.type == AUXT_REVERB ? 10 * g_sample_rate : ac.type == AUXT_CHORUS ? g_sample_rate / 4 : aux_gen(ac.type) >= 0 ? g_sample_rate : (int)(fx::delay_tail_seconds(ac.dly, dly_s) * (float)g_sample_rate);
             if (aux_tail[k] <= 0) continue;
             float* ret = aux_ret.data();                                          // the effect's sound on its own, so the return can be muted / balanced
             std::fill(ret, ret + 2 * (size_t)frameCount, 0.0f);
             if (ac.type == AUXT_REVERB) g_aux_rev[k].process(aux_bus[k].data(), ret, (int)frameCount);
             else if (ac.type == AUXT_CHORUS) g_aux_cho[k].process(aux_bus[k].data(), ret, (int)frameCount);
+            else if (aux_gen(ac.type) >= 0) g_aux_gen[k].process(aux_gen(ac.type), ac.gen.v[aux_gen(ac.type)], aux_bus[k].data(), ret, (int)frameCount);
             else g_aux_dly[k].process(aux_bus[k].data(), ret, (int)frameCount);
             if (g_aux_eq[k].active()) g_aux_eq[k].process(ret, (int)frameCount);   // the return's own equalizer
             if (!ac.mute) {
@@ -973,7 +978,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 for (ma_uint32 i = 0; i < frameCount; ++i) { out[2 * i] += ret[2 * i] * gl;  out[2 * i + 1] += ret[2 * i + 1] * gr; }
             }
             aux_tail[k] -= (int)frameCount;
-            if (aux_tail[k] <= 0) { g_aux_rev[k].clear();  g_aux_cho[k].clear();  g_aux_dly[k].clear();  g_aux_eq[k].clear(); }
+            if (aux_tail[k] <= 0) { g_aux_rev[k].clear();  g_aux_cho[k].clear();  g_aux_dly[k].clear();  g_aux_gen[k].clear();  g_aux_eq[k].clear(); }
         }
         g_eq.process(out, (int)frameCount);
 
@@ -1162,7 +1167,7 @@ std::string audio_device_info() { return g_device_info; }
 
 bool audio_open() {
     if (g_sample_rate != 44100 && g_sample_rate != 48000) g_sample_rate = 44100;
-    for (int k = 0; k < NUM_AUX; ++k) { g_aux_rev[k].set_rate((float)g_sample_rate);  g_aux_cho[k].set_rate((float)g_sample_rate);  g_aux_dly[k].set_rate((float)g_sample_rate); }     // before the audio runs: the delay lines are made here
+    for (int k = 0; k < NUM_AUX; ++k) { g_aux_rev[k].set_rate((float)g_sample_rate);  g_aux_cho[k].set_rate((float)g_sample_rate);  g_aux_dly[k].set_rate((float)g_sample_rate);  g_aux_gen[k].set_rate((float)g_sample_rate); }     // before the audio runs: the delay lines are made here
     ma_device_config config = ma_device_config_init(ma_device_type_playback);
     config.playback.format    = ma_format_f32;
     config.playback.channels  = 2;

@@ -36,7 +36,7 @@ public:
         hard_stop(slot);
     }
     bool has_data(int slot) const { return v_[slot].data && v_[slot].data->frames() > 0; }
-    void set_sends(int slot, float rev, float cho) { send_[slot][0] = std::clamp(rev, 0.0f, 1.0f);  send_[slot][1] = std::clamp(cho, 0.0f, 1.0f); }
+    void set_sends(int slot, float a1, float a2, float a3, float a4) { const float v[AUX_N] = { a1, a2, a3, a4 };  for (int k = 0; k < AUX_N; ++k) send_[slot][k] = std::clamp(v[k], 0.0f, 1.0f); }
 
     // start_frame < 0: at once. Otherwise: when the song clock reaches that frame (arm); render() is told the clock.
     // In LOOP mode a running (or armed) slot is stopped instead. Returns false when there is nothing to play.
@@ -65,8 +65,9 @@ public:
 
     // Adds the playing samples to out (interleaved stereo, `frames` frames). block_start = the song clock at the first frame;
     // running = the transport runs (an armed slot starts at once when it does not: there is no beat to wait for).
-    // rev_bus / cho_bus (may be null: that effect is off): interleaved stereo like out. *rev_fed / *cho_fed are set when something was added.
-    void render(float* out, int frames, int64_t block_start, bool running, float* rev_bus = nullptr, float* cho_bus = nullptr, bool* rev_fed = nullptr, bool* cho_fed = nullptr) {
+    // bus[k] (may be null: that aux is off) is the aux bus k, interleaved stereo like out. fed[k] is set when something was added to it.
+    static constexpr int AUX_N = 4;                                                  // the number of aux buses (NUM_AUX in audio.h)
+    void render(float* out, int frames, int64_t block_start, bool running, float* const* bus = nullptr, bool* fed = nullptr) {
         for (int s = 0; s < SLOTS; ++s) {
             V& v = v_[s];
             int first = 0;
@@ -79,7 +80,8 @@ public:
             if (v.state != PLAYING) continue;
             const float* pcm = v.data->pcm.data();
             const size_t n = v.data->frames();
-            const float sr = rev_bus ? send_[s][0] : 0.0f, sc = cho_bus ? send_[s][1] : 0.0f;
+            float sg[AUX_N];  bool any_send = false;
+            for (int k = 0; k < AUX_N; ++k) { sg[k] = bus && bus[k] ? send_[s][k] : 0.0f;  any_send = any_send || sg[k] > 0.0f; }
             for (int i = first; i < frames; ++i) {
                 if (v.pos >= n) {                                                    // the end
                     if (v.mode == LOOP && !v.stopping) v.pos = 0; else { v.state = IDLE;  v.stopping = false;  break; }
@@ -93,8 +95,9 @@ public:
                 }
                 const float l = pcm[2 * v.pos] * g, r = pcm[2 * v.pos + 1] * g;
                 out[2 * i] += l;  out[2 * i + 1] += r;
-                if (sr > 0.0f) { rev_bus[2 * i] += l * sr;  rev_bus[2 * i + 1] += r * sr;  if (rev_fed) *rev_fed = true; }
-                if (sc > 0.0f) { cho_bus[2 * i] += l * sc;  cho_bus[2 * i + 1] += r * sc;  if (cho_fed) *cho_fed = true; }
+                if (any_send)
+                    for (int k = 0; k < AUX_N; ++k)
+                        if (sg[k] > 0.0f) { bus[k][2 * i] += l * sg[k];  bus[k][2 * i + 1] += r * sg[k];  if (fed) fed[k] = true; }
                 ++v.pos;
             }
             publish(s);
@@ -124,7 +127,7 @@ private:
         progress_[slot].store(v.state == PLAYING && v.data && v.data->frames() ? (float)v.pos / (float)v.data->frames() : 0.0f, std::memory_order_relaxed);
     }
     V v_[SLOTS];
-    float send_[SLOTS][2] = {};                                                     // reverb / chorus amount of each slot (0..1)
+    float send_[SLOTS][AUX_N] = {};                                                 // the amount of each slot that goes to each aux bus (0..1)
     std::atomic<int>   state_[SLOTS] = {};
     std::atomic<float> progress_[SLOTS] = {};
 };

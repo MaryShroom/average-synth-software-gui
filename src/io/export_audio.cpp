@@ -230,11 +230,11 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
     size_t next = 0;
     float vib_phase = 0.0f;
     Limiter limiter;
-    fx::Reverb aux_rev[NUM_AUX];  fx::Chorus aux_cho[NUM_AUX];  fx::Delay aux_dly[NUM_AUX];  fx::Eq eq;      // the same effects as the live engine, with the settings the song has now
+    fx::Reverb aux_rev[NUM_AUX];  fx::Chorus aux_cho[NUM_AUX];  fx::Delay aux_dly[NUM_AUX];  fx::GenFx aux_gen_fx[NUM_AUX];  fx::Eq eq;      // the same effects as the live engine, with the settings the song has now
     int ex_rev = -1, ex_cho = -1;                           // the first active reverb / chorus aux: the soundfont's own sends go there
     for (int k = 0; k < NUM_AUX; ++k) {
         const AuxCfg& ac = S.fx.aux[k];
-        aux_rev[k].set(ac.rev);  aux_cho[k].set(ac.cho);  aux_dly[k].set(ac.dly);
+        aux_rev[k].set(ac.rev);  aux_cho[k].set(ac.cho);  aux_dly[k].set(ac.dly);  aux_gen_fx[k].set_rate((float)EXPORT_ENGINE_RATE);
         if (ac.active() && ac.type == AUXT_REVERB && ex_rev < 0) ex_rev = k;
         if (ac.active() && ac.type == AUXT_CHORUS && ex_cho < 0) ex_cho = k;
     }
@@ -409,6 +409,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
             std::fill(aux_ret, aux_ret + 2 * BLOCK, 0.0f);
             if (ac.type == AUXT_REVERB) aux_rev[k].process(aux_bus[k], aux_ret, BLOCK);
             else if (ac.type == AUXT_CHORUS) aux_cho[k].process(aux_bus[k], aux_ret, BLOCK);
+            else if (aux_gen(ac.type) >= 0) aux_gen_fx[k].process(aux_gen(ac.type), ac.gen.v[aux_gen(ac.type)], aux_bus[k], aux_ret, BLOCK);
             else {
                 const double dly_s = ac.dly.sync ? fx::delay_div_quarters(ac.dly.div) * quarter_s_at(pos0) : std::clamp(ac.dly.time_ms, 10.0f, 2000.0f) * 0.001;
                 dly_frames[k] = (float)(dly_s * EXPORT_ENGINE_RATE);

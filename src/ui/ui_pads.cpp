@@ -315,14 +315,18 @@ void draw_pads_tab(Synth& s) {
             ImGui::SetNextItemWidth(160.0f);
             if (ImGui::SliderFloat("##padgain", &pct, 0.0f, 100.0f, "Volume %.0f%%", ImGuiSliderFlags_AlwaysClamp)) p.gain = pct / 100.0f;
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Volume of this sample (the master volume comes on top).");
-            {                                                                    // reverb / chorus sends, like the bars on a Mixer strip
+            {                                                                    // the aux sends, like the bars on a Mixer strip (a pad has no fader, so they are all "post")
                 FxSettings fxs;  fx_get(fxs);
                 const float bh = ImGui::GetFrameHeight();
-                send_bar("##padrev", ImGui::GetCursorScreenPos(), 160.0f, bh, &p.send_rev, "Rev", TC(FX_REVERB), fxs.aux[0].active());
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Reverb send: how much of this sample goes into the reverb%s.\nDrag or click to set, wheel = 5 %% (Shift 1 %%), double-click = 0.\nThe reverb itself is set in the Effects tab.", fxs.aux[0].active() ? "" : " (it is off in the Effects tab now)");
-                send_bar("##padcho", ImGui::GetCursorScreenPos(), 160.0f, bh, &p.send_cho, "Cho", TC(FX_CHORUS), fxs.aux[1].active());
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Chorus send: how much of this sample goes into the chorus%s.\nDrag or click to set, wheel = 5 %% (Shift 1 %%), double-click = 0.\nThe chorus itself is set in the Effects tab.", fxs.aux[1].active() ? "" : " (it is off in the Effects tab now)");
-                audio_sample_set_sends(edit_slot, p.send_rev, p.send_cho);                   // live: a playing loop follows it
+                float* snd[NUM_AUX] = { &p.send_rev, &p.send_cho, &p.send_x[0], &p.send_x[1] };
+                for (int k = 0; k < NUM_AUX; ++k) {
+                    const AuxCfg& ac = fxs.aux[k];
+                    const ImU32 col = aux_send_color(ac.type);
+                    char id[16];  std::snprintf(id, sizeof id, "##padaux%d", k);
+                    send_bar(id, ImGui::GetCursorScreenPos(), 160.0f, bh, snd[k], aux_type_short(ac.type), col, ac.active());
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Send to aux %d (%s): how much of this sample goes into that effect%s.\nDrag or click to set, wheel = 5 %% (Shift 1 %%), double-click = 0.\nThe effect itself is set in the Effects tab.", k + 1, aux_type_name(ac.type), ac.active() ? "" : " (the aux is off now)");
+                }
+                audio_sample_set_sends(edit_slot, p.send_rev, p.send_cho, p.send_x[0], p.send_x[1]);   // live: a playing loop follows it
             }
         }
         ImGui::EndPopup();

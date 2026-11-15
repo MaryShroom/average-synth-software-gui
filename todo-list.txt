@@ -3,7 +3,7 @@
 * Sample / pad channel (future version): a channel that records which pads were pressed during a recording and how (once / hold / loop), so the
   pad performance replays with the song, goes into the .wav export and is saved in the project. Pads still live in the program settings, not in
   a project; if pads ever move into projects, the samples folder can move next to the project (<project folder>/samples/).
-* More effect types for the aux buses (they go at the end of AuxType): candidates are bitcrusher, stereo widener, gate, ring modulator / auto-wah, tape saturator.
+* More effect types for the aux buses (they go at the end of AuxType): bitcrusher, ring mod, stereo widener and gate are done (audio96). Candidates left: tape saturator, pitch shifter / octaver, auto-wah with an envelope follower, a multi-tap or ping-pong delay variant, EQ-style effects (a tilt filter).
 * Effects tab: with four aux panels it gets crowded in a small window (they stack one under the other). Maybe convert to buttons: a row of
   Aux 1-4 buttons that selects one panel to edit at a time (idea from the user, not started).
 * Program capture: tested live on Ubuntu 24.04 (PipeWire) only; the PulseAudio path (parec) is tested only against fake tools.
@@ -29,7 +29,7 @@
 * App theme import / export (audio73).
 * Audio recording channels Rec 1 / Rec 2: input engine, recording, playback, takes, Audio tab and lane, trim / split, solo, bounce input, .wav export, packages.
 * Program capture: a Rec input "Sound of one application" (audio81), all streams of one app mixed and "(not playing now)" entries (audio82), PipeWire isolation with pw-record + pw-link (audio83).
-* Aux buses (audio77-85): 4 buses with Reverb, Chorus, Delay, Flanger, Phaser, Tremolo, Drive (4x oversampling, audio94), Filter, Compressor; per-channel and pad sends with pre / post, return mute / balance / EQ, tempo sync for the LFO effects and the Delay (audio84, 85).
+* Aux buses (audio77-85): 4 buses with Reverb, Chorus, Delay, Flanger, Phaser, Tremolo, Drive (4x oversampling, audio94), Filter, Compressor, Bitcrusher, Ring Mod, Stereo Widener, Gate (audio96); per-channel and pad sends with pre / post, return mute / balance / EQ, tempo sync for the LFO effects and the Delay (audio84, 85).
 * Own soundfont player WASTE: steps 1-5 done (velocity curve, envelopes, sinc, filter, controllers, CC11, reverb / chorus sends, voice stealing), the loader tsf.h is in the repo, 16-bit samples and Low memory mode (audio75, 76).
 * Stress tests on the home PC and the office PC (i5-2320, 6 GB) done; the README has System requirements (audio86, 87).
 * UI: smaller-window fixes (audio91-93), smaller gap under the master volume bar (audio89).

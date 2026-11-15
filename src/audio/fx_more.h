@@ -1,4 +1,4 @@
-// More aux effects: Flanger, Phaser, Tremolo / Auto-pan, Drive, Filter, Compressor.
+// More aux effects: Flanger, Phaser, Tremolo / Auto-pan, Drive, Filter, Compressor, Bitcrusher, Ring Mod, Stereo Widener, Gate.
 //
 // They share one description table (GenDesc): every effect has up to GEN_MAX numbers (the last one is always its MIX = the return's level),
 // and the table says how each is named, ranged and shown. The settings, the project / preset files and the Effects tab all work from that
@@ -18,7 +18,7 @@
 namespace fx {
 
 constexpr int GEN_MAX = 7;
-enum GenFxId { GEN_FLANGER = 0, GEN_PHASER, GEN_TREMOLO, GEN_DRIVE, GEN_FILTER, GEN_COMP, GEN_COUNT };      // saved by key name, never by number
+enum GenFxId { GEN_FLANGER = 0, GEN_PHASER, GEN_TREMOLO, GEN_DRIVE, GEN_FILTER, GEN_COMP, GEN_CRUSH, GEN_RING, GEN_WIDE, GEN_GATE, GEN_COUNT };      // saved by key name, never by number
 
 // The note lengths of the SYNC choice (one full sweep of the LFO lasts this long); index 0 = free running.
 #define SYNC_CHOICES "Free\0" "4/1\0" "2/1\0" "1/1\0" "1/2\0" "1/4\0" "1/8\0" "1/16\0" "1/4 dotted\0" "1/8 dotted\0" "1/4 triplet\0" "1/8 triplet\0"
@@ -94,6 +94,31 @@ inline const GenDesc& gen_desc(int g) {
             { "makeup",  "MAKEUP",  0.0f,   24.0f,  6.0f,   false, nullptr, "dB", "Gain added after the compression." },
             { "mix",     "MIX",     0.0f,   1.0f,   0.7f,   false, nullptr, "%",  "How loud the compressed sound is in the output. On an aux bus this is parallel compression: the send adds a squashed copy under the original." } },
           "A compressor on the aux bus: the squashed copy is added under the original (parallel compression), which thickens a sound without losing its attack." },
+        { "crush", "Bitcrusher", "Bit", 4, {
+            { "bits", "BITS", 1.0f, 16.0f, 8.0f, false, nullptr, "", "How many bits each sample keeps (16 = clean, 8 = crunchy, 3 = a grainy old game console, 1 = harsh)." },
+            { "rate", "RATE", 500.0f, 48000.0f, 12000.0f, true, nullptr, "Hz", "The sample rate it is reduced to: the lower, the more the highs fold back as metallic, gritty tones (this is the lo-fi sound)." },
+            { "tone", "TONE", 1000.0f, 16000.0f, 8000.0f, true, nullptr, "Hz", "A low-pass after the crusher that takes the edge off (turn it up for the raw sound)." },
+            { "mix",  "MIX",  0.0f, 1.0f, 0.5f, false, nullptr, "%", "How loud the crushed sound is in the output (on top of each channel's send)." } },
+          "Lo-fi: fewer bits and a lower sample rate. A high send and MIX gives a gritty, retro sound." },
+        { "ring", "Ring Mod", "Rng", 4, {
+            { "wave",  "WAVE",  0.0f, 2.0f, 0.0f, false, "Sine\0" "Square\0" "Triangle\0", "", "The shape of the tone the sound is multiplied with. Sine is bell-like, square is harsher." },
+            { "freq",  "FREQ",  20.0f, 5000.0f, 440.0f, true, nullptr, "Hz", "The pitch of that tone: low = a wobble or growl, high = metallic, bell-like, robot sounds." },
+            { "depth", "DEPTH", 0.0f, 1.0f, 1.0f, false, nullptr, "%", "100 = a pure ring modulator (the original pitch disappears), lower = a shimmering tremolo-like mix with the original." },
+            { "mix",   "MIX",   0.0f, 1.0f, 0.5f, false, nullptr, "%", "How loud the result is in the output (on top of each channel's send)." } },
+          "Multiplies the sound with a tone: bells, robot voices and metallic, inharmonic sounds." },
+        { "widen", "Stereo Widener", "Wid", 3, {
+            { "width", "WIDTH", 0.0f, 3.0f, 1.5f, false, nullptr, "%", "100 = nothing changes. Above: the left / right difference of the sound that is sent here is made larger (wider). Below: smaller (narrower, 0 = mono)." },
+            { "bass",  "BASS",  20.0f, 500.0f, 120.0f, true, nullptr, "Hz", "Below this frequency the sound is left alone, so the bass stays in the middle." },
+            { "mix",   "MIX",   0.0f, 1.0f, 1.0f, false, nullptr, "%", "How strongly the change is added to the output (on top of each channel's send)." } },
+          "Makes the sent sound wider or narrower. It changes only what is sent to this bus, so use a high send: the dry sound stays as it is, the difference is added." },
+        { "gate", "Gate", "Gat", 6, {
+            { "thresh",  "THRESH",  -60.0f, 0.0f, -30.0f, false, nullptr, "dB", "Under this level the gate closes." },
+            { "attack",  "ATTACK",  0.1f, 50.0f, 1.0f, true, nullptr, "ms", "How fast it opens when the sound gets louder than the threshold." },
+            { "hold",    "HOLD",    0.0f, 500.0f, 50.0f, false, nullptr, "ms", "How long it stays open after the sound dropped below the threshold." },
+            { "release", "RELEASE", 5.0f, 1000.0f, 100.0f, true, nullptr, "ms", "How fast it closes again." },
+            { "range",   "RANGE",   -80.0f, 0.0f, -80.0f, false, nullptr, "dB", "How much it turns the closed sound down (-80 = silence, 0 = it does not close at all)." },
+            { "mix",     "MIX",     0.0f, 1.0f, 1.0f, false, nullptr, "%", "How loud the gated sound is in the output (on top of each channel's send)." } },
+          "A noise gate: it closes when the sound is quiet. On an aux bus it gives a tidied copy, or with a short HOLD and RELEASE a chopped, rhythmic sound." },
     };
     return d[g < 0 || g >= GEN_COUNT ? 0 : g];
 }
@@ -149,6 +174,8 @@ public:
         std::memset(dr_lp_, 0, sizeof dr_lp_);  std::memset(dr_dc_, 0, sizeof dr_dc_);  std::memset(os_up_, 0, sizeof os_up_);  std::memset(os_dn_, 0, sizeof os_dn_);
         std::memset(sv_, 0, sizeof sv_);
         cp_env_ = 0.0f;  cp_gain_ = 1.0f;
+        cr_ph_ = 1.0f;  cr_hold_[0] = cr_hold_[1] = 0.0f;  cr_lp_[0] = cr_lp_[1] = 0.0f;
+        wd_lp_ = 0.0f;  gt_env_ = 0.0f;  gt_gain_ = 0.0f;  gt_hold_ = 0;
         for (float& p : phase_) p = 0.0f;
     }
     // Processes one block of effect `g` with the numbers `p` (the table's order): ADDS the result times MIX to out.
@@ -160,6 +187,10 @@ public:
             case GEN_DRIVE:   drive(p, in, out, frames);    break;
             case GEN_FILTER:  filter(p, in, out, frames);   break;
             case GEN_COMP:    comp(p, in, out, frames);     break;
+            case GEN_CRUSH:   crush(p, in, out, frames);    break;
+            case GEN_RING:    ring(p, in, out, frames);     break;
+            case GEN_WIDE:    widen(p, in, out, frames);    break;
+            case GEN_GATE:    gate(p, in, out, frames);     break;
             default: break;
         }
     }
@@ -305,6 +336,74 @@ private:
                 dr_dc_[c] += 0.0005f * (dr_lp_[c] - dr_dc_[c]);                       // a tiny DC blocker (the shapers are symmetric, so this is only a safety)
                 out[2 * i + c] += mix * og * (dr_lp_[c] - dr_dc_[c]);
             }
+    }
+
+    // ---- bitcrusher: sample-and-hold at a lower rate, then fewer amplitude steps, then a tone low-pass
+    float cr_ph_ = 1.0f, cr_hold_[2] = {}, cr_lp_[2] = {};
+    void crush(const float* p, const float* in, float* out, int n) {
+        const float levels = std::exp2(std::clamp(p[0], 1.0f, 16.0f) - 1.0f), step = std::min(p[1], sr_) / sr_, mix = p[3];
+        const float k = 1.0f - std::exp(-2.0f * PI * std::min(p[2], 0.45f * sr_) / sr_);
+        for (int i = 0; i < n; ++i) {
+            cr_ph_ += step;
+            if (cr_ph_ >= 1.0f) {
+                cr_ph_ -= std::floor(cr_ph_);
+                for (int c = 0; c < 2; ++c) cr_hold_[c] = std::round(std::clamp(in[2 * i + c], -1.0f, 1.0f) * levels) / levels;
+            }
+            for (int c = 0; c < 2; ++c) {
+                cr_lp_[c] += k * (cr_hold_[c] - cr_lp_[c]);
+                out[2 * i + c] += mix * cr_lp_[c];
+            }
+        }
+    }
+
+    // ---- ring modulator: the sound times a sine / square / triangle tone; depth blends it with the original
+    void ring(const float* p, const float* in, float* out, int n) {
+        const int wave = std::clamp((int)(p[0] + 0.5f), 0, 2);
+        const float freq = p[1], depth = p[2], mix = p[3];
+        for (int i = 0; i < n; ++i) {
+            const float ph = advance(GEN_RING, freq);
+            float cw;
+            if (wave == 0) cw = std::sin(2.0f * PI * ph);
+            else if (wave == 1) cw = std::tanh(6.0f * std::sin(2.0f * PI * ph));              // a square with slightly rounded edges (no clicks)
+            else cw = 4.0f * std::fabs(ph - 0.5f) - 1.0f;
+            const float m = 1.0f - depth + depth * cw;
+            out[2 * i]     += mix * in[2 * i]     * m;
+            out[2 * i + 1] += mix * in[2 * i + 1] * m;
+        }
+    }
+
+    // ---- stereo widener: adds (width - 1) times the side signal (left minus right, without the bass) with opposite signs on the two sides
+    float wd_lp_ = 0.0f;
+    void widen(const float* p, const float* in, float* out, int n) {
+        const float amt = p[0] - 1.0f, mix = p[2];
+        const float k = 1.0f - std::exp(-2.0f * PI * std::min(p[1], 0.45f * sr_) / sr_);
+        for (int i = 0; i < n; ++i) {
+            const float s = 0.5f * (in[2 * i] - in[2 * i + 1]);
+            wd_lp_ += k * (s - wd_lp_);
+            const float side = (s - wd_lp_) * amt * mix;                                  // the side without its bass
+            out[2 * i]     += side;
+            out[2 * i + 1] -= side;
+        }
+    }
+
+    // ---- gate: a peak detector, a hysteresis (closes at 80% of the threshold), a hold time and a smooth gain
+    float gt_env_ = 0.0f, gt_gain_ = 0.0f;  int gt_hold_ = 0;
+    void gate(const float* p, const float* in, float* out, int n) {
+        const float thr = std::pow(10.0f, p[0] / 20.0f), floor_g = std::pow(10.0f, p[4] / 20.0f), mix = p[5];
+        const float ka = 1.0f - std::exp(-1.0f / (std::max(p[1], 0.05f) * 0.001f * sr_)), kr = 1.0f - std::exp(-1.0f / (std::max(p[3], 1.0f) * 0.001f * sr_));
+        const float kd = 1.0f - std::exp(-1.0f / (0.002f * sr_));                         // the detector lets go after 2 ms
+        const int hold = (int)(p[2] * 0.001f * sr_);
+        for (int i = 0; i < n; ++i) {
+            const float x = std::max(std::fabs(in[2 * i]), std::fabs(in[2 * i + 1]));
+            gt_env_ = x > gt_env_ ? x : gt_env_ + kd * (x - gt_env_);
+            const bool open = gt_gain_ > 0.5f * (1.0f + floor_g);
+            if (gt_env_ > thr || (open && gt_env_ > 0.8f * thr)) gt_hold_ = hold;
+            const float target = (gt_env_ > thr || gt_hold_ > 0 || (open && gt_env_ > 0.8f * thr)) ? 1.0f : floor_g;
+            if (gt_hold_ > 0 && gt_env_ <= thr) --gt_hold_;
+            gt_gain_ += (target > gt_gain_ ? ka : kr) * (target - gt_gain_);
+            out[2 * i]     += mix * in[2 * i]     * gt_gain_;
+            out[2 * i + 1] += mix * in[2 * i + 1] * gt_gain_;
+        }
     }
 
     // ---- filter: a state-variable filter (TPT), cutoff moved by a sine sweep of up to +-3 octaves

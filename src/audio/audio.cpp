@@ -970,7 +970,10 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             std::fill(ret, ret + 2 * (size_t)frameCount, 0.0f);
             if (ac.type == AUXT_REVERB) g_aux_rev[k].process(aux_bus[k].data(), ret, (int)frameCount);
             else if (ac.type == AUXT_CHORUS) g_aux_cho[k].process(aux_bus[k].data(), ret, (int)frameCount);
-            else if (aux_gen(ac.type) >= 0) g_aux_gen[k].process(aux_gen(ac.type), ac.gen.v[aux_gen(ac.type)], aux_bus[k].data(), ret, (int)frameCount);
+            else if (aux_gen(ac.type) >= 0) {
+                g_aux_gen[k].set_beat(running ? tempo_ticks_d((double)base) / (double)PPQ : -1.0, quarter_seconds_at(base));
+                g_aux_gen[k].process(aux_gen(ac.type), ac.gen.v[aux_gen(ac.type)], aux_bus[k].data(), ret, (int)frameCount);
+            }
             else g_aux_dly[k].process(aux_bus[k].data(), ret, (int)frameCount);
             if (g_aux_eq[k].active()) g_aux_eq[k].process(ret, (int)frameCount);   // the return's own equalizer
             if (!ac.mute) {

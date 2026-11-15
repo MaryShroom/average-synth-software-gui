@@ -267,12 +267,16 @@ static void draw_gen_params(int g, float* v, float kd) {
         ImGui::SameLine();
     }
     if (any_choice) ImGui::NewLine();
+    bool synced = false;                                                            // SYNC on: the speed knob is not used (the note length sets it)
+    for (int i = 0; i < d.n; ++i) if (!std::strcmp(d.p[i].key, "sync") && v[i] > 0.5f) synced = true;
     bool first = true;
     for (int i = 0; i < d.n; ++i) {
         const fx::GenParam& pr = d.p[i];
         if (pr.choices) continue;
         if (!first) ImGui::SameLine();
         first = false;
+        const bool rate_knob = synced && (!std::strcmp(pr.key, "rate") || !std::strcmp(pr.key, "lforate"));
+        if (rate_knob) ImGui::BeginDisabled();
         char id[16], tx[24];
         std::snprintf(id, sizeof id, "##gk%d", i);
         const float x = v[i];
@@ -291,6 +295,7 @@ static void draw_gen_params(int g, float* v, float kd) {
             changed = Knob(id, pr.label, &v[i], pr.lo, pr.hi, pr.def, tx, kd);
         }
         (void)changed;
+        if (rate_knob) ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s%s%s\nDouble-click to reset.", pr.tip, *pr.unit && std::strcmp(pr.unit, "%") ? "  (" : "", *pr.unit && std::strcmp(pr.unit, "%") ? (std::string(pr.unit) + ")").c_str() : "");
     }
 }
@@ -397,23 +402,26 @@ void draw_effects_tab(Synth& s) {
                 } else if (a.type == AUXT_DELAY) {
                     fx::DelayParams& dl = a.dly;
                     const fx::DelayParams d;
-                    CheckBox("Sync to tempo", &dl.sync);
-                    if (ImGui::IsItemHovered()) ui_hint("On: the echo time is a note length at the song's tempo (it follows tempo changes). Off: a time in milliseconds");
-                    ImGui::SameLine();
-                    CheckBox("Ping-pong", &dl.pingpong);
-                    if (ImGui::IsItemHovered()) ui_hint("The echoes bounce between left and right");
-                    if (dl.sync) {
-                        ImGui::SetNextItemWidth(std::max(kd * 2.0f, 120.0f));
-                        if (ImGui::BeginCombo("##ddiv", fx::delay_div_name(dl.div))) {
-                            for (int i = 0; i < fx::DELAY_DIV_COUNT; ++i) if (ImGui::Selectable(fx::delay_div_name(i), dl.div == i)) dl.div = i;
+                    {   // one SYNC list like the other effects: Free (milliseconds) or a note length at the song's tempo
+                        ImGui::AlignTextToFramePadding();
+                        ImGui::TextDisabled("SYNC");
+                        ImGui::SameLine();
+                        ImGui::SetNextItemWidth(112.0f);
+                        if (ImGui::BeginCombo("##dsync", dl.sync ? fx::delay_div_name(dl.div) : "Free")) {
+                            if (ImGui::Selectable("Free", !dl.sync)) dl.sync = false;
+                            for (int i = 0; i < fx::DELAY_DIV_COUNT; ++i) if (ImGui::Selectable(fx::delay_div_name(i), dl.sync && dl.div == i)) { dl.sync = true;  dl.div = i; }
                             ImGui::EndCombo();
                         }
-                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The length of one echo, as a note value at the song's tempo.");
-                    } else {
-                        std::snprintf(tx, sizeof tx, "%.0f", dl.time_ms);
-                        Knob("##dtime", "TIME", &dl.time_ms, 10.0f, 2000.0f, d.time_ms, tx, kd, false, 1.0f);
-                        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Time between the echoes in milliseconds (10 - 2000).\nDouble-click to reset.");
+                        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Free: the TIME knob sets the echo time in milliseconds. A note length: one echo lasts that long at the song's tempo (it follows tempo changes).");
+                        ImGui::SameLine();
+                        CheckBox("Ping-pong", &dl.pingpong);
+                        if (ImGui::IsItemHovered()) ui_hint("The echoes bounce between left and right");
                     }
+                    std::snprintf(tx, sizeof tx, "%.0f", dl.time_ms);
+                    if (dl.sync) ImGui::BeginDisabled();
+                    Knob("##dtime", "TIME", &dl.time_ms, 10.0f, 2000.0f, d.time_ms, tx, kd, false, 1.0f);
+                    if (dl.sync) ImGui::EndDisabled();
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Time between the echoes in milliseconds (10 - 2000), used when SYNC is Free.\nDouble-click to reset.");
                     ImGui::SameLine();
                     std::snprintf(tx, sizeof tx, "%.0f", dl.feedback * 100.0f);
                     Knob("##dfb", "FEEDBACK", &dl.feedback, 0.0f, 0.95f, d.feedback, tx, kd);

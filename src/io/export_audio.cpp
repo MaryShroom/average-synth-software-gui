@@ -259,6 +259,16 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
         for (const auto& e : S.quarter_s) { if (e.first <= frame) q = e.second; else break; }
         return q;
     };
+    auto quarters_at = [&](int64_t frame) {                 // the song position in quarter notes at a frame (for the LFOs that follow the tempo)
+        double qs = 0.0, cur = 0.5;
+        int64_t at = 0;
+        for (const auto& e : S.quarter_s) {
+            if (e.first <= 0) { cur = e.second;  continue; }
+            if (e.first >= frame) break;
+            qs += (double)(e.first - at) / (cur * (double)EXPORT_ENGINE_RATE);  at = e.first;  cur = e.second;
+        }
+        return qs + (double)(frame - at) / (cur * (double)EXPORT_ENGINE_RATE);
+    };
     int skip = Limiter::LOOKAHEAD;                          // the limiter delays the sound a little: drop that much silence at the start
     int64_t silent_run = 0;
     bool wind_down = false;                                 // the cap was reached: all sounds end, then we stop
@@ -409,7 +419,10 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
             std::fill(aux_ret, aux_ret + 2 * BLOCK, 0.0f);
             if (ac.type == AUXT_REVERB) aux_rev[k].process(aux_bus[k], aux_ret, BLOCK);
             else if (ac.type == AUXT_CHORUS) aux_cho[k].process(aux_bus[k], aux_ret, BLOCK);
-            else if (aux_gen(ac.type) >= 0) aux_gen_fx[k].process(aux_gen(ac.type), ac.gen.v[aux_gen(ac.type)], aux_bus[k], aux_ret, BLOCK);
+            else if (aux_gen(ac.type) >= 0) {
+                aux_gen_fx[k].set_beat(quarters_at(pos0), quarter_s_at(pos0));
+                aux_gen_fx[k].process(aux_gen(ac.type), ac.gen.v[aux_gen(ac.type)], aux_bus[k], aux_ret, BLOCK);
+            }
             else {
                 const double dly_s = ac.dly.sync ? fx::delay_div_quarters(ac.dly.div) * quarter_s_at(pos0) : std::clamp(ac.dly.time_ms, 10.0f, 2000.0f) * 0.001;
                 dly_frames[k] = (float)(dly_s * EXPORT_ENGINE_RATE);

@@ -17,8 +17,15 @@
 
 namespace fx {
 
-constexpr int GEN_MAX = 6;
+constexpr int GEN_MAX = 7;
 enum GenFxId { GEN_FLANGER = 0, GEN_PHASER, GEN_TREMOLO, GEN_DRIVE, GEN_FILTER, GEN_COMP, GEN_COUNT };      // saved by key name, never by number
+
+// The note lengths of the SYNC choice (one full sweep of the LFO lasts this long); index 0 = free running.
+#define SYNC_CHOICES "Free\0" "4/1\0" "2/1\0" "1/1\0" "1/2\0" "1/4\0" "1/8\0" "1/16\0" "1/4 dotted\0" "1/8 dotted\0" "1/4 triplet\0" "1/8 triplet\0"
+inline float sync_quarters(int i) {
+    static const float q[12] = { 0.0f, 16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 0.5f, 0.25f, 1.5f, 0.75f, 2.0f / 3.0f, 1.0f / 3.0f };
+    return q[i < 0 ? 0 : i > 11 ? 11 : i];
+}
 
 struct GenParam {
     const char* key;        // in files
@@ -40,24 +47,27 @@ struct GenDesc {
 
 inline const GenDesc& gen_desc(int g) {
     static const GenDesc d[GEN_COUNT] = {
-        { "flanger", "Flanger", "Fla", 4, {
+        { "flanger", "Flanger", "Fla", 5, {
             { "rate",     "RATE",     0.05f, 5.0f, 0.3f, true,  nullptr, "Hz", "Speed of the sweep in Hz." },
             { "depth",    "DEPTH",    0.0f,  1.0f, 0.7f, false, nullptr, "%",  "How far the delay sweeps (more = a wider whoosh)." },
             { "feedback", "FEEDBACK", 0.0f,  0.9f, 0.5f, false, nullptr, "%",  "How much of the sound goes round again: more = a sharper, more metallic ring." },
+            { "sync", "SYNC", 0.0f, 11.0f, 0.0f, false, SYNC_CHOICES, "", "Free: the RATE knob sets the speed. A note length: the sweep takes exactly that long, locked to the song's tempo and position (one full sweep per 1/4 = one per beat). Use it with the song playing; the sweep restarts with the song." },
             { "mix",      "MIX",      0.0f,  1.0f, 0.5f, false, nullptr, "%",  "How loud the flanger is in the output (on top of each channel's send)." } },
           "A very short delay that sweeps up and down and is mixed with the original: the jet-plane whoosh. It includes its own dry sound, so use a low send or MIX." },
-        { "phaser", "Phaser", "Pha", 5, {
+        { "phaser", "Phaser", "Pha", 6, {
             { "rate",     "RATE",     0.05f, 5.0f, 0.4f, true,  nullptr, "Hz", "Speed of the sweep in Hz." },
             { "depth",    "DEPTH",    0.0f,  1.0f, 0.7f, false, nullptr, "%",  "How far the notches sweep." },
             { "feedback", "FEEDBACK", 0.0f,  0.9f, 0.4f, false, nullptr, "%",  "Feedback: sharper, more pronounced notches." },
             { "stages",   "STAGES",   0.0f,  3.0f, 2.0f, false, "2\0" "4\0" "6\0" "8\0", "", "How many all-pass stages: every two make one notch (more = a deeper, more complex sweep)." },
+            { "sync", "SYNC", 0.0f, 11.0f, 0.0f, false, SYNC_CHOICES, "", "Free: the RATE knob sets the speed. A note length: the sweep takes exactly that long, locked to the song's tempo and position (one full sweep per 1/4 = one per beat). Use it with the song playing; the sweep restarts with the song." },
             { "mix",      "MIX",      0.0f,  1.0f, 0.5f, false, nullptr, "%",  "How loud the phaser is in the output (on top of each channel's send)." } },
           "Sweeping notches in the sound, from a chain of all-pass filters mixed with the original. It includes its own dry sound, so use a low send or MIX." },
-        { "tremolo", "Tremolo", "Trm", 5, {
+        { "tremolo", "Tremolo", "Trm", 6, {
             { "rate",  "RATE",  0.1f, 20.0f, 4.0f, true,  nullptr, "Hz", "Speed in Hz." },
             { "depth", "DEPTH", 0.0f, 1.0f,  0.6f, false, nullptr, "%",  "How far the volume (or the pan) swings." },
             { "shape", "SHAPE", 0.0f, 2.0f,  0.0f, false, "Sine\0" "Triangle\0" "Square\0", "", "The shape of the swing." },
             { "pan",   "PAN",   0.0f, 1.0f,  0.0f, false, nullptr, "%",  "0 = tremolo (the volume wobbles); 100 = auto-pan (the sound moves between left and right)." },
+            { "sync", "SYNC", 0.0f, 11.0f, 0.0f, false, SYNC_CHOICES, "", "Free: the RATE knob sets the speed. A note length: the sweep takes exactly that long, locked to the song's tempo and position (one full sweep per 1/4 = one per beat). Use it with the song playing; the sweep restarts with the song." },
             { "mix",   "MIX",   0.0f, 1.0f,  0.6f, false, nullptr, "%",  "How loud the result is in the output (on top of each channel's send)." } },
           "A wobbling volume (tremolo), or with PAN up a sound that travels left and right (auto-pan). Use a high send and a high MIX to hear it clearly." },
         { "drive", "Drive", "Drv", 4, {
@@ -66,12 +76,13 @@ inline const GenDesc& gen_desc(int g) {
             { "tone",  "TONE",  0.0f, 1.0f, 0.6f, false, nullptr, "%",  "Brightness after the distortion (low = dark, high = bright)." },
             { "mix",   "MIX",   0.0f, 1.0f, 0.5f, false, nullptr, "%",  "How loud the distortion is in the output (on top of each channel's send)." } },
           "Overdrive / distortion. There is no oversampling, so very high drive on bright sounds can alias a little." },
-        { "filter", "Filter", "Flt", 6, {
+        { "filter", "Filter", "Flt", 7, {
             { "type",     "TYPE",   0.0f,  2.0f,     0.0f,    false, "Low-pass\0" "High-pass\0" "Band-pass\0", "", "Low-pass lets the lows through, high-pass the highs, band-pass a band around the cutoff." },
             { "cutoff",   "CUTOFF", 40.0f, 16000.0f, 1200.0f, true,  nullptr, "Hz", "The frequency where the filter starts to cut." },
             { "reso",     "RESO",   0.0f,  1.0f,     0.3f,    false, nullptr, "%",  "Resonance: a peak at the cutoff (high = a sharp, whistling ring)." },
             { "lforate",  "RATE",   0.05f, 10.0f,    0.5f,    true,  nullptr, "Hz", "Speed of the automatic sweep of the cutoff in Hz." },
             { "lfodepth", "SWEEP",  0.0f, 1.0f,     0.0f,    false, nullptr, "%",  "How far the cutoff sweeps by itself (0 = a still filter; 100 = three octaves up and down: auto-wah)." },
+            { "sync", "SYNC", 0.0f, 11.0f, 0.0f, false, SYNC_CHOICES, "", "Free: the RATE knob sets the speed. A note length: the sweep takes exactly that long, locked to the song's tempo and position (one full sweep per 1/4 = one per beat). Use it with the song playing; the sweep restarts with the song." },
             { "mix",      "MIX",    0.0f,  1.0f,     0.7f,    false, nullptr, "%",  "How loud the filtered sound is in the output (on top of each channel's send)." } },
           "A resonant filter with an optional automatic sweep (auto-wah)." },
         { "comp", "Compressor", "Cmp", 6, {
@@ -128,6 +139,8 @@ inline bool gen_read(GenParams& gp, const std::string& effect_key, const std::ma
 class GenFx {
 public:
     GenFx() { clear(); }
+    // The song's position (in quarter notes; < 0 = not playing) and the length of a quarter note (seconds) at the start of the block to process.
+    void set_beat(double q_pos, double q_sec) { q_pos_ = q_pos;  q_sec_ = std::clamp(q_sec, 0.01, 6.0); }
     void set_rate(float sr) { sr_ = std::clamp(sr, 8000.0f, 96000.0f); }
     void clear() {
         std::memset(fl_buf_, 0, sizeof fl_buf_);  fl_w_ = 0;  fl_fb_[0] = fl_fb_[1] = 0.0f;
@@ -154,16 +167,27 @@ private:
     static constexpr float PI = 3.14159265358979f;
     static constexpr int FL_N = 2048;                    // 2048 frames: 21 ms at 96 kHz
     float sr_ = 44100.0f;
+    double q_pos_ = -1.0, q_sec_ = 0.5;
     float phase_[GEN_COUNT] = {};                        // each effect's own LFO
 
+    // The speed of an LFO: the RATE knob, or (SYNC on) one sweep per note length at the song's tempo. With the song playing the phase is also taken from the
+    // song position (a sweep always starts on its beat); stopped (q_pos_ < 0) it runs free at the tempo's speed.
+    float lfo_hz(int g, float rate, float sync) {
+        const int s = (int)(sync + 0.5f);
+        if (s <= 0) return rate;
+        const double q = (double)sync_quarters(s);
+        if (q_pos_ >= 0.0) { const double x = q_pos_ / q;  phase_[g] = (float)(x - std::floor(x)); }
+        return (float)(1.0 / (q * q_sec_));
+    }
     float advance(int g, float hz) { float& ph = phase_[g];  const float r = ph;  ph += hz / sr_;  if (ph >= 1.0f) ph -= 1.0f;  return r; }
 
     // ---- flanger: a delay of 0.4 .. 4.4 ms, swept by a sine (right side a quarter turn later), with feedback; the result is (dry + delayed) / 2
     float fl_buf_[2][FL_N];  int fl_w_ = 0;  float fl_fb_[2];
     void flanger(const float* p, const float* in, float* out, int n) {
-        const float rate = p[0], depth = p[1], fb = std::min(p[2], 0.9f), mix = p[3];
+        const float rate = p[0], depth = p[1], fb = std::min(p[2], 0.9f), mix = p[4];
+        const float hz = lfo_hz(GEN_FLANGER, rate, p[3]);
         for (int i = 0; i < n; ++i) {
-            const float ph = advance(GEN_FLANGER, rate);
+            const float ph = advance(GEN_FLANGER, hz);
             for (int c = 0; c < 2; ++c) {
                 float q = ph + 0.25f * (float)c;  q -= std::floor(q);
                 const float d = (0.4f + 4.0f * depth * (0.5f + 0.5f * std::sin(2.0f * PI * q))) * 0.001f * sr_;
@@ -183,10 +207,11 @@ private:
     static constexpr int PH_MAX = 8;
     float ph_z_[2][PH_MAX];  float ph_fb_[2];
     void phaser(const float* p, const float* in, float* out, int n) {
-        const float rate = p[0], depth = p[1], fb = std::min(p[2], 0.9f), mix = p[4];
+        const float rate = p[0], depth = p[1], fb = std::min(p[2], 0.9f), mix = p[5];
+        const float hz = lfo_hz(GEN_PHASER, rate, p[4]);
         const int stages = 2 + 2 * std::clamp((int)(p[3] + 0.5f), 0, 3);
         for (int i = 0; i < n; ++i) {
-            const float ph = advance(GEN_PHASER, rate);
+            const float ph = advance(GEN_PHASER, hz);
             for (int c = 0; c < 2; ++c) {
                 float q = ph + 0.25f * (float)c;  q -= std::floor(q);
                 const float f = 200.0f * std::exp2(depth * 4.0f * (0.5f + 0.5f * std::sin(2.0f * PI * q)));
@@ -202,10 +227,11 @@ private:
 
     // ---- tremolo / auto-pan
     void tremolo(const float* p, const float* in, float* out, int n) {
-        const float rate = p[0], depth = p[1], pan = p[3], mix = p[4];
+        const float rate = p[0], depth = p[1], pan = p[3], mix = p[5];
+        const float hz = lfo_hz(GEN_TREMOLO, rate, p[4]);
         const int shape = std::clamp((int)(p[2] + 0.5f), 0, 2);
         for (int i = 0; i < n; ++i) {
-            const float ph = advance(GEN_TREMOLO, rate);
+            const float ph = advance(GEN_TREMOLO, hz);
             const float s = std::sin(2.0f * PI * ph);
             const float m = shape == 0 ? s : shape == 1 ? (2.0f / PI) * std::asin(s) : std::tanh(8.0f * s);     // -1 .. 1 (the square is rounded a little: no clicks)
             const float gt = 1.0f - depth * 0.5f * (1.0f - m);                                                // tremolo: both sides together
@@ -241,11 +267,12 @@ private:
     float sv_[2][2];
     void filter(const float* p, const float* in, float* out, int n) {
         const int type = std::clamp((int)(p[0] + 0.5f), 0, 2);
-        const float cutoff = p[1], reso = p[2], lrate = p[3], ldepth = p[4], mix = p[5];
+        const float cutoff = p[1], reso = p[2], lrate = p[3], ldepth = p[4], mix = p[6];
+        const float hz = ldepth > 0.0f ? lfo_hz(GEN_FILTER, lrate, p[5]) : 0.0f;
         const float k = 2.0f * (1.0f - 0.95f * reso);                                 // damping: Q from 0.5 to 10
         for (int i = 0; i < n; ++i) {
             float fc = cutoff;
-            if (ldepth > 0.0f) fc *= std::exp2(ldepth * 3.0f * std::sin(2.0f * PI * advance(GEN_FILTER, lrate)));
+            if (ldepth > 0.0f) fc *= std::exp2(ldepth * 3.0f * std::sin(2.0f * PI * advance(GEN_FILTER, hz)));
             const float g = std::tan(PI * std::clamp(fc, 20.0f, 0.45f * sr_) / sr_);
             const float a1 = 1.0f / (1.0f + g * (g + k)), a2 = g * a1, a3 = g * a2;
             for (int c = 0; c < 2; ++c) {

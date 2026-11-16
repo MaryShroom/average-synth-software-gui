@@ -50,6 +50,8 @@ struct Snapshot {
     std::vector<TakePrep> prep;                             // made by the worker, read by render_pass
     int64_t take_end = 0;                                   // export frame where the last take ends
     std::string note;                                       // added to the "Exported ..." message
+    std::shared_ptr<const smp::Data> pad_data[smp::SLOTS];  // the sample pads the recorded hits use, decoded at the export rate
+    float pad_send[smp::SLOTS][4] = {};  float pad_level = 1.0f;   // their sends, and the Pads strip's level (0 when muted, or when something else is soloed)
     float master_gain = 1.0f;
     int64_t lead_frames = 0, tail_frames = 0;               // silence added before the song and after its end (the project's delay start / end)
     FxSettings fx;                                          // the aux buses, equalizer (see audio.h)
@@ -269,6 +271,14 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
         }
         return qs + (double)(frame - at) / (cur * (double)EXPORT_ENGINE_RATE);
     };
+    smp::Sampler pad_sampler;                               // the Pads channel's hits play through their own sampler (the samples are shared, not copied)
+    bool pad_on = false;
+    for (int sl = 0; sl < smp::SLOTS; ++sl) if (S.pad_data[sl]) {
+        pad_sampler.set_data(sl, S.pad_data[sl]);
+        pad_sampler.set_sends(sl, S.pad_send[sl][0], S.pad_send[sl][1], S.pad_send[sl][2], S.pad_send[sl][3]);
+        pad_on = true;
+        for (int k = 0; k < NUM_AUX; ++k) if (S.pad_send[sl][k] > 0.0f && S.fx.aux[k].active()) aux_used[k] = true;
+    }
     int skip = Limiter::LOOKAHEAD;                          // the limiter delays the sound a little: drop that much silence at the start
     int64_t silent_run = 0;
     bool wind_down = false;                                 // the cap was reached: all sounds end, then we stop
@@ -307,7 +317,16 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
             while (next < ev.size() && ev[next].frame <= pos) {
                 const PlayEvent& e = ev[next++];
                 const int c = e.channel;
-                if (e.ctl == PLAY_PAD) continue;                      // (recorded pad hits: the export does not render them yet)
+                if (e.ctl == PLAY_PAD) {                              // a recorded pad hit (same rules as the live engine)
+                    const int slot = e.channel, mode = e.note;
+                    if (slot >= 0 && slot < smp::SLOTS) {
+                        const float g = (float)e.velocity / 1000.0f;
+                        if (e.on) { if (!(mode == smp::LOOP && pad_sampler.state(slot) != smp::IDLE)) pad_sampler.press(slot, mode, g, -1); }
+                        else if (mode == smp::LOOP) { if (pad_sampler.state(slot) != smp::IDLE) pad_sampler.press(slot, mode, g, -1); }
+                        else pad_sampler.release(slot);
+                    }
+                    continue;
+                }
                 if (e.ctl >= 0) {
                     switch (e.ctl) {
                         case CTL_BEND:    bend[c] = std::clamp((float)(e.note - BEND_CENTER) / (float)BEND_CENTER, -1.0f, 1.0f); break;
@@ -393,6 +412,12 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                     for (int i = 0; i < 2 * n; ++i) aux_bus[k][2 * (size_t)done + i] += src[i] * s;
                 }
             }
+            if (pad_on) {                                                          // the sample pads: into the mix and (their own sends) into the aux buses
+                float* pb[NUM_AUX];
+                for (int k = 0; k < NUM_AUX; ++k) pb[k] = S.fx.aux[k].active() ? aux_bus[k] + 2 * (size_t)done : nullptr;
+                bool fed[NUM_AUX] = {};
+                pad_sampler.render(dst, n, pos, true, pb, fed, S.pad_level);
+            }
             done += n;
         }
         if (!S.prep.empty()) {                                                    // the audio takes: each Rec channel on its own, then its equalizer and sends, like in the live engine
@@ -454,12 +479,14 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
         if (next >= ev.size() && end >= S.take_end) {
             int voices = 0;
             for (int c = 0; c < AUDIO_CHANNELS; ++c) voices += sf_active_voice_count(sf[c]);
+            if (pad_on) for (int sl = 0; sl < smp::SLOTS; ++sl) if (pad_sampler.state(sl) != smp::IDLE) ++voices;   // a sample pad still playing (a once pad at the very end, a loop nobody stopped)
             bool tails = false;                              // a reverb rings on after the last note, a delay repeats: wait until it is quiet (the chorus' tail is shorter than the silence below)
             int64_t silent_need = EXPORT_ENGINE_RATE / 4;    // (a delay is silent between its repeats: wait longer than one of them)
             for (int k = 0; k < NUM_AUX; ++k) if (aux_used[k] && S.fx.aux[k].type != AUXT_CHORUS) { tails = true;  if (S.fx.aux[k].type == AUXT_DELAY) silent_need = std::max<int64_t>(silent_need, (int64_t)(1.5f * dly_frames[k])); }
             if ((voices == 0 && !tails) || silent_run >= silent_need) break;
             if (end >= cap_end) {                           // still ringing (a latched pedal): end every sound with a short fade
                 for (int c = 0; c < AUDIO_CHANNELS; ++c) sf_channel_sounds_off_all(sf[c], c);
+                if (pad_on) pad_sampler.stop_all();
                 wind_down = true;
             }
         }
@@ -610,7 +637,7 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
     snap->events.erase(std::remove_if(snap->events.begin(), snap->events.end(), [](const PlayEvent& e) { return e.ctl == PLAY_END_MARK; }), snap->events.end());   // the export places the takes itself
     {   // the audio takes: only at the song's own speed (a take can't be stretched without changing its pitch)
         bool any_take = false;
-        snap->rec_solo_any = arec::any_solo();
+        snap->rec_solo_any = arec::any_solo() || g_pad_solo.load();
         bool any_solo_all = snap->rec_solo_any;                                   // a solo anywhere (a channel or Rec 1 / Rec 2) silences what is not soloed
         for (int c = 0; c < AUDIO_CHANNELS; ++c) any_solo_all = any_solo_all || g_ch_solo[c].load();
         for (int ch = 0; ch < arec::CHANNELS; ++ch) {
@@ -624,6 +651,21 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
             for (int ch = 0; ch < arec::CHANNELS; ++ch)
                 for (const arec::Take& t : arec::g_chan[ch].takes) if (t.data) snap->takes_in[ch].push_back({ t.start, t.data, t.offset, t.frames });
         }
+    }
+    {   // the Pads channel: decode the samples the hits use at the export rate (a hit whose file is gone is silent)
+        bool used[smp::SLOTS] = {};
+        for (const PlayEvent& e : snap->events) if (e.ctl == PLAY_PAD && e.channel >= 0 && e.channel < smp::SLOTS) used[e.channel] = true;
+        int missing = 0;
+        for (int sl = 0; sl < smp::SLOTS; ++sl) {
+            if (!used[sl]) continue;
+            const Pad& p = s.pads.pad[sl / PAD_COUNT][sl % PAD_COUNT];
+            if (p.type == PAD_SAMPLE) snap->pad_data[sl] = audio_sample_decode(p.path, EXPORT_ENGINE_RATE);
+            if (!snap->pad_data[sl]) { ++missing;  continue; }
+            snap->pad_send[sl][0] = p.send_rev;  snap->pad_send[sl][1] = p.send_cho;  snap->pad_send[sl][2] = p.send_x[0];  snap->pad_send[sl][3] = p.send_x[1];
+        }
+        const bool any_solo_p = snap->rec_solo_any || [&] { for (int c = 0; c < AUDIO_CHANNELS; ++c) if (g_ch_solo[c].load()) return true;  return false; }();
+        snap->pad_level = (g_pad_mute.load() || (any_solo_p && !g_pad_solo.load())) ? 0.0f : g_pad_level.load();
+        if (missing) snap->note += " (" + std::to_string(missing) + " pad sample file(s) not found: those hits are silent)";
     }
     if (snap->events.empty() && snap->takes_in[0].empty() && snap->takes_in[1].empty()) { msg = "Nothing recorded yet" + snap->note; return false; }
     if (s.master_db <= Synth::MASTER_DB_MIN) { msg = "The master volume is -inf dB: the file would be silent"; return false; }

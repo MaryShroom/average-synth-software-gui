@@ -51,12 +51,13 @@ struct SampleSlotInfo { std::string path; int status = 0; std::string msg; doubl
 static SampleSlotInfo g_sinfo[smp::SLOTS];              // GUI thread only
 constexpr int SAMPLE_MAX_SECONDS = 120;                 // longer files are cut here (a minute of stereo float audio is about 21 MB)
 
-static bool decode_sample(const std::string& path, std::shared_ptr<smp::Data>& out, std::string& err, double& seconds) {
-    ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 2, g_sample_rate);          // any format and rate comes out as stereo float at ours
+static bool decode_sample(const std::string& path, std::shared_ptr<smp::Data>& out, std::string& err, double& seconds, int rate = 0) {
+    if (rate <= 0) rate = g_sample_rate;
+    ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 2, rate);          // any format and rate comes out as stereo float at ours
     ma_decoder dec;
     if (ma_decoder_init_file(path.c_str(), &cfg, &dec) != MA_SUCCESS) { err = "Could not open this file (WAV, FLAC and MP3 work)"; return false; }
     auto d = std::make_shared<smp::Data>();
-    const ma_uint64 cap = (ma_uint64)g_sample_rate * SAMPLE_MAX_SECONDS;
+    const ma_uint64 cap = (ma_uint64)rate * SAMPLE_MAX_SECONDS;
     std::vector<float> chunk(2 * 8192);
     ma_uint64 total = 0;
     bool cut = false;
@@ -72,10 +73,16 @@ static bool decode_sample(const std::string& path, std::shared_ptr<smp::Data>& o
     }
     ma_decoder_uninit(&dec);
     if (total == 0) { err = "This file has no audio in it";  return false; }
-    seconds = (double)total / g_sample_rate;
+    seconds = (double)total / rate;
     err = cut ? "Only the first 120 seconds were loaded" : "";
     out = d;
     return true;
+}
+
+std::shared_ptr<const smp::Data> audio_sample_decode(const std::string& path, int rate) {        // for the export: the sample at the export engine's rate
+    std::shared_ptr<smp::Data> d;  std::string err;  double sec = 0.0;
+    if (path.empty() || !decode_sample(path, d, err, sec, rate)) return nullptr;
+    return d;
 }
 
 int audio_sample_ensure(int slot, const std::string& path, std::string* msg, double* seconds) {

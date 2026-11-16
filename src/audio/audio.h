@@ -195,6 +195,7 @@ void stereo_get(float* left, float* right, int n, int source = -1);
 // A slot is bank * 9 + pad. All of these are called from the GUI thread.
 // audio_sample_ensure makes the slot hold the file `path` (decoding it, 120 s at most, when it is not loaded already; "" clears the slot).
 // It returns 0 = empty, 1 = loaded, 2 = failed (the reason is in *msg); a failed file is not tried again until the path changes.
+std::shared_ptr<const smp::Data> audio_sample_decode(const std::string& path, int rate);   // decodes a sample file at another rate (the export); null when it cannot be read
 int  audio_sample_ensure(int slot, const std::string& path, std::string* msg = nullptr, double* seconds = nullptr);
 int  audio_sample_info(int slot, std::string* msg = nullptr, double* seconds = nullptr);   // the same answer without loading anything
 const std::vector<float>& audio_sample_peaks(int slot);              // a waveform overview (loudness 0..1 per slice, oldest first); empty when nothing is loaded

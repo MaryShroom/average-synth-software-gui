@@ -202,21 +202,29 @@ const arec::Take* draw_take_waves(ImDrawList* dl, int ch, float x_tick0, float t
 // The waveforms of the takes of Rec 1 (upper half) and Rec 2 (lower half) in the box x_l..x_r, top..top+h, and what the mouse does there: a click selects
 // a take; a drag moves it along the time line, snapping its start to the roll's Snap step (Del puts it back); right-click opens the cut menu.
 // Shared by the piano roll's Audio strip and the Audio tab. `hovered`: the mouse is over the box.
+float pad_lane_h(const Synth& s) { return s.pad_hits.empty() ? 0.0f : 16.0f; }
+
 // The Pads channel's hits as small blocks along the bottom edge of the box: a block runs from a pad's start to its stop (a Hold pad's release, a Loop pad's
-// second press); a once pad has a short block. One colour per pad. Returns a tooltip text for the block under the mouse (or "").
-static std::string draw_pad_hits(ImDrawList* dl, const Synth& s, float x_tick0, float tick_px, float x_l, float x_r, float top, float h, bool hovered) {
+// second press); a once pad has a short block. One colour per pad. With the transport stopped a block can be dragged (moves the note, snapped to the roll's
+// Snap), a Hold / Loop block's left or right edge dragged (start / stop), and right-clicked (delete). The whole drag is one undo step.
+// Returns true when the mouse is on a block (the take lanes under it must leave the mouse alone); `tip` gets the text for the tooltip.
+static bool draw_pad_hits(ImDrawList* dl, Synth& s, float x_tick0, float tick_px, float x_l, float x_r, float top, float h, bool hovered, std::string& tip) {
     const std::vector<Synth::PadHit>& hv = s.pad_hits;
-    if (hv.empty()) return "";
-    const float bh = 9.0f, y1 = top + h - 1.0f, y0 = y1 - bh;
+    struct Drag { int mode = 0; int slot = 0; int64_t on = 0, off = -1;  double grab = 0.0;  int64_t len = 0;  bool changed = false;  bool active = false; };
+    static Drag dr;                                                            // mode 1 = move, 2 = left edge, 3 = right edge
+    static int ctx_slot = -1;  static int64_t ctx_on = 0;
+    const bool stopped = !g_transport_running.load();
+    if (hv.empty() && !dr.active) return false;
+    const float bh = 11.0f, y1 = top + h - 1.0f, y0 = y1 - bh;
     const ImVec2 mp = ImGui::GetMousePos();
-    std::string tip;
+    const bool in_row = hovered && mp.x >= x_l && mp.x <= x_r && mp.y >= y0 - 1.0f && mp.y <= y1 + 1.0f;
     dl->AddRectFilled(ImVec2(x_l, y0 - 1.0f), ImVec2(x_r, y1 + 1.0f), IM_COL32(0, 0, 0, 90));
+    bool over = false;  int h_slot = 0, h_mode = 0;  int64_t h_on = 0, h_off = -1;  float h_xa = 0, h_xb = 0;  bool h_found = false;
+    static const char* MODES[] = { "once", "hold", "loop" };
     for (size_t i = 0; i < hv.size(); ++i) {
         const Synth::PadHit& h0 = hv[i];
         if (!h0.on) continue;
-        int64_t end = -1;
-        if (h0.mode != PSM_ONE_SHOT)
-            for (size_t j = i + 1; j < hv.size(); ++j) if (hv[j].slot == h0.slot && !hv[j].on) { end = hv[j].tick;  break; }
+        const int64_t end = h0.mode != PSM_ONE_SHOT ? s.pad_note_end(h0.slot, h0.tick) : -1;
         const float xa = x_tick0 + (float)h0.tick * tick_px;
         float xb = end >= 0 ? x_tick0 + (float)end * tick_px : xa + std::max(4.0f, tick_px * (float)PPQ * 0.125f);
         if (end < 0 && h0.mode != PSM_ONE_SHOT) xb = x_r;                    // never stopped: it plays to the end
@@ -224,30 +232,86 @@ static std::string draw_pad_hits(ImDrawList* dl, const Synth& s, float x_tick0, 
         if (xb < x_l || xa > x_r) continue;
         const float hue = std::fmod((float)h0.slot * 0.137f, 1.0f);
         float r, g, b;  ImGui::ColorConvertHSVtoRGB(hue, 0.55f, 0.95f, r, g, b);
-        const ImU32 col = IM_COL32((int)(r * 255), (int)(g * 255), (int)(b * 255), 220);
+        const bool mine = dr.active && dr.slot == h0.slot && dr.on == h0.tick;
+        const ImU32 col = IM_COL32((int)(r * 255), (int)(g * 255), (int)(b * 255), mine ? 255 : 220);
         dl->AddRectFilled(ImVec2(std::max(xa, x_l), y0), ImVec2(std::min(xb, x_r), y1), col);
-        if (hovered && mp.x >= xa && mp.x <= xb && mp.y >= y0 && mp.y <= y1) {
-            static const char* MODES[] = { "once", "hold", "loop" };
-            char t[96];
-            std::snprintf(t, sizeof t, "Pad %d.%d (%s)", h0.slot / PAD_COUNT + 1, h0.slot % PAD_COUNT + 1, MODES[std::clamp(h0.mode, 0, 2)]);
+        if (mine) dl->AddRect(ImVec2(std::max(xa, x_l), y0), ImVec2(std::min(xb, x_r), y1), IM_COL32(255, 255, 255, 255));
+        if (in_row && !dr.active && mp.x >= xa && mp.x <= xb && !h_found) {
+            h_found = true;  h_slot = h0.slot;  h_on = h0.tick;  h_off = end;  h_mode = h0.mode;  h_xa = xa;  h_xb = xb;
+        }
+    }
+    if (h_found) {
+        over = true;
+        const bool can_resize = h_mode != PSM_ONE_SHOT && stopped;
+        const float edge = std::min(5.0f, (h_xb - h_xa) * 0.3f);
+        const int zone = !stopped ? 0 : (can_resize && mp.x <= h_xa + edge) ? 2 : (can_resize && mp.x >= h_xb - edge) ? 3 : 1;
+        dl->AddRect(ImVec2(std::max(h_xa, x_l), y0), ImVec2(std::min(h_xb, x_r), y1), IM_COL32(255, 255, 255, 200));
+        char t[160];
+        std::snprintf(t, sizeof t, "Pad %d.%d (%s)", h_slot / PAD_COUNT + 1, h_slot % PAD_COUNT + 1, MODES[std::clamp(h_mode, 0, 2)]);
+        tip = t;
+        if (stopped) {
+            ImGui::SetMouseCursor(zone == 1 ? ImGuiMouseCursor_Hand : ImGuiMouseCursor_ResizeEW);
+            tip += can_resize ? "\nDrag: move | drag an edge: start / stop | right-click: delete" : "\nDrag: move | right-click: delete";
+        }
+        if (stopped && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            dr = Drag();  dr.active = true;  dr.mode = zone;  dr.slot = h_slot;  dr.on = h_on;  dr.off = h_off;
+            dr.grab = (double)(mp.x - x_tick0) / tick_px - (double)h_on;  dr.len = h_off >= 0 ? h_off - h_on : -1;
+        }
+        if (stopped && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) { ctx_slot = h_slot;  ctx_on = h_on;  ImGui::OpenPopup("##padctx"); }
+    }
+    if (dr.active) {
+        over = true;
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || g_transport_running.load() || s.pad_hit_index(dr.slot, true, dr.on) < 0) dr = Drag();
+        else {
+            ImGui::SetMouseCursor(dr.mode == 1 ? ImGuiMouseCursor_Hand : ImGuiMouseCursor_ResizeEW);
+            const int step = roll_snap_step();
+            double tk = (double)(mp.x - x_tick0) / tick_px;
+            int64_t n_on = dr.on, n_off = dr.off;
+            if (dr.mode == 1) {                                                // move: the start follows the mouse, the length stays
+                int64_t t0 = std::max<int64_t>(0, (int64_t)std::llround(tk - dr.grab));
+                if (step > 1) t0 = snap_round(t0, step);
+                n_on = t0;  n_off = dr.len >= 0 ? t0 + dr.len : -1;
+            } else {
+                int64_t t0 = std::max<int64_t>(0, (int64_t)std::llround(tk));
+                if (step > 1) t0 = snap_round(t0, step);
+                if (dr.mode == 2) n_on = dr.off >= 0 ? std::min<int64_t>(t0, dr.off - std::max(1, step)) : t0;
+                else n_off = std::max<int64_t>(t0, dr.on + std::max(1, step));
+                n_on = std::max<int64_t>(0, n_on);
+            }
+            if (n_on != dr.on || n_off != dr.off) {
+                if (!dr.changed) { s.pad_hits_checkpoint();  dr.changed = true; }
+                s.pad_note_set(dr.slot, dr.on, dr.off, n_on, n_off);
+                dr.on = n_on;  dr.off = n_off;
+            }
+            char pb[40];  fmt_pos(pb, sizeof pb, dr.on);
+            char t[120];
+            if (dr.off >= 0) { char pe[40];  fmt_pos(pe, sizeof pe, dr.off);  std::snprintf(t, sizeof t, "Pad %d.%d: %s to %s", dr.slot / PAD_COUNT + 1, dr.slot % PAD_COUNT + 1, pb, pe); }
+            else std::snprintf(t, sizeof t, "Pad %d.%d: starts at %s", dr.slot / PAD_COUNT + 1, dr.slot % PAD_COUNT + 1, pb);
             tip = t;
         }
     }
-    return tip;
+    if (ImGui::BeginPopup("##padctx")) {
+        if (ImGui::MenuItem("Delete this pad hit")) s.delete_pad_note(ctx_slot, ctx_on);
+        ImGui::TextDisabled("(one undo step: Undo in the Pads strip)");
+        ImGui::EndPopup();
+    }
+    return over;
 }
 
-void take_lanes_ui(ImDrawList* dl, const Synth& syn, float x_tick0, float tick_px, float x_l, float x_r, float top, float h, bool hovered) {
+void take_lanes_ui(ImDrawList* dl, Synth& syn, float x_tick0, float tick_px, float x_l, float x_r, float top, float h, bool hovered) {
     const ImVec2 mp = ImGui::GetMousePos();
     dl->PushClipRect(ImVec2(x_l, top), ImVec2(x_r, top + h), true);
-    const float half = (h - 4.0f) * 0.5f;
+    const float half = (h - 4.0f - pad_lane_h(syn)) * 0.5f;                       // Rec 1 and Rec 2 share the height; the Pads blocks have a row of their own under them
     const arec::Take* tip = nullptr;  int tip_ch = 0;
     for (int ch = 0; ch < arec::CHANNELS; ++ch) {
         const arec::Take* hit = draw_take_waves(dl, ch, x_tick0, tick_px, x_l, x_r, top + 2.0f + half * ch, half, hovered ? mp : ImVec2(-1e9f, -1e9f));
         if (hit) { tip = hit;  tip_ch = ch; }
     }
-    const std::string pad_tip = draw_pad_hits(dl, syn, x_tick0, tick_px, x_l, x_r, top, h, hovered);
+    std::string pad_tip;
+    const bool pad_hot = draw_pad_hits(dl, syn, x_tick0, tick_px, x_l, x_r, top, h, hovered, pad_tip);
     dl->PopClipRect();
-    if (!pad_tip.empty() && !tip) ImGui::SetTooltip("%s\nThe Pads channel: use the Pads strip in the Mixer tab to undo or clear.", pad_tip.c_str());
+    if (pad_hot) tip = nullptr;                                                   // (the mouse is the blocks')
+    if (!pad_tip.empty()) ImGui::SetTooltip("%s", pad_tip.c_str());
     static int d_ch = -1, d_idx = -1;  static double d_grab = 0.0;  static int64_t d_orig = 0;  static bool d_moved = false;
     if (tip && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         g_take_ch = tip_ch;  g_take_idx = (int)(tip - arec::g_chan[tip_ch].takes.data());
@@ -305,7 +369,7 @@ void take_lanes_ui(ImDrawList* dl, const Synth& syn, float x_tick0, float tick_p
 // The waveforms of the recorded audio takes, Rec 1 on top and Rec 2 below, on the same time line as the roll (view only: the takes are
 // moved in the file list, not here). Each pixel column draws the min..max of the peak blocks it covers, so zooming never costs more
 // than one pass over the visible part of a take.
-static void draw_audio_strip(const Synth& syn, float key_w, float tick_px, float canvas_w, float vbar, Track& t) {
+static void draw_audio_strip(Synth& syn, float key_w, float tick_px, float canvas_w, float vbar, Track& t) {
     ImGui::SetNextWindowScroll(ImVec2(g_roll_scroll_x, -1.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     const bool ok = ImGui::BeginChild("##ctlstrip", ImVec2(0, VEL_LANE_H), ImGuiChildFlags_Borders,

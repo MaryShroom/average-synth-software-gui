@@ -257,7 +257,8 @@ void draw_mixer_tab(Synth& s);
 void draw_audio_tab(Synth& s);
 // The cut menu of a take (Audio lane right-click, Audio tab "Edit" button): split, trim, reset trim, move, delete. `at` = the song-clock frame the cut
 // is made at, `where` = how to call it ("here", "the start position"). Call it between BeginPopup and EndPopup.
-void take_lanes_ui(ImDrawList* dl, const Synth& syn, float x_tick0, float tick_px, float x_l, float x_r, float top, float h, bool hovered);   // Rec 1 / Rec 2 waveforms + select, drag, right-click menu (the roll's Audio strip and the Audio tab)
+float pad_lane_h(const Synth& s);     // the height under the Rec 1 / Rec 2 lanes kept for the Pads channel's blocks (0 while there are no hits)
+void take_lanes_ui(ImDrawList* dl, Synth& syn, float x_tick0, float tick_px, float x_l, float x_r, float top, float h, bool hovered);   // Rec 1 / Rec 2 waveforms + select, drag, right-click menu (the roll's Audio strip and the Audio tab)
 void take_cut_menu(int ch, int idx, int64_t at, const char* where, const char* start_pos_label);
 struct ImDrawList;
 namespace arec { struct Take; }

@@ -13,7 +13,6 @@
 * MIDI import / export gaps. Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write our own soundfont player
 * App preferences: add options together with the feature that needs them  [ongoing]
 * Then: minor bugs / issues, one by one (the user lists them).
-* Pads channel: movable / resizable pad notes (drag a recorded pad hit block to move it, drag its edge to change its length; snap to the roll's Snap, one undo step per drag).
 
 // Decided against / ideas for later
 * Custom soundfont, a soundboard (one-shot sounds on keys, no loops)  [ideas, the user will decide later]
@@ -29,6 +28,6 @@
 * Program capture: a Rec input "Sound of one application" (audio81), all streams of one app mixed and "(not playing now)" entries (audio82), PipeWire isolation with pw-record + pw-link (audio83).
 * Aux buses (audio77-85): 4 buses with Reverb, Chorus, Delay, Flanger, Phaser, Tremolo, Drive (4x oversampling, audio94), Filter, Compressor, Bitcrusher, Ring Mod, Stereo Widener, Gate (audio96); per-channel and pad sends with pre / post, return mute / balance / EQ, tempo sync for the LFO effects and the Delay (audio84, 85).
 * Own soundfont player WASTE: steps 1-5 done (velocity curve, envelopes, sinc, filter, controllers, CC11, reverb / chorus sends, voice stealing), the loader tsf.h is in the repo, 16-bit samples and Low memory mode (audio75, 76).
-* Pads channel (audio97-99): sample-pad hits recorded with the song (once / hold / loop), replay, Pads strip (level, mute, solo, undo / clear), hit blocks, saved in the project with the pad layout, .wav export and packages.
+* Pads channel (audio97-99): sample-pad hits recorded with the song (once / hold / loop), replay, Pads strip (level, mute, solo, undo / clear), hit blocks, saved in the project with the pad layout, .wav export and packages; pad notes can be moved, resized and deleted (audio102).
 * Stress tests on the home PC and the office PC (i5-2320, 6 GB) done; the README has System requirements (audio86, 87).
 * UI: smaller-window fixes (audio91-93), smaller gap under the master volume bar (audio89).

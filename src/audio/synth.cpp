@@ -871,6 +871,46 @@ void Synth::pad_hits_recording_done(int64_t stop_tick) {
     pad_hits_before.shrink_to_fit();
 }
 
+int Synth::pad_hit_index(int slot, bool on, int64_t tick) const {
+    for (size_t i = 0; i < pad_hits.size(); ++i) if (pad_hits[i].slot == slot && pad_hits[i].on == on && pad_hits[i].tick == tick) return (int)i;
+    return -1;
+}
+
+int64_t Synth::pad_note_end(int slot, int64_t on_tick) const {
+    int64_t best = -1;
+    for (const PadHit& h : pad_hits) if (h.slot == slot && !h.on && h.tick >= on_tick && (best < 0 || h.tick < best)) best = h.tick;
+    return best;
+}
+
+void Synth::pad_hits_checkpoint() {
+    pad_undo_stack.push_back(pad_hits);  pad_redo_stack.clear();
+    while (pad_undo_stack.size() > 100) pad_undo_stack.pop_front();
+}
+
+void Synth::pad_note_set(int slot, int64_t on_tick, int64_t off_tick, int64_t new_on, int64_t new_off) {
+    if (g_transport_running.load()) return;
+    const int i = pad_hit_index(slot, true, on_tick);
+    if (i < 0) return;
+    const int j = off_tick >= 0 ? pad_hit_index(slot, false, off_tick) : -1;
+    new_on = std::max<int64_t>(0, new_on);
+    pad_hits[i].tick = new_on;
+    if (j >= 0) { if (new_off >= 0) pad_hits[j].tick = std::max(new_off, new_on);  }
+    else if (new_off >= 0) { PadHit h = pad_hits[i];  h.on = false;  h.tick = std::max(new_off, new_on);  pad_hits.push_back(h); }
+    std::stable_sort(pad_hits.begin(), pad_hits.end(), [](const PadHit& a, const PadHit& b) { return a.tick != b.tick ? a.tick < b.tick : a.on < b.on; });
+}
+
+void Synth::delete_pad_note(int slot, int64_t on_tick) {
+    if (g_transport_running.load()) return;
+    const int i = pad_hit_index(slot, true, on_tick);
+    if (i < 0) return;
+    const int64_t e = pad_hits[i].mode != PSM_ONE_SHOT ? pad_note_end(slot, on_tick) : -1;
+    pad_hits_checkpoint();
+    const int i2 = pad_hit_index(slot, true, on_tick);
+    pad_hits.erase(pad_hits.begin() + i2);
+    if (e >= 0) { const int j = pad_hit_index(slot, false, e);  if (j >= 0) pad_hits.erase(pad_hits.begin() + j); }
+    status = "Pad hit deleted";
+}
+
 void Synth::clear_pad_hits() {
     if (pad_hits.empty() || g_transport_running.load()) return;
     pad_undo_stack.push_back(pad_hits);  pad_redo_stack.clear();

@@ -335,8 +335,10 @@ void draw_audio_tab(Synth& s) {
     draw_grid_lines(dl, t_first, t_last, std::max(SNAP_TICKS[snap_idx], 1), tick_px, x_tick0, ly0, ly1);
     take_lanes_ui(dl, s, x_tick0, tick_px, x_l, x_r, ly0, ly1 - ly0, hovered && mp.y >= ly0);
     {   // the line between Rec 1 and Rec 2
-        const float ym = std::floor(ly0 + 2.0f + (ly1 - ly0 - 4.0f) * 0.5f) + 0.5f;
+        const float pr = pad_lane_h(s);
+        const float ym = std::floor(ly0 + 2.0f + (ly1 - ly0 - 4.0f - pr) * 0.5f) + 0.5f;
         dl->AddLine(ImVec2(x_l, ym), ImVec2(x_r, ym), TC(LANE_GRID_BEAT));
+        if (pr > 0.0f) { const float yp = std::floor(ly1 - pr) + 0.5f;  dl->AddLine(ImVec2(x_l, yp), ImVec2(x_r, yp), TC(LANE_GRID_BEAT)); }       // and the one above the Pads row
     }
     if (total == 0) {
         const char* msg = "No audio takes yet. Arm Rec 1 or Rec 2 (R1 / R2 beside the metronome) and press Record, or add a sound file above.";
@@ -379,7 +381,9 @@ void draw_audio_tab(Synth& s) {
     dl->PushClipRect(view_min, ImVec2(x_l, view_max.y), true);
     dl->AddRectFilled(view_min, ImVec2(x_l, view_max.y), TC(RULER_BG));
     {
-        const float half = (ly1 - ly0 - 4.0f) * 0.5f;
+        const float pr = pad_lane_h(s);
+        const float half = (ly1 - ly0 - 4.0f - pr) * 0.5f;
+        if (pr > 0.0f) dl->AddText(ImVec2(view_min.x + 4.0f, ly1 - pr + (pr - ImGui::GetTextLineHeight()) * 0.5f), TC(REC_ON), "Pads");
         for (int ch = 0; ch < arec::CHANNELS; ++ch) {
             const arec::Chan& c = arec::g_chan[ch];
             const bool quiet = c.mute || (arec::any_solo() && !c.solo);

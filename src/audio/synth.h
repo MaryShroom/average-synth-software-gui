@@ -111,6 +111,12 @@ struct Synth {
     void clear_pad_hits();                     // one undo step
     void undo_pad_hits();
     void redo_pad_hits();
+    // Pad notes (a start with its stop) can be moved, resized and deleted (the transport stopped). A note is found by its pad and the ticks of its start and stop.
+    int  pad_hit_index(int slot, bool on, int64_t tick) const;                  // -1 when there is none
+    int64_t pad_note_end(int slot, int64_t on_tick) const;                      // the tick of the stop that belongs to a start (the next stop of that pad), -1 when it never stops
+    void pad_note_set(int slot, int64_t on_tick, int64_t off_tick, int64_t new_on, int64_t new_off);   // off_tick / new_off -1 = none; a new stop is added when there was none
+    void pad_hits_checkpoint();                                                 // one undo step of the hits as they are now (call before the first change of a drag)
+    void delete_pad_note(int slot, int64_t on_tick);                            // the start and its stop; one undo step
     void refresh_pad_samples();                // loads the samples the hits use and sets their sends (before the events are built)
     bool keys_enabled = true;                  // computer-keyboard piano keys on/off (Tab toggles)
     bool muted = false;

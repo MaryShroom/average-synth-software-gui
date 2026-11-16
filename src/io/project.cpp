@@ -78,11 +78,14 @@ static ProjectData take_snapshot(const Synth& s) {
     d.delay_start = g_export_delay_start.load();  d.delay_end = g_export_delay_end.load();
     d.notenames = notenames::g_proj;
     d.arec = arec::to_text();
-    if (!s.pad_hits.empty()) {                                     // the recorded pad performance, with the layout it was played on
+    {
         std::ostringstream os;
         os << std::setprecision(9);
+        if (g_pad_level.load() != 1.0f || g_pad_mute.load()) os << "padch " << g_pad_level.load() << ' ' << (g_pad_mute.load() ? 1 : 0) << "\n";   // the Pads strip
+        if (!s.pad_hits.empty()) {                                 // the recorded pad performance, with the layout it was played on
         for (const Synth::PadHit& h : s.pad_hits) os << "padhit " << h.tick << ' ' << h.slot << ' ' << (h.on ? 1 : 0) << ' ' << h.mode << ' ' << h.gain << "\n";
         padsio::write(os, s.pads);
+        }
         d.padtxt = os.str();
     }
     return d;
@@ -234,6 +237,7 @@ uint64_t project_fingerprint(const Synth& s) {
     }
     mix(0x600000000ull);  mix(bits(g_export_delay_start.load()));  mix(bits(g_export_delay_end.load()));
     mix(arec::fingerprint());
+    mix(bits(g_pad_level.load()) + (g_pad_mute.load() ? 77 : 0));
     for (const Synth::PadHit& h : s.pad_hits) { mix(0x900000000ull + (uint64_t)h.tick);  mix((uint64_t)h.slot * 4 + (h.on ? 1 : 0) + (uint64_t)h.mode * 100);  mix(bits(h.gain)); }
     for (const auto& kv : notenames::g_proj) { mix(0x800000000ull + (uint64_t)kv.first);  for (unsigned char ch : kv.second) mix(ch); }
     {
@@ -396,7 +400,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     float delay_start = 0.0f, delay_end = 0.0f;                      // "delay" line (older files have none)
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS];
     std::vector<CtlEvent>  ctl[Synth::NUM_CHANNELS][CTL_COUNT];     // "cc" lines (files from before controller recording have none)
-    std::vector<Synth::PadHit> pad_hits;  PadSet pad_layout;  bool pad_layout_read = false;      // "padhit" and pad lines (older files have none)
+    std::vector<Synth::PadHit> pad_hits;  PadSet pad_layout;  bool pad_layout_read = false;  float pad_level = 1.0f;  bool pad_mute = false;      // "padhit" and pad lines (older files have none)
     arec::Parsed audio;                                              // "arec" / "atake" lines (older files have none)
     bool complete = false;
 
@@ -572,6 +576,9 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
             if (t < 0) continue;                                      // a controller this version does not know: skipped
             e.value = t == CTL_BEND ? std::clamp(e.value, 0, BEND_MAX) : t == CTL_SUSTAIN ? (e.value >= 64 ? 127 : 0) : std::clamp(e.value, 0, 127);
             ctl[c][t].push_back(e);
+        } else if (key == "padch") {
+            double lv = 1.0;  int m = 0;
+            if (in >> lv >> m) { pad_level = (float)std::clamp(std::isfinite(lv) ? lv : 1.0, 0.0, 1.0);  pad_mute = m != 0; }
         } else if (key == "padhit") {
             Synth::PadHit h;  int on = 1;  double g = 1.0;
             if (in >> h.tick >> h.slot >> on >> h.mode >> g && h.tick >= 0 && h.tick <= MAX_TICK && h.slot >= 0 && h.slot < smp::SLOTS && h.mode >= 0 && h.mode <= 2) {
@@ -690,6 +697,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         const std::string w = arec::apply(audio);                    // the recorded takes (read from the samples folder)
         if (!w.empty()) extra += " - " + w;
     }
+    g_pad_level = pad_level;  g_pad_mute = pad_mute;  g_pad_solo = false;
     s.pad_hits.clear();                                             // the Pads channel: the hits, and the pad layout they were played on
     if (!pad_hits.empty()) {
         std::stable_sort(pad_hits.begin(), pad_hits.end(), [](const Synth::PadHit& a, const Synth::PadHit& b) { return a.tick != b.tick ? a.tick < b.tick : a.on < b.on; });
@@ -858,6 +866,7 @@ bool new_project(Synth& s, std::string& msg) {
     s.scan_missing_instruments();
     arec::clear_all();                                           // the audio takes of the old project
     s.pad_hits.clear();                                          // the Pads channel
+    g_pad_level = 1.0f;  g_pad_mute = false;  g_pad_solo = false;
     s.clear_history();
     s.play_from = 0;
     s.project_path.clear();

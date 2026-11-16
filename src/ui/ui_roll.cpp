@@ -202,7 +202,41 @@ const arec::Take* draw_take_waves(ImDrawList* dl, int ch, float x_tick0, float t
 // The waveforms of the takes of Rec 1 (upper half) and Rec 2 (lower half) in the box x_l..x_r, top..top+h, and what the mouse does there: a click selects
 // a take; a drag moves it along the time line, snapping its start to the roll's Snap step (Del puts it back); right-click opens the cut menu.
 // Shared by the piano roll's Audio strip and the Audio tab. `hovered`: the mouse is over the box.
-void take_lanes_ui(ImDrawList* dl, float x_tick0, float tick_px, float x_l, float x_r, float top, float h, bool hovered) {
+// The Pads channel's hits as small blocks along the bottom edge of the box: a block runs from a pad's start to its stop (a Hold pad's release, a Loop pad's
+// second press); a once pad has a short block. One colour per pad. Returns a tooltip text for the block under the mouse (or "").
+static std::string draw_pad_hits(ImDrawList* dl, const Synth& s, float x_tick0, float tick_px, float x_l, float x_r, float top, float h, bool hovered) {
+    const std::vector<Synth::PadHit>& hv = s.pad_hits;
+    if (hv.empty()) return "";
+    const float bh = 9.0f, y1 = top + h - 1.0f, y0 = y1 - bh;
+    const ImVec2 mp = ImGui::GetMousePos();
+    std::string tip;
+    dl->AddRectFilled(ImVec2(x_l, y0 - 1.0f), ImVec2(x_r, y1 + 1.0f), IM_COL32(0, 0, 0, 90));
+    for (size_t i = 0; i < hv.size(); ++i) {
+        const Synth::PadHit& h0 = hv[i];
+        if (!h0.on) continue;
+        int64_t end = -1;
+        if (h0.mode != PSM_ONE_SHOT)
+            for (size_t j = i + 1; j < hv.size(); ++j) if (hv[j].slot == h0.slot && !hv[j].on) { end = hv[j].tick;  break; }
+        const float xa = x_tick0 + (float)h0.tick * tick_px;
+        float xb = end >= 0 ? x_tick0 + (float)end * tick_px : xa + std::max(4.0f, tick_px * (float)PPQ * 0.125f);
+        if (end < 0 && h0.mode != PSM_ONE_SHOT) xb = x_r;                    // never stopped: it plays to the end
+        xb = std::max(xb, xa + 3.0f);
+        if (xb < x_l || xa > x_r) continue;
+        const float hue = std::fmod((float)h0.slot * 0.137f, 1.0f);
+        float r, g, b;  ImGui::ColorConvertHSVtoRGB(hue, 0.55f, 0.95f, r, g, b);
+        const ImU32 col = IM_COL32((int)(r * 255), (int)(g * 255), (int)(b * 255), 220);
+        dl->AddRectFilled(ImVec2(std::max(xa, x_l), y0), ImVec2(std::min(xb, x_r), y1), col);
+        if (hovered && mp.x >= xa && mp.x <= xb && mp.y >= y0 && mp.y <= y1) {
+            static const char* MODES[] = { "once", "hold", "loop" };
+            char t[96];
+            std::snprintf(t, sizeof t, "Pad %d.%d (%s)", h0.slot / PAD_COUNT + 1, h0.slot % PAD_COUNT + 1, MODES[std::clamp(h0.mode, 0, 2)]);
+            tip = t;
+        }
+    }
+    return tip;
+}
+
+void take_lanes_ui(ImDrawList* dl, const Synth& syn, float x_tick0, float tick_px, float x_l, float x_r, float top, float h, bool hovered) {
     const ImVec2 mp = ImGui::GetMousePos();
     dl->PushClipRect(ImVec2(x_l, top), ImVec2(x_r, top + h), true);
     const float half = (h - 4.0f) * 0.5f;
@@ -211,7 +245,9 @@ void take_lanes_ui(ImDrawList* dl, float x_tick0, float tick_px, float x_l, floa
         const arec::Take* hit = draw_take_waves(dl, ch, x_tick0, tick_px, x_l, x_r, top + 2.0f + half * ch, half, hovered ? mp : ImVec2(-1e9f, -1e9f));
         if (hit) { tip = hit;  tip_ch = ch; }
     }
+    const std::string pad_tip = draw_pad_hits(dl, syn, x_tick0, tick_px, x_l, x_r, top, h, hovered);
     dl->PopClipRect();
+    if (!pad_tip.empty() && !tip) ImGui::SetTooltip("%s\nThe Pads channel: use the Pads strip in the Mixer tab to undo or clear.", pad_tip.c_str());
     static int d_ch = -1, d_idx = -1;  static double d_grab = 0.0;  static int64_t d_orig = 0;  static bool d_moved = false;
     if (tip && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         g_take_ch = tip_ch;  g_take_idx = (int)(tip - arec::g_chan[tip_ch].takes.data());
@@ -269,7 +305,7 @@ void take_lanes_ui(ImDrawList* dl, float x_tick0, float tick_px, float x_l, floa
 // The waveforms of the recorded audio takes, Rec 1 on top and Rec 2 below, on the same time line as the roll (view only: the takes are
 // moved in the file list, not here). Each pixel column draws the min..max of the peak blocks it covers, so zooming never costs more
 // than one pass over the visible part of a take.
-static void draw_audio_strip(float key_w, float tick_px, float canvas_w, float vbar, Track& t) {
+static void draw_audio_strip(const Synth& syn, float key_w, float tick_px, float canvas_w, float vbar, Track& t) {
     ImGui::SetNextWindowScroll(ImVec2(g_roll_scroll_x, -1.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     const bool ok = ImGui::BeginChild("##ctlstrip", ImVec2(0, VEL_LANE_H), ImGuiChildFlags_Borders,
@@ -285,7 +321,7 @@ static void draw_audio_strip(float key_w, float tick_px, float canvas_w, float v
     const ImVec2 view_max(view_min.x + ImGui::GetWindowWidth(), view_min.y + lane_h);
     const float x_tick0 = origin.x + key_w, x_l = view_min.x + key_w;
     const ImVec2 mp = ImGui::GetMousePos();
-    take_lanes_ui(dl, x_tick0, tick_px, x_l, view_max.x - vbar, view_min.y, lane_h, hovered);
+    take_lanes_ui(dl, syn, x_tick0, tick_px, x_l, view_max.x - vbar, view_min.y, lane_h, hovered);
     strip_labels(dl, view_min, view_max, x_l, hovered && mp.x <= x_l, t);
     ImGui::EndChild();
 }
@@ -1026,7 +1062,7 @@ void draw_piano_roll(Synth& s) {
     ImGui::EndChild();
     if (show_strip) {
         if (g_strip_lane == STRIP_VEL) draw_velocity_lane(s, t, can_edit, key_w, tick_px, canvas_w, roll_vbar, chn);
-        else if (g_strip_lane == STRIP_AUDIO) draw_audio_strip(key_w, tick_px, canvas_w, roll_vbar, t);
+        else if (g_strip_lane == STRIP_AUDIO) draw_audio_strip(s, key_w, tick_px, canvas_w, roll_vbar, t);
         else                           draw_control_strip(s, t, can_edit && !s.recording, key_w, tick_px, canvas_w, roll_vbar, ctl_draw_step(step, tick_px));
     }
 }

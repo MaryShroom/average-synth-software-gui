@@ -29,6 +29,9 @@ std::atomic<bool>  g_limiter_on{true};
 static smp::Sampler g_sampler;                          // guarded by g_mutex (the audio thread renders it)
 static atrk::Player g_atrk;                             // the recorded audio takes (Rec 1, Rec 2); guarded by g_mutex too
 std::atomic<bool>  g_rec_solo[2];
+std::atomic<float> g_pad_level{1.0f};
+std::atomic<bool>  g_pad_mute{false}, g_pad_solo{false};
+float audio_pad_peak(int side) { return g_sampler.peak(side); }
 std::atomic<float> g_audio_level[2][2];                 // their meters (loudest sample of the last block, falling)
 
 void audio_takes_set(int ch, const std::vector<AudioTake>& takes) {
@@ -683,6 +686,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
     bool any_solo = false;                              // a soloed channel silences all the others
     for (int c = 0; c < AUDIO_CHANNELS; ++c) any_solo = any_solo || g_ch_solo[c].load(std::memory_order_relaxed);
     for (int a = 0; a < 2; ++a) any_solo = any_solo || g_rec_solo[a].load(std::memory_order_relaxed);   // (Rec 1 / Rec 2 count too)
+    any_solo = any_solo || g_pad_solo.load(std::memory_order_relaxed);                                  // (and the Pads strip)
     const float MUTE_STEP = 1.0f / (0.005f * (float)g_sample_rate);                              // per sample: a 5 ms fade
     bool running = false;
     int64_t base = 0;
@@ -904,7 +908,8 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
         {   // the pads' samples join the mix here: they get the master volume, the EQ and the limiter, and send to the aux buses (like a channel's post-fader send)
             float* pad_bus[NUM_AUX];
             for (int k = 0; k < NUM_AUX; ++k) pad_bus[k] = fxc.aux[k].active() ? aux_bus[k].data() : nullptr;
-            g_sampler.render(out, (int)frameCount, base, running, pad_bus, aux_fed);
+            const bool pad_silent = g_pad_mute.load(std::memory_order_relaxed) || (any_solo && !g_pad_solo.load(std::memory_order_relaxed));
+            g_sampler.render(out, (int)frameCount, base, running, pad_bus, aux_fed, pad_silent ? 0.0f : g_pad_level.load(std::memory_order_relaxed));
         }
 
         {   // the recorded audio takes play with the song clock (they follow a loop jump), into the same mix

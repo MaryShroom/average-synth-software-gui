@@ -333,7 +333,7 @@ void draw_audio_tab(Synth& s) {
     const int64_t t_first = std::max<int64_t>(0, (int64_t)std::floor((x_l - x_tick0) / tick_px));
     const int64_t t_last  = std::min<int64_t>(total_ticks, (int64_t)std::ceil((x_r - x_tick0) / tick_px));
     draw_grid_lines(dl, t_first, t_last, std::max(SNAP_TICKS[snap_idx], 1), tick_px, x_tick0, ly0, ly1);
-    take_lanes_ui(dl, x_tick0, tick_px, x_l, x_r, ly0, ly1 - ly0, hovered && mp.y >= ly0);
+    take_lanes_ui(dl, s, x_tick0, tick_px, x_l, x_r, ly0, ly1 - ly0, hovered && mp.y >= ly0);
     {   // the line between Rec 1 and Rec 2
         const float ym = std::floor(ly0 + 2.0f + (ly1 - ly0 - 4.0f) * 0.5f) + 0.5f;
         dl->AddLine(ImVec2(x_l, ym), ImVec2(x_r, ym), TC(LANE_GRID_BEAT));

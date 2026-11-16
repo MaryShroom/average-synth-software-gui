@@ -67,7 +67,8 @@ public:
     // running = the transport runs (an armed slot starts at once when it does not: there is no beat to wait for).
     // bus[k] (may be null: that aux is off) is the aux bus k, interleaved stereo like out. fed[k] is set when something was added to it.
     static constexpr int AUX_N = 4;                                                  // the number of aux buses (NUM_AUX in audio.h)
-    void render(float* out, int frames, int64_t block_start, bool running, float* const* bus = nullptr, bool* fed = nullptr) {
+    void render(float* out, int frames, int64_t block_start, bool running, float* const* bus = nullptr, bool* fed = nullptr, float level = 1.0f) {
+        float pl = 0.0f, pr = 0.0f;                                                  // the peak of this block, for the Pads strip's meter
         for (int s = 0; s < SLOTS; ++s) {
             V& v = v_[s];
             int first = 0;
@@ -86,7 +87,7 @@ public:
                 if (v.pos >= n) {                                                    // the end
                     if (v.mode == LOOP && !v.stopping) v.pos = 0; else { v.state = IDLE;  v.stopping = false;  break; }
                 }
-                float g = v.gain;
+                float g = v.gain * level;                                           // (level: the Pads strip's fader, 0 while it is muted)
                 if (v.fade_in > 0) { g *= 1.0f - (float)v.fade_in / (float)FADE_IN;  --v.fade_in; }
                 if (v.stopping) {
                     v.out_gain -= 1.0f / (float)FADE_OUT;
@@ -95,6 +96,7 @@ public:
                 }
                 const float l = pcm[2 * v.pos] * g, r = pcm[2 * v.pos + 1] * g;
                 out[2 * i] += l;  out[2 * i + 1] += r;
+                pl = std::max(pl, std::fabs(l));  pr = std::max(pr, std::fabs(r));
                 if (any_send)
                     for (int k = 0; k < AUX_N; ++k)
                         if (sg[k] > 0.0f) { bus[k][2 * i] += l * sg[k];  bus[k][2 * i + 1] += r * sg[k];  if (fed) fed[k] = true; }
@@ -102,12 +104,15 @@ public:
             }
             publish(s);
         }
+        peak_[0].store(pl, std::memory_order_relaxed);  peak_[1].store(pr, std::memory_order_relaxed);
     }
+    float peak(int side) const { return peak_[side & 1].load(std::memory_order_relaxed); }   // of the last block, all pads together
 
     int   state(int slot) const    { return state_[slot].load(std::memory_order_relaxed); }
     float progress(int slot) const { return progress_[slot].load(std::memory_order_relaxed); }     // 0..1 through the sample while it plays
 
 private:
+    std::atomic<float> peak_[2] = { 0.0f, 0.0f };
     static constexpr int FADE_IN = 64, FADE_OUT = 220;                              // frames (1.5 ms, 5 ms)
     struct V {
         std::shared_ptr<const Data> data;

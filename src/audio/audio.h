@@ -295,6 +295,9 @@ struct AudioTake { int64_t start = 0;  std::shared_ptr<const smp::Data> data;  i
 void audio_takes_set(int ch, const std::vector<AudioTake>& takes);                     // replaces the takes of audio channel ch (0 or 1)
 void audio_chan_mix(int ch, float level, float balance, bool mute);                    // level 0..2, balance -1..1
 extern std::atomic<bool>  g_rec_solo[2];                                              // Rec 1 / Rec 2 soloed: the solo is shared with the 16 channels (while anything is soloed, only the soloed ones are heard)
+extern std::atomic<float> g_pad_level;                                                  // the Pads strip: level of every sample pad (0..1), mute and solo (the solo is shared with the channels)
+extern std::atomic<bool>  g_pad_mute, g_pad_solo;
+float audio_pad_peak(int side);                                                         // meter of the pads' samples (0..1)
 extern std::atomic<float> g_audio_level[2][2];                                         // meter of each audio channel and side (0..1)
 extern std::atomic<int> g_latency_ms;                  // output-latency compensation for recorded notes
 extern std::atomic<uint16_t> g_playing[128];           // per MIDI note: bit c set while playback sounds it on channel c

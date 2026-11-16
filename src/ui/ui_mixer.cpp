@@ -241,8 +241,8 @@ void draw_mixer_tab(Synth& s) {
     const int   N = Synth::NUM_CHANNELS;
     const int   NA = arec::CHANNELS;                                                             // the two audio strips (Rec 1, Rec 2) follow the 16 channels
     const float asep = 10.0f;                                                                    // the gap before them
-    const float strip_w = std::clamp(std::floor((chans_w - asep) / (N + NA)), 84.0f, 96.0f);    // the same width with the knobs shown or hidden (a strip holds two columns of knobs)
-    const bool  need_scroll = strip_w * (N + NA) + asep > chans_w + 0.5f;
+    const float strip_w = std::clamp(std::floor((chans_w - asep) / (N + NA + 1)), 84.0f, 96.0f);    // the same width with the knobs shown or hidden (a strip holds two columns of knobs)
+    const bool  need_scroll = strip_w * (N + NA + 1) + asep > chans_w + 0.5f;
     const float sb_h = need_scroll ? gs.ScrollbarSize : 0.0f;
     const float vh = std::max(120.0f, avail.y - gs.ItemSpacing.y);                               // the two viewports (master, channels) fill the tab; the tab itself never scrolls
     const float H = std::max(150.0f, vh - sb_h - 3.0f);                                          // height of one strip
@@ -814,8 +814,72 @@ void draw_mixer_tab(Synth& s) {
             }
             ImGui::PopID();
         }
+
+        // ---- the Pads strip: the sample pads' level, mute and solo; the hits recorded with the song (Undo / Redo / Clear work while the transport is stopped)
+        {
+            const float rx = org.x + N * strip_w + asep + NA * strip_w;
+            if (keep_all || !(rx + strip_w < vis_l || rx > vis_r)) {
+                ImGui::PushID(2000);
+                const float x0 = rx, ix = x0 + pad, iw = strip_w - 2.0f * pad;
+                const bool stopped = !g_transport_running.load();
+                float y = org.y;
+                dl->AddRectFilled(ImVec2(x0 + 1.0f, y), ImVec2(x0 + strip_w - 1.0f, y + SH), TC(MIX_STRIP));
+                ImGui::SetCursorScreenPos(ImVec2(ix, y + pad));
+                ImGui::InvisibleButton("##ph", ImVec2(iw, hdr_h));
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pads: the sample pads you play while recording are recorded here and play with the song.\nThe fader, mute and solo work on every sample pad (also the ones you play live).\nEach pad's own sends are set in the Pads tab.");
+                dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), arec::recording() ? TC(REC_ON) : TC(REC_OFF));
+                centred(ix, iw, y + pad + (hdr_h - lh) * 0.5f, "Pads", TC(MIX_HDR_TEXT));
+                y += pad + hdr_h + gap;
+                { char t[24]; const size_t nh = s.pad_hits.size(); std::snprintf(t, sizeof t, "%d hit%s", (int)nh, nh == 1 ? "" : "s");  centred(ix, iw, y, t, TC(MIX_DB_TEXT)); }
+                y += db_h + gap;
+                const float hw = std::floor((iw - 2.0f) * 0.5f);
+                ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                ImGui::BeginDisabled(!stopped || s.pad_undo_stack.empty());
+                if (ImGui::Button("Undo##pu", ImVec2(hw, ms_h))) s.undo_pad_hits();
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Undo the last pad recording or clear (while the transport is stopped).");
+                ImGui::SetCursorScreenPos(ImVec2(ix + hw + 2.0f, y));
+                ImGui::BeginDisabled(!stopped || s.pad_redo_stack.empty());
+                if (ImGui::Button("Redo##pu", ImVec2(hw, ms_h))) s.redo_pad_hits();
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Redo what Undo took back.");
+                y += ms_h + gap;
+                ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                ImGui::BeginDisabled(!stopped || s.pad_hits.empty());
+                if (ImGui::Button("Clear##pc", ImVec2(iw, ms_h))) s.clear_pad_hits();
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Delete every recorded pad hit (one undo step). The samples and the pads stay.");
+                y += ms_h + gap;
+
+                const float pfixed = 2.0f * pad + hdr_h + db_h + 3.0f * ms_h + db_h + ms_h + 9.0f * gap;
+                const float pfader_h = std::max(60.0f, SH - pfixed);
+                {
+                    float vol = g_pad_level.load();
+                    if (mixer_fader("##pvol", ImVec2(ix, y), iw, pfader_h, &vol, 1.0f, fader_pos, 5, audio_pad_peak(0), audio_pad_peak(1), FADER_DB_LABELS)) g_pad_level = vol;
+                    if (ImGui::IsItemHovered()) { char t[16]; vol_db_text(g_pad_level.load(), t, sizeof t, 1);  ImGui::SetTooltip("Pads level: %s dB (the same scale as the channels).\nIt sets how loud every sample pad plays, the recorded hits and the ones you play live.", t); }
+                }
+                y += pfader_h + gap;
+                { char t[16]; vol_db_text(g_pad_level.load(), t, sizeof t, 1);  centred(ix, iw, y, t, TC(MIX_DB_TEXT)); }
+                y += db_h + gap;
+                {
+                    const float bw = std::floor((iw - 2.0f) * 0.5f);
+                    const bool m = g_pad_mute.load(), so = g_pad_solo.load(), ico = icon_available(IC_CH_MUTE) && icon_available(IC_CH_SOLO);
+                    ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                    if (m && !ico) { push_btn(TC(CH_MUTE)); }
+                    if (ico ? IconSized("##pm", IC_CH_MUTE, ImVec2(bw, ms_h), m, TC(CH_MUTE)) : ImGui::Button("M##pm", ImVec2(bw, ms_h))) g_pad_mute = !m;
+                    if (m && !ico) ImGui::PopStyleColor(2);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Mute the pads: silent, but the recorded hits still play along.");
+                    ImGui::SetCursorScreenPos(ImVec2(ix + bw + 2.0f, y));
+                    if (so && !ico) { push_btn(TC(CH_SOLO)); ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1)); }
+                    if (ico ? IconSized("##ps", IC_CH_SOLO, ImVec2(bw, ms_h), so, TC(CH_SOLO)) : ImGui::Button("S##ps", ImVec2(bw, ms_h))) g_pad_solo = !so;
+                    if (so && !ico) ImGui::PopStyleColor(3);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Solo the pads: while anything is soloed (a channel, Rec 1 / Rec 2 or the pads), only the soloed ones are heard.");
+                }
+                ImGui::PopID();
+            }
+        }
         ImGui::SetCursorScreenPos(ImVec2(org.x, org.y + SH));
-        ImGui::Dummy(ImVec2(strip_w * (N + NA) + asep, 0.0f));                       // the scrollable width
+        ImGui::Dummy(ImVec2(strip_w * (N + NA + 1) + asep, 0.0f));                       // the scrollable width
     }
     ImGui::EndChild();
 }

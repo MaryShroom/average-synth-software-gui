@@ -1,5 +1,5 @@
 // More aux effects: Flanger, Phaser, Tremolo / Auto-pan, Drive, Filter, Compressor, Bitcrusher, Ring Mod, Stereo Widener, Gate, Tape Saturator, Pitch Shifter,
-// Auto-Wah, Multi-Tap Delay (key "ping").
+// Auto-Wah, Multi-Tap Delay (key "ping"), Tilt Filter.
 //
 // They share one description table (GenDesc): every effect has up to GEN_MAX numbers (the last one is always its MIX = the return's level),
 // and the table says how each is named, ranged and shown. The settings, the project / preset files and the Effects tab all work from that
@@ -20,7 +20,7 @@
 namespace fx {
 
 constexpr int GEN_MAX = 7;
-enum GenFxId { GEN_FLANGER = 0, GEN_PHASER, GEN_TREMOLO, GEN_DRIVE, GEN_FILTER, GEN_COMP, GEN_CRUSH, GEN_RING, GEN_WIDE, GEN_GATE, GEN_TAPE, GEN_PITCH, GEN_WAH, GEN_PING, GEN_COUNT };      // saved by key name, never by number
+enum GenFxId { GEN_FLANGER = 0, GEN_PHASER, GEN_TREMOLO, GEN_DRIVE, GEN_FILTER, GEN_COMP, GEN_CRUSH, GEN_RING, GEN_WIDE, GEN_GATE, GEN_TAPE, GEN_PITCH, GEN_WAH, GEN_PING, GEN_TILT, GEN_COUNT };      // saved by key name, never by number
 
 // The note lengths of the SYNC choice (one full sweep of the LFO lasts this long); index 0 = free running.
 #define SYNC_CHOICES "Free\0" "4/1\0" "2/1\0" "1/1\0" "1/2\0" "1/4\0" "1/8\0" "1/16\0" "1/4 dotted\0" "1/8 dotted\0" "1/4 triplet\0" "1/8 triplet\0"
@@ -151,6 +151,11 @@ inline const GenDesc& gen_desc(int g) {
             { "tone",     "TONE",     500.0f, 16000.0f, 5000.0f, true, nullptr, "Hz", "Each repeat gets duller (a low-pass in the feedback): lower = the echoes fade into the background." },
             { "mix",      "MIX",      0.0f, 1.0f, 0.4f, false, nullptr, "%", "How loud the echoes are in the output (on top of each channel's send)." } },
           "A stereo delay with three echoes per note spread across the stereo field (Multi-tap), or echoes that bounce left and right (Ping-pong). The normal Delay has a Ping-pong box too; this one adds the three taps and glides smoothly when you change the time." },
+        { "tilt", "Tilt Filter", "Tlt", 3, {
+            { "tilt",  "TILT",  -12.0f, 12.0f, 4.0f, false, nullptr, "dB", "The see-saw: above 0 the low end gets louder and the high end quieter by this many dB (warmer, darker); below 0 the other way round (brighter, thinner)." },
+            { "pivot", "PIVOT", 200.0f, 4000.0f, 1000.0f, true, nullptr, "Hz", "The frequency the see-saw turns around: it stays at the same level. The tilt works smoothly over several octaves on both sides of it." },
+            { "mix",   "MIX",   0.0f, 1.0f, 1.0f, false, nullptr, "%", "How much of the tilt is added to the output (on top of each channel's send)." } },
+          "Tilts the whole sound like a see-saw: warmer and darker, or brighter and thinner, with one knob. It adds only the change, so use a high send: the dry sound stays as it is and the tilt is added to it." },
     };
     return d[g < 0 || g >= GEN_COUNT ? 0 : g];
 }
@@ -214,6 +219,7 @@ public:
         if (pp_buf_[0].empty()) { pp_buf_[0].assign(PP_N, 0.0f);  pp_buf_[1].assign(PP_N, 0.0f); }
         else { std::fill(pp_buf_[0].begin(), pp_buf_[0].end(), 0.0f);  std::fill(pp_buf_[1].begin(), pp_buf_[1].end(), 0.0f); }
         pp_w_ = 0;  pp_d_ = -1.0f;  pp_lp_ = 0.0f;
+        std::memset(tl_s_, 0, sizeof tl_s_);
         for (float& p : phase_) p = 0.0f;
     }
     // Processes one block of effect `g` with the numbers `p` (the table's order): ADDS the result times MIX to out.
@@ -233,6 +239,7 @@ public:
             case GEN_PITCH:   pitch(p, in, out, frames);    break;
             case GEN_WAH:     wah(p, in, out, frames);      break;
             case GEN_PING:    ping(p, in, out, frames);     break;
+            case GEN_TILT:    tilt(p, in, out, frames);     break;
             default: break;
         }
     }
@@ -609,6 +616,21 @@ private:
             }
             pp_w_ = (pp_w_ + 1) & (PP_N - 1);
         }
+    }
+    // ---- tilt: the sound is split by one pole into a low and a high part (they add up to the original); the low part is turned up by TILT dB and the high part down by
+    // the same, and only the difference to the input is added. The split frequency is the PIVOT divided by the low gain: that puts the point where the level does not
+    // change (the gain is 1) exactly at the PIVOT.
+    float tl_s_[2];                                      // the state of the one-pole split (trapezoidal, so its corner is exact up to the highs)
+    void tilt(const float* p, const float* in, float* out, int n) {
+        const float G = std::pow(10.0f, p[0] / 20.0f), gl = G - 1.0f, gh = 1.0f / G - 1.0f, mix = p[2];
+        const float tg = std::tan(PI * std::min(p[1] / G, 0.45f * sr_) / sr_), k = tg / (1.0f + tg);
+        for (int i = 0; i < n; ++i)
+            for (int c = 0; c < 2; ++c) {
+                const float x = in[2 * i + c];
+                const float v = (x - tl_s_[c]) * k, lp = v + tl_s_[c];
+                tl_s_[c] = lp + v;
+                out[2 * i + c] += mix * (gl * lp + gh * (x - lp));
+            }
     }
 };
 

@@ -1,4 +1,5 @@
-// More aux effects: Flanger, Phaser, Tremolo / Auto-pan, Drive, Filter, Compressor, Bitcrusher, Ring Mod, Stereo Widener, Gate.
+// More aux effects: Flanger, Phaser, Tremolo / Auto-pan, Drive, Filter, Compressor, Bitcrusher, Ring Mod, Stereo Widener, Gate, Tape Saturator, Pitch Shifter,
+// Auto-Wah, Ping-Pong / Multi-tap Delay.
 //
 // They share one description table (GenDesc): every effect has up to GEN_MAX numbers (the last one is always its MIX = the return's level),
 // and the table says how each is named, ranged and shown. The settings, the project / preset files and the Effects tab all work from that
@@ -14,11 +15,12 @@
 #include <map>
 #include <ostream>
 #include <string>
+#include <vector>
 
 namespace fx {
 
 constexpr int GEN_MAX = 7;
-enum GenFxId { GEN_FLANGER = 0, GEN_PHASER, GEN_TREMOLO, GEN_DRIVE, GEN_FILTER, GEN_COMP, GEN_CRUSH, GEN_RING, GEN_WIDE, GEN_GATE, GEN_COUNT };      // saved by key name, never by number
+enum GenFxId { GEN_FLANGER = 0, GEN_PHASER, GEN_TREMOLO, GEN_DRIVE, GEN_FILTER, GEN_COMP, GEN_CRUSH, GEN_RING, GEN_WIDE, GEN_GATE, GEN_TAPE, GEN_PITCH, GEN_WAH, GEN_PING, GEN_COUNT };      // saved by key name, never by number
 
 // The note lengths of the SYNC choice (one full sweep of the LFO lasts this long); index 0 = free running.
 #define SYNC_CHOICES "Free\0" "4/1\0" "2/1\0" "1/1\0" "1/2\0" "1/4\0" "1/8\0" "1/16\0" "1/4 dotted\0" "1/8 dotted\0" "1/4 triplet\0" "1/8 triplet\0"
@@ -119,6 +121,36 @@ inline const GenDesc& gen_desc(int g) {
             { "range",   "RANGE",   -80.0f, 0.0f, -80.0f, false, nullptr, "dB", "How much it turns the closed sound down (-80 = silence, 0 = it does not close at all)." },
             { "mix",     "MIX",     0.0f, 1.0f, 1.0f, false, nullptr, "%", "How loud the gated sound is in the output (on top of each channel's send)." } },
           "A noise gate: it closes when the sound is quiet. On an aux bus it gives a tidied copy, or with a short HOLD and RELEASE a chopped, rhythmic sound." },
+        { "tape", "Tape Saturator", "Tap", 5, {
+            { "drive", "DRIVE", 0.0f, 24.0f, 8.0f, false, nullptr, "dB", "How hard the tape is pushed: more = more warm compression and harmonics (a loud sound stays about as loud, a quiet one gets louder)." },
+            { "bump",  "BUMP",  0.0f, 6.0f, 2.0f, false, nullptr, "dB", "The head bump: a soft boost of the low end around 90 Hz, like a tape machine has." },
+            { "highs", "HIGHS", 1500.0f, 20000.0f, 9000.0f, true, nullptr, "Hz", "Where the highs roll off, as old tape does (lower = darker and duller)." },
+            { "wow",   "WOW",   0.0f, 1.0f, 0.25f, false, nullptr, "%", "Wow and flutter: a slow, small wobble of the pitch (0 = a perfect machine)." },
+            { "mix",   "MIX",   0.0f, 1.0f, 0.5f, false, nullptr, "%", "How loud the tape sound is in the output (on top of each channel's send)." } },
+          "Tape: soft saturation, a low-end bump, rolled-off highs and a slight wobble. Use a high send for a warm, glued sound, or a low MIX to add colour." },
+        { "pitch", "Pitch Shifter", "Pit", 4, {
+            { "shift", "SHIFT", -24.0f, 24.0f, 12.0f, false, nullptr, "", "The change in semitones: +12 = an octave up, -12 = an octave down, +7 = a fifth up. Try it with a low MIX for a thicker sound." },
+            { "fine",  "FINE",  -50.0f, 50.0f, 0.0f, false, nullptr, "", "A fine adjustment in cents (100 = one semitone). A few cents with a low MIX gives a chorus-like thickening." },
+            { "grain", "GRAIN", 10.0f, 80.0f, 40.0f, false, nullptr, "ms", "The length of the pieces the sound is cut into: short = clean pitch but a roughness on low notes, long = smoother but with a little echo." },
+            { "mix",   "MIX",   0.0f, 1.0f, 0.5f, false, nullptr, "%", "How loud the shifted sound is in the output (on top of each channel's send)." } },
+          "Shifts the pitch up or down without changing the speed (an octaver, a harmonizer with one voice). It works best on one note at a time." },
+        { "wah", "Auto-Wah", "Wah", 7, {
+            { "sens",  "SENS",  0.0f, 1.0f, 0.5f, false, nullptr, "%", "How strongly the loudness of the sound moves the filter: a louder note opens it further." },
+            { "low",   "LOW",   100.0f, 1500.0f, 350.0f, true, nullptr, "Hz", "The lowest frequency of the sweep (the filter at rest)." },
+            { "high",  "HIGH",  500.0f, 6000.0f, 2500.0f, true, nullptr, "Hz", "The highest frequency of the sweep (the filter fully open)." },
+            { "reso",  "RESO",  1.0f, 12.0f, 4.0f, false, nullptr, "", "The sharpness of the filter: more = a more vocal 'wow'." },
+            { "decay", "DECAY", 20.0f, 600.0f, 150.0f, true, nullptr, "ms", "How slowly the filter closes after a note." },
+            { "dir",   "DIR",   0.0f, 1.0f, 0.0f, false, "Up\0" "Down\0", "", "Up: a note opens the filter. Down: a note closes it." },
+            { "mix",   "MIX",   0.0f, 1.0f, 0.8f, false, nullptr, "%", "How loud the filtered sound is in the output (on top of each channel's send)." } },
+          "An envelope filter: the louder you play, the further a narrow band-pass filter sweeps. Funky 'wow' sounds on keys and bass. Works best with notes that have a clear attack." },
+        { "ping", "Ping-Pong Delay", "PPD", 6, {
+            { "time",     "TIME",     20.0f, 1500.0f, 375.0f, true, nullptr, "ms", "The time between echoes (when SYNC is Free)." },
+            { "sync",     "SYNC",     0.0f, 11.0f, 0.0f, false, SYNC_CHOICES, "", "Free: the TIME knob sets it. A note length: the echoes follow the song's tempo (1/4 = one echo per beat)." },
+            { "feedback", "FEEDBACK", 0.0f, 0.95f, 0.5f, false, nullptr, "%", "How many echoes: more = they last longer." },
+            { "mode",     "MODE",     0.0f, 1.0f, 0.0f, false, "Ping-pong\0" "Multi-tap\0", "", "Ping-pong: echoes jump left, right, left... Multi-tap: three echoes at once (1x, 2x, 3x the time), spread left and right, that then repeat." },
+            { "tone",     "TONE",     500.0f, 16000.0f, 5000.0f, true, nullptr, "Hz", "Each repeat gets duller (a low-pass in the feedback): lower = the echoes fade into the background." },
+            { "mix",      "MIX",      0.0f, 1.0f, 0.4f, false, nullptr, "%", "How loud the echoes are in the output (on top of each channel's send)." } },
+          "A stereo delay: the echoes bounce between left and right, or three echoes are spread across the stereo field. A second delay type next to the normal Delay." },
     };
     return d[g < 0 || g >= GEN_COUNT ? 0 : g];
 }
@@ -176,6 +208,12 @@ public:
         cp_env_ = 0.0f;  cp_gain_ = 1.0f;
         cr_ph_ = 1.0f;  cr_hold_[0] = cr_hold_[1] = 0.0f;  cr_lp_[0] = cr_lp_[1] = 0.0f;
         wd_lp_ = 0.0f;  gt_env_ = 0.0f;  gt_gain_ = 0.0f;  gt_hold_ = 0;
+        std::memset(tp_buf_, 0, sizeof tp_buf_);  tp_w_ = 0;  std::memset(tp_lp_, 0, sizeof tp_lp_);  std::memset(tp_bump_, 0, sizeof tp_bump_);  tp_fph_ = 0.0f;
+        std::memset(ps_buf_, 0, sizeof ps_buf_);  ps_w_ = 0;  ps_p_ = 0.0f;
+        wh_env_ = 0.0f;  std::memset(wh_low_, 0, sizeof wh_low_);  std::memset(wh_band_, 0, sizeof wh_band_);
+        if (pp_buf_[0].empty()) { pp_buf_[0].assign(PP_N, 0.0f);  pp_buf_[1].assign(PP_N, 0.0f); }
+        else { std::fill(pp_buf_[0].begin(), pp_buf_[0].end(), 0.0f);  std::fill(pp_buf_[1].begin(), pp_buf_[1].end(), 0.0f); }
+        pp_w_ = 0;  pp_d_ = -1.0f;  pp_lp_ = 0.0f;
         for (float& p : phase_) p = 0.0f;
     }
     // Processes one block of effect `g` with the numbers `p` (the table's order): ADDS the result times MIX to out.
@@ -191,6 +229,10 @@ public:
             case GEN_RING:    ring(p, in, out, frames);     break;
             case GEN_WIDE:    widen(p, in, out, frames);    break;
             case GEN_GATE:    gate(p, in, out, frames);     break;
+            case GEN_TAPE:    tape(p, in, out, frames);     break;
+            case GEN_PITCH:   pitch(p, in, out, frames);    break;
+            case GEN_WAH:     wah(p, in, out, frames);      break;
+            case GEN_PING:    ping(p, in, out, frames);     break;
             default: break;
         }
     }
@@ -450,6 +492,122 @@ private:
             const float g = std::pow(10.0f, gdb / 20.0f);
             out[2 * i]     += mix * in[2 * i]     * g;
             out[2 * i + 1] += mix * in[2 * i + 1] * g;
+        }
+    }
+    // ---- tape: a short wobbling delay (wow and flutter), a low shelf (the head bump), a soft clip with a little asymmetry, then the highs roll off (two poles)
+    static constexpr int TP_N = 512;
+    float tp_buf_[2][TP_N];  int tp_w_ = 0;  float tp_lp_[2][2], tp_bump_[2], tp_fph_ = 0.0f;
+    void tape(const float* p, const float* in, float* out, int n) {
+        const float g = std::pow(10.0f, p[0] / 20.0f), bump = std::pow(10.0f, p[1] / 20.0f) - 1.0f, wow = p[3], mix = p[4];
+        const float kb = 1.0f - std::exp(-2.0f * PI * 90.0f / sr_), kt = 1.0f - std::exp(-2.0f * PI * std::min(p[2], 0.45f * sr_) / sr_);
+        const float norm = 0.5f / std::tanh(0.5f * g), bias = 0.1f, bias_out = std::tanh(bias);
+        for (int i = 0; i < n; ++i) {
+            const float s1 = std::sin(2.0f * PI * advance(GEN_TAPE, 0.6f)), s2 = std::sin(2.0f * PI * tp_fph_);
+            tp_fph_ += 7.3f / sr_;  if (tp_fph_ >= 1.0f) tp_fph_ -= 1.0f;
+            const float d = (1.5f + wow * (1.2f * s1 + 0.25f * s2)) * 0.001f * sr_;
+            float rp = (float)tp_w_ - d;  if (rp < 0.0f) rp += (float)TP_N;
+            const int i0 = (int)rp;  const float fr = rp - (float)i0;
+            const int i1 = i0 + 1 >= TP_N ? 0 : i0 + 1;
+            for (int c = 0; c < 2; ++c) {
+                tp_buf_[c][tp_w_] = in[2 * i + c];
+                const float xd = tp_buf_[c][i0] * (1.0f - fr) + tp_buf_[c][i1] * fr;
+                tp_bump_[c] += kb * (xd - tp_bump_[c]);
+                const float x = xd + bump * tp_bump_[c];
+                const float y = (std::tanh(g * x + bias) - bias_out) * norm;
+                tp_lp_[c][0] += kt * (y - tp_lp_[c][0]);
+                tp_lp_[c][1] += kt * (tp_lp_[c][0] - tp_lp_[c][1]);
+                out[2 * i + c] += mix * tp_lp_[c][1];
+            }
+            if (++tp_w_ >= TP_N) tp_w_ = 0;
+        }
+    }
+
+    // ---- pitch shifter: two taps of a delay line whose delay slides (grows to lower the pitch, shrinks to raise it); each tap fades in and out with a sine window,
+    // the two a half turn apart, so one of them always carries the sound and the jump of the other is silent.
+    static constexpr int PS_N = 8192;
+    float ps_buf_[2][PS_N];  int ps_w_ = 0;  float ps_p_ = 0.0f;
+    void pitch(const float* p, const float* in, float* out, int n) {
+        const float ratio = std::exp2((p[0] + p[1] / 100.0f) / 12.0f), mix = p[3];
+        const float W = std::clamp(p[2] * 0.001f * sr_, 32.0f, (float)(PS_N - 8));
+        const float inc = (1.0f - ratio) / W;
+        for (int i = 0; i < n; ++i) {
+            float q = ps_p_ + 0.5f;  q -= std::floor(q);
+            const float d1 = ps_p_ * W, d2 = q * W, w1 = std::sin(PI * ps_p_), w2 = std::sin(PI * q);
+            for (int c = 0; c < 2; ++c) {
+                ps_buf_[c][ps_w_] = in[2 * i + c];
+                float y = 0.0f;
+                for (int t = 0; t < 2; ++t) {
+                    float rp = (float)ps_w_ - (t ? d2 : d1);  if (rp < 0.0f) rp += (float)PS_N;
+                    const int i0 = (int)rp;  const float fr = rp - (float)i0;
+                    const int i1 = i0 + 1 >= PS_N ? 0 : i0 + 1;
+                    y += (t ? w2 : w1) * (ps_buf_[c][i0] * (1.0f - fr) + ps_buf_[c][i1] * fr);
+                }
+                out[2 * i + c] += mix * y;
+            }
+            if (++ps_w_ >= PS_N) ps_w_ = 0;
+            ps_p_ += inc;  ps_p_ -= std::floor(ps_p_);
+        }
+    }
+
+    // ---- auto-wah: an envelope follower (fast attack, DECAY release) moves the centre of a resonant band-pass (a state-variable filter, one per side) between LOW and HIGH
+    float wh_env_ = 0.0f, wh_low_[2], wh_band_[2];
+    void wah(const float* p, const float* in, float* out, int n) {
+        const float gain = std::pow(10.0f, p[0] * 2.0f - 0.5f), lo = p[1], hi = std::max(p[2], p[1] * 1.05f), damp = 1.0f / std::max(p[3], 1.0f), mix = p[6];
+        const bool down = p[5] > 0.5f;
+        const float ka = 1.0f - std::exp(-1.0f / (0.002f * sr_)), kr = 1.0f - std::exp(-1.0f / (std::max(p[4], 5.0f) * 0.001f * sr_));
+        const float ratio = std::log(hi / lo), fmax = 0.18f * sr_;
+        for (int i = 0; i < n; ++i) {
+            const float x = std::max(std::fabs(in[2 * i]), std::fabs(in[2 * i + 1]));
+            wh_env_ += (x > wh_env_ ? ka : kr) * (x - wh_env_);
+            float e = std::clamp(wh_env_ * gain, 0.0f, 1.0f);
+            if (down) e = 1.0f - e;
+            const float fc = std::min(lo * std::exp(ratio * e), fmax);
+            const float f = 2.0f * std::sin(PI * fc / sr_);
+            for (int c = 0; c < 2; ++c) {
+                wh_low_[c] += f * wh_band_[c];
+                const float high = in[2 * i + c] - wh_low_[c] - damp * wh_band_[c];
+                wh_band_[c] += f * high;
+                out[2 * i + c] += mix * 2.0f * damp * wh_band_[c];
+            }
+        }
+    }
+
+    // ---- ping-pong / multi-tap delay. Ping-pong: the mono input enters line A (left); line B (right) is fed by A, and A again by B (through the tone filter and FEEDBACK), so the
+    // echoes alternate left, right, left. Multi-tap: line A has three taps (1x, 2x, 3x the time) spread left / right; the last one feeds back. The time glides (no clicks).
+    static constexpr int PP_N = 262144;
+    std::vector<float> pp_buf_[2];  int pp_w_ = 0;  float pp_d_ = -1.0f, pp_lp_ = 0.0f;
+    float pp_read(const std::vector<float>& b, float d) const {
+        float rp = (float)pp_w_ - d;  if (rp < 0.0f) rp += (float)PP_N;
+        const int i0 = (int)rp;  const float fr = rp - (float)i0;
+        return b[i0 & (PP_N - 1)] * (1.0f - fr) + b[(i0 + 1) & (PP_N - 1)] * fr;
+    }
+    void ping(const float* p, const float* in, float* out, int n) {
+        const int sync = (int)(p[1] + 0.5f);
+        const bool multi = p[3] > 0.5f;
+        const float fb = std::min(p[2], 0.95f), mix = p[5];
+        float target = sync > 0 ? sync_quarters(sync) * (float)q_sec_ * sr_ : p[0] * 0.001f * sr_;
+        target = std::clamp(target, 16.0f, multi ? (float)(PP_N - 8) / 3.0f : (float)(PP_N - 8));
+        if (pp_d_ < 0.0f) pp_d_ = target;
+        const float kg = 1.0f - std::exp(-1.0f / (0.05f * sr_)), kt = 1.0f - std::exp(-2.0f * PI * std::min(p[4], 0.45f * sr_) / sr_);
+        std::vector<float>& A = pp_buf_[0];  std::vector<float>& B = pp_buf_[1];
+        for (int i = 0; i < n; ++i) {
+            pp_d_ += kg * (target - pp_d_);
+            const float d = pp_d_, mono = 0.5f * (in[2 * i] + in[2 * i + 1]);
+            if (!multi) {
+                const float ta = pp_read(A, d), tb = pp_read(B, d);
+                pp_lp_ += kt * (tb - pp_lp_);
+                A[pp_w_] = mono + fb * pp_lp_;
+                B[pp_w_] = ta;
+                out[2 * i]     += mix * ta;
+                out[2 * i + 1] += mix * tb;
+            } else {
+                const float t1 = pp_read(A, d), t2 = pp_read(A, 2.0f * d), t3 = pp_read(A, 3.0f * d);
+                pp_lp_ += kt * (t3 - pp_lp_);
+                A[pp_w_] = mono + fb * pp_lp_;
+                out[2 * i]     += mix * (t1 + 0.55f * t3);
+                out[2 * i + 1] += mix * (0.75f * t2 + 0.55f * t3);
+            }
+            pp_w_ = (pp_w_ + 1) & (PP_N - 1);
         }
     }
 };

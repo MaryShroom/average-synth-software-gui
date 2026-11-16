@@ -1,6 +1,6 @@
 // Open
 
-* More effect types for the aux buses (they go at the end of GenFxId): done so far bitcrusher, ring mod, stereo widener, gate (audio96), tape saturator, pitch shifter, auto-wah, ping-pong / multi-tap delay (audio101). Candidates left: tilt filter, a vocoder-like or granular effect, a true stereo / chorus-style ensemble. The pitch shifter is a simple two-tap one (best on single notes); a better one (phase vocoder) is possible later.
+* More effect types for the aux buses (they go at the end of GenFxId): done so far bitcrusher, ring mod, stereo widener, gate (audio96), tape saturator, pitch shifter, auto-wah, multi-tap delay (audio101). Candidates left: tilt filter, a vocoder-like or granular effect, a true stereo / chorus-style ensemble. The pitch shifter is a simple two-tap one (best on single notes); a better one (phase vocoder) is possible later.
 * Effects tab: with four aux panels it gets crowded in a small window (they stack one under the other). Maybe convert to buttons: a row of
   Aux 1-4 buttons that selects one panel to edit at a time (idea from the user, not started).
 * Program capture: tested live on Ubuntu 24.04 (PipeWire) only; the PulseAudio path (parec) is tested only against fake tools.

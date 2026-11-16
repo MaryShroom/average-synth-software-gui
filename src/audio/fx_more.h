@@ -1,5 +1,5 @@
 // More aux effects: Flanger, Phaser, Tremolo / Auto-pan, Drive, Filter, Compressor, Bitcrusher, Ring Mod, Stereo Widener, Gate, Tape Saturator, Pitch Shifter,
-// Auto-Wah, Ping-Pong / Multi-tap Delay.
+// Auto-Wah, Multi-Tap Delay (key "ping").
 //
 // They share one description table (GenDesc): every effect has up to GEN_MAX numbers (the last one is always its MIX = the return's level),
 // and the table says how each is named, ranged and shown. The settings, the project / preset files and the Effects tab all work from that
@@ -143,14 +143,14 @@ inline const GenDesc& gen_desc(int g) {
             { "dir",   "DIR",   0.0f, 1.0f, 0.0f, false, "Up\0" "Down\0", "", "Up: a note opens the filter. Down: a note closes it." },
             { "mix",   "MIX",   0.0f, 1.0f, 0.8f, false, nullptr, "%", "How loud the filtered sound is in the output (on top of each channel's send)." } },
           "An envelope filter: the louder you play, the further a narrow band-pass filter sweeps. Funky 'wow' sounds on keys and bass. Works best with notes that have a clear attack." },
-        { "ping", "Ping-Pong Delay", "PPD", 6, {
+        { "ping", "Multi-Tap Delay", "MTD", 6, {
             { "time",     "TIME",     20.0f, 1500.0f, 375.0f, true, nullptr, "ms", "The time between echoes (when SYNC is Free)." },
             { "sync",     "SYNC",     0.0f, 11.0f, 0.0f, false, SYNC_CHOICES, "", "Free: the TIME knob sets it. A note length: the echoes follow the song's tempo (1/4 = one echo per beat)." },
             { "feedback", "FEEDBACK", 0.0f, 0.95f, 0.5f, false, nullptr, "%", "How many echoes: more = they last longer." },
-            { "mode",     "MODE",     0.0f, 1.0f, 0.0f, false, "Ping-pong\0" "Multi-tap\0", "", "Ping-pong: echoes jump left, right, left... Multi-tap: three echoes at once (1x, 2x, 3x the time), spread left and right, that then repeat." },
+            { "mode",     "MODE",     0.0f, 1.0f, 1.0f, false, "Ping-pong\0" "Multi-tap\0", "", "Multi-tap: three echoes at once (1x, 2x, 3x the time), spread left and right, that then repeat. Ping-pong: single echoes that jump left, right, left..." },
             { "tone",     "TONE",     500.0f, 16000.0f, 5000.0f, true, nullptr, "Hz", "Each repeat gets duller (a low-pass in the feedback): lower = the echoes fade into the background." },
             { "mix",      "MIX",      0.0f, 1.0f, 0.4f, false, nullptr, "%", "How loud the echoes are in the output (on top of each channel's send)." } },
-          "A stereo delay: the echoes bounce between left and right, or three echoes are spread across the stereo field. A second delay type next to the normal Delay." },
+          "A stereo delay with three echoes per note spread across the stereo field (Multi-tap), or echoes that bounce left and right (Ping-pong). The normal Delay has a Ping-pong box too; this one adds the three taps and glides smoothly when you change the time." },
     };
     return d[g < 0 || g >= GEN_COUNT ? 0 : g];
 }

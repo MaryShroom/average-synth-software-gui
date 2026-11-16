@@ -4,6 +4,8 @@ All notable changes to this project are listed here. Newest version first.
 The format follows https://keepachangelog.com and the version numbers follow https://semver.org.
 
 ## [Unreleased]
+### Added
+- Four more aux effects (at the end of the list, so older files are unchanged): **Stereo Ensemble** (2 to 6 slowly drifting copies spread across the stereo field; VOICES, RATE, DEPTH, SPREAD, MIX), **Beat Repeat** (every beat / 2 beats / bar / 2 bars it grabs the last 1/4 to 1/16 triplet of sound, locked to the song position, and repeats it for a part of the interval, forwards or reversed; it adds to the original sound), **Lo-Fi / Vinyl** (wobbling pitch, TONE low-pass, soft clip, hiss and crackle) and **Reverse / Shimmer** (a reverse delay, or echoes that climb an octave each time round; Free time or a note length, FEEDBACK, TONE). Reverse / Shimmer rings out up to 8 s after the sound stops. Checked with unit tests (levels, stereo difference, repeat period, noise, pitch of the tail).
 ### Changed
 - Multi-Tap Delay (the aux effect added with the Tape Saturator, Pitch Shifter and Auto-Wah) is named after what the normal Delay does not have; it starts in Multi-tap mode (Ping-pong is the other choice). Files that saved a different MODE keep it.
 - The Pads channel's blocks have a row of their own under Rec 1 and Rec 2 (with a "Pads" label and a line above in the Audio tab) instead of sitting on the lower edge of Rec 2. The row only appears once there are pad hits.

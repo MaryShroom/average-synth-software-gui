@@ -1,5 +1,5 @@
 // More aux effects: Flanger, Phaser, Tremolo / Auto-pan, Drive, Filter, Compressor, Bitcrusher, Ring Mod, Stereo Widener, Gate, Tape Saturator, Pitch Shifter,
-// Auto-Wah, Multi-Tap Delay (key "ping"), Tilt Filter.
+// Auto-Wah, Multi-Tap Delay (key "ping"), Tilt Filter, Stereo Ensemble, Beat Repeat, Lo-Fi / Vinyl, Reverse / Shimmer.
 //
 // They share one description table (GenDesc): every effect has up to GEN_MAX numbers (the last one is always its MIX = the return's level),
 // and the table says how each is named, ranged and shown. The settings, the project / preset files and the Effects tab all work from that
@@ -11,6 +11,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <climits>
 #include <cstring>
 #include <map>
 #include <ostream>
@@ -20,7 +21,7 @@
 namespace fx {
 
 constexpr int GEN_MAX = 7;
-enum GenFxId { GEN_FLANGER = 0, GEN_PHASER, GEN_TREMOLO, GEN_DRIVE, GEN_FILTER, GEN_COMP, GEN_CRUSH, GEN_RING, GEN_WIDE, GEN_GATE, GEN_TAPE, GEN_PITCH, GEN_WAH, GEN_PING, GEN_TILT, GEN_COUNT };      // saved by key name, never by number
+enum GenFxId { GEN_FLANGER = 0, GEN_PHASER, GEN_TREMOLO, GEN_DRIVE, GEN_FILTER, GEN_COMP, GEN_CRUSH, GEN_RING, GEN_WIDE, GEN_GATE, GEN_TAPE, GEN_PITCH, GEN_WAH, GEN_PING, GEN_TILT, GEN_ENSEMBLE, GEN_STUTTER, GEN_LOFI, GEN_REVSH, GEN_COUNT };      // saved by key name, never by number
 
 // The note lengths of the SYNC choice (one full sweep of the LFO lasts this long); index 0 = free running.
 #define SYNC_CHOICES "Free\0" "4/1\0" "2/1\0" "1/1\0" "1/2\0" "1/4\0" "1/8\0" "1/16\0" "1/4 dotted\0" "1/8 dotted\0" "1/4 triplet\0" "1/8 triplet\0"
@@ -157,6 +158,35 @@ inline const GenDesc& gen_desc(int g) {
             { "pivot", "PIVOT", 200.0f, 4000.0f, 1000.0f, true, nullptr, "Hz", "The frequency the see-saw turns around: it stays at the same level. The tilt works smoothly over several octaves on both sides of it." },
             { "mix",   "MIX",   0.0f, 1.0f, 1.0f, false, nullptr, "%", "How much of the tilt is added to the output (on top of each channel's send)." } },
           "Tilts the whole sound like a see-saw: warmer and darker, or brighter and thinner, with one knob. It adds only the change, so use a high send: the dry sound stays as it is and the tilt is added to it." },
+        { "ens", "Stereo Ensemble", "Ens", 5, {
+            { "voices", "VOICES", 0.0f, 3.0f, 2.0f, false, "2\0" "3\0" "4\0" "6\0", "", "How many detuned copies sing together: more = a thicker, more lush ensemble." },
+            { "rate",   "RATE",   0.1f, 3.0f, 0.6f, true, nullptr, "Hz", "The speed of the slow pitch drift of the copies." },
+            { "depth",  "DEPTH",  0.0f, 1.0f, 0.5f, false, nullptr, "%", "How far each copy drifts: more = more detuned and wider." },
+            { "spread", "SPREAD", 0.0f, 1.0f, 1.0f, false, nullptr, "%", "How far the copies are spread between left and right (0 = all in the middle)." },
+            { "mix",    "MIX",    0.0f, 1.0f, 0.6f, false, nullptr, "%", "How loud the ensemble is in the output (on top of each channel's send)." } },
+          "A string-machine ensemble: several copies of the sound, each with its own slow drift, spread across the stereo field. Wide and lush on pads and chords." },
+        { "stutter", "Beat Repeat", "Rpt", 5, {
+            { "size",    "SIZE",    0.0f, 5.0f, 1.0f, false, "1/4\0" "1/8\0" "1/16\0" "1/32\0" "1/8 triplet\0" "1/16 triplet\0", "", "The length of the piece that is repeated (a note length at the song's tempo)." },
+            { "every",   "EVERY",   0.0f, 3.0f, 2.0f, false, "1 beat\0" "2 beats\0" "1 bar\0" "2 bars\0", "", "How often a repeat starts, locked to the song's position (a bar is 4 beats). It grabs the last SIZE of sound just before." },
+            { "hold",    "HOLD",    0.1f, 1.0f, 0.5f, false, nullptr, "%", "How long the repeat lasts, as a part of EVERY." },
+            { "reverse", "REVERSE", 0.0f, 1.0f, 0.0f, false, "Off\0" "On\0", "", "Plays the repeated piece backwards." },
+            { "mix",     "MIX",     0.0f, 1.0f, 0.8f, false, nullptr, "%", "How loud the repeats are in the output (on top of each channel's send; the original sound goes on playing)." } },
+          "A beat repeat: every so often it grabs the last bit of the sound and repeats it. It adds the repeats to the original, so lower the channel or use a high send and a short HOLD for a stutter." },
+        { "lofi", "Lo-Fi / Vinyl", "Lof", 5, {
+            { "wobble",  "WOBBLE",  0.0f, 1.0f, 0.35f, false, nullptr, "%", "A slow, uneven wobble of the pitch, like a warped record or a worn tape." },
+            { "tone",    "TONE",    1000.0f, 12000.0f, 4500.0f, true, nullptr, "Hz", "Where the highs are cut: lower = duller. The lows below about 90 Hz are cut too." },
+            { "hiss",    "HISS",    0.0f, 1.0f, 0.2f, false, nullptr, "%", "A constant soft hiss." },
+            { "crackle", "CRACKLE", 0.0f, 1.0f, 0.35f, false, nullptr, "%", "Pops and clicks of dust on a record: more = more of them." },
+            { "mix",     "MIX",     0.0f, 1.0f, 0.8f, false, nullptr, "%", "How loud the lo-fi sound (with its noise) is in the output (on top of each channel's send)." } },
+          "An old-record or cassette sound in one effect: wobbling pitch, dull highs, a little saturation, hiss and crackle. The noise is only there while sound is sent to it." },
+        { "revsh", "Reverse / Shimmer", "Rvs", 6, {
+            { "time",     "TIME",     50.0f, 1500.0f, 500.0f, true, nullptr, "ms", "Reverse: the length of the piece that is played backwards. Shimmer: the time between the echoes (when SYNC is Free)." },
+            { "sync",     "SYNC",     0.0f, 11.0f, 0.0f, false, SYNC_CHOICES, "", "Free: the TIME knob sets it. A note length: it follows the song's tempo." },
+            { "feedback", "FEEDBACK", 0.0f, 0.9f, 0.4f, false, nullptr, "%", "How much of the result goes round again: more = it builds up and lasts longer (careful above 80%)." },
+            { "mode",     "MODE",     0.0f, 1.0f, 0.0f, false, "Reverse\0" "Shimmer\0", "", "Reverse: a backwards echo (the sound swells up into the next note). Shimmer: echoes that go up an octave each time they go round, blurred together." },
+            { "tone",     "TONE",     1000.0f, 16000.0f, 6000.0f, true, nullptr, "Hz", "Each trip round gets duller: lower = the build-up stays soft." },
+            { "mix",      "MIX",      0.0f, 1.0f, 0.5f, false, nullptr, "%", "How loud the effect is in the output (on top of each channel's send)." } },
+          "Reverse: a reverse delay, the sound comes back backwards and swells. Shimmer: a glowing tail of echoes climbing an octave each time. Both ring out for several seconds." },
     };
     return d[g < 0 || g >= GEN_COUNT ? 0 : g];
 }
@@ -222,6 +252,14 @@ public:
         else { std::fill(pp_buf_[0].begin(), pp_buf_[0].end(), 0.0f);  std::fill(pp_buf_[1].begin(), pp_buf_[1].end(), 0.0f); }
         pp_w_ = 0;  pp_d_ = -1.0f;  pp_lp_ = 0.0f;
         std::memset(tl_s_, 0, sizeof tl_s_);
+        std::memset(en_buf_, 0, sizeof en_buf_);  en_w_ = 0;  for (int v = 0; v < 6; ++v) en_ph_[v] = (float)v / 6.0f;
+        if (st_ring_[0].empty()) for (int c = 0; c < 2; ++c) { st_ring_[c].assign(ST_N, 0.0f);  st_slice_[c].assign(ST_N, 0.0f); }
+        else for (int c = 0; c < 2; ++c) { std::fill(st_ring_[c].begin(), st_ring_[c].end(), 0.0f);  std::fill(st_slice_[c].begin(), st_slice_[c].end(), 0.0f); }
+        st_w_ = 0;  st_last_ = INT_MIN;  st_len_ = 0;  st_pos_ = 0;  st_free_q_ = 0.0;
+        std::memset(lf_buf_, 0, sizeof lf_buf_);  lf_w_ = 0;  std::memset(lf_lp_, 0, sizeof lf_lp_);  std::memset(lf_hp_, 0, sizeof lf_hp_);  std::memset(lf_pop_, 0, sizeof lf_pop_);  lf_drift_ = 0.0f;  lf_prev_[0] = lf_prev_[1] = 0.0f;
+        if (rv_buf_[0].empty()) { rv_buf_[0].assign(RV_N, 0.0f);  rv_buf_[1].assign(RV_N, 0.0f); }
+        else { std::fill(rv_buf_[0].begin(), rv_buf_[0].end(), 0.0f);  std::fill(rv_buf_[1].begin(), rv_buf_[1].end(), 0.0f); }
+        rv_w_ = 0;  rv_p_ = 0.0f;  rv_len_ = -1.0f;  std::memset(rv_lp_, 0, sizeof rv_lp_);  std::memset(sh_buf_, 0, sizeof sh_buf_);  sh_w_ = 0;  sh_p_ = 0.0f;  std::memset(ap_buf_, 0, sizeof ap_buf_);  std::memset(ap_w_, 0, sizeof ap_w_);
         for (float& p : phase_) p = 0.0f;
     }
     // Processes one block of effect `g` with the numbers `p` (the table's order): ADDS the result times MIX to out.
@@ -242,6 +280,10 @@ public:
             case GEN_WAH:     wah(p, in, out, frames);      break;
             case GEN_PING:    ping(p, in, out, frames);     break;
             case GEN_TILT:    tilt(p, in, out, frames);     break;
+            case GEN_ENSEMBLE: ensemble(p, in, out, frames); break;
+            case GEN_STUTTER: stutter(p, in, out, frames);  break;
+            case GEN_LOFI:    lofi(p, in, out, frames);     break;
+            case GEN_REVSH:   revsh(p, in, out, frames);    break;
             default: break;
         }
     }
@@ -735,6 +777,159 @@ private:
                 for (int k = 0; k < latency; ++k) pv_in_[c][k] = pv_in_[c][k + step];
             }
             pv_first_ = false;
+        }
+    }
+    // ---- ensemble: the mono sum goes through V short delays that each wobble slowly with their own phase and speed; each copy sits at its own place between left and right
+    static constexpr int EN_N = 4096;
+    float en_buf_[EN_N];  int en_w_ = 0;  float en_ph_[6];
+    void ensemble(const float* p, const float* in, float* out, int n) {
+        static const int VOICES[4] = { 2, 3, 4, 6 };
+        const int V = VOICES[std::clamp((int)(p[0] + 0.5f), 0, 3)];
+        const float rate = p[1], depth = p[2], spread = p[3], mix = p[4], norm = 1.2f / std::sqrt((float)V);
+        float gl[6], gr[6];
+        for (int v = 0; v < V; ++v) { const float pan = spread * (2.0f * (float)v / (float)(V - 1) - 1.0f);  gl[v] = std::cos((pan + 1.0f) * PI * 0.25f);  gr[v] = std::sin((pan + 1.0f) * PI * 0.25f); }
+        for (int i = 0; i < n; ++i) {
+            en_buf_[en_w_] = 0.5f * (in[2 * i] + in[2 * i + 1]);
+            float l = 0.0f, r = 0.0f;
+            for (int v = 0; v < V; ++v) {
+                float& ph = en_ph_[v];
+                ph += rate * (1.0f + 0.11f * (float)v) / sr_;  if (ph >= 1.0f) ph -= 1.0f;
+                const float d = (14.0f + depth * 5.0f * (std::sin(2.0f * PI * ph) + 0.3f * std::sin(2.0f * PI * ph * 3.1f)) / 1.3f) * 0.001f * sr_;
+                float rp = (float)en_w_ - d;  if (rp < 0.0f) rp += (float)EN_N;
+                const int i0 = (int)rp;  const float fr = rp - (float)i0;
+                const float t = en_buf_[i0] * (1.0f - fr) + en_buf_[i0 + 1 >= EN_N ? 0 : i0 + 1] * fr;
+                l += gl[v] * t;  r += gr[v] * t;
+            }
+            out[2 * i] += mix * norm * l;  out[2 * i + 1] += mix * norm * r;
+            if (++en_w_ >= EN_N) en_w_ = 0;
+        }
+    }
+
+    // ---- beat repeat: the last 2^17 samples are kept; at the start of every EVERY (song position, or a free clock when stopped) the last SIZE of them is copied and then
+    // played over and over for HOLD x EVERY, with short fades at the ends of the piece
+    static constexpr int ST_N = 131072;
+    std::vector<float> st_ring_[2], st_slice_[2];  int st_w_ = 0, st_last_ = INT_MIN, st_len_ = 0, st_pos_ = 0;  double st_free_q_ = 0.0;
+    void stutter(const float* p, const float* in, float* out, int n) {
+        static const double SIZE_Q[6] = { 1.0, 0.5, 0.25, 0.125, 1.0 / 3.0, 1.0 / 6.0 }, EVERY_Q[4] = { 1.0, 2.0, 4.0, 8.0 };
+        const double size_q = SIZE_Q[std::clamp((int)(p[0] + 0.5f), 0, 5)], every_q = EVERY_Q[std::clamp((int)(p[1] + 0.5f), 0, 3)];
+        const double hold = p[2];
+        const bool rev = p[3] > 0.5f;
+        const float mix = p[4];
+        const double dq = 1.0 / ((double)sr_ * q_sec_);
+        const int len = (int)std::clamp(size_q * q_sec_ * (double)sr_, 64.0, (double)(ST_N - 8));
+        for (int i = 0; i < n; ++i) {
+            st_ring_[0][st_w_] = in[2 * i];  st_ring_[1][st_w_] = in[2 * i + 1];
+            st_w_ = (st_w_ + 1) & (ST_N - 1);
+            const double q = q_pos_ >= 0.0 ? q_pos_ + (double)i * dq : st_free_q_;
+            st_free_q_ += dq;
+            const double x = q / every_q;
+            const int idx = (int)std::floor(x);
+            if (idx != st_last_) {                                        // a new interval: grab the last SIZE of sound
+                st_last_ = idx;  st_len_ = len;  st_pos_ = 0;
+                for (int c = 0; c < 2; ++c) for (int j = 0; j < len; ++j) st_slice_[c][j] = st_ring_[c][(st_w_ - len + j) & (ST_N - 1)];
+            }
+            if (st_len_ > 0 && x - (double)idx < hold) {
+                const int j = rev ? st_len_ - 1 - st_pos_ : st_pos_;
+                const float f = (float)std::min({ st_pos_, st_len_ - 1 - st_pos_, 48 }) / 48.0f;
+                out[2 * i] += mix * f * st_slice_[0][j];  out[2 * i + 1] += mix * f * st_slice_[1][j];
+                if (++st_pos_ >= st_len_) st_pos_ = 0;
+            }
+        }
+    }
+
+    // ---- lo-fi: a wobbling short delay (a slow wave, a faster one and a random drift), a 2-pole low-pass at TONE, a one-pole high-pass at 90 Hz, a soft clip, hiss (noise,
+    // slightly high-passed) and crackle (random clicks that die away in about 1.5 ms)
+    static constexpr int LF_N = 1024;
+    float lf_buf_[2][LF_N];  int lf_w_ = 0;  float lf_lp_[2][3], lf_hp_[2], lf_pop_[2], lf_drift_ = 0.0f, lf_prev_[2];  unsigned lf_rng_ = 2463534242u;  float lf_ph_[2] = { 0.0f, 0.0f };
+    float lf_rand() { lf_rng_ ^= lf_rng_ << 13;  lf_rng_ ^= lf_rng_ >> 17;  lf_rng_ ^= lf_rng_ << 5;  return (float)(lf_rng_ & 0xFFFFFF) / 8388608.0f - 1.0f; }   // -1..1
+    void lofi(const float* p, const float* in, float* out, int n) {
+        const float wob = p[0], hiss = p[2] * 0.02f, mix = p[4];
+        const float kt = 1.0f - std::exp(-2.0f * PI * std::min(p[1], 0.45f * sr_) / sr_), kh = 1.0f - std::exp(-2.0f * PI * 90.0f / sr_);
+        const float pop_p = p[3] * 50.0f / sr_, pop_k = std::exp(-1.0f / (0.0015f * sr_));
+        for (int i = 0; i < n; ++i) {
+            lf_ph_[0] += 0.55f / sr_;  if (lf_ph_[0] >= 1.0f) lf_ph_[0] -= 1.0f;
+            lf_ph_[1] += 5.1f / sr_;   if (lf_ph_[1] >= 1.0f) lf_ph_[1] -= 1.0f;
+            lf_drift_ = std::clamp(lf_drift_ + 0.0004f * lf_rand(), -1.0f, 1.0f);
+            const float d = (3.0f + wob * (1.4f * std::sin(2.0f * PI * lf_ph_[0]) + 0.3f * std::sin(2.0f * PI * lf_ph_[1]) + 0.8f * lf_drift_)) * 0.001f * sr_;
+            float rp = (float)lf_w_ - d;  if (rp < 0.0f) rp += (float)LF_N;
+            const int i0 = (int)rp;  const float fr = rp - (float)i0;
+            const int i1 = i0 + 1 >= LF_N ? 0 : i0 + 1;
+            for (int c = 0; c < 2; ++c) {
+                lf_buf_[c][lf_w_] = in[2 * i + c];
+                float y = lf_buf_[c][i0] * (1.0f - fr) + lf_buf_[c][i1] * fr;
+                lf_lp_[c][0] += kt * (y - lf_lp_[c][0]);  lf_lp_[c][1] += kt * (lf_lp_[c][0] - lf_lp_[c][1]);  y = lf_lp_[c][1];
+                lf_hp_[c] += kh * (y - lf_hp_[c]);  y -= lf_hp_[c];
+                y = std::tanh(1.6f * y) / 1.6f;
+                const float nz = lf_rand();  const float h = (nz - lf_prev_[c]) * 0.5f * hiss;  lf_prev_[c] = nz;
+                if (pop_p > 0.0f && 0.5f * (lf_rand() + 1.0f) < pop_p) lf_pop_[c] = (lf_rand() > 0.0f ? 1.0f : -1.0f) * (0.1f + 0.4f * 0.5f * (lf_rand() + 1.0f));
+                const float pp = lf_pop_[c];  lf_pop_[c] *= pop_k;
+                out[2 * i + c] += mix * (y + h + pp);
+            }
+            if (++lf_w_ >= LF_N) lf_w_ = 0;
+        }
+    }
+
+    // ---- reverse / shimmer. One ring per side (2^18). Reverse: two taps whose delay grows by 2 samples per sample (so they read backwards through the last LEN samples), a
+    // half turn apart and faded with sine windows; the result is fed back (FEEDBACK, TONE). Shimmer: a feedback echo (TIME) whose feedback goes through an octave-up
+    // shifter (two taps, 40 ms) and a low-pass; the input is smeared by two all-pass filters first.
+    static constexpr int RV_N = 262144, SH_N = 4096;
+    std::vector<float> rv_buf_[2];  int rv_w_ = 0;  float rv_p_ = 0.0f, rv_len_ = -1.0f, rv_lp_[2];
+    float sh_buf_[2][SH_N];  int sh_w_ = 0;  float sh_p_ = 0.0f;
+    float ap_buf_[2][2][1024];  int ap_w_[2] = { 0, 0 };
+    float rv_read(const std::vector<float>& b, float d) const {
+        float rp = (float)rv_w_ - d;  if (rp < 0.0f) rp += (float)RV_N;
+        const int i0 = (int)rp;  const float fr = rp - (float)i0;
+        return b[i0 & (RV_N - 1)] * (1.0f - fr) + b[(i0 + 1) & (RV_N - 1)] * fr;
+    }
+    void revsh(const float* p, const float* in, float* out, int n) {
+        const int sync = (int)(p[1] + 0.5f);
+        const bool shimmer = p[3] > 0.5f;
+        const float fb = std::min(p[2], 0.9f), mix = p[5];
+        float target = sync > 0 ? sync_quarters(sync) * (float)q_sec_ * sr_ : p[0] * 0.001f * sr_;
+        target = std::clamp(target, 64.0f, shimmer ? (float)(RV_N - 8) : (float)(RV_N / 2 - 8));
+        if (rv_len_ < 0.0f) rv_len_ = target;
+        const float kg = 1.0f - std::exp(-1.0f / (0.05f * sr_)), kt = 1.0f - std::exp(-2.0f * PI * std::min(p[4], 0.45f * sr_) / sr_);
+        const float W = std::min(0.04f * sr_, (float)(SH_N - 8));
+        const int ap_len[2] = { std::min(1000, (int)(0.0079f * sr_)), std::min(1000, (int)(0.0023f * sr_)) };
+        for (int i = 0; i < n; ++i) {
+            rv_len_ += kg * (target - rv_len_);
+            const float L = rv_len_;
+            if (!shimmer) {
+                float q = rv_p_ + 0.5f;  q -= std::floor(q);
+                const float d1 = 2.0f * L * rv_p_, d2 = 2.0f * L * q, w1 = std::sin(PI * rv_p_), w2 = std::sin(PI * q);
+                for (int c = 0; c < 2; ++c) {
+                    const float wet = w1 * rv_read(rv_buf_[c], d1) + w2 * rv_read(rv_buf_[c], d2);
+                    rv_lp_[c] += kt * (wet - rv_lp_[c]);
+                    rv_buf_[c][rv_w_] = in[2 * i + c] + fb * rv_lp_[c];
+                    out[2 * i + c] += mix * wet;
+                }
+                rv_p_ += 1.0f / L;  rv_p_ -= std::floor(rv_p_);
+            } else {
+                float q = sh_p_ + 0.5f;  q -= std::floor(q);                          // the octave-up shifter: the delay shrinks by 1 sample per sample
+                const float d1 = sh_p_ * W, d2 = q * W, w1 = std::sin(PI * sh_p_) * std::sin(PI * sh_p_), w2 = std::sin(PI * q) * std::sin(PI * q);
+                for (int c = 0; c < 2; ++c) {
+                    const float tap = rv_read(rv_buf_[c], L);
+                    sh_buf_[c][sh_w_] = tap;
+                    float y = 0.0f;
+                    for (int t = 0; t < 2; ++t) {
+                        float rp = (float)sh_w_ - (t ? d2 : d1);  if (rp < 0.0f) rp += (float)SH_N;
+                        const int i0 = (int)rp;  const float fr = rp - (float)i0;
+                        y += (t ? w2 : w1) * (sh_buf_[c][i0] * (1.0f - fr) + sh_buf_[c][i0 + 1 >= SH_N ? 0 : i0 + 1] * fr);
+                    }
+                    rv_lp_[c] += kt * (y - rv_lp_[c]);
+                    float x = in[2 * i + c];                                              // two all-pass filters smear the input (g = 0.5)
+                    for (int a = 0; a < 2; ++a) {
+                        float& bw = ap_buf_[c][a][ap_w_[a]];
+                        const float z = bw;  const float v = x - 0.5f * z;  bw = v;  x = z + 0.5f * v;
+                    }
+                    rv_buf_[c][rv_w_] = x + fb * rv_lp_[c];
+                    out[2 * i + c] += mix * tap;
+                }
+                for (int a = 0; a < 2; ++a) if (++ap_w_[a] >= ap_len[a]) ap_w_[a] = 0;
+                if (++sh_w_ >= SH_N) sh_w_ = 0;
+                sh_p_ -= 1.0f / W;  sh_p_ -= std::floor(sh_p_);                      // (ratio 2: inc = (1 - 2) / W)
+            }
+            rv_w_ = (rv_w_ + 1) & (RV_N - 1);
         }
     }
 };

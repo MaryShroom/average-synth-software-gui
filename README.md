@@ -22,7 +22,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 
 **Sound**
 - SoundFont playback with a searchable instrument list; each channel remembers its instrument across soundfonts.
-- **Effects** tab: four aux buses, each a reverb, chorus, delay, flanger, phaser, tremolo, drive, filter, compressor, bitcrusher, ring modulator, stereo widener, gate, tape saturator, pitch shifter, auto-wah, multi-tap delay or tilt filter (an amount per channel, set on its Mixer strip, pre or post fader), and a parametric equalizer with a draggable curve, for the master output or for one channel on its own (both with a live spectrum) (off until switched on; the Mixer strip has an EQ bar that lights while it is on). Presets work for both.
+- **Effects** tab: four aux buses, each a reverb, chorus, delay, flanger, phaser, tremolo, drive, filter, compressor, bitcrusher, ring modulator, stereo widener, gate, tape saturator, pitch shifter, auto-wah, multi-tap delay, tilt filter, stereo ensemble, beat repeat, lo-fi / vinyl or reverse / shimmer (an amount per channel, set on its Mixer strip, pre or post fader), and a parametric equalizer with a draggable curve, for the master output or for one channel on its own (both with a live spectrum) (off until switched on; the Mixer strip has an EQ bar that lights while it is on). Presets work for both.
 - Master volume in dB with a safety limiter, level meters, and a GM or linear velocity response.
 
 **Files**

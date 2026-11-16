@@ -4,6 +4,7 @@
 #include "audio.h"
 #include "prefs.h"
 #include "audiorec.h"
+#include "padsio.h"
 
 #include <algorithm>
 #include <cctype>
@@ -51,6 +52,7 @@ struct ProjectData {
     float delay_start = 0.0f, delay_end = 0.0f;        // seconds of silence the .wav export adds before and after the song
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS]; // only notes that are long enough to be saved
     std::vector<CtlEvent>  ctl[Synth::NUM_CHANNELS][CTL_COUNT];   // bend, modulation, sustain
+    std::string padtxt;                                // the Pads channel: "padhit" lines and the pad layout (empty without hits)
     std::string arec;                                  // the audio recording channels: "arec" / "atake" lines (see audiorec.h)
     std::string origin;                                // autosave only: the project file this work belongs to
 };
@@ -76,6 +78,13 @@ static ProjectData take_snapshot(const Synth& s) {
     d.delay_start = g_export_delay_start.load();  d.delay_end = g_export_delay_end.load();
     d.notenames = notenames::g_proj;
     d.arec = arec::to_text();
+    if (!s.pad_hits.empty()) {                                     // the recorded pad performance, with the layout it was played on
+        std::ostringstream os;
+        os << std::setprecision(9);
+        for (const Synth::PadHit& h : s.pad_hits) os << "padhit " << h.tick << ' ' << h.slot << ' ' << (h.on ? 1 : 0) << ' ' << h.mode << ' ' << h.gain << "\n";
+        padsio::write(os, s.pads);
+        d.padtxt = os.str();
+    }
     return d;
 }
 
@@ -181,6 +190,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
         for (int t = 0; t < CTL_COUNT; ++t)
             for (const CtlEvent& e : d.ctl[c][t]) f << "cc " << c << ' ' << CTL_NAME[t] << ' ' << e.tick << ' ' << e.value << "\n";
+    f << d.padtxt;                                                 // "padhit <tick> <slot> <on> <mode> <gain>", then "pad" / "padsample" / "padfx"; older versions skip these lines
     f << d.arec;                                                   // "arec <ch> level= balance= mute=" / "atake <ch> <start frame> <file>"; older versions skip these lines
     f << "end\n";
 }
@@ -224,6 +234,7 @@ uint64_t project_fingerprint(const Synth& s) {
     }
     mix(0x600000000ull);  mix(bits(g_export_delay_start.load()));  mix(bits(g_export_delay_end.load()));
     mix(arec::fingerprint());
+    for (const Synth::PadHit& h : s.pad_hits) { mix(0x900000000ull + (uint64_t)h.tick);  mix((uint64_t)h.slot * 4 + (h.on ? 1 : 0) + (uint64_t)h.mode * 100);  mix(bits(h.gain)); }
     for (const auto& kv : notenames::g_proj) { mix(0x800000000ull + (uint64_t)kv.first);  for (unsigned char ch : kv.second) mix(ch); }
     {
         FxSettings f;  fx_get(f);
@@ -385,6 +396,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     float delay_start = 0.0f, delay_end = 0.0f;                      // "delay" line (older files have none)
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS];
     std::vector<CtlEvent>  ctl[Synth::NUM_CHANNELS][CTL_COUNT];     // "cc" lines (files from before controller recording have none)
+    std::vector<Synth::PadHit> pad_hits;  PadSet pad_layout;  bool pad_layout_read = false;      // "padhit" and pad lines (older files have none)
     arec::Parsed audio;                                              // "arec" / "atake" lines (older files have none)
     bool complete = false;
 
@@ -560,6 +572,15 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
             if (t < 0) continue;                                      // a controller this version does not know: skipped
             e.value = t == CTL_BEND ? std::clamp(e.value, 0, BEND_MAX) : t == CTL_SUSTAIN ? (e.value >= 64 ? 127 : 0) : std::clamp(e.value, 0, 127);
             ctl[c][t].push_back(e);
+        } else if (key == "padhit") {
+            Synth::PadHit h;  int on = 1;  double g = 1.0;
+            if (in >> h.tick >> h.slot >> on >> h.mode >> g && h.tick >= 0 && h.tick <= MAX_TICK && h.slot >= 0 && h.slot < smp::SLOTS && h.mode >= 0 && h.mode <= 2) {
+                h.on = on != 0;  h.gain = (float)std::clamp(std::isfinite(g) ? g : 1.0, 0.0, 2.0);
+                if (pad_hits.size() < 1000000) pad_hits.push_back(h);
+            }
+        } else if (key == "pad" || key == "padsample" || key == "padfx") {
+            pad_layout_read = true;
+            padsio::read_line(key, in, pad_layout);
         } else if (key == "arec" || key == "atake") {
             arec::parse_line(key, in, audio);
         } else if (key == "end") {
@@ -668,6 +689,16 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     {
         const std::string w = arec::apply(audio);                    // the recorded takes (read from the samples folder)
         if (!w.empty()) extra += " - " + w;
+    }
+    s.pad_hits.clear();                                             // the Pads channel: the hits, and the pad layout they were played on
+    if (!pad_hits.empty()) {
+        std::stable_sort(pad_hits.begin(), pad_hits.end(), [](const Synth::PadHit& a, const Synth::PadHit& b) { return a.tick != b.tick ? a.tick < b.tick : a.on < b.on; });
+        s.pad_hits = std::move(pad_hits);
+        if (pad_layout_read) {
+            pad_layout.bank = s.pads.bank;  pad_layout.channel = s.pads.channel;  pad_layout.enabled = s.pads.enabled;
+            s.pads = pad_layout;
+            for (int i = 0; i < PAD_COUNT; ++i) s.pad_sample_slot[i] = -1;
+        }
     }
     s.clear_history();                                              // a new project starts with a clean undo history
     s.play_from = 0;
@@ -826,6 +857,7 @@ bool new_project(Synth& s, std::string& msg) {
     s.refresh_preset_name();
     s.scan_missing_instruments();
     arec::clear_all();                                           // the audio takes of the old project
+    s.pad_hits.clear();                                          // the Pads channel
     s.clear_history();
     s.play_from = 0;
     s.project_path.clear();

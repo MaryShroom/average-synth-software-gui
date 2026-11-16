@@ -100,6 +100,18 @@ struct Synth {
     PadSet pads;                               // performance pads (Numpad); kept in the preferences
     bool   pad_down[PAD_COUNT] = {};           // pads being held (keyboard or mouse), for the Pads tab
     int    pad_sample_slot[PAD_COUNT] = { -1, -1, -1, -1, -1, -1, -1, -1, -1 };   // the sample slot a held pad started (-1: none), so its release finds it after a bank switch
+    // The Pads channel: sample-pad hits played while recording. A hit is when a sample pad started (`on`) or stopped (a Hold pad let go, a Loop pad pressed again).
+    // Their ticks are the song-clock ticks the sample really started at (a pad with sync was already moved to its beat / bar). Replay goes through the event list.
+    struct PadHit { int64_t tick = 0; int slot = 0; bool on = true; int mode = 0; float gain = 1.0f; };
+    std::vector<PadHit> pad_hits;              // sorted by tick; saved in the project (with the pad layout)
+    std::vector<PadHit> pad_hits_before;       // when the recording began, for one undo step
+    std::deque<std::vector<PadHit>> pad_undo_stack, pad_redo_stack;
+    void record_pad_hit(int slot, bool on, int mode, float gain, int64_t frame);   // GUI thread: stores a hit while recording
+    void pad_hits_recording_done(int64_t stop_tick);   // closes Hold pads still down, sorts, and stores the undo step
+    void clear_pad_hits();                     // one undo step
+    void undo_pad_hits();
+    void redo_pad_hits();
+    void refresh_pad_samples();                // loads the samples the hits use and sets their sends (before the events are built)
     bool keys_enabled = true;                  // computer-keyboard piano keys on/off (Tab toggles)
     bool muted = false;
     float master_db = -4.0f;                   // master volume in dB: MASTER_DB_MIN (= silence) .. MASTER_DB_MAX, whole steps

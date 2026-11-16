@@ -118,8 +118,9 @@ void audio_sample_reload(int slot) {                         // forget what is c
     if (slot >= 0 && slot < smp::SLOTS) g_sinfo[slot].path = "\x01";
 }
 
-void audio_sample_press(int slot, int mode, int sync, float gain) {
-    if (slot < 0 || slot >= smp::SLOTS) return;
+int64_t audio_sample_press(int slot, int mode, int sync, float gain, bool* started) {
+    if (started) *started = false;
+    if (slot < 0 || slot >= smp::SLOTS) return -1;
     std::lock_guard<std::mutex> lock(g_mutex);
     int64_t start = -1;
     const bool stopping_loop = mode == smp::LOOP && g_sampler.state(slot) != smp::IDLE;
@@ -128,7 +129,10 @@ void audio_sample_press(int slot, int mode, int sync, float gain) {
         const int64_t t = (int64_t)std::ceil(now_t - 1.0e-4);                        // the next beat / bar line of the song (it follows the time-signature map)
         start = ticks_to_frames(sync == 2 ? g_tsmap.ceil_bar(t) : g_tsmap.ceil_beat(t));
     }
-    g_sampler.press(slot, mode, gain, start);
+    const bool ok = g_sampler.press(slot, mode, gain, start);
+    if (started) *started = ok && !stopping_loop;
+    if (!ok) return -1;
+    return start >= 0 ? start : song_pos_now_locked();
 }
 
 void audio_sample_set_sends(int slot, float a1, float a2, float a3, float a4) {
@@ -142,6 +146,8 @@ void audio_sample_release(int slot) {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_sampler.release(slot);
 }
+
+void audio_sample_stop_all_locked() { g_sampler.stop_all(); }
 
 void audio_sample_stop_all() {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -763,6 +769,17 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                     const PlayEvent& e = g_events[g_next_event++];
                     if (e.ctl == PLAY_END_MARK) {
                         // nothing to fire: it only keeps the song going until the audio takes have played
+                    } else if (e.ctl == PLAY_PAD) {                              // a recorded sample-pad hit
+                        const int slot = e.channel, mode = e.note;
+                        if (slot >= 0 && slot < smp::SLOTS) {
+                            if (e.on) {
+                                if (!(mode == smp::LOOP && g_sampler.state(slot) != smp::IDLE)) g_sampler.press(slot, mode, (float)e.velocity / 1000.0f, -1);
+                            } else if (mode == smp::LOOP) {
+                                if (g_sampler.state(slot) != smp::IDLE) g_sampler.press(slot, mode, (float)e.velocity / 1000.0f, -1);   // a second press stops a loop
+                            } else {
+                                g_sampler.release(slot);
+                            }
+                        }
                     } else if (e.ctl >= 0) {
                         apply_controller_locked(e.channel, e.ctl, e.note);       // `note` carries the value
                     } else if (e.on) {

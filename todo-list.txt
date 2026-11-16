@@ -1,6 +1,6 @@
 // Open
 
-* Sample / pad channel (future version): a channel that records which pads were pressed during a recording and how (once / hold / loop), so the
+* Sample / pad channel (in progress: audio97 = record, replay, project save; next audio98 = mixer strip with level / mute / solo / sends, hit blocks on the timeline, undo / clear buttons; audio99 = .wav export and packages): a channel that records which pads were pressed during a recording and how (once / hold / loop), so the
   pad performance replays with the song, goes into the .wav export and is saved in the project. Pads still live in the program settings, not in
   a project; if pads ever move into projects, the samples folder can move next to the project (<project folder>/samples/).
 * More effect types for the aux buses (they go at the end of AuxType): bitcrusher, ring mod, stereo widener and gate are done (audio96). Candidates left: tape saturator, pitch shifter / octaver, auto-wah with an envelope follower, a multi-tap or ping-pong delay variant, EQ-style effects (a tilt filter).

@@ -307,6 +307,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
             while (next < ev.size() && ev[next].frame <= pos) {
                 const PlayEvent& e = ev[next++];
                 const int c = e.channel;
+                if (e.ctl == PLAY_PAD) continue;                      // (recorded pad hits: the export does not render them yet)
                 if (e.ctl >= 0) {
                     switch (e.ctl) {
                         case CTL_BEND:    bend[c] = std::clamp((float)(e.note - BEND_CENTER) / (float)BEND_CENTER, -1.0f, 1.0f); break;

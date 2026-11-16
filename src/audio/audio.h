@@ -199,11 +199,12 @@ int  audio_sample_ensure(int slot, const std::string& path, std::string* msg = n
 int  audio_sample_info(int slot, std::string* msg = nullptr, double* seconds = nullptr);   // the same answer without loading anything
 const std::vector<float>& audio_sample_peaks(int slot);              // a waveform overview (loudness 0..1 per slice, oldest first); empty when nothing is loaded
 void audio_sample_reload(int slot);                                  // the next ensure reads the file again (after a failure, once the file is back)
-void audio_sample_press(int slot, int mode, int sync, float gain);   // sync: 0 at once, 1 next beat, 2 next bar (only while the song plays)
+int64_t audio_sample_press(int slot, int mode, int sync, float gain, bool* started = nullptr);   // returns the song-clock frame it starts at (now, or the beat / bar it waits for; -1 when there is no sample); started: false when a Loop press stopped it   // sync: 0 at once, 1 next beat, 2 next bar (only while the song plays)
 void audio_sample_set_sends(int slot, float a1, float a2, float a3 = 0.0f, float a4 = 0.0f);   // how much of the slot goes to aux 1..4 (0..1)
 static_assert(smp::Sampler::AUX_N == NUM_AUX, "the sampler and the mixer need the same number of aux buses");
 void audio_sample_release(int slot);                                 // key up (stops a Hold sample)
 void audio_sample_stop_all();
+void audio_sample_stop_all_locked();                                 // the same, for a caller that holds g_mutex
 bool  audio_sample_any_active();                                     // a sample is playing or waiting for its beat: keep drawing frames
 int   audio_sample_state(int slot);                                  // smp::IDLE / ARMED / PLAYING
 float audio_sample_progress(int slot);                               // 0..1 while it plays
@@ -239,6 +240,7 @@ inline float pan_from_value(int v)   { v = std::clamp(v, 0, 127);  return v <= 6
 // One thing for the audio thread to do at a frame: a note on / off, or (ctl >= 0) a controller change: then `note` is the value.
 struct PlayEvent { int64_t frame; int channel; int note; int velocity; bool on; int ctl = -1; };   // ctl: -1 a note, 0.. a controller, PLAY_END_MARK = does nothing (marks where the last audio take ends, so playback runs that long)
 constexpr int PLAY_END_MARK = -2;
+constexpr int PLAY_PAD = -3;                       // a recorded sample-pad hit: channel = the sample slot, note = the mode (smp::Mode), velocity = the gain in 1/1000, on = start (press) / off (release or stop)
 extern std::vector<PlayEvent> g_events;           // sorted by frame; guarded by g_mutex
 extern size_t g_next_event;                       // next event to fire; guarded by g_mutex
 extern std::atomic<bool> g_playback_finished;     // the audio thread fired the last event

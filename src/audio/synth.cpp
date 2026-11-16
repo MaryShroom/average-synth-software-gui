@@ -626,7 +626,12 @@ void Synth::pad_press(int idx, bool down) {
     if (!down) {
         pad_down[idx] = false;
         note_off(id);                                                                 // does nothing when no note is held under this id
-        if (pad_sample_slot[idx] >= 0) { audio_sample_release(pad_sample_slot[idx]);  pad_sample_slot[idx] = -1; }   // a Hold sample stops
+        if (pad_sample_slot[idx] >= 0) {
+            const int slot = pad_sample_slot[idx];
+            const Pad& rp = pads.pad[slot / PAD_COUNT][slot % PAD_COUNT];
+            audio_sample_release(slot);  pad_sample_slot[idx] = -1;                   // a Hold sample stops
+            if (recording && rp.type == PAD_SAMPLE && rp.mode == PSM_HOLD) record_pad_hit(slot, false, rp.mode, rp.gain, g_song_pos.load());
+        }
         return;
     }
     const Pad p = pads.pad[pads.bank][idx];
@@ -640,8 +645,13 @@ void Synth::pad_press(int idx, bool down) {
         const int slot = pads.bank * PAD_COUNT + idx;
         audio_sample_ensure(slot, p.path);                                            // (does nothing when it is loaded already)
         audio_sample_set_sends(slot, p.send_rev, p.send_cho, p.send_x[0], p.send_x[1]);
-        audio_sample_press(slot, p.mode, p.sync, p.gain);
+        bool started = false;
+        const int64_t at = audio_sample_press(slot, p.mode, p.sync, p.gain, &started);
         pad_sample_slot[idx] = slot;
+        if (recording && at >= 0) {                                                   // the Pads channel: a loop pressed again is a stop
+            if (p.mode == PSM_LOOP) record_pad_hit(slot, started, p.mode, p.gain, at);
+            else                    record_pad_hit(slot, true, p.mode, p.gain, at);
+        }
     }
 }
 
@@ -729,6 +739,7 @@ void Synth::start_recording() {
     if (recording) return;
     paused_tick = -1;
     const bool fresh = !g_transport_running.load();        // starting from stopped: playback events for the overdub
+    pad_hits_before = pad_hits;                            // for undo; kept only if hits were added
     std::vector<PlayEvent> ev;
     if (fresh) ev = build_events();                        // before the lock, like start_playback
     for (int c = 0; c < NUM_CHANNELS; ++c) {
@@ -772,7 +783,8 @@ void Synth::stop_transport() {
         g_next_event = 0;
         held.clear();
     }
-    if (was_recording) merge_ctl_recording(stop_tick);
+    if (was_recording) { merge_ctl_recording(stop_tick);  pad_hits_recording_done(stop_tick); }
+    if (!pad_hits.empty()) audio_sample_stop_all_locked();   // what the Pads channel started stops with the transport
     recording = false;
     g_transport_running = false;
     paused_tick = -1;
@@ -804,7 +816,9 @@ void Synth::stop_transport() {
 // Snapshot of all finished notes as on/off events for the audio thread. It only reads GUI-thread data (the tracks and
 // the tempo map), so it needs no lock: for a huge song this takes tens of milliseconds, and the audio thread must not wait.
 std::vector<PlayEvent> Synth::build_events() {
+    refresh_pad_samples();
     size_t count = 0;
+    count += pad_hits.size();
     for (const Track& t : tracks) { count += 2 * t.notes.size(); for (const auto& l : t.ctl) count += l.size(); }
     std::vector<PlayEvent> ev;
     ev.reserve(count);
@@ -819,6 +833,9 @@ std::vector<PlayEvent> Synth::build_events() {
             for (const CtlEvent& e : tracks[c].ctl[t])
                 ev.push_back({ ticks_to_frames(e.tick), c, e.value, 0, false, t });
 
+    for (const PadHit& h : pad_hits)                       // the Pads channel (the samples were loaded by refresh_pad_samples)
+        ev.push_back({ ticks_to_frames(h.tick), h.slot, h.mode, (int)std::lround(std::clamp(h.gain, 0.0f, 2.0f) * 1000.0f), h.on, PLAY_PAD });
+
     if (const int64_t take_end = arec::end_frame(); take_end > 0)       // the song lasts until the last audio take has played
         ev.push_back({ take_end, 0, 0, 0, false, PLAY_END_MARK });
 
@@ -826,6 +843,66 @@ std::vector<PlayEvent> Synth::build_events() {
         return a.frame != b.frame ? a.frame < b.frame : a.on < b.on;      // offs first, so repeated notes retrigger
     });
     return ev;
+}
+
+// ---- the Pads channel ----
+void Synth::record_pad_hit(int slot, bool on, int mode, float gain, int64_t frame) {
+    if (slot < 0 || slot >= smp::SLOTS) return;
+    PadHit h;
+    h.tick = std::max<int64_t>(0, frames_to_ticks(frame));  h.slot = slot;  h.on = on;  h.mode = mode;  h.gain = gain;
+    pad_hits.push_back(h);
+}
+
+void Synth::pad_hits_recording_done(int64_t stop_tick) {
+    for (int i = 0; i < PAD_COUNT; ++i) {                          // a Hold pad still down: it lets go where the recording ends
+        const int slot = pad_sample_slot[i];
+        if (slot < 0) continue;
+        const Pad& p = pads.pad[slot / PAD_COUNT][slot % PAD_COUNT];
+        if (p.type == PAD_SAMPLE && p.mode == PSM_HOLD) { PadHit h;  h.tick = std::max<int64_t>(0, stop_tick);  h.slot = slot;  h.on = false;  h.mode = p.mode;  h.gain = p.gain;  pad_hits.push_back(h); }
+    }
+    std::stable_sort(pad_hits.begin(), pad_hits.end(), [](const PadHit& a, const PadHit& b) { return a.tick != b.tick ? a.tick < b.tick : a.on < b.on; });
+    if (pad_hits.size() != pad_hits_before.size()) {
+        pad_undo_stack.push_back(std::move(pad_hits_before));
+        pad_redo_stack.clear();
+        while (pad_undo_stack.size() > 100) pad_undo_stack.pop_front();
+    }
+    pad_hits_before.clear();
+    pad_hits_before.shrink_to_fit();
+}
+
+void Synth::clear_pad_hits() {
+    if (pad_hits.empty() || g_transport_running.load()) return;
+    pad_undo_stack.push_back(pad_hits);  pad_redo_stack.clear();
+    while (pad_undo_stack.size() > 100) pad_undo_stack.pop_front();
+    pad_hits.clear();
+    status = "Pad hits cleared";
+}
+
+void Synth::undo_pad_hits() {
+    if (pad_undo_stack.empty() || g_transport_running.load()) return;
+    pad_redo_stack.push_back(std::move(pad_hits));
+    pad_hits = std::move(pad_undo_stack.back());  pad_undo_stack.pop_back();
+    status = "Undo: pad hits";
+}
+
+void Synth::redo_pad_hits() {
+    if (pad_redo_stack.empty() || g_transport_running.load()) return;
+    pad_undo_stack.push_back(std::move(pad_hits));
+    pad_hits = std::move(pad_redo_stack.back());  pad_redo_stack.pop_back();
+    status = "Redo: pad hits";
+}
+
+// Loads the samples the hits use (does nothing for the ones that are loaded) and sets their sends, so the audio thread only has to start them.
+void Synth::refresh_pad_samples() {
+    bool used[smp::SLOTS] = {};
+    for (const PadHit& h : pad_hits) if (h.slot >= 0 && h.slot < smp::SLOTS) used[h.slot] = true;
+    for (int slot = 0; slot < smp::SLOTS; ++slot) {
+        if (!used[slot]) continue;
+        const Pad& p = pads.pad[slot / PAD_COUNT][slot % PAD_COUNT];
+        if (p.type != PAD_SAMPLE) continue;
+        audio_sample_ensure(slot, p.path);
+        audio_sample_set_sends(slot, p.send_rev, p.send_cho, p.send_x[0], p.send_x[1]);
+    }
 }
 
 void Synth::toggle_play() {
@@ -1155,6 +1232,8 @@ void Synth::clear_history() {
     tempo_redo_stack.clear();
     sig_undo_stack.clear();
     sig_redo_stack.clear();
+    pad_undo_stack.clear();
+    pad_redo_stack.clear();
 }
 
 // ---- controller data: recording, playback state, undo ----

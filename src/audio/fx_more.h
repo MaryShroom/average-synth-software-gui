@@ -128,12 +128,13 @@ inline const GenDesc& gen_desc(int g) {
             { "wow",   "WOW",   0.0f, 1.0f, 0.25f, false, nullptr, "%", "Wow and flutter: a slow, small wobble of the pitch (0 = a perfect machine)." },
             { "mix",   "MIX",   0.0f, 1.0f, 0.5f, false, nullptr, "%", "How loud the tape sound is in the output (on top of each channel's send)." } },
           "Tape: soft saturation, a low-end bump, rolled-off highs and a slight wobble. Use a high send for a warm, glued sound, or a low MIX to add colour." },
-        { "pitch", "Pitch Shifter", "Pit", 4, {
+        { "pitch", "Pitch Shifter", "Pit", 5, {
             { "shift", "SHIFT", -24.0f, 24.0f, 12.0f, false, nullptr, "", "The change in semitones: +12 = an octave up, -12 = an octave down, +7 = a fifth up. Try it with a low MIX for a thicker sound." },
             { "fine",  "FINE",  -50.0f, 50.0f, 0.0f, false, nullptr, "", "A fine adjustment in cents (100 = one semitone). A few cents with a low MIX gives a chorus-like thickening." },
-            { "grain", "GRAIN", 10.0f, 80.0f, 40.0f, false, nullptr, "ms", "The length of the pieces the sound is cut into: short = clean pitch but a roughness on low notes, long = smoother but with a little echo." },
+            { "grain", "GRAIN", 10.0f, 80.0f, 40.0f, false, nullptr, "ms", "Fast mode only: the length of the pieces the sound is cut into: short = clean pitch but a roughness on low notes, long = smoother but with a little echo." },
+            { "mode",  "MODE",  0.0f, 1.0f, 1.0f, false, "Fast\0" "Smooth\0", "", "Smooth: shifts every frequency on its own (a phase vocoder): chords and full sounds stay clean, but it answers about 35 ms late and can sound a little phasey. Fast: cuts the sound into pieces (GRAIN): almost no delay, best on single notes." },
             { "mix",   "MIX",   0.0f, 1.0f, 0.5f, false, nullptr, "%", "How loud the shifted sound is in the output (on top of each channel's send)." } },
-          "Shifts the pitch up or down without changing the speed (an octaver, a harmonizer with one voice). It works best on one note at a time." },
+          "Shifts the pitch up or down without changing the speed (an octaver, a harmonizer with one voice). Smooth mode also handles chords; Fast mode is quicker and best on single notes." },
         { "wah", "Auto-Wah", "Wah", 7, {
             { "sens",  "SENS",  0.0f, 1.0f, 0.5f, false, nullptr, "%", "How strongly the loudness of the sound moves the filter: a louder note opens it further." },
             { "low",   "LOW",   100.0f, 1500.0f, 350.0f, true, nullptr, "Hz", "The lowest frequency of the sweep (the filter at rest)." },
@@ -215,6 +216,7 @@ public:
         wd_lp_ = 0.0f;  gt_env_ = 0.0f;  gt_gain_ = 0.0f;  gt_hold_ = 0;
         std::memset(tp_buf_, 0, sizeof tp_buf_);  tp_w_ = 0;  std::memset(tp_lp_, 0, sizeof tp_lp_);  std::memset(tp_bump_, 0, sizeof tp_bump_);  tp_fph_ = 0.0f;
         std::memset(ps_buf_, 0, sizeof ps_buf_);  ps_w_ = 0;  ps_p_ = 0.0f;
+        std::memset(pv_in_, 0, sizeof pv_in_);  std::memset(pv_out_, 0, sizeof pv_out_);  std::memset(pv_acc_, 0, sizeof pv_acc_);  std::memset(pv_last_, 0, sizeof pv_last_);  std::memset(pv_sum_, 0, sizeof pv_sum_);  pv_rover_ = PV_N - PV_N / PV_OS;  pv_first_ = true;  std::memset(pv_dl_, 0, sizeof pv_dl_);  pv_dp_ = 0;  pv_ei_ = pv_eo_ = 0.0f;
         wh_env_ = 0.0f;  std::memset(wh_low_, 0, sizeof wh_low_);  std::memset(wh_band_, 0, sizeof wh_band_);
         if (pp_buf_[0].empty()) { pp_buf_[0].assign(PP_N, 0.0f);  pp_buf_[1].assign(PP_N, 0.0f); }
         else { std::fill(pp_buf_[0].begin(), pp_buf_[0].end(), 0.0f);  std::fill(pp_buf_[1].begin(), pp_buf_[1].end(), 0.0f); }
@@ -534,7 +536,8 @@ private:
     static constexpr int PS_N = 8192;
     float ps_buf_[2][PS_N];  int ps_w_ = 0;  float ps_p_ = 0.0f;
     void pitch(const float* p, const float* in, float* out, int n) {
-        const float ratio = std::exp2((p[0] + p[1] / 100.0f) / 12.0f), mix = p[3];
+        if (p[3] > 0.5f) { pitch_smooth(p, in, out, n);  return; }
+        const float ratio = std::exp2((p[0] + p[1] / 100.0f) / 12.0f), mix = p[4];
         const float W = std::clamp(p[2] * 0.001f * sr_, 32.0f, (float)(PS_N - 8));
         const float inc = (1.0f - ratio) / W;
         for (int i = 0; i < n; ++i) {
@@ -631,6 +634,108 @@ private:
                 tl_s_[c] = lp + v;
                 out[2 * i + c] += mix * (gl * lp + gh * (x - lp));
             }
+    }
+    // ---- pitch shifter, Smooth mode: a phase vocoder (the well-known "smbPitchShift" scheme). A 2048-point FFT every 512 samples (4x overlap, Hann window) gives each
+    // bin's magnitude and true frequency (from the phase change between frames); the bins are moved to ratio x their place with their frequencies scaled; new phases are
+    // summed up from those frequencies and the frames are overlap-added. It answers PV_N - PV_N / PV_OS = 1536 samples (35 ms) late.
+    static constexpr int PV_N = 2048, PV_OS = 4, PV_H = PV_N / 2;
+    float pv_in_[2][PV_N], pv_out_[2][PV_N], pv_acc_[2][2 * PV_N], pv_last_[2][PV_H + 1], pv_sum_[2][PV_H + 1];
+    int pv_rover_ = PV_N - PV_N / PV_OS;  bool pv_first_ = true;
+    static constexpr int PV_LAT = PV_N - PV_N / PV_OS;
+    float pv_dl_[PV_LAT], pv_ei_ = 0.0f, pv_eo_ = 0.0f;  int pv_dp_ = 0;
+    float pv_ws_[2 * PV_N], pv_am_[PV_H + 1], pv_af_[PV_H + 1], pv_sm_[PV_H + 1], pv_sf_[PV_H + 1];
+    static void pv_fft(float* d, int sign) {                       // in place, interleaved re / im, PV_N points (sign -1 forward, +1 inverse)
+        static float cs[PV_N / 2], sn[PV_N / 2];  static bool init = false;
+        if (!init) { for (int i = 0; i < PV_N / 2; ++i) { cs[i] = std::cos(2.0f * PI * (float)i / (float)PV_N);  sn[i] = std::sin(2.0f * PI * (float)i / (float)PV_N); }  init = true; }
+        for (int i = 1, j = 0; i < PV_N; ++i) {                     // bit reversal
+            int bit = PV_N >> 1;
+            for (; j & bit; bit >>= 1) j ^= bit;
+            j ^= bit;
+            if (i < j) { std::swap(d[2 * i], d[2 * j]);  std::swap(d[2 * i + 1], d[2 * j + 1]); }
+        }
+        for (int len = 2; len <= PV_N; len <<= 1) {
+            const int half = len >> 1, step = PV_N / len;
+            for (int i = 0; i < PV_N; i += len)
+                for (int k = 0; k < half; ++k) {
+                    const float wr = cs[k * step], wi = sign * sn[k * step];
+                    const int a = 2 * (i + k), b = 2 * (i + k + half);
+                    const float tr = d[b] * wr - d[b + 1] * wi, ti = d[b] * wi + d[b + 1] * wr;
+                    d[b] = d[a] - tr;  d[b + 1] = d[a + 1] - ti;
+                    d[a] += tr;  d[a + 1] += ti;
+                }
+        }
+    }
+    void pitch_smooth(const float* p, const float* in, float* out, int n) {
+        const float ratio = std::exp2((p[0] + p[1] / 100.0f) / 12.0f), mix = p[4];
+        const int step = PV_N / PV_OS, latency = PV_N - step;
+        const float ke = 1.0f - std::exp(-1.0f / (0.15f * sr_));
+        const float freq_bin = sr_ / (float)PV_N, expct = 2.0f * PI * (float)step / (float)PV_N;
+        for (int i = 0; i < n; ++i) {
+            float yv[2], e_y = 0.0f;
+            for (int c = 0; c < 2; ++c) {
+                pv_in_[c][pv_rover_] = in[2 * i + c];
+                yv[c] = pv_out_[c][pv_rover_ - latency];
+                e_y += 0.5f * yv[c] * yv[c];
+            }
+            // Moving the bins apart or together does not keep the level (the frames no longer add up in phase): the output is levelled to the input level, measured over
+            // about 150 ms, with the input delayed by the same 35 ms as the output so a new note does not cause a jump.
+            const float e_x = 0.5f * (in[2 * i] * in[2 * i] + in[2 * i + 1] * in[2 * i + 1]), e_xd = pv_dl_[pv_dp_];
+            pv_dl_[pv_dp_] = e_x;  if (++pv_dp_ >= PV_LAT) pv_dp_ = 0;
+            pv_ei_ += ke * (e_xd - pv_ei_);  pv_eo_ += ke * (e_y - pv_eo_);
+            const float lv = std::clamp(std::sqrt((pv_ei_ + 1.0e-9f) / (pv_eo_ + 1.0e-9f)), 0.5f, 2.0f);
+            for (int c = 0; c < 2; ++c) out[2 * i + c] += mix * lv * yv[c];
+            if (++pv_rover_ < PV_N) continue;
+            pv_rover_ = latency;
+            for (int c = 0; c < 2; ++c) {
+                for (int k = 0; k < PV_N; ++k) {                      // window, forward transform
+                    const float w = -0.5f * std::cos(2.0f * PI * (float)k / (float)PV_N) + 0.5f;
+                    pv_ws_[2 * k] = pv_in_[c][k] * w;  pv_ws_[2 * k + 1] = 0.0f;
+                }
+                pv_fft(pv_ws_, -1);
+                for (int k = 0; k <= PV_H; ++k) {                     // analysis: the true frequency of each bin
+                    const float re = pv_ws_[2 * k], im = pv_ws_[2 * k + 1];
+                    const float magn = 2.0f * std::sqrt(re * re + im * im), phase = std::atan2(im, re);
+                    float tmp = phase - pv_last_[c][k];  pv_last_[c][k] = phase;
+                    tmp -= (float)k * expct;
+                    long qpd = (long)(tmp / PI);
+                    qpd += qpd >= 0 ? (qpd & 1) : -(qpd & 1);
+                    tmp -= PI * (float)qpd;
+                    tmp = (float)PV_OS * tmp / (2.0f * PI);
+                    pv_am_[k] = magn;  pv_af_[k] = (float)k * freq_bin + tmp * freq_bin;
+                }
+                if (pv_first_) for (int k = 0; k <= PV_H; ++k) pv_sum_[c][k] = pv_last_[c][k];     // the first frame has no frame before it: it only gives the start phases (no output)
+                else {
+                    std::fill(pv_sm_, pv_sm_ + PV_H + 1, 0.0f);  std::fill(pv_sf_, pv_sf_ + PV_H + 1, 0.0f);
+                    for (int k = 0; k <= PV_H; ++k) {                     // the shift: the bin moves to ratio x its place
+                        const long idx = (long)((float)k * ratio);
+                        if (idx >= 0 && idx <= PV_H) { pv_sm_[idx] += pv_am_[k];  pv_sf_[idx] = pv_af_[k] * ratio; }
+                    }
+                    if (ratio < 1.0f) {                                   // moving bins closer adds their magnitudes up: keep the energy of the frame
+                        float ei = 0.0f, eo = 0.0f;
+                        for (int k = 0; k <= PV_H; ++k) { ei += pv_am_[k] * pv_am_[k];  eo += pv_sm_[k] * pv_sm_[k]; }
+                        if (eo > ei && eo > 1.0e-12f) { const float g = std::sqrt(ei / eo);  for (int k = 0; k <= PV_H; ++k) pv_sm_[k] *= g; }
+                    }
+                    for (int k = 0; k <= PV_H; ++k) {                     // synthesis: the phases are summed up from the new frequencies
+                        float tmp = pv_sf_[k] - (float)k * freq_bin;
+                        tmp /= freq_bin;
+                        tmp = 2.0f * PI * tmp / (float)PV_OS + (float)k * expct;
+                        pv_sum_[c][k] += tmp;
+                        const float ph = pv_sum_[c][k];
+                        pv_ws_[2 * k] = pv_sm_[k] * std::cos(ph);  pv_ws_[2 * k + 1] = pv_sm_[k] * std::sin(ph);
+                    }
+                    for (int k = PV_H + 2; k < 2 * PV_N; ++k) pv_ws_[k] = 0.0f;
+                    pv_fft(pv_ws_, +1);
+                    for (int k = 0; k < PV_N; ++k) {
+                        const float w = -0.5f * std::cos(2.0f * PI * (float)k / (float)PV_N) + 0.5f;
+                        pv_acc_[c][k] += 2.0f * w * pv_ws_[2 * k] / ((float)PV_H * (float)PV_OS * 1.5f);   // (1.5 = the sum of the squared Hann windows at 4x overlap)
+                    }
+                }
+                for (int k = 0; k < step; ++k) pv_out_[c][k] = pv_acc_[c][k];
+                std::memmove(pv_acc_[c], pv_acc_[c] + step, PV_N * sizeof(float));
+                for (int k = 0; k < latency; ++k) pv_in_[c][k] = pv_in_[c][k + step];
+            }
+            pv_first_ = false;
+        }
     }
 };
 

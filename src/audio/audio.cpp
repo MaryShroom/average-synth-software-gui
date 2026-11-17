@@ -85,6 +85,21 @@ std::shared_ptr<const smp::Data> audio_sample_decode(const std::string& path, in
     return d;
 }
 
+std::shared_ptr<const smp::Data> audio_sample_decode_file(const std::string& path, int rate, std::string* err, double* seconds) {
+    std::shared_ptr<smp::Data> d;  std::string e;  double sec = 0.0;
+    if (path.empty() || !decode_sample(path, d, e, sec, rate)) { if (err) *err = e.empty() ? "no file" : e;  return nullptr; }
+    if (seconds) *seconds = sec;
+    return d;
+}
+
+static std::shared_ptr<const smp::Patch> g_ch_patch[AUDIO_CHANNELS];            // guarded by g_mutex
+void audio_set_channel_sample(int ch, std::shared_ptr<const smp::Patch> p) {
+    if (ch < 0 || ch >= AUDIO_CHANNELS) return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_ch_patch[ch] = p;
+    if (g_sf[ch]) sf_set_sample(g_sf[ch], p);
+}
+
 int audio_sample_ensure(int slot, const std::string& path, std::string* msg, double* seconds) {
     if (slot < 0 || slot >= smp::SLOTS) return 0;
     SampleSlotInfo& si = g_sinfo[slot];
@@ -622,7 +637,7 @@ bool switch_soundfont(const std::string& path, const std::function<void()>& unde
     SfInst* old[AUDIO_CHANNELS];
     {
         std::lock_guard<std::mutex> lock(g_mutex);
-        for (int c = 0; c < AUDIO_CHANNELS; ++c) { old[c] = g_sf[c]; g_sf[c] = fresh[c]; }
+        for (int c = 0; c < AUDIO_CHANNELS; ++c) { old[c] = g_sf[c]; g_sf[c] = fresh[c];  if (g_ch_patch[c]) sf_set_sample(g_sf[c], g_ch_patch[c]); }
         g_sample_names.swap(names);
         if (under_lock) under_lock();
     }

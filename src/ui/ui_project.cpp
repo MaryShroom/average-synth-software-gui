@@ -275,6 +275,7 @@ static void do_save(Synth& s, const fs::path& p, SaveKind kind) {
         es.project_text = project_to_text(s);
         es.pads = s.pads;
         for (int ch = 0; ch < arec::CHANNELS; ++ch) for (const arec::Take& t : arec::g_chan[ch].takes) es.take_files.push_back(t.file);   // the audio takes
+        for (int ch = 0; ch < Synth::NUM_CHANNELS; ++ch) if (!s.ch[ch].smp.file.empty() && s.ch[ch].smp.file.find('/') == std::string::npos) es.take_files.push_back(s.ch[ch].smp.file);   // the channels' own sounds (files in the samples folder)
         es.take_dir = smpdir::dir();
         if (g_prefs.pkg_font && s.font_index >= 0 && s.font_index < (int)s.fonts.size()) es.font = s.fonts[(size_t)s.font_index];
         if (!g_pkg.start_export(es, m)) ui_toast(m, true);
@@ -487,6 +488,7 @@ void draw_file_dialogs(Synth& s) {
         if (sample_extension_ok(p)) set_pad_sample(s, g_sample_bank, g_sample_idx, p);
         else ui_toast("Use a WAV, FLAC or MP3 file", true);
     }
+    sampler_browser_poll(s);
     sample_copy_poll(s);
     package_poll(s);
 

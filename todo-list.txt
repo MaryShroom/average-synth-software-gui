@@ -1,6 +1,8 @@
 // Open
 
 * More effect types for the aux buses (they go at the end of GenFxId): done so far bitcrusher, ring mod, stereo widener, gate (audio96), tape saturator, pitch shifter, auto-wah, multi-tap delay (audio101), tilt filter (audio105), stereo ensemble, beat repeat, lo-fi / vinyl, reverse / shimmer (audio107). Candidates left: a vocoder-like or granular effect. The pitch shifter has Fast (two-tap) and Smooth (phase vocoder) modes (audio106); formant-preserving shifting would be the next step.
+* Pads: keep mono samples as mono in memory (now every pad sample is decoded to stereo 32-bit float, about 10 MB per minute at 44.1 kHz; mono as mono would halve it for mono sounds; 16-bit storage like the soundfonts would halve it again)  [open]
+* Sampler (audio109, first version done): more ideas: several sounds across the keyboard (multisample), save the channel's sound as an .sf2, record straight into the Sampler tab, a better Shift mode (formant-preserving, like the Pitch effect's Smooth mode), channel presets that carry the sampler settings, a pitch envelope / filter  [open]
 * Tabs as icons: with so many tabs the tab row gets crowded in a small window. Idea from the user: turn the tabs into icons (with the name in a tooltip, maybe the name only for the active tab). Not started.
 * Program capture: tested live on Ubuntu 24.04 (PipeWire) on the office PC and the home PC (two Firefox tabs in one window are two sources, "all streams mixed" works, other programs are not recorded); the PulseAudio path (parec) is tested only against fake tools.
 * Performance and the knob  [open]

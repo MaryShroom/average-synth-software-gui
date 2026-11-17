@@ -52,6 +52,7 @@ struct ProjectData {
     float delay_start = 0.0f, delay_end = 0.0f;        // seconds of silence the .wav export adds before and after the song
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS]; // only notes that are long enough to be saved
     std::vector<CtlEvent>  ctl[Synth::NUM_CHANNELS][CTL_COUNT];   // bend, modulation, sustain
+    std::string samptxt;                               // the channels' sample instruments: "sampler" lines (only channels that have a sound)
     std::string padtxt;                                // the Pads channel: "padhit" lines and the pad layout (empty without hits)
     std::string arec;                                  // the audio recording channels: "arec" / "atake" lines (see audiorec.h)
     std::string origin;                                // autosave only: the project file this work belongs to
@@ -71,6 +72,13 @@ static ProjectData take_snapshot(const Synth& s) {
         d.sfsend[c] = s.ch[c].sfsend;
         for (int k = 0; k < NUM_AUX; ++k) { d.send[c][k] = g_ch_send[c][k].load();  if (g_ch_send_pre[c][k].load()) d.send_pre[c] |= 1 << k; }
         d.name[c] = s.ch[c].name;
+        if (!s.ch[c].smp.file.empty()) {
+            const Synth::SampleCfg& k = s.ch[c].smp;
+            std::ostringstream os;
+            os << "sampler " << c << " on=" << (k.on ? 1 : 0) << " root=" << k.root << " fine=" << k.fine << " st=" << k.start << " en=" << k.end << " mode=" << (k.shift ? 1 : 0) << " loop=" << (k.loop ? 1 : 0) << " ls=" << k.loop_start << " le=" << k.loop_end
+               << " a=" << k.attack << " d=" << k.decay << " s=" << k.sustain << " r=" << k.release << " gain=" << k.gain << " lo=" << k.lo << " hi=" << k.hi << " file=" << k.file << "\n";
+            d.samptxt += os.str();
+        }
         for (const NoteEvent& n : s.tracks[c].notes) if (n.length > 0) d.notes[c].push_back(n);
         for (int t = 0; t < CTL_COUNT; ++t) d.ctl[c][t] = s.tracks[c].ctl[t];
     }
@@ -193,6 +201,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
         for (int t = 0; t < CTL_COUNT; ++t)
             for (const CtlEvent& e : d.ctl[c][t]) f << "cc " << c << ' ' << CTL_NAME[t] << ' ' << e.tick << ' ' << e.value << "\n";
+    f << d.samptxt;                                                // "sampler <ch> on= root= ... file=<name>" (a channel that plays its own sound); older versions skip these lines
     f << d.padtxt;                                                 // "padhit <tick> <slot> <on> <mode> <gain>", then "pad" / "padsample" / "padfx"; older versions skip these lines
     f << d.arec;                                                   // "arec <ch> level= balance= mute=" / "atake <ch> <start frame> <file>"; older versions skip these lines
     f << "end\n";
@@ -234,6 +243,13 @@ uint64_t project_fingerprint(const Synth& s) {
         mix(bits(s.ch[c].sfsend));
         for (int k = 0; k < NUM_AUX; ++k) { mix(bits(g_ch_send[c][k].load()));  mix(g_ch_send_pre[c][k].load() ? 1 : 0); }
         mix(0x700000000ull + s.ch[c].name.size());  for (unsigned char ch : s.ch[c].name) mix(ch);
+        {
+            const Synth::SampleCfg& k = s.ch[c].smp;
+            mix(0xA00000000ull + k.file.size() + (k.on ? 100 : 0) + (k.loop ? 200 : 0));  for (unsigned char ch : k.file) mix(ch);
+            mix((uint64_t)(int64_t)k.root);  mix((uint64_t)(int64_t)k.lo);  mix((uint64_t)(int64_t)k.hi);
+            mix(k.shift ? 77 : 78);
+            for (float v : { k.fine, k.start, k.end, k.loop_start, k.loop_end, k.attack, k.decay, k.sustain, k.release, k.gain }) mix(bits(v));
+        }
     }
     mix(0x600000000ull);  mix(bits(g_export_delay_start.load()));  mix(bits(g_export_delay_end.load()));
     mix(arec::fingerprint());
@@ -395,6 +411,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     std::string font;
     Cfg cfg[Synth::NUM_CHANNELS];
     std::string names[Synth::NUM_CHANNELS];                         // "chname" lines (older files have none)
+    Synth::SampleCfg samples[Synth::NUM_CHANNELS];                  // "sampler" lines (older files have none)
     FxSettings fxs;                                                  // "fx", "aux...", "eq", "eqband" lines (older files have none: all defaults)
     bool saw_aux = false;                                            // an "aux" line was read: the file is from a version that has aux buses
     float delay_start = 0.0f, delay_end = 0.0f;                      // "delay" line (older files have none)
@@ -588,6 +605,34 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         } else if (key == "pad" || key == "padsample" || key == "padfx") {
             pad_layout_read = true;
             padsio::read_line(key, in, pad_layout);
+        } else if (key == "sampler") {
+            int c = -1;
+            if (in >> c && c >= 0 && c < Synth::NUM_CHANNELS) {
+                Synth::SampleCfg k;  std::string tok;
+                auto num = [](const std::string& t, size_t at, double def) { try { const double v = std::stod(t.substr(at));  return std::isfinite(v) ? v : def; } catch (...) { return def; } };
+                while (in >> tok) {
+                    if (tok.rfind("file=", 0) == 0) {
+                        std::string rest;  std::getline(in, rest);
+                        k.file = tok.substr(5) + rest;
+                        while (!k.file.empty() && (k.file.back() == '\r' || k.file.back() == ' ')) k.file.pop_back();
+                        break;
+                    }
+                    const size_t eq = tok.find('=');
+                    if (eq == std::string::npos) continue;
+                    const std::string name = tok.substr(0, eq);
+                    const double v = num(tok, eq + 1, 0.0);
+                    if (name == "on") k.on = v != 0;                        else if (name == "root") k.root = (int)std::clamp(v, 0.0, 127.0);
+                    else if (name == "fine") k.fine = (float)std::clamp(v, -100.0, 100.0);   else if (name == "loop") k.loop = v != 0;
+                    else if (name == "st") k.start = (float)std::max(0.0, v);                else if (name == "en") k.end = (float)std::max(0.0, v);
+                    else if (name == "mode") k.shift = v != 0;
+                    else if (name == "ls") k.loop_start = (float)std::max(0.0, v);           else if (name == "le") k.loop_end = (float)std::max(0.0, v);
+                    else if (name == "a") k.attack = (float)std::clamp(v, 0.0, 10.0);        else if (name == "d") k.decay = (float)std::clamp(v, 0.001, 20.0);
+                    else if (name == "s") k.sustain = (float)std::clamp(v, 0.0, 1.0);        else if (name == "r") k.release = (float)std::clamp(v, 0.001, 20.0);
+                    else if (name == "gain") k.gain = (float)std::clamp(v, 0.0, 4.0);
+                    else if (name == "lo") k.lo = (int)std::clamp(v, 0.0, 127.0);            else if (name == "hi") k.hi = (int)std::clamp(v, 0.0, 127.0);
+                }
+                if (!k.file.empty()) samples[c] = k;
+            }
         } else if (key == "arec" || key == "atake") {
             arec::parse_line(key, in, audio);
         } else if (key == "end") {
@@ -665,6 +710,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         s.ch[c].expression = std::clamp(cfg[c].expression, 0.0f, 1.0f);
         s.ch[c].gain_db    = std::clamp(cfg[c].gain_db, GAIN_DB_MIN, GAIN_DB_MAX);
         s.ch[c].name       = names[c];
+        s.ch[c].smp        = samples[c];
         s.ch[c].solo       = false;                                  // solo is never saved
         g_ch_send[c][FX_REVERB] = std::clamp(cfg[c].send_rev, 0.0f, 1.0f);
         g_ch_send[c][FX_CHORUS] = std::clamp(cfg[c].send_cho, 0.0f, 1.0f);
@@ -678,6 +724,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         std::lock_guard<std::mutex> lock(g_mutex);
         s.apply_channels_locked();
     }
+    s.apply_samples();                                            // the sample instruments (reads the sound files)
     s.refresh_preset_name();
     s.scan_missing_instruments();
 
@@ -862,6 +909,7 @@ bool new_project(Synth& s, std::string& msg) {
         std::lock_guard<std::mutex> lock(g_mutex);
         s.apply_channels_locked();
     }
+    s.apply_samples();                                            // the sample instruments (reads the sound files)
     s.refresh_preset_name();
     s.scan_missing_instruments();
     arec::clear_all();                                           // the audio takes of the old project

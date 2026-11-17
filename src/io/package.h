@@ -235,6 +235,15 @@ private:
                             if (it != take_name.end() && it->second != fn) line = "atake " + std::to_string(ch) + " " + std::to_string(start) + " " + it->second;
                         }
                     }
+                    else if (line.rfind("sampler ", 0) == 0) {                  // a channel's own sound: "... file=<name>" last on the line
+                        const size_t at = line.find(" file=");
+                        if (at != std::string::npos) {
+                            std::string fn = line.substr(at + 6);
+                            while (!fn.empty() && (fn.back() == '\r' || fn.back() == ' ')) fn.pop_back();
+                            auto it = take_name.find(fn);
+                            if (it != take_name.end() && it->second != fn) line = line.substr(0, at) + " file=" + it->second;
+                        }
+                    }
                     out += line + "\n";
                 }
                 std::ofstream o(res_.project, std::ios::binary | std::ios::trunc);

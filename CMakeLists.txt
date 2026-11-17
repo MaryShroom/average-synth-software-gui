@@ -142,6 +142,7 @@ add_executable(AverageSynthSoftwareGUI
     src/ui/ui_rack.cpp
     src/ui/ui_project.cpp
     src/ui/ui_pads.cpp
+    src/ui/ui_sampler.cpp
     src/ui/ui_effects.cpp
     src/ui/ui_settings.cpp
     src/ui/ui_visual.cpp

@@ -4,10 +4,12 @@
 // so the engine can be switched at any moment; notes and rendering go to the engine selected in Settings.
 #pragma once
 #include <atomic>
+#include <memory>
 #include <string>
 
 struct tsf;
 namespace waste { class Player; }
+namespace smp { class Keys; struct Patch; }
 
 enum SfEngine { SF_ENGINE_TSF = 0, SF_ENGINE_OWN = 1 };         // 1 = WASTE
 enum WasteInterp { WASTE_LINEAR = 0, WASTE_CUBIC = 1, WASTE_SINC8 = 2 };
@@ -26,6 +28,8 @@ extern std::atomic<bool> g_waste_legacy;              // tests only: WASTE takes
 struct SfInst {
     tsf*         t   = nullptr;
     waste::Player* own = nullptr;
+    smp::Keys*   samp = nullptr;                      // the sample instrument (sampinst.h): while it has a patch, this instance plays it instead of the soundfont
+    int          samp_wheel = 8192;
     int          cur = SF_ENGINE_TSF;                 // engine that currently holds this instance's sounding notes
     std::atomic<int> warm[16];                        // low memory mode: the preset (+1) a channel just got, 0 = none; the warm-up thread reads and clears it
 };
@@ -38,6 +42,8 @@ SfInst* sf_load(const char* path);
 SfInst* sf_copy(SfInst* f);                           // shares the sample data
 void    sf_close(SfInst* f);
 bool    sf_is_mapped(const SfInst* f);                // the samples are memory-mapped (low memory mode)
+void    sf_set_sample(SfInst* f, std::shared_ptr<const smp::Patch> p);   // the channel of this instance plays a sample instrument (null: the soundfont again); sf_copy carries it over
+bool    sf_has_sample(const SfInst* f);
 void    sf_set_output(SfInst* f, int rate);           // stereo interleaved
 bool    sf_set_max_voices(SfInst* f, int n);          // also lowers the limit (voices above it end at once)
 

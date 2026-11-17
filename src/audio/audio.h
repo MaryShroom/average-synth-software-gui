@@ -14,6 +14,7 @@
 #include "fx.h"
 #include "fx_more.h"
 #include "sampler.h"
+#include "sampinst.h"
 #include "timesig.h"
 
 #include "waste.h"
@@ -191,6 +192,10 @@ void loudness_poll(uint32_t& cursor, std::vector<LoudBlock>& out, int source = -
 // The last n samples of the final output, left and right apart, oldest first (n <= 8192). Like the spectrum, the audio thread records only while the GUI asks.
 // source as for spectrum_get: -1 = the final output, 0..15 = one channel (after its equalizer), TAKE_SRC0 + n = the takes of Rec n + 1.
 void stereo_get(float* left, float* right, int n, int source = -1);
+// ---- sample instruments (see sampinst.h): a channel plays one sound on its keys instead of a soundfont instrument ----
+// audio_set_channel_sample gives the channel a patch (nullptr = the soundfont plays again). The patch is kept across soundfont switches.
+void audio_set_channel_sample(int ch, std::shared_ptr<const smp::Patch> p);
+std::shared_ptr<const smp::Data> audio_sample_decode_file(const std::string& path, int rate, std::string* err = nullptr, double* seconds = nullptr);   // any WAV / FLAC / MP3 / OGG at the rate (up to 120 s); null (with err) when it cannot be read
 // ---- sample pads (see sampler.h) ----
 // A slot is bank * 9 + pad. All of these are called from the GUI thread.
 // audio_sample_ensure makes the slot hold the file `path` (decoding it, 120 s at most, when it is not loaded already; "" clears the slot).

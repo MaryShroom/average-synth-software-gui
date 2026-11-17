@@ -148,7 +148,8 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | `src/ui/ui_channels.cpp` | Channels tab and Notes tab |
 | `src/ui/ui_roll.cpp` | Piano Roll, velocity lane |
 | `src/ui/ui_control.cpp` | Control tab, controller lanes, tempo points |
-| `src/ui/ui_mixer.cpp` / `src/ui/ui_rack.cpp` / `src/ui/ui_pads.cpp` | Mixer, Rack and Pads tabs |
+| `src/ui/ui_mixer.cpp` / `src/ui/ui_rack.cpp` / `src/ui/ui_pads.cpp` / `src/ui/ui_sampler.cpp` | Mixer, Rack, Pads and Sampler tabs |
+| `src/audio/sampinst.h` | The sample instrument: one sound played on the keys (root key, loop, envelope), header-only, tested on its own |
 | `src/ui/ui_effects.cpp` / `src/ui/ui_settings.cpp` | Effects (equalizer, reverb, chorus) and Settings tabs |
 | `src/ui/ui_visual.cpp` | The Visual tab: spectrum, oscilloscope, waveform history, spectrogram, loudness history, phase meter |
 | `src/audio/loudness.h` | Loudness maths (BS.1770 / EBU R128): momentary, short-term and gated integrated loudness from 100 ms blocks; header-only |

@@ -2,6 +2,7 @@
 #include "tempo_detect.h"
 #include "prefs.h"
 #include "audiorec.h"
+#include "samplefolder.h"
 
 #include "audio.h"
 
@@ -21,6 +22,60 @@ void Synth::apply_pan_locked(int c) {
 }
 
 static int64_t record_pos_frames();                       // defined with the notes below
+
+std::string Synth::sample_path(const std::string& file) {
+    if (file.empty()) return file;
+    if (file.find('/') != std::string::npos || file.find('\\') != std::string::npos) return file;
+    return (smpdir::dir() / file).string();
+}
+std::string Synth::sample_label(int c) const {
+    const std::string& f = ch[c].smp.file;
+    size_t a = f.find_last_of("/\\");  a = a == std::string::npos ? 0 : a + 1;
+    size_t b = f.find_last_of('.');  if (b == std::string::npos || b <= a) b = f.size();
+    return f.substr(a, b - a);
+}
+void Synth::apply_sample(int c) {
+    SampleCfg& k = ch[c].smp;
+    if (!k.on || k.file.empty()) { audio_set_channel_sample(c, nullptr);  return; }
+    if (samp_loaded[c] != k.file || !samp_data[c] || samp_rate[c] != g_sample_rate) {
+        std::string err;
+        samp_data[c] = audio_sample_decode_file(sample_path(k.file), g_sample_rate, &err);
+        samp_loaded[c] = k.file;  samp_rate[c] = g_sample_rate;  samp_err[c] = samp_data[c] ? "" : err;
+    }
+    if (!samp_data[c]) { audio_set_channel_sample(c, nullptr);  return; }     // missing file: the soundfont plays (the settings stay for when it is back)
+    auto p = std::make_shared<smp::Patch>();
+    const double len = (double)samp_data[c]->frames();
+    p->data = samp_data[c];  p->data_rate = samp_rate[c];
+    p->root = std::clamp(k.root, 0, 127);  p->fine = std::clamp(k.fine, -100.0f, 100.0f);
+    p->shift = k.shift;
+    p->start = std::clamp((double)k.start * samp_rate[c], 0.0, len - 4.0);
+    p->end = k.end > k.start ? std::clamp((double)k.end * samp_rate[c], p->start + 4.0, len) : len;
+    p->loop = k.loop;
+    p->loop_start = std::clamp((double)k.loop_start * samp_rate[c], p->start, p->end - 4.0);
+    p->loop_end = k.loop_end > k.loop_start ? std::clamp((double)k.loop_end * samp_rate[c], p->loop_start + 2.0, p->end) : p->end;
+    p->attack = std::clamp(k.attack, 0.0f, 10.0f);  p->decay = std::clamp(k.decay, 0.001f, 20.0f);  p->sustain = std::clamp(k.sustain, 0.0f, 1.0f);  p->release = std::clamp(k.release, 0.001f, 20.0f);
+    p->gain = std::clamp(k.gain, 0.0f, 4.0f);
+    p->lo = std::clamp(k.lo, 0, 127);  p->hi = std::clamp(k.hi, p->lo, 127);
+    p->name = sample_label(c);
+    audio_set_channel_sample(c, p);
+}
+void Synth::apply_samples() { for (int c = 0; c < NUM_CHANNELS; ++c) apply_sample(c); }
+std::string Synth::set_sample_file(int c, const std::string& file) {
+    std::string err;
+    auto d = audio_sample_decode_file(sample_path(file), g_sample_rate, &err);
+    if (!d) return err.empty() ? "The file could not be read" : err;
+    SampleCfg k;                                                     // fresh settings for a new sound (the key range stays)
+    k.on = true;  k.file = file;  k.lo = ch[c].smp.lo;  k.hi = ch[c].smp.hi;
+    float pk = 0.0f;  for (float x : d->pcm) pk = std::max(pk, std::fabs(x));
+    k.gain = pk > 1e-4f ? std::clamp(0.9f / pk, 0.1f, 4.0f) : 1.0f;
+    const int r = smp::detect_root(*d, g_sample_rate);
+    if (r >= 0) k.root = r;
+    k.loop_end = (float)d->frames() / (float)g_sample_rate;
+    ch[c].smp = k;
+    samp_data[c] = d;  samp_loaded[c] = file;  samp_rate[c] = g_sample_rate;  samp_err[c].clear();
+    apply_sample(c);
+    return "";
+}
 
 void Synth::apply_channels_locked() {
     for (int c = 0; c < NUM_CHANNELS; ++c) {

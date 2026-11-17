@@ -822,6 +822,7 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::BeginTabItem("Piano Roll", nullptr, start_flag(4))) { draw_piano_roll(s); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Control", nullptr, start_flag(5)))  { draw_control_tab(s); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Audio", nullptr, start_flag(10)))   { draw_audio_tab(s); ImGui::EndTabItem(); }
+            if (ImGui::BeginTabItem("Sampler", nullptr, start_flag(11)))  { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_sampler_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Notes", nullptr, start_flag(6)))    { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_notes_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Pads", nullptr, start_flag(7)))     { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_pads_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (ImGui::BeginTabItem("Project", nullptr, start_flag(8)))  { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_project_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }

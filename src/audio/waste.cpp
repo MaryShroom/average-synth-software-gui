@@ -14,6 +14,7 @@
 #include "stb_vorbis.c"
 #define TSF_IMPLEMENTATION
 #include "tsf.h"
+#include "sampinst.h"
 #include "waste.h"
 #include "audio.h"                                    // vel_to_gain (for TinySoundFont and the legacy test mode)
 
@@ -657,6 +658,7 @@ static SfInst* make_inst(tsf* t) {
     f->t = t;
     for (auto& w : f->warm) w.store(0);
     f->own = new waste::Player(t);
+    f->samp = new smp::Keys;
     if (t->mapBase) {
         std::lock_guard<std::mutex> lk(g_warm_mx);
         g_warm_insts.push_back(f);
@@ -665,10 +667,18 @@ static SfInst* make_inst(tsf* t) {
     return f;
 }
 SfInst* sf_load(const char* path) { return make_inst(g_sf_lowmem.load() ? tsf_load_filename_mmap(path) : tsf_load_filename(path)); }
-SfInst* sf_copy(SfInst* f)        { return f && f->t ? make_inst(tsf_copy(f->t)) : nullptr; }
+SfInst* sf_copy(SfInst* f) {
+    if (!f || !f->t) return nullptr;
+    SfInst* c = make_inst(tsf_copy(f->t));
+    if (c && f->samp && f->samp->patch()) c->samp->set_patch(f->samp->patch());
+    return c;
+}
+void sf_set_sample(SfInst* f, std::shared_ptr<const smp::Patch> p) { if (f && f->samp) f->samp->set_patch(std::move(p)); }
+bool sf_has_sample(const SfInst* f) { return f && f->samp && f->samp->active(); }
 void sf_close(SfInst* f) {
     if (!f) return;
     delete f->own;
+    delete f->samp;
     {
         std::lock_guard<std::mutex> lk(g_warm_mx);                       // the warm-up thread is not inside this mapping while we hold it
         g_warm_insts.erase(std::remove(g_warm_insts.begin(), g_warm_insts.end(), f), g_warm_insts.end());
@@ -677,7 +687,7 @@ void sf_close(SfInst* f) {
     delete f;
 }
 bool sf_is_mapped(const SfInst* f) { return f && f->t && f->t->mapBase; }
-void sf_set_output(SfInst* f, int rate) { tsf_set_output(f->t, TSF_STEREO_INTERLEAVED, rate, 0.0f); }
+void sf_set_output(SfInst* f, int rate) { tsf_set_output(f->t, TSF_STEREO_INTERLEAVED, rate, 0.0f);  f->samp->set_rate(rate); }
 bool sf_set_max_voices(SfInst* f, int n) {
     tsf* t = f->t;
     if (t->voiceNum > n) {                                  // lower limit: tsf's table only grows, so cut it down by hand
@@ -696,38 +706,53 @@ void  sf_channel_set_presetindex(SfInst* f, int c, int p) {
     tsf_channel_set_presetindex(f->t, c, p);  f->own->set_preset(c, p);
     if (f->t->mapBase && c >= 0 && c < 16 && p >= 0) f->warm[c].store(p + 1, std::memory_order_relaxed);   // low memory mode: bring that preset's samples in
 }
-void  sf_channel_set_tuning(SfInst* f, int c, float s)    { tsf_channel_set_tuning(f->t, c, s);      f->own->set_tuning(c, s); }
-void  sf_channel_set_pitchrange(SfInst* f, int c, float r){ tsf_channel_set_pitchrange(f->t, c, r);  f->own->set_range(c, r); }
+void  sf_channel_set_tuning(SfInst* f, int c, float s)    { tsf_channel_set_tuning(f->t, c, s);      f->own->set_tuning(c, s);  f->samp->set_tuning(s); }
+void  sf_channel_set_pitchrange(SfInst* f, int c, float r){ tsf_channel_set_pitchrange(f->t, c, r);  f->own->set_range(c, r);  f->samp->set_bend((float)(f->samp_wheel - 8192) / 8192.0f * std::max(1.0f, r)); }
 float sf_channel_get_pitchrange(SfInst* f, int c)         { return f->own->get_range(c); }
-void  sf_channel_set_pitchwheel(SfInst* f, int c, int w)  { tsf_channel_set_pitchwheel(f->t, c, w);  f->own->set_wheel(c, w); }
-void  sf_channel_set_volume(SfInst* f, int c, float v)    { tsf_channel_set_volume(f->t, c, v);      f->own->set_volume(c, v); }
-void  sf_channel_set_pan(SfInst* f, int c, float p)       { tsf_channel_set_pan(f->t, c, p);         f->own->set_pan(c, p); }
+void  sf_channel_set_pitchwheel(SfInst* f, int c, int w)  { tsf_channel_set_pitchwheel(f->t, c, w);  f->own->set_wheel(c, w);  f->samp_wheel = w;  f->samp->set_bend((float)(w - 8192) / 8192.0f * std::max(1.0f, f->own->get_range(c))); }
+void  sf_channel_set_volume(SfInst* f, int c, float v)    { tsf_channel_set_volume(f->t, c, v);      f->own->set_volume(c, v);  f->samp->set_volume(v); }
+void  sf_channel_set_pan(SfInst* f, int c, float p)       { tsf_channel_set_pan(f->t, c, p);         f->own->set_pan(c, p);  f->samp->set_pan(p); }
 void  sf_channel_set_ctl(SfInst* f, int c, int k, float v) { f->own->set_ctl(c, k, v); }
-void  sf_channel_set_sustain(SfInst* f, int c, int on)    { tsf_channel_set_sustain(f->t, c, on);    f->own->set_sustain(c, on != 0); }
+void  sf_channel_set_sustain(SfInst* f, int c, int on)    { tsf_channel_set_sustain(f->t, c, on);    f->own->set_sustain(c, on != 0);  f->samp->set_sustain(on != 0); }
 
 void sf_channel_note_on(SfInst* f, int c, int key, int velocity) {
+    if (f->samp->active()) { f->samp->note_on(key, velocity);  return; }
     // TinySoundFont is handed the loudness the "Velocity response" setting makes of the velocity; WASTE takes the MIDI velocity itself
     if (engine(f) == SF_ENGINE_OWN) f->own->note_on(c, key, velocity); else tsf_channel_note_on(f->t, c, key, vel_to_gain(velocity));
 }
 void sf_channel_note_off(SfInst* f, int c, int key) {
+    f->samp->note_off(key);                                   // (a note that started before the sample instrument was chosen still ends)
     if (engine(f) == SF_ENGINE_OWN) f->own->note_off(c, key); else tsf_channel_note_off(f->t, c, key);
 }
 void sf_channel_note_off_all(SfInst* f, int c) {
+    f->samp->all_off();
     if (engine(f) == SF_ENGINE_OWN) f->own->off_all(c); else tsf_channel_note_off_all(f->t, c);
 }
 void sf_channel_sounds_off_all(SfInst* f, int c) {
+    f->samp->sounds_off();
     if (engine(f) == SF_ENGINE_OWN) f->own->sounds_off(c); else tsf_channel_sounds_off_all(f->t, c);
 }
 void sf_note_off_all(SfInst* f) {
+    f->samp->all_off();
     if (engine(f) == SF_ENGINE_OWN) f->own->off_all(); else tsf_note_off_all(f->t);
 }
 int sf_active_voice_count(SfInst* f) {
-    return engine(f) == SF_ENGINE_OWN ? f->own->active() : tsf_active_voice_count(f->t);
+    return f->samp->voices() + (engine(f) == SF_ENGINE_OWN ? f->own->active() : tsf_active_voice_count(f->t));
 }
 void sf_render_float(SfInst* f, float* out, int frames, int mixing) {
+    if (f->samp->active() || f->samp->voices()) {
+        if (!mixing) std::fill(out, out + 2 * (size_t)frames, 0.0f);
+        f->samp->render(out, frames);
+        if (f->samp->active()) return;
+    }
     if (engine(f) == SF_ENGINE_OWN) f->own->render(out, frames, mixing != 0); else tsf_render_float(f->t, out, frames, mixing);
 }
 bool sf_render_sends(SfInst* f, float* out, int frames, float* rev, float* cho) {
+    if (f->samp->active() || f->samp->voices()) {
+        std::fill(out, out + 2 * (size_t)frames, 0.0f);
+        f->samp->render(out, frames);
+        if (f->samp->active()) return false;                 // (a sample instrument has no reverb / chorus sends of its own)
+    }
     if (engine(f) == SF_ENGINE_OWN) return f->own->render(out, frames, false, rev, cho);
     tsf_render_float(f->t, out, frames, 0);
     return false;

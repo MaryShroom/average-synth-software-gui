@@ -9,6 +9,7 @@
 #include <map>
 #include <cstdint>
 #include <deque>
+#include <memory>
 #include "audio.h"
 #include "pads.h"
 
@@ -136,7 +137,21 @@ struct Synth {
     bool show_mix   = true;                    // Mixer tab: the selected channel's knob panel is open
     bool show_help  = false;                   // the keyboard help window (the "?" button or F1)
 
+    // A channel can play one recorded or imported sound on its keys instead of a soundfont instrument (see sampinst.h). Saved in projects.
+    struct SampleCfg {
+        bool  on = false;                    // the channel plays the sample
+        std::string file;                    // a name in the samples folder (or a full path)
+        int   root = 60;  float fine = 0.0f; // the key where it plays unchanged; cents
+        float start = 0.0f, end = 0.0f;      // the part of the sound that plays, seconds; end <= start: to the end of the sound
+        bool  shift = false;                 // false "Pitch": the sound is speeded up / slowed down (high keys are short). true "Shift": the pitch changes, the length stays
+        bool  loop = false;  float loop_start = 0.0f, loop_end = 0.0f;   // seconds; loop_end <= loop_start: to the end of the played part
+        float attack = 0.005f, decay = 0.3f, sustain = 1.0f, release = 0.25f;   // seconds, seconds, level, seconds
+        float gain = 1.0f;
+        int   lo = 0, hi = 127;              // the keys that play it
+        bool operator==(const SampleCfg& o) const { return on == o.on && file == o.file && root == o.root && fine == o.fine && start == o.start && end == o.end && shift == o.shift && loop == o.loop && loop_start == o.loop_start && loop_end == o.loop_end && attack == o.attack && decay == o.decay && sustain == o.sustain && release == o.release && gain == o.gain && lo == o.lo && hi == o.hi; }
+    };
     struct ChannelCfg {
+        SampleCfg smp;
         int   preset   = 0;        // instrument (preset index): the only copy, use cur().preset
         int   want_bank = -1, want_prog = -1;   // the instrument this channel is meant to have, as MIDI bank + program (-1: no wish).
                                                 // It differs from `preset` when the soundfont lacks it (a default sounds instead); switching to
@@ -267,6 +282,16 @@ struct Synth {
     std::vector<InstrMiss> missing_in_font(const fs::path& file);
     int  font_ask = -1;                        // a soundfont change waits for the "Instruments missing" box (-1 = none)
     std::vector<InstrMiss> font_ask_list;
+    // sample instruments (the GUI thread)
+    std::shared_ptr<const smp::Data> samp_data[AUDIO_CHANNELS];   // the decoded sound of each channel (at samp_rate)
+    std::string samp_loaded[AUDIO_CHANNELS], samp_err[AUDIO_CHANNELS];
+    int    samp_rate[AUDIO_CHANNELS] = {};
+    double samp_seconds(int c) const { return samp_data[c] && samp_rate[c] > 0 ? (double)samp_data[c]->frames() / samp_rate[c] : 0.0; }
+    void apply_sample(int c);                  // decodes the file when it changed, makes the patch and hands it to the audio (nothing plays it while on is off or the file is missing)
+    void apply_samples();                      // all 16
+    std::string set_sample_file(int c, const std::string& file);   // makes the file the channel's sound with fitting defaults (gain, pitch guess, loop = whole sound); "" or why not
+    static std::string sample_path(const std::string& file);        // a name in the samples folder -> its full path
+    std::string sample_label(int c) const;     // the sound's name without extension
     void scan_missing_instruments();           // refills font_missing from the wishes of the 16 channels
     bool is_drum_preset(int p) const { return p >= 0 && p < (int)preset_bank.size() && preset_bank[p] == 128; }
     bool is_drum_channel(int c) const { return is_drum_preset(ch[c].preset); }

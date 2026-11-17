@@ -283,6 +283,8 @@ void ui_font_browser_open();             // Settings > Theme > Add font file...:
 void draw_project_tab(Synth& s);
 void settings_note(const char* text);
 void draw_pads_tab(Synth& s);
+void draw_sampler_tab(Synth& s);                       // Sampler tab: the channel plays one sound on its keys (ui_sampler.cpp)
+void sampler_browser_poll(Synth& s);                   // top level, every frame: its file browser
 void draw_effects_tab(Synth& s);
 bool slider_int_steps(const char* id, int* v, int lo, int hi, const char* fmt, float slider_w);
 int voices_recent_peak();

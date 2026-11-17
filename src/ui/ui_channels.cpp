@@ -171,12 +171,18 @@ void instrument_popup(Synth& s, int c) {
     ImGui::SameLine();
     if (channel_presets_popup(s, c)) { ImGui::CloseCurrentPopup();  ImGui::EndPopup();  return; }
     filt.Draw("##filter", 260.0f);
+    if (!s.ch[c].smp.file.empty()) {                                       // the channel has its own sound (Sampler tab): switch between it and the soundfont
+        const bool on = s.ch[c].smp.on;
+        const std::string lbl = std::string(on ? "Back to the soundfont" : "Play the sampler sound") + ": " + s.sample_label(c);
+        if (ImGui::Selectable(lbl.c_str())) { s.ch[c].smp.on = !on;  s.apply_sample(c);  ImGui::CloseCurrentPopup(); }
+    }
     if (ImGui::BeginChild("##instlist", ImVec2(260.0f, 300.0f), ImGuiChildFlags_None)) {
         for (int i = 0; i < (int)s.preset_names.size(); ++i) {
             if (!filt.PassFilter(s.preset_names[i].c_str())) continue;
             if (ImGui::Selectable(s.preset_names[i].c_str(), i == pr)) {
                 if (s.channel != c) s.select_channel(c);
                 s.select_preset(i);
+                if (s.ch[c].smp.on) { s.ch[c].smp.on = false;  s.apply_sample(c); }   // a soundfont instrument was picked: the sampler sound steps aside
                 ImGui::CloseCurrentPopup();
             }
             if (i == pr && ImGui::IsWindowAppearing()) ImGui::SetScrollHereY(0.5f);
@@ -444,7 +450,9 @@ void draw_channel_list(Synth& s) {
 
         {                                                                  // instrument name in the corner: click it to pick another instrument
             const int p = s.ch[c].preset;
-            const char* inm = p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?";
+            std::string samp_name;
+            if (s.ch[c].smp.on) samp_name = "Sampler: " + s.sample_label(c);
+            const char* inm = s.ch[c].smp.on ? samp_name.c_str() : p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?";
             const float tw = ImGui::CalcTextSize(inm).x, th = ImGui::GetTextLineHeight();
             ImGui::SetCursorScreenPos(ImVec2(p0.x + 2.0f, p0.y + 1.0f));
             ImGui::SetNextItemAllowOverlap();

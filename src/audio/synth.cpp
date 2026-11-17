@@ -29,52 +29,92 @@ std::string Synth::sample_path(const std::string& file) {
     return (smpdir::dir() / file).string();
 }
 std::string Synth::sample_label(int c) const {
-    const std::string& f = ch[c].smp.file;
+    const auto& z = ch[c].smp.zones;
+    if (z.empty()) return "";
+    const std::string& f = z[0].file;
     size_t a = f.find_last_of("/\\");  a = a == std::string::npos ? 0 : a + 1;
     size_t b = f.find_last_of('.');  if (b == std::string::npos || b <= a) b = f.size();
-    return f.substr(a, b - a);
+    return f.substr(a, b - a) + (z.size() > 1 ? " +" + std::to_string(z.size() - 1) : "");
 }
 void Synth::apply_sample(int c) {
     SampleCfg& k = ch[c].smp;
-    if (!k.on || k.file.empty()) { audio_set_channel_sample(c, nullptr);  return; }
-    if (samp_loaded[c] != k.file || !samp_data[c] || samp_rate[c] != g_sample_rate) {
-        std::string err;
-        samp_data[c] = audio_sample_decode_file(sample_path(k.file), g_sample_rate, &err);
-        samp_loaded[c] = k.file;  samp_rate[c] = g_sample_rate;  samp_err[c] = samp_data[c] ? "" : err;
-    }
-    if (!samp_data[c]) { audio_set_channel_sample(c, nullptr);  return; }     // missing file: the soundfont plays (the settings stay for when it is back)
+    if (!k.on || k.zones.empty()) { audio_set_channel_sample(c, nullptr);  return; }
+    auto& rt = samp_rt[c];
+    rt.resize(k.zones.size());
     auto p = std::make_shared<smp::Patch>();
-    const double len = (double)samp_data[c]->frames();
-    p->data = samp_data[c];  p->data_rate = samp_rate[c];
-    p->root = std::clamp(k.root, 0, 127);  p->fine = std::clamp(k.fine, -100.0f, 100.0f);
     p->shift = k.shift;
-    p->start = std::clamp((double)k.start * samp_rate[c], 0.0, len - 4.0);
-    p->end = k.end > k.start ? std::clamp((double)k.end * samp_rate[c], p->start + 4.0, len) : len;
-    p->loop = k.loop;
-    p->loop_start = std::clamp((double)k.loop_start * samp_rate[c], p->start, p->end - 4.0);
-    p->loop_end = k.loop_end > k.loop_start ? std::clamp((double)k.loop_end * samp_rate[c], p->loop_start + 2.0, p->end) : p->end;
     p->attack = std::clamp(k.attack, 0.0f, 10.0f);  p->decay = std::clamp(k.decay, 0.001f, 20.0f);  p->sustain = std::clamp(k.sustain, 0.0f, 1.0f);  p->release = std::clamp(k.release, 0.001f, 20.0f);
-    p->gain = std::clamp(k.gain, 0.0f, 4.0f);
-    p->lo = std::clamp(k.lo, 0, 127);  p->hi = std::clamp(k.hi, p->lo, 127);
     p->name = sample_label(c);
-    audio_set_channel_sample(c, p);
+    for (size_t i = 0; i < k.zones.size(); ++i) {
+        const SampleZoneCfg& z = k.zones[i];
+        SampleRt& r = rt[i];
+        if (r.loaded != z.file || !r.data || r.rate != g_sample_rate) {
+            std::string err;
+            r.data = z.file.empty() ? nullptr : audio_sample_decode_file(sample_path(z.file), g_sample_rate, &err);
+            r.loaded = z.file;  r.rate = g_sample_rate;  r.err = r.data ? "" : err;
+        }
+        smp::Zone q;                                                      // (a file that can't be read stays in the list, silent, for when it is back)
+        if (r.data) {
+            const double len = (double)r.data->frames();
+            q.data = r.data;  q.data_rate = r.rate;
+            q.root = std::clamp(z.root, 0, 127);  q.fine = std::clamp(z.fine, -100.0f, 100.0f);
+            q.start = std::clamp((double)z.start * r.rate, 0.0, len - 4.0);
+            q.end = z.end > z.start ? std::clamp((double)z.end * r.rate, q.start + 4.0, len) : len;
+            q.loop = z.loop;
+            q.loop_start = std::clamp((double)z.loop_start * r.rate, q.start, q.end - 4.0);
+            q.loop_end = z.loop_end > z.loop_start ? std::clamp((double)z.loop_end * r.rate, q.loop_start + 2.0, q.end) : q.end;
+            q.gain = std::clamp(z.gain, 0.0f, 4.0f);
+            q.lo = std::clamp(z.lo, 0, 127);  q.hi = std::clamp(z.hi, q.lo, 127);
+        }
+        p->zones.push_back(q);
+    }
+    audio_set_channel_sample(c, p->ok() ? std::shared_ptr<const smp::Patch>(p) : nullptr);
 }
 void Synth::apply_samples() { for (int c = 0; c < NUM_CHANNELS; ++c) apply_sample(c); }
-std::string Synth::set_sample_file(int c, const std::string& file) {
+void Synth::spread_sample_zones(int c) {
+    auto& z = ch[c].smp.zones;
+    std::vector<int> o(z.size());
+    for (size_t i = 0; i < o.size(); ++i) o[i] = (int)i;
+    std::stable_sort(o.begin(), o.end(), [&](int a, int b) { return z[(size_t)a].root < z[(size_t)b].root; });
+    for (size_t k = 0; k < o.size(); ++k) {
+        SampleZoneCfg& q = z[(size_t)o[k]];
+        q.lo = k == 0 ? 0 : z[(size_t)o[k - 1]].hi + 1;
+        q.hi = k + 1 == o.size() ? 127 : (q.root + z[(size_t)o[k + 1]].root) / 2;
+        if (k && q.hi < q.lo) q.hi = q.lo;                              // (two sounds on the same root: the second one gets one key at least)
+        q.hi = std::min(q.hi, 127);
+    }
+}
+std::string Synth::add_sample_zone(int c, const std::string& file, int* index) {
+    SampleCfg& k = ch[c].smp;
+    if ((int)k.zones.size() >= MAX_ZONES) return "A channel can have 16 sounds";
     std::string err;
     auto d = audio_sample_decode_file(sample_path(file), g_sample_rate, &err);
     if (!d) return err.empty() ? "The file could not be read" : err;
-    SampleCfg k;                                                     // fresh settings for a new sound (the key range stays)
-    k.on = true;  k.file = file;  k.lo = ch[c].smp.lo;  k.hi = ch[c].smp.hi;
+    SampleZoneCfg z;
+    z.file = file;
     float pk = 0.0f;  for (float x : d->pcm) pk = std::max(pk, std::fabs(x));
-    k.gain = pk > 1e-4f ? std::clamp(0.9f / pk, 0.1f, 4.0f) : 1.0f;
+    z.gain = pk > 1e-4f ? std::clamp(0.9f / pk, 0.1f, 4.0f) : 1.0f;
     const int r = smp::detect_root(*d, g_sample_rate);
-    if (r >= 0) k.root = r;
-    k.loop_end = (float)d->frames() / (float)g_sample_rate;
-    ch[c].smp = k;
-    samp_data[c] = d;  samp_loaded[c] = file;  samp_rate[c] = g_sample_rate;  samp_err[c].clear();
+    if (r >= 0) z.root = r;
+    z.loop_end = (float)d->frames() / (float)g_sample_rate;
+    k.on = true;
+    k.zones.push_back(z);
+    if (index) *index = (int)k.zones.size() - 1;
+    samp_rt[c].resize(k.zones.size());
+    SampleRt& rt = samp_rt[c].back();
+    rt.data = d;  rt.loaded = file;  rt.rate = g_sample_rate;  rt.err.clear();
+    spread_sample_zones(c);
     apply_sample(c);
     return "";
+}
+void Synth::remove_sample_zone(int c, int i) {
+    SampleCfg& k = ch[c].smp;
+    if (i < 0 || i >= (int)k.zones.size()) return;
+    k.zones.erase(k.zones.begin() + i);
+    if ((int)samp_rt[c].size() > i) samp_rt[c].erase(samp_rt[c].begin() + i);
+    if (k.zones.empty()) k.on = false;
+    else spread_sample_zones(c);
+    apply_sample(c);
 }
 
 void Synth::apply_channels_locked() {

@@ -72,11 +72,13 @@ static ProjectData take_snapshot(const Synth& s) {
         d.sfsend[c] = s.ch[c].sfsend;
         for (int k = 0; k < NUM_AUX; ++k) { d.send[c][k] = g_ch_send[c][k].load();  if (g_ch_send_pre[c][k].load()) d.send_pre[c] |= 1 << k; }
         d.name[c] = s.ch[c].name;
-        if (!s.ch[c].smp.file.empty()) {
+        if (!s.ch[c].smp.zones.empty()) {
             const Synth::SampleCfg& k = s.ch[c].smp;
             std::ostringstream os;
-            os << "sampler " << c << " on=" << (k.on ? 1 : 0) << " root=" << k.root << " fine=" << k.fine << " st=" << k.start << " en=" << k.end << " mode=" << (k.shift ? 1 : 0) << " loop=" << (k.loop ? 1 : 0) << " ls=" << k.loop_start << " le=" << k.loop_end
-               << " a=" << k.attack << " d=" << k.decay << " s=" << k.sustain << " r=" << k.release << " gain=" << k.gain << " lo=" << k.lo << " hi=" << k.hi << " file=" << k.file << "\n";
+            os << "sampler " << c << " on=" << (k.on ? 1 : 0) << " mode=" << (k.shift ? 1 : 0) << " a=" << k.attack << " d=" << k.decay << " s=" << k.sustain << " r=" << k.release << "\n";
+            for (const Synth::SampleZoneCfg& z : k.zones)
+                os << "szone " << c << " root=" << z.root << " fine=" << z.fine << " st=" << z.start << " en=" << z.end << " loop=" << (z.loop ? 1 : 0) << " ls=" << z.loop_start << " le=" << z.loop_end
+                   << " gain=" << z.gain << " lo=" << z.lo << " hi=" << z.hi << " file=" << z.file << "\n";
             d.samptxt += os.str();
         }
         for (const NoteEvent& n : s.tracks[c].notes) if (n.length > 0) d.notes[c].push_back(n);
@@ -245,10 +247,13 @@ uint64_t project_fingerprint(const Synth& s) {
         mix(0x700000000ull + s.ch[c].name.size());  for (unsigned char ch : s.ch[c].name) mix(ch);
         {
             const Synth::SampleCfg& k = s.ch[c].smp;
-            mix(0xA00000000ull + k.file.size() + (k.on ? 100 : 0) + (k.loop ? 200 : 0));  for (unsigned char ch : k.file) mix(ch);
-            mix((uint64_t)(int64_t)k.root);  mix((uint64_t)(int64_t)k.lo);  mix((uint64_t)(int64_t)k.hi);
-            mix(k.shift ? 77 : 78);
-            for (float v : { k.fine, k.start, k.end, k.loop_start, k.loop_end, k.attack, k.decay, k.sustain, k.release, k.gain }) mix(bits(v));
+            mix(0xA00000000ull + k.zones.size() + (k.on ? 100 : 0) + (k.shift ? 200 : 0));
+            for (float v : { k.attack, k.decay, k.sustain, k.release }) mix(bits(v));
+            for (const Synth::SampleZoneCfg& z : k.zones) {
+                mix(0xB00000000ull + z.file.size() + (z.loop ? 100 : 0));  for (unsigned char ch : z.file) mix(ch);
+                mix((uint64_t)(int64_t)z.root);  mix((uint64_t)(int64_t)z.lo);  mix((uint64_t)(int64_t)z.hi);
+                for (float v : { z.fine, z.start, z.end, z.loop_start, z.loop_end, z.gain }) mix(bits(v));
+            }
         }
     }
     mix(0x600000000ull);  mix(bits(g_export_delay_start.load()));  mix(bits(g_export_delay_end.load()));
@@ -605,33 +610,34 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         } else if (key == "pad" || key == "padsample" || key == "padfx") {
             pad_layout_read = true;
             padsio::read_line(key, in, pad_layout);
-        } else if (key == "sampler") {
+        } else if (key == "sampler" || key == "szone") {
             int c = -1;
             if (in >> c && c >= 0 && c < Synth::NUM_CHANNELS) {
-                Synth::SampleCfg k;  std::string tok;
+                Synth::SampleZoneCfg z;  bool has_file = false;  std::string tok;
+                Synth::SampleCfg& k = samples[c];
                 auto num = [](const std::string& t, size_t at, double def) { try { const double v = std::stod(t.substr(at));  return std::isfinite(v) ? v : def; } catch (...) { return def; } };
                 while (in >> tok) {
                     if (tok.rfind("file=", 0) == 0) {
                         std::string rest;  std::getline(in, rest);
-                        k.file = tok.substr(5) + rest;
-                        while (!k.file.empty() && (k.file.back() == '\r' || k.file.back() == ' ')) k.file.pop_back();
+                        z.file = tok.substr(5) + rest;
+                        while (!z.file.empty() && (z.file.back() == '\r' || z.file.back() == ' ')) z.file.pop_back();
+                        has_file = !z.file.empty();
                         break;
                     }
                     const size_t eq = tok.find('=');
                     if (eq == std::string::npos) continue;
                     const std::string name = tok.substr(0, eq);
                     const double v = num(tok, eq + 1, 0.0);
-                    if (name == "on") k.on = v != 0;                        else if (name == "root") k.root = (int)std::clamp(v, 0.0, 127.0);
-                    else if (name == "fine") k.fine = (float)std::clamp(v, -100.0, 100.0);   else if (name == "loop") k.loop = v != 0;
-                    else if (name == "st") k.start = (float)std::max(0.0, v);                else if (name == "en") k.end = (float)std::max(0.0, v);
-                    else if (name == "mode") k.shift = v != 0;
-                    else if (name == "ls") k.loop_start = (float)std::max(0.0, v);           else if (name == "le") k.loop_end = (float)std::max(0.0, v);
+                    if (name == "on") k.on = v != 0;                        else if (name == "mode") k.shift = v != 0;
                     else if (name == "a") k.attack = (float)std::clamp(v, 0.0, 10.0);        else if (name == "d") k.decay = (float)std::clamp(v, 0.001, 20.0);
                     else if (name == "s") k.sustain = (float)std::clamp(v, 0.0, 1.0);        else if (name == "r") k.release = (float)std::clamp(v, 0.001, 20.0);
-                    else if (name == "gain") k.gain = (float)std::clamp(v, 0.0, 4.0);
-                    else if (name == "lo") k.lo = (int)std::clamp(v, 0.0, 127.0);            else if (name == "hi") k.hi = (int)std::clamp(v, 0.0, 127.0);
+                    else if (name == "root") z.root = (int)std::clamp(v, 0.0, 127.0);        else if (name == "fine") z.fine = (float)std::clamp(v, -100.0, 100.0);
+                    else if (name == "loop") z.loop = v != 0;                                else if (name == "st") z.start = (float)std::max(0.0, v);
+                    else if (name == "en") z.end = (float)std::max(0.0, v);                  else if (name == "ls") z.loop_start = (float)std::max(0.0, v);
+                    else if (name == "le") z.loop_end = (float)std::max(0.0, v);             else if (name == "gain") z.gain = (float)std::clamp(v, 0.0, 4.0);
+                    else if (name == "lo") z.lo = (int)std::clamp(v, 0.0, 127.0);            else if (name == "hi") z.hi = (int)std::clamp(v, 0.0, 127.0);
                 }
-                if (!k.file.empty()) samples[c] = k;
+                if (has_file && (int)k.zones.size() < Synth::MAX_ZONES) k.zones.push_back(z);   // ("sampler" lines of audio109 / 110 have the first sound's fields and file= too)
             }
         } else if (key == "arec" || key == "atake") {
             arec::parse_line(key, in, audio);

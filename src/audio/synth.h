@@ -138,17 +138,22 @@ struct Synth {
     bool show_help  = false;                   // the keyboard help window (the "?" button or F1)
 
     // A channel can play one recorded or imported sound on its keys instead of a soundfont instrument (see sampinst.h). Saved in projects.
-    struct SampleCfg {
-        bool  on = false;                    // the channel plays the sample
+    struct SampleZoneCfg {                   // one sound of the multisample
         std::string file;                    // a name in the samples folder (or a full path)
         int   root = 60;  float fine = 0.0f; // the key where it plays unchanged; cents
         float start = 0.0f, end = 0.0f;      // the part of the sound that plays, seconds; end <= start: to the end of the sound
-        bool  shift = false;                 // false "Pitch": the sound is speeded up / slowed down (high keys are short). true "Shift": the pitch changes, the length stays
         bool  loop = false;  float loop_start = 0.0f, loop_end = 0.0f;   // seconds; loop_end <= loop_start: to the end of the played part
-        float attack = 0.005f, decay = 0.3f, sustain = 1.0f, release = 0.25f;   // seconds, seconds, level, seconds
         float gain = 1.0f;
         int   lo = 0, hi = 127;              // the keys that play it
-        bool operator==(const SampleCfg& o) const { return on == o.on && file == o.file && root == o.root && fine == o.fine && start == o.start && end == o.end && shift == o.shift && loop == o.loop && loop_start == o.loop_start && loop_end == o.loop_end && attack == o.attack && decay == o.decay && sustain == o.sustain && release == o.release && gain == o.gain && lo == o.lo && hi == o.hi; }
+        bool operator==(const SampleZoneCfg& o) const { return file == o.file && root == o.root && fine == o.fine && start == o.start && end == o.end && loop == o.loop && loop_start == o.loop_start && loop_end == o.loop_end && gain == o.gain && lo == o.lo && hi == o.hi; }
+    };
+    static constexpr int MAX_ZONES = 16;
+    struct SampleCfg {
+        bool  on = false;                    // the channel plays its sounds
+        bool  shift = false;                 // false "Pitch": the sound is speeded up / slowed down (high keys are short). true "Shift": the pitch changes, the length stays
+        float attack = 0.005f, decay = 0.3f, sustain = 1.0f, release = 0.25f;   // seconds, seconds, level, seconds (the same for every sound)
+        std::vector<SampleZoneCfg> zones;
+        bool operator==(const SampleCfg& o) const { return on == o.on && shift == o.shift && attack == o.attack && decay == o.decay && sustain == o.sustain && release == o.release && zones == o.zones; }
     };
     struct ChannelCfg {
         SampleCfg smp;
@@ -283,15 +288,17 @@ struct Synth {
     int  font_ask = -1;                        // a soundfont change waits for the "Instruments missing" box (-1 = none)
     std::vector<InstrMiss> font_ask_list;
     // sample instruments (the GUI thread)
-    std::shared_ptr<const smp::Data> samp_data[AUDIO_CHANNELS];   // the decoded sound of each channel (at samp_rate)
-    std::string samp_loaded[AUDIO_CHANNELS], samp_err[AUDIO_CHANNELS];
-    int    samp_rate[AUDIO_CHANNELS] = {};
-    double samp_seconds(int c) const { return samp_data[c] && samp_rate[c] > 0 ? (double)samp_data[c]->frames() / samp_rate[c] : 0.0; }
-    void apply_sample(int c);                  // decodes the file when it changed, makes the patch and hands it to the audio (nothing plays it while on is off or the file is missing)
+    struct SampleRt { std::shared_ptr<const smp::Data> data;  std::string loaded, err;  int rate = 0; };   // the decoded sound of a zone (at rate)
+    std::vector<SampleRt> samp_rt[AUDIO_CHANNELS];
+    const SampleRt* zone_rt(int c, int i) const { return i >= 0 && i < (int)samp_rt[c].size() ? &samp_rt[c][(size_t)i] : nullptr; }
+    double zone_seconds(int c, int i) const { const SampleRt* r = zone_rt(c, i);  return r && r->data && r->rate > 0 ? (double)r->data->frames() / r->rate : 0.0; }
+    void apply_sample(int c);                  // decodes the files that changed, makes the patch and hands it to the audio (nothing plays it while on is off or no file can be read)
     void apply_samples();                      // all 16
-    std::string set_sample_file(int c, const std::string& file);   // makes the file the channel's sound with fitting defaults (gain, pitch guess, loop = whole sound); "" or why not
+    std::string add_sample_zone(int c, const std::string& file, int* index = nullptr);   // adds the file as a new sound with fitting defaults (volume, pitch guess), spreads the key ranges, turns the sampler on; "" or why not
+    void remove_sample_zone(int c, int i);
+    void spread_sample_zones(int c);           // key ranges: each sound answers the keys nearest to its root key, the first down to the lowest key, the last up to the highest
     static std::string sample_path(const std::string& file);        // a name in the samples folder -> its full path
-    std::string sample_label(int c) const;     // the sound's name without extension
+    std::string sample_label(int c) const;     // the first sound's name without extension, "+ n" for more
     void scan_missing_instruments();           // refills font_missing from the wishes of the 16 channels
     bool is_drum_preset(int p) const { return p >= 0 && p < (int)preset_bank.size() && preset_bank[p] == 128; }
     bool is_drum_channel(int c) const { return is_drum_preset(ch[c].preset); }

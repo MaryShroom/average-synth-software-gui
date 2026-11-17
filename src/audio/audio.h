@@ -262,6 +262,8 @@ extern void (*g_loop_chase_hook)(size_t next_event);   // called by the audio th
 
 extern std::atomic<float> g_dsp_load;        // 0..1, fraction of the buffer time spent rendering
 extern std::atomic<float> g_dsp_peak;        // same, but the worst recent block (falls slowly)
+extern std::atomic<float> g_dsp_cpu_peak;    // the part of that peak that was real work (the audio thread's own CPU time), same scale, falls the same way
+extern std::atomic<float> g_dsp_wait_peak;   // the part spent waiting for the program's audio lock (the GUI thread was holding it)
 extern std::atomic<int>   g_late_blocks;     // blocks that took longer than the audio they made (reset by Play / Rec)
 extern std::atomic<int>   g_stalls;          // callbacks that came much later than the buffer lasts (the system did not run the audio thread in time: a dropout; reset by Play / Rec)
 extern std::atomic<float> g_cb_burst_ms, g_cb_gap_ms, g_cb_stall_ms;   // diagnostics since Play / Rec: the longest run of back-to-back callbacks, the longest gap between callbacks (ms)

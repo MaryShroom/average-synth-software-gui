@@ -1,6 +1,7 @@
 #include "audio.h"
 #include "limiter.h"
 #include "underrun.h"
+#include <time.h>
 #include "loudness.h"
 #include "audiotrack.h"
 #include "audiorec.h"
@@ -431,6 +432,9 @@ void (*g_loop_chase_hook)(size_t) = nullptr;
 std::atomic<bool>  g_playback_finished{false};
 std::atomic<float> g_dsp_load{0.0f};
 std::atomic<float> g_dsp_peak{0.0f};
+std::atomic<float> g_dsp_cpu_peak{0.0f};
+std::atomic<float> g_dsp_wait_peak{0.0f};
+static double thread_cpu_seconds() { timespec ts;  return clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0 ? (double)ts.tv_sec + 1e-9 * (double)ts.tv_nsec : 0.0; }
 std::atomic<int>   g_late_blocks{0};
 std::atomic<int>   g_stalls{0};
 std::atomic<int>   g_audio_buffer{256};
@@ -670,6 +674,8 @@ static double quarter_seconds_at(int64_t frame) {
 
 static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 frameCount) {
     auto t0 = std::chrono::steady_clock::now();
+    const double cpu0 = thread_cpu_seconds();
+    double lock_wait = 0.0;
     {   // A stall: the device ran dry because this callback came later than the audio already queued (see underrun.h). The thread was
         // not scheduled in time (another program starting, a CPU spike, a slow sound server). Counted only while the transport runs.
         static std::chrono::steady_clock::time_point last;
@@ -716,7 +722,9 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
     int     wrap_index = -1;                            // frame of this buffer where the loop jumped (-1 = it did not)
     int64_t wrap_to = 0;                                // ... and where the clock went
     {
+        const auto tl0 = std::chrono::steady_clock::now();
         std::lock_guard<std::mutex> lock(g_mutex);
+        lock_wait = std::chrono::duration<double>(std::chrono::steady_clock::now() - tl0).count();
         std::fill(out, out + 2 * (size_t)frameCount, 0.0f);
 
         // effect settings: pick up a change without ever waiting for the GUI thread (if it is writing right now, the next callback does it)
@@ -1208,6 +1216,11 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
     const float load = (float)(used / budget);
     g_dsp_peak = std::max(load, g_dsp_peak.load() * 0.995f);      // falls about 40% per second
     if (load > 1.0f) ++g_late_blocks;                             // took longer than the audio it made: a dropout risk
+    // Where the slow blocks come from: the thread's own CPU time (the real work), the wait for the program's lock (the GUI thread held it), and the rest
+    // (the system did not run the thread: other programs, CPU speed changes). Shown as a tip on the DSP bar.
+    const float cpu = (float)((thread_cpu_seconds() - cpu0) / budget), wait = (float)(lock_wait / budget);
+    g_dsp_cpu_peak = std::max(cpu, g_dsp_cpu_peak.load() * 0.995f);
+    g_dsp_wait_peak = std::max(wait, g_dsp_wait_peak.load() * 0.995f);
 }
 
 std::string audio_device_info() { return g_device_info; }

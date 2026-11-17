@@ -275,7 +275,7 @@ static void do_save(Synth& s, const fs::path& p, SaveKind kind) {
         es.project_text = project_to_text(s);
         es.pads = s.pads;
         for (int ch = 0; ch < arec::CHANNELS; ++ch) for (const arec::Take& t : arec::g_chan[ch].takes) es.take_files.push_back(t.file);   // the audio takes
-        for (int ch = 0; ch < Synth::NUM_CHANNELS; ++ch) if (!s.ch[ch].smp.file.empty() && s.ch[ch].smp.file.find('/') == std::string::npos) es.take_files.push_back(s.ch[ch].smp.file);   // the channels' own sounds (files in the samples folder)
+        for (int ch = 0; ch < Synth::NUM_CHANNELS; ++ch) for (const Synth::SampleZoneCfg& z : s.ch[ch].smp.zones) if (z.file.find('/') == std::string::npos) es.take_files.push_back(z.file);   // the channels' own sounds (files in the samples folder)
         es.take_dir = smpdir::dir();
         if (g_prefs.pkg_font && s.font_index >= 0 && s.font_index < (int)s.fonts.size()) es.font = s.fonts[(size_t)s.font_index];
         if (!g_pkg.start_export(es, m)) ui_toast(m, true);

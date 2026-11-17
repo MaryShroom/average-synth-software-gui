@@ -11,7 +11,8 @@
 
 namespace {
 
-ImGui::FileBrowser fb_sampler(ImGuiFileBrowserFlags_CloseOnEsc);          // the sound for the selected channel
+ImGui::FileBrowser fb_sampler(ImGuiFileBrowserFlags_CloseOnEsc);
+int g_zone_sel[16] = {};                                                    // the sound being edited, for each channel          // the sound for the selected channel
 
 // min / max of the sound (both sides) in `n` columns, for the picture
 struct Pk { const smp::Data* data = nullptr;  int n = 0;  std::vector<float> mn, mx; };
@@ -58,15 +59,18 @@ void sampler_browser_poll(Synth& s) {
     std::string err;
     const std::string name = bring_into_folder(p, err);
     if (!err.empty()) ui_toast(err + " - using the file where it is", true);
-    const std::string e = s.set_sample_file(s.channel, name);
+    int idx = 0;
+    const std::string e = s.add_sample_zone(s.channel, name, &idx);
     if (!e.empty()) ui_toast(e, true);
-    else { char t[200];  std::snprintf(t, sizeof t, "Channel %d plays %s (%.1f s)", s.channel + 1, p.filename().string().c_str(), s.samp_seconds(s.channel));  ui_toast(t, false); }
+    else { g_zone_sel[s.channel] = idx;  char t[200];  std::snprintf(t, sizeof t, "Channel %d: added %s (%.1f s)", s.channel + 1, p.filename().string().c_str(), s.zone_seconds(s.channel, idx));  ui_toast(t, false); }
 }
 
 void draw_sampler_tab(Synth& s) {
     const int c = s.channel;
     Synth::SampleCfg& k = s.ch[c].smp;
     ImGui::PushTextWrapPos(0.0f);
+    int& sel = g_zone_sel[c];
+    sel = std::clamp(sel, 0, std::max(0, (int)k.zones.size() - 1));
 
     // which channel
     ImGui::AlignTextToFramePadding();
@@ -91,8 +95,8 @@ void draw_sampler_tab(Synth& s) {
 
     // the sound
     bool changed = false;
-    if (ImGui::Button("Import a file...")) {
-        fb_sampler.SetTitle("Choose a sound for the channel (WAV, FLAC, MP3)");
+    if (ImGui::Button(k.zones.empty() ? "Import a file..." : "Add a sound (file)...")) {
+        fb_sampler.SetTitle("Choose a sound to add (WAV, FLAC, MP3)");
         fb_sampler.SetWindowSize(520, 330);
         fb_sampler.SetTypeFilters({ ".wav", ".flac", ".mp3" });
         std::error_code ec;
@@ -100,22 +104,23 @@ void draw_sampler_tab(Synth& s) {
         fb_sampler.SetDirectory(g_sample_dir);
         fb_sampler.Open();
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("WAV, FLAC or MP3 up to 120 seconds. The file is copied into the samples folder, so the project keeps its sound.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("WAV, FLAC or MP3 up to 120 seconds. The file is copied into the samples folder, so the project keeps its sound.\nAdd one sound for each part of the keyboard (for example a low, a middle and a high note of an instrument): each plays on the keys nearest to its root key, so the pitch never has to stretch far.");
     ImGui::SameLine();
     {
         int takes_total = 0;
         for (int ch = 0; ch < arec::CHANNELS; ++ch) takes_total += (int)arec::g_chan[ch].takes.size();
         ImGui::BeginDisabled(takes_total == 0);
         ImGui::SetNextItemWidth(220.0f);
-        if (ImGui::BeginCombo("##taketo", "Use a recorded take")) {
+        if (ImGui::BeginCombo("##taketo", "Add a recorded take")) {
             for (int ch = 0; ch < arec::CHANNELS; ++ch)
                 for (size_t i = 0; i < arec::g_chan[ch].takes.size(); ++i) {
                     const arec::Take& t = arec::g_chan[ch].takes[i];
                     char l[200];
                     std::snprintf(l, sizeof l, "Rec %d, take %d  (%.1f s)  %s", ch + 1, (int)i + 1, (double)t.frames / std::max(1, g_sample_rate), t.file.c_str());
                     if (ImGui::Selectable(l)) {
-                        const std::string e = s.set_sample_file(c, t.file);
-                        if (!e.empty()) ui_toast(e, true);
+                        int idx = 0;
+                        const std::string e = s.add_sample_zone(c, t.file, &idx);
+                        if (!e.empty()) ui_toast(e, true);  else sel = idx;
                     }
                 }
             ImGui::EndCombo();
@@ -123,27 +128,45 @@ void draw_sampler_tab(Synth& s) {
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip(takes_total ? "A sound you recorded in the Audio tab (the whole file, not only the part that plays in the song)." : "Record a take in the Audio tab first (Rec 1 / Rec 2), then it can be picked here.");
     }
-    if (!k.file.empty()) {
-        ImGui::SameLine();
-        if (ImGui::Button("Remove the sound")) { k = Synth::SampleCfg{};  s.apply_sample(c);  ImGui::PopTextWrapPos();  return; }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The channel plays its soundfont instrument again. The file stays in the samples folder.");
-    }
-    if (k.file.empty()) {
+    if (k.zones.empty()) {
         ImGui::Spacing();
-        ImGui::TextDisabled("No sound yet. Import a file, or record a take in the Audio tab (Rec 1 / Rec 2) and pick it above. The sound is then played on the keys, higher keys faster and lower keys slower, like a piano made from your sound.");
+        ImGui::TextDisabled("No sound yet. Import a file, or record a take in the Audio tab (Rec 1 / Rec 2) and add it above. The sound is then played on the keys, higher keys faster and lower keys slower, like a piano made from your sound. Add more sounds later for other parts of the keyboard (a multisample).");
         ImGui::PopTextWrapPos();
         return;
     }
 
-    if (!s.samp_data[c] || s.samp_loaded[c] != k.file) s.apply_sample(c);      // (reads the file; the patch itself is rebuilt below when a setting changed)
-    const std::shared_ptr<const smp::Data>& data = s.samp_data[c];
-    if (!data) {
-        ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "The file %s can't be read%s%s. The channel plays its soundfont instrument until it is back.", k.file.c_str(), s.samp_err[c].empty() ? "" : ": ", s.samp_err[c].c_str());
+    // the sounds of the channel: click one to edit it
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextDisabled("Sounds");
+    for (int i = 0; i < (int)k.zones.size(); ++i) {
+        char l[80];
+        std::snprintf(l, sizeof l, "%d: %s##z%d", i + 1, pitch_text(k.zones[(size_t)i].root).c_str(), i);
+        ImGui::SameLine();
+        if (TextButton(l, i == sel)) sel = i;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\nroot %s, keys %s to %s", k.zones[(size_t)i].file.c_str(), pitch_text(k.zones[(size_t)i].root).c_str(), pitch_text(k.zones[(size_t)i].lo).c_str(), pitch_text(k.zones[(size_t)i].hi).c_str());
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Remove this sound")) { s.remove_sample_zone(c, sel);  sel = std::max(0, sel - 1);  ImGui::PopTextWrapPos();  return; }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes the selected sound out of the channel (the file stays in the samples folder). Without any sound the channel plays its soundfont instrument again.");
+    if (k.zones.size() > 1) {
+        ImGui::SameLine();
+        if (ImGui::Button("Spread the keys")) { s.spread_sample_zones(c);  s.apply_sample(c); }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Gives each sound the keys nearest to its root key (the first one down to the lowest key, the last one up to the highest). Done automatically when a sound is added or removed.");
+    }
+    Synth::SampleZoneCfg& z = k.zones[(size_t)sel];
+    {
+        const Synth::SampleRt* r0 = s.zone_rt(c, sel);
+        if (!r0 || r0->loaded != z.file || !r0->data) s.apply_sample(c);        // (reads the file; the patch itself is rebuilt below when a setting changed)
+    }
+    const Synth::SampleRt* rt = s.zone_rt(c, sel);
+    if (!rt || !rt->data) {
+        ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "The file %s can't be read%s%s. This sound stays silent until it is back.", z.file.c_str(), rt && !rt->err.empty() ? ": " : "", rt ? rt->err.c_str() : "");
         ImGui::PopTextWrapPos();
         return;
     }
-    const double secs = s.samp_seconds(c);
-    ImGui::Text("%s  -  %.2f s", s.sample_label(c).c_str(), secs);
+    const std::shared_ptr<const smp::Data>& data = rt->data;
+    const double secs = s.zone_seconds(c, sel);
+    ImGui::Text("%s  -  %.2f s", z.file.c_str(), secs);
     ImGui::SameLine();
     if (CheckBox("Play it on this channel", &k.on)) changed = true;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the keys of this channel play this sound. Off: the soundfont instrument plays (the settings below stay).");
@@ -159,11 +182,11 @@ void draw_sampler_tab(Synth& s) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(a, b, ImGui::GetColorU32(ImGuiCol_FrameBg));
     const float mid = a.y + H * 0.5f;
-    const double t0 = k.start, t1 = k.end > k.start ? k.end : secs;                  // the part that plays
+    const double t0 = z.start, t1 = z.end > z.start ? z.end : secs;                  // the part that plays
     const float st_x = a.x + (float)(t0 / secs) * W, en_x = a.x + (float)(t1 / secs) * W;
-    const float ls_x = a.x + (float)(k.loop_start / secs) * W;
-    const float le_x = a.x + (float)((k.loop_end > k.loop_start ? k.loop_end : t1) / secs) * W;
-    if (k.loop) dl->AddRectFilled(ImVec2(ls_x, a.y), ImVec2(le_x, b.y), ImGui::GetColorU32(ImGuiCol_TextSelectedBg));
+    const float ls_x = a.x + (float)(z.loop_start / secs) * W;
+    const float le_x = a.x + (float)((z.loop_end > z.loop_start ? z.loop_end : t1) / secs) * W;
+    if (z.loop) dl->AddRectFilled(ImVec2(ls_x, a.y), ImVec2(le_x, b.y), ImGui::GetColorU32(ImGuiCol_TextSelectedBg));
     const ImU32 wc = ImGui::GetColorU32(ImGuiCol_PlotLines), wdim = ImGui::GetColorU32(ImGuiCol_TextDisabled);
     for (int i = 0; i < pk.n; ++i) {
         const float x = a.x + (float)i * W / (float)pk.n;
@@ -180,7 +203,7 @@ void draw_sampler_tab(Synth& s) {
         dl->AddText(ImVec2(st_x + 3.0f, b.y - 16.0f), tc, "start");
         const char* et = "end";
         dl->AddText(ImVec2(en_x - 3.0f - ImGui::CalcTextSize(et).x, b.y - 16.0f), ec, et);
-        if (k.loop) {
+        if (z.loop) {
             const ImU32 hc = ImGui::GetColorU32(ImGuiCol_PlotHistogram);
             dl->AddLine(ImVec2(ls_x, a.y), ImVec2(ls_x, b.y), hc, 2.0f);
             dl->AddLine(ImVec2(le_x, a.y), ImVec2(le_x, b.y), hc, 2.0f);
@@ -191,16 +214,16 @@ void draw_sampler_tab(Synth& s) {
         const ImVec2 m = ImGui::GetIO().MousePos;
         const float xs[4] = { ls_x, le_x, st_x, en_x };                              // 1 loop start, 2 loop end, 3 start, 4 end
         int near = 0;  float nd = 7.0f;
-        for (int i = 0; i < 4; ++i) if ((i >= 2 || k.loop) && std::fabs(m.x - xs[i]) < nd) { nd = std::fabs(m.x - xs[i]);  near = i + 1; }
+        for (int i = 0; i < 4; ++i) if ((i >= 2 || z.loop) && std::fabs(m.x - xs[i]) < nd) { nd = std::fabs(m.x - xs[i]);  near = i + 1; }
         if (ImGui::IsItemHovered() && near) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
         if (ImGui::IsItemActivated()) drag = near;
         if (!ImGui::IsMouseDown(0)) drag = 0;
         if (drag) {
             const double t = std::clamp((double)(m.x - a.x) / W, 0.0, 1.0) * secs;
-            if (drag == 3) k.start = (float)std::clamp(t, 0.0, t1 - 0.01);
-            else if (drag == 4) k.end = (float)std::clamp(t, (double)k.start + 0.01, secs);
-            else if (drag == 1) k.loop_start = (float)std::clamp(t, t0, (k.loop_end > k.loop_start ? (double)k.loop_end : t1) - 0.01);
-            else k.loop_end = (float)std::clamp(t, (double)k.loop_start + 0.01, t1);
+            if (drag == 3) z.start = (float)std::clamp(t, 0.0, t1 - 0.01);
+            else if (drag == 4) z.end = (float)std::clamp(t, (double)z.start + 0.01, secs);
+            else if (drag == 1) z.loop_start = (float)std::clamp(t, t0, (z.loop_end > z.loop_start ? (double)z.loop_end : t1) - 0.01);
+            else z.loop_end = (float)std::clamp(t, (double)z.loop_start + 0.01, t1);
             changed = true;
         }
     }
@@ -215,16 +238,16 @@ void draw_sampler_tab(Synth& s) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(170.0f);
     {
-        float st = k.start;
-        if (ImGui::SliderFloat("##tst", &st, 0.0f, (float)secs, "start %.3f s")) { k.start = std::min(st, (float)t1 - 0.01f);  changed = true; }
+        float st = z.start;
+        if (ImGui::SliderFloat("##tst", &st, 0.0f, (float)secs, "start %.3f s")) { z.start = std::min(st, (float)t1 - 0.01f);  changed = true; }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Where the sound starts. Move it past a silence or a click at the beginning, or to the part you want.");
         ImGui::SameLine();
         ImGui::SetNextItemWidth(170.0f);
         float en = (float)t1;
-        if (ImGui::SliderFloat("##ten", &en, 0.0f, (float)secs, "end %.3f s")) { k.end = std::max(en, k.start + 0.01f);  changed = true; }
+        if (ImGui::SliderFloat("##ten", &en, 0.0f, (float)secs, "end %.3f s")) { z.end = std::max(en, z.start + 0.01f);  changed = true; }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Where the sound stops (the drag lines in the picture do the same).");
         ImGui::SameLine();
-        if (ImGui::Button("Whole sound##trim")) { k.start = 0.0f;  k.end = 0.0f;  changed = true; }
+        if (ImGui::Button("Whole sound##trim")) { z.start = 0.0f;  z.end = 0.0f;  changed = true; }
     }
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Mode");
@@ -243,38 +266,38 @@ void draw_sampler_tab(Synth& s) {
     ImGui::Text("Root key");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(110.0f);
-    if (ImGui::DragInt("##root", &k.root, 0.2f, 0, 127, "%d")) changed = true;
-    k.root = std::clamp(k.root, 0, 127);
+    if (ImGui::DragInt("##root", &z.root, 0.2f, 0, 127, "%d")) changed = true;
+    z.root = std::clamp(z.root, 0, 127);
     ImGui::SameLine();
-    ImGui::Text("= %s", pitch_text(k.root).c_str());
+    ImGui::Text("= %s", pitch_text(z.root).c_str());
     ImGui::SameLine();
     if (ImGui::Button("Detect")) {
-        const int r = smp::detect_root(*data, s.samp_rate[c]);
-        if (r >= 0) { k.root = r;  changed = true;  ui_toast("The sound is about " + pitch_text(r), false); }
+        const int r = smp::detect_root(*data, rt->rate);
+        if (r >= 0) { z.root = r;  changed = true;  ui_toast("The sound is about " + pitch_text(r), false); }
         else ui_toast("No clear pitch found (noise or drums): set the root key by ear", true);
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Listens to the loudest part and guesses its note. This key plays the sound at its own pitch; the others speed it up or slow it down.");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(200.0f);
-    if (ImGui::SliderFloat("Fine tune", &k.fine, -100.0f, 100.0f, "%.0f cents")) changed = true;
+    if (ImGui::SliderFloat("Fine tune", &z.fine, -100.0f, 100.0f, "%.0f cents")) changed = true;
 
     // loop
-    if (CheckBox("Loop", &k.loop)) {
+    if (CheckBox("Loop", &z.loop)) {
         changed = true;
-        if (k.loop && !(k.loop_end > k.loop_start)) { k.loop_start = (float)(t0 + (t1 - t0) * 0.25);  k.loop_end = (float)(t0 + (t1 - t0) * 0.9); }
+        if (z.loop && !(z.loop_end > z.loop_start)) { z.loop_start = (float)(t0 + (t1 - t0) * 0.25);  z.loop_end = (float)(t0 + (t1 - t0) * 0.9); }
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Repeats a part of the sound while a key is held, so a short sound can be held as long as you like. Drag the two lines in the picture. The join is blended so it does not click. Pick a steady part (after the attack of the sound).");
-    if (k.loop) {
+    if (z.loop) {
         ImGui::SameLine();
         ImGui::SetNextItemWidth(160.0f);
-        float ls = k.loop_start;
-        if (ImGui::SliderFloat("##ls", &ls, (float)t0, (float)t1, "start %.3f s")) { k.loop_start = std::min(ls, (k.loop_end > k.loop_start ? k.loop_end : (float)t1) - 0.01f);  changed = true; }
+        float ls = z.loop_start;
+        if (ImGui::SliderFloat("##ls", &ls, (float)t0, (float)t1, "start %.3f s")) { z.loop_start = std::min(ls, (z.loop_end > z.loop_start ? z.loop_end : (float)t1) - 0.01f);  changed = true; }
         ImGui::SameLine();
         ImGui::SetNextItemWidth(160.0f);
-        float le = k.loop_end > k.loop_start ? k.loop_end : (float)t1;
-        if (ImGui::SliderFloat("##le", &le, (float)t0, (float)t1, "end %.3f s")) { k.loop_end = std::max(le, k.loop_start + 0.01f);  changed = true; }
+        float le = z.loop_end > z.loop_start ? z.loop_end : (float)t1;
+        if (ImGui::SliderFloat("##le", &le, (float)t0, (float)t1, "end %.3f s")) { z.loop_end = std::max(le, z.loop_start + 0.01f);  changed = true; }
         ImGui::SameLine();
-        if (ImGui::Button("Whole sound")) { k.loop_start = (float)t0;  k.loop_end = (float)t1;  changed = true; }
+        if (ImGui::Button("Whole sound")) { z.loop_start = (float)t0;  z.loop_end = (float)t1;  changed = true; }
     }
 
     // the shape of each note
@@ -295,30 +318,33 @@ void draw_sampler_tab(Synth& s) {
 
     // level and the keys that play
     ImGui::SetNextItemWidth(220.0f);
-    if (ImGui::SliderFloat("Volume", &k.gain, 0.0f, 4.0f, "%.2f")) changed = true;
+    if (ImGui::SliderFloat("Volume", &z.gain, 0.0f, 4.0f, "%.2f")) changed = true;
     ImGui::SameLine();
     if (ImGui::Button("Normalize")) {
         float pkv = 0.0f;  for (float x : data->pcm) pkv = std::max(pkv, std::fabs(x));
-        if (pkv > 1e-4f) { k.gain = std::clamp(0.9f / pkv, 0.1f, 4.0f);  changed = true; }
+        if (pkv > 1e-4f) { z.gain = std::clamp(0.9f / pkv, 0.1f, 4.0f);  changed = true; }
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Makes the loudest point of the sound 90 % of full scale (at a velocity of 127).");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(90.0f);
-    if (ImGui::DragInt("##lo", &k.lo, 0.2f, 0, 127, "%d")) { k.lo = std::clamp(k.lo, 0, k.hi);  changed = true; }
-    ImGui::SameLine(); ImGui::Text("%s", pitch_text(k.lo).c_str());
+    if (ImGui::DragInt("##lo", &z.lo, 0.2f, 0, 127, "%d")) { z.lo = std::clamp(z.lo, 0, z.hi);  changed = true; }
+    ImGui::SameLine(); ImGui::Text("%s", pitch_text(z.lo).c_str());
     ImGui::SameLine(); ImGui::Text("to");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(90.0f);
-    if (ImGui::DragInt("##hi", &k.hi, 0.2f, 0, 127, "%d")) { k.hi = std::clamp(k.hi, k.lo, 127);  changed = true; }
-    ImGui::SameLine(); ImGui::Text("%s", pitch_text(k.hi).c_str());
+    if (ImGui::DragInt("##hi", &z.hi, 0.2f, 0, 127, "%d")) { z.hi = std::clamp(z.hi, z.lo, 127);  changed = true; }
+    ImGui::SameLine(); ImGui::Text("%s", pitch_text(z.hi).c_str());
     ImGui::SameLine(); ImGui::TextDisabled("keys that play it");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Keys outside this range stay silent. Far from the root key the sound gets thin or chipmunk-like: use the range to keep it where it sounds good.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("The keys this sound answers. Sounds may overlap (they then play together, a layer). Far from the root key a sound gets thin or chipmunk-like: that is what more sounds are for.");
 
     // try it
     ImGui::Spacing();
     ImGui::TextDisabled("Try it (click and hold; the computer keyboard and a MIDI keyboard play the channel as always)");
     {
-        const int first = std::clamp(k.root - 12, 0, 127 - 36), count = 37;
+        int rmin = 127, rmax = 0;
+        for (const Synth::SampleZoneCfg& q : k.zones) { rmin = std::min(rmin, q.root);  rmax = std::max(rmax, q.root); }
+        const int count = std::clamp(rmax - rmin + 25, 37, 73);
+        const int first = std::clamp(rmin - 12, 0, 127 - (count - 1));
         const float kw = std::max(14.0f, ImGui::GetContentRegionAvail().x / (float)count), kh = 46.0f;
         const ImVec2 o = ImGui::GetCursorScreenPos();
         ImGui::InvisibleButton("##keys", ImVec2(kw * (float)count, kh));
@@ -335,21 +361,29 @@ void draw_sampler_tab(Synth& s) {
             const bool black = pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10;
             const ImVec2 p0(o.x + kw * (float)i, o.y), p1(o.x + kw * (float)(i + 1), o.y + kh);
             ImU32 fill = black ? IM_COL32(40, 40, 46, 255) : IM_COL32(225, 225, 230, 255);
-            if (n == k.root) fill = ImGui::GetColorU32(ImGuiCol_PlotHistogram);
+            int owner = -1, root_of = -1;                                      // which sound plays this key (the first), and whose root key it is
+            for (int i2 = 0; i2 < (int)k.zones.size(); ++i2) {
+                const Synth::SampleZoneCfg& q = k.zones[(size_t)i2];
+                if (owner < 0 && n >= q.lo && n <= q.hi) owner = i2;
+                if (root_of < 0 && n == q.root) root_of = i2;
+            }
+            if (owner < 0) fill = IM_COL32(110, 110, 116, 255);
+            else if (owner == sel) fill = black ? IM_COL32(70, 90, 120, 255) : IM_COL32(190, 215, 245, 255);
+            if (root_of >= 0) fill = root_of == sel ? ImGui::GetColorU32(ImGuiCol_PlotHistogram) : ImGui::GetColorU32(ImGuiCol_PlotLines);
             if (n == sounding) fill = ImGui::GetColorU32(ImGuiCol_ButtonActive);
-            if (n < k.lo || n > k.hi) fill = IM_COL32(110, 110, 116, 255);
             d2->AddRectFilled(p0, p1, fill);
             d2->AddRect(p0, p1, IM_COL32(20, 20, 24, 255));
             if (pc == 0) { char t[8];  std::snprintf(t, sizeof t, "C%d", n / 12 - 1);  d2->AddText(ImVec2(p0.x + 2.0f, p1.y - 16.0f), IM_COL32(10, 10, 10, 255), t); }
+            if (root_of >= 0) { char t[8];  std::snprintf(t, sizeof t, "%d", root_of + 1);  d2->AddText(ImVec2(p0.x + 2.0f, p0.y + 2.0f), IM_COL32(255, 255, 255, 255), t); }
         }
-        ImGui::TextDisabled("Highlighted key = the root key. Grey keys are outside the key range.");
+        ImGui::TextDisabled("Numbered keys = the root keys of the sounds. Blue keys = the keys of the sound you are editing. Grey keys play nothing.");
     }
     ImGui::PopTextWrapPos();
     if (changed) {
-        const float e1 = k.end > k.start ? k.end : (float)secs;                      // the loop stays inside the part that plays
-        if (k.loop_start < k.start) k.loop_start = k.start;
-        if (k.loop_end > e1) k.loop_end = e1;
-        if (k.loop && k.loop_end <= k.loop_start) { k.loop_start = k.start;  k.loop_end = e1; }
+        const float e1 = z.end > z.start ? z.end : (float)secs;                      // the loop stays inside the part that plays
+        if (z.loop_start < z.start) z.loop_start = z.start;
+        if (z.loop_end > e1) z.loop_end = e1;
+        if (z.loop && z.loop_end <= z.loop_start) { z.loop_start = z.start;  z.loop_end = e1; }
         s.apply_sample(c);
     }
 }

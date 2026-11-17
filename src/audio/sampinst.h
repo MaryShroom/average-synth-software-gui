@@ -1,5 +1,5 @@
-// A sample instrument for one channel (header-only, no dependencies, so it can be tested on its own): one recorded or imported sound that is played on
-// the keys, speeded up or slowed down to make each pitch. Used by the SfInst layer (waste.cpp) instead of the soundfont voices when a channel has a Patch.
+// A sample instrument for one channel (header-only, no dependencies, so it can be tested on its own): one or more recorded or imported sounds (zones) that are
+// played on the keys, speeded up or slowed down (or shifted) to make each pitch. Used by the SfInst layer (waste.cpp) instead of the soundfont voices when a channel has a Patch.
 //
 // Patch (what the user edits): the sound, the key where it plays at its own pitch (root) with a fine tune, an optional loop (the sound repeats a part of
 // itself while a key is held; the join is crossfaded so it does not click), an attack / decay / sustain / release envelope, a volume and a key range.
@@ -18,20 +18,27 @@
 
 namespace smp {
 
-struct Patch {
+// One sound of the instrument: the data, the part that plays, the key where it plays at its own pitch, an optional loop, a volume, and the keys it answers.
+struct Zone {
     std::shared_ptr<const Data> data;               // interleaved stereo
     int    data_rate = 44100;                       // the rate the data was decoded at
     double start = 0.0, end = 0.0;                  // the part of the data that plays, in frames (end <= start: to the end of the data)
-    bool   shift = false;                           // false: the sound is speeded up / slowed down to make each pitch (high keys are short). true: the pitch changes but the length stays
     int    root = 60;                               // MIDI key that plays the sound at its own pitch
     float  fine = 0.0f;                             // cents, -100..+100
     bool   loop = false;
     double loop_start = 0.0, loop_end = 0.0;        // frames of the data
-    float  attack = 0.005f, decay = 0.3f, sustain = 1.0f, release = 0.25f;   // seconds, seconds, level 0..1, seconds
     float  gain = 1.0f;                             // 0..4
-    int    lo = 0, hi = 127;                        // the keys that play
-    std::string name;
+    int    lo = 0, hi = 127;                        // the keys that play it (zones may overlap: they then play together)
     bool ok() const { return data && data->frames() > 1; }
+};
+
+// The instrument of a channel: one or more zones (a multisample: a different recording for each part of the keyboard) and what is the same for all of them.
+struct Patch {
+    std::vector<Zone> zones;
+    bool   shift = false;                           // false: the sound is speeded up / slowed down to make each pitch (high keys are short). true: the pitch changes but the length stays
+    float  attack = 0.005f, decay = 0.3f, sustain = 1.0f, release = 0.25f;   // seconds, seconds, level 0..1, seconds
+    std::string name;
+    bool ok() const { for (const Zone& z : zones) if (z.ok()) return true;  return false; }
 };
 
 class Keys {
@@ -56,17 +63,21 @@ public:
 
     // velocity 1..127
     void note_on(int key, int velocity) {
-        if (!active() || key < patch_->lo || key > patch_->hi) return;
-        V* t = nullptr;
-        for (V& v : v_) if (!v.on) { t = &v;  break; }
-        if (!t) {                                                                   // all busy: the quietest voice in its release, else the oldest
-            for (V& v : v_) if (v.stage == REL && (!t || v.level < t->level)) t = &v;
-            if (!t) for (V& v : v_) if (!t || v.age < t->age) t = &v;
+        if (!active()) return;
+        for (int zi = 0; zi < (int)patch_->zones.size(); ++zi) {                    // every zone that answers this key (usually one)
+            const Zone& z = patch_->zones[zi];
+            if (!z.ok() || key < z.lo || key > z.hi) continue;
+            V* t = nullptr;
+            for (V& v : v_) if (!v.on) { t = &v;  break; }
+            if (!t) {                                                               // all busy: the quietest voice in its release, else the oldest
+                for (V& v : v_) if (v.stage == REL && (!t || v.level < t->level)) t = &v;
+                if (!t) for (V& v : v_) if (!t || v.age < t->age) t = &v;
+            }
+            V& v = *t;
+            v.on = true;  v.key = key;  v.zone = zi;  v.pos = z.start > 0.0 ? std::min(z.start, (double)z.data->frames() - 2.0) : 0.0;  v.ph = 0.0;  v.stage = ATT;  v.level = 0.0f;  v.held_by_pedal = false;  v.age = ++age_;
+            v.vel = std::pow(std::clamp(velocity, 1, 127) / 127.0f, 1.6f);
+            v.fade_in = 32;
         }
-        V& v = *t;
-        v.on = true;  v.key = key;  v.pos = patch_->start > 0.0 ? std::min(patch_->start, (double)patch_->data->frames() - 2.0) : 0.0;  v.ph = 0.0;  v.stage = ATT;  v.level = 0.0f;  v.held_by_pedal = false;  v.age = ++age_;
-        v.vel = std::pow(std::clamp(velocity, 1, 127) / 127.0f, 1.6f);
-        v.fade_in = 32;
     }
     void note_off(int key) {
         for (V& v : v_) if (v.on && v.key == key && v.stage != REL && !v.held_by_pedal) {
@@ -80,14 +91,6 @@ public:
     void render(float* out, int frames) {
         if (!active()) return;
         const Patch& p = *patch_;
-        const float* pcm = p.data->pcm.data();
-        const double n = (double)p.data->frames();
-        const double st = std::clamp(p.start, 0.0, n - 2.0);
-        const double en = p.end > st + 2.0 ? std::min(p.end, n) : n;
-        const double ls = p.loop ? std::clamp(p.loop_start, st, en - 2.0) : st;
-        const double le = p.loop ? std::clamp(p.loop_end, ls + 2.0, en) : en;
-        const double L = le - ls;
-        const double X = p.loop ? std::min({ 0.005 * p.data_rate, ls - st, L * 0.5 }) : 0.0;   // the crossfade over the join: 5 ms at most
         const float sr = (float)out_rate_;
         const float a_inc = 1.0f / std::max(1.0f, p.attack * sr);
         const float kd = std::exp(-4.6f / std::max(1.0f, p.decay * sr));
@@ -95,28 +98,38 @@ public:
         const float sus = std::clamp(p.sustain, 0.0f, 1.0f);
         const float ang = pan_ * 1.5707963f;
         const float gl = std::cos(ang) * 1.4142135f, gr = std::sin(ang) * 1.4142135f;
-        const double base = (double)p.data_rate / (double)out_rate_;                              // data frames per output frame at the original speed
-        const double tune_ratio = std::pow(2.0, (double)(p.fine / 100.0f + tune_ + bend_) / 12.0);
-        const float base_gain = p.gain * vol_;
-        const double W = 0.045 * p.data_rate;                                                    // shift mode: the length of a grain (45 ms)
-        // one reading of the sound at any position: the loop wraps (and its join is blended), outside the played part is silence
-        auto at = [&](double pos, float& l, float& r) {
-            if (p.loop) {
-                if (pos >= le) pos = ls + std::fmod(pos - ls, L);
-                read(pcm, n, pos, l, r);
-                if (X > 0.0 && pos >= le - X) {
-                    const float m = (float)((pos - (le - X)) / X);
-                    float l2, r2;  read(pcm, n, pos - L, l2, r2);
-                    l = l * (1.0f - m) + l2 * m;  r = r * (1.0f - m) + r2 * m;
-                }
-            } else if (pos < st || pos >= en) { l = r = 0.0f; }
-            else read(pcm, n, pos, l, r);
-        };
+        const double tune_ratio = std::pow(2.0, (double)(tune_ + bend_) / 12.0);
         for (V& v : v_) {
             if (!v.on) continue;
-            const double ratio = tune_ratio * std::pow(2.0, (double)(v.key - p.root) / 12.0);    // the pitch ratio of this key
+            if (v.zone < 0 || v.zone >= (int)p.zones.size()) { v.on = false;  continue; }
+            const Zone& z = p.zones[v.zone];
+            const float* pcm = z.data->pcm.data();
+            const double n = (double)z.data->frames();
+            const double st = std::clamp(z.start, 0.0, n - 2.0);
+            const double en = z.end > st + 2.0 ? std::min(z.end, n) : n;
+            const double ls = z.loop ? std::clamp(z.loop_start, st, en - 2.0) : st;
+            const double le = z.loop ? std::clamp(z.loop_end, ls + 2.0, en) : en;
+            const double L = le - ls;
+            const double X = z.loop ? std::min({ 0.005 * z.data_rate, ls - st, L * 0.5 }) : 0.0;   // the crossfade over the join: 5 ms at most
+            const double base = (double)z.data_rate / (double)out_rate_;                          // data frames per output frame at the original speed
+            const float base_gain = z.gain * vol_;
+            const double W = 0.045 * z.data_rate;                                                 // shift mode: the length of a grain (45 ms)
+            // one reading of the sound at any position: the loop wraps (and its join is blended), outside the played part is silence
+            auto at = [&](double pos, float& l, float& r) {
+                if (z.loop) {
+                    if (pos >= le) pos = ls + std::fmod(pos - ls, L);
+                    read(pcm, n, pos, l, r);
+                    if (X > 0.0 && pos >= le - X) {
+                        const float m = (float)((pos - (le - X)) / X);
+                        float l2, r2;  read(pcm, n, pos - L, l2, r2);
+                        l = l * (1.0f - m) + l2 * m;  r = r * (1.0f - m) + r2 * m;
+                    }
+                } else if (pos < st || pos >= en) { l = r = 0.0f; }
+                else read(pcm, n, pos, l, r);
+            };
+            const double ratio = tune_ratio * std::pow(2.0, ((double)z.fine / 100.0 + (double)(v.key - z.root)) / 12.0);   // the pitch ratio of this key
             const double step = p.shift ? base : base * ratio;                                    // how fast the position moves
-            const double dph = (ratio - 1.0) * base / W;                                                // shift mode: how fast the grains slide
+            const double dph = (ratio - 1.0) * base / W;                                          // shift mode: how fast the grains slide
             for (int i = 0; i < frames; ++i) {
                 switch (v.stage) {
                     case ATT: v.level += a_inc;  if (v.level >= 1.0f) { v.level = 1.0f;  v.stage = DEC; }  break;
@@ -124,8 +137,8 @@ public:
                     case REL: v.level *= v.fast ? kf : kr;  if (v.level < 1e-4f) { v.on = false; }  break;
                 }
                 if (!v.on) break;
-                if (v.pos >= en && !p.loop) { v.on = false;  break; }
-                if (p.loop && v.pos >= le) v.pos -= L;                                            // (the crossfade made the join seamless)
+                if (v.pos >= en && !z.loop) { v.on = false;  break; }
+                if (z.loop && v.pos >= le) v.pos -= L;                                            // (the crossfade made the join seamless)
                 float l, r;
                 if (!p.shift || std::fabs(ratio - 1.0) < 1e-6) at(v.pos, l, r);
                 else {                                                                            // two grains half a turn apart, each fading in and out (sin^2: the two add to 1)
@@ -138,7 +151,7 @@ public:
                 }
                 float g = base_gain * v.vel * v.level;
                 if (v.fade_in > 0) { g *= 1.0f - (float)v.fade_in / 32.0f;  --v.fade_in; }
-                if (!p.loop) { const double left = en - v.pos;  if (left < 96.0) g *= (float)(left / 96.0); }   // the end of the sound fades, no click
+                if (!z.loop) { const double left = en - v.pos;  if (left < 96.0) g *= (float)(left / 96.0); }   // the end of the sound fades, no click
                 out[2 * i] += l * g * gl;  out[2 * i + 1] += r * g * gr;
                 v.pos += step;
             }
@@ -147,7 +160,7 @@ public:
 
 private:
     enum Stage { ATT, DEC, REL };
-    struct V { bool on = false, held_by_pedal = false, fast = false;  int key = 0, fade_in = 0;  uint64_t age = 0;  double pos = 0.0, ph = 0.0;  Stage stage = ATT;  float level = 0.0f, vel = 1.0f; };
+    struct V { bool on = false, held_by_pedal = false, fast = false;  int key = 0, zone = 0, fade_in = 0;  uint64_t age = 0;  double pos = 0.0, ph = 0.0;  Stage stage = ATT;  float level = 0.0f, vel = 1.0f; };
     static void read(const float* pcm, double n, double pos, float& l, float& r) {     // 4-point Hermite between the frames
         if (pos < 0.0) pos = 0.0;
         const long i = (long)pos;

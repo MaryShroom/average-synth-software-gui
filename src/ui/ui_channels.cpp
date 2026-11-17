@@ -171,7 +171,7 @@ void instrument_popup(Synth& s, int c) {
     ImGui::SameLine();
     if (channel_presets_popup(s, c)) { ImGui::CloseCurrentPopup();  ImGui::EndPopup();  return; }
     filt.Draw("##filter", 260.0f);
-    if (!s.ch[c].smp.file.empty()) {                                       // the channel has its own sound (Sampler tab): switch between it and the soundfont
+    if (!s.ch[c].smp.zones.empty()) {                                       // the channel has its own sound (Sampler tab): switch between it and the soundfont
         const bool on = s.ch[c].smp.on;
         const std::string lbl = std::string(on ? "Back to the soundfont" : "Play the sampler sound") + ": " + s.sample_label(c);
         if (ImGui::Selectable(lbl.c_str())) { s.ch[c].smp.on = !on;  s.apply_sample(c);  ImGui::CloseCurrentPopup(); }

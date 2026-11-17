@@ -950,6 +950,11 @@ void draw_ui(Synth& s, const Stats& st) {
     std::snprintf(dsp, sizeof(dsp), "DSP %.0f%%   peak %.0f%%   late blocks %d   stalls %d",
                   g_dsp_load.load() * 100.0f, g_dsp_peak.load() * 100.0f, g_late_blocks.load(), g_stalls.load());
     ImGui::ProgressBar(g_dsp_load, ImVec2(-FLT_MIN, 0), dsp);
+    if (ImGui::IsItemHovered()) {
+        const float pk = g_dsp_peak.load() * 100.0f, cpu = g_dsp_cpu_peak.load() * 100.0f, wait = g_dsp_wait_peak.load() * 100.0f;
+        ImGui::SetTooltip("DSP: the time the audio block took, as a share of the time it lasts.\nPeak (the slowest recent block): %.0f%%\n   real work of the audio thread (CPU time): %.0f%%\n   waiting for the program's own lock: %.0f%%\n   the rest (%.0f%%): the system did not run the audio thread (another program, a CPU speed change, a slow sound server).\nA peak that is mostly \"the rest\" is not the program's work: try the Keep CPU awake setting and a bigger audio buffer.",
+                          pk, cpu, wait, std::max(0.0f, pk - cpu - wait));
+    }
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("Held notes: %d |", (int)s.held.size());
     ImGui::SameLine();

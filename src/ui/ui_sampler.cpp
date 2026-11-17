@@ -128,9 +128,66 @@ void draw_sampler_tab(Synth& s) {
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip(takes_total ? "A sound you recorded in the Audio tab (the whole file, not only the part that plays in the song)." : "Record a take in the Audio tab first (Rec 1 / Rec 2), then it can be picked here.");
     }
+    // record a sound: the input of Rec 1 / Rec 2 (set in the Audio tab) is recorded into a new file, apart from the song
+    {
+        static int rec_ch = 0;
+        const bool busy = arec::sampler_channel() >= 0;
+        if (busy) {
+            const int rc = arec::sampler_channel();
+            const double sec = arec::sampler_seconds();
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.15f, 0.15f, 1.0f));
+            if (ImGui::Button("Stop and add")) {
+                std::string file;
+                const std::string e = arec::sampler_stop(file, false);
+                if (!e.empty()) ui_toast(e, true);
+                else if (file.empty()) ui_toast("Nothing was recorded", true);
+                else {
+                    int idx = 0;
+                    const std::string e2 = s.add_sample_zone(c, file, &idx, true);
+                    if (!e2.empty()) ui_toast(e2, true);
+                    else { sel = idx;  char t[160];  std::snprintf(t, sizeof t, "Recorded %.1f s: added as sound %d (the silence at the ends is cut off with the start and end points)", sec, idx + 1);  ui_toast(t, false); }
+                }
+                ImGui::PopStyleColor();
+                ImGui::PopTextWrapPos();
+                return;
+            }
+            ImGui::PopStyleColor();
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) { std::string f;  arec::sampler_stop(f, true);  ImGui::PopTextWrapPos();  return; }
+            ImGui::SameLine();
+            ImGui::Text("Recording Rec %d  %.1f s", rc + 1, sec);
+            ImGui::SameLine();
+            const float lv = std::max(arec::peak(rc, 0), arec::peak(rc, 1));
+            ImGui::ProgressBar(std::min(1.0f, lv), ImVec2(160.0f, 0.0f), "");
+            if (sec >= 110.0) ImGui::TextDisabled("(a sound can be 120 seconds long: it stops soon)");
+            if (sec >= 119.0) { std::string file;  arec::sampler_stop(file, false);  if (!file.empty()) { int idx = 0;  if (s.add_sample_zone(c, file, &idx, true).empty()) sel = idx; } ImGui::PopTextWrapPos();  return; }
+        } else {
+            ImGui::BeginDisabled(arec::transport_recording() || arec::recording());
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.4f, 1.0f));
+            if (ImGui::Button("Record a sound")) {
+                const std::string e = arec::sampler_start(rec_ch);
+                if (!e.empty()) ui_toast(e, true);
+            }
+            ImGui::PopStyleColor();
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Records what comes in on the input below (a microphone, a line in, or another program's sound: pick it in the Audio tab) into a new file, then adds it as a sound. It does not touch the song.");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(330.0f);
+            char prev[200];
+            std::snprintf(prev, sizeof prev, "Rec %d: %s", rec_ch + 1, arec::input_label(arec::input_name(rec_ch)).c_str());
+            if (ImGui::BeginCombo("##recin", prev)) {
+                for (int r = 0; r < arec::CHANNELS; ++r) {
+                    char t[200];  std::snprintf(t, sizeof t, "Rec %d: %s", r + 1, arec::input_label(arec::input_name(r)).c_str());
+                    if (ImGui::Selectable(t, r == rec_ch)) rec_ch = r;
+                }
+                ImGui::EndCombo();
+            }
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Which audio input records. The inputs, their gain and the program-capture choice are set in the Audio tab (Rec 1 / Rec 2).");
+        }
+    }
     if (k.zones.empty()) {
         ImGui::Spacing();
-        ImGui::TextDisabled("No sound yet. Import a file, or record a take in the Audio tab (Rec 1 / Rec 2) and add it above. The sound is then played on the keys, higher keys faster and lower keys slower, like a piano made from your sound. Add more sounds later for other parts of the keyboard (a multisample).");
+        ImGui::TextDisabled("No sound yet. Import a file, record one here, or add a take you recorded in the Audio tab. The sound is then played on the keys, higher keys faster and lower keys slower, like a piano made from your sound. Add more sounds later for other parts of the keyboard (a multisample).");
         ImGui::PopTextWrapPos();
         return;
     }
@@ -140,9 +197,11 @@ void draw_sampler_tab(Synth& s) {
     ImGui::TextDisabled("Sounds");
     for (int i = 0; i < (int)k.zones.size(); ++i) {
         char l[80];
-        std::snprintf(l, sizeof l, "%d: %s##z%d", i + 1, pitch_text(k.zones[(size_t)i].root).c_str(), i);
+        std::snprintf(l, sizeof l, "%d: %s", i + 1, pitch_text(k.zones[(size_t)i].root).c_str());   // (TextButton draws the whole label: no "##id" in it, the id comes from PushID)
         ImGui::SameLine();
+        ImGui::PushID(i);
         if (TextButton(l, i == sel)) sel = i;
+        ImGui::PopID();
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\nroot %s, keys %s to %s", k.zones[(size_t)i].file.c_str(), pitch_text(k.zones[(size_t)i].root).c_str(), pitch_text(k.zones[(size_t)i].lo).c_str(), pitch_text(k.zones[(size_t)i].hi).c_str());
     }
     ImGui::SameLine();

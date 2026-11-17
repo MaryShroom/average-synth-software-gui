@@ -294,7 +294,7 @@ struct Synth {
     double zone_seconds(int c, int i) const { const SampleRt* r = zone_rt(c, i);  return r && r->data && r->rate > 0 ? (double)r->data->frames() / r->rate : 0.0; }
     void apply_sample(int c);                  // decodes the files that changed, makes the patch and hands it to the audio (nothing plays it while on is off or no file can be read)
     void apply_samples();                      // all 16
-    std::string add_sample_zone(int c, const std::string& file, int* index = nullptr);   // adds the file as a new sound with fitting defaults (volume, pitch guess), spreads the key ranges, turns the sampler on; "" or why not
+    std::string add_sample_zone(int c, const std::string& file, int* index = nullptr, bool trim = false);   // trim: the silence at both ends of a recording is cut off (start / end points)   // adds the file as a new sound with fitting defaults (volume, pitch guess), spreads the key ranges, turns the sampler on; "" or why not
     void remove_sample_zone(int c, int i);
     void spread_sample_zones(int c);           // key ranges: each sound answers the keys nearest to its root key, the first down to the lowest key, the last up to the highest
     static std::string sample_path(const std::string& file);        // a name in the samples folder -> its full path

@@ -84,7 +84,7 @@ void Synth::spread_sample_zones(int c) {
         q.hi = std::min(q.hi, 127);
     }
 }
-std::string Synth::add_sample_zone(int c, const std::string& file, int* index) {
+std::string Synth::add_sample_zone(int c, const std::string& file, int* index, bool trim) {
     SampleCfg& k = ch[c].smp;
     if ((int)k.zones.size() >= MAX_ZONES) return "A channel can have 16 sounds";
     std::string err;
@@ -97,6 +97,10 @@ std::string Synth::add_sample_zone(int c, const std::string& file, int* index) {
     const int r = smp::detect_root(*d, g_sample_rate);
     if (r >= 0) z.root = r;
     z.loop_end = (float)d->frames() / (float)g_sample_rate;
+    if (trim) {
+        double a = 0.0, b = 0.0;
+        if (smp::trim_silence(*d, g_sample_rate, a, b)) { z.start = (float)a;  z.end = b < (double)z.loop_end - 0.02 ? (float)b : 0.0f;  z.loop_start = z.start; }
+    }
     k.on = true;
     k.zones.push_back(z);
     if (index) *index = (int)k.zones.size() - 1;

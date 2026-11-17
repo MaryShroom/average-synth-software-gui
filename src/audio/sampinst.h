@@ -216,4 +216,22 @@ inline int detect_root(const Data& d, int rate) {
     return m >= 0 && m <= 127 ? m : -1;
 }
 
+// A recording has silence before the sound and after it. The part that holds sound, in seconds: it starts a little before the first sound and ends a little after the last
+// (so the end of a decay is not cut). false when the sound is silent.
+inline bool trim_silence(const Data& d, int rate, double& start_s, double& end_s) {
+    const size_t n = d.frames();
+    if (n < 16 || rate <= 0) return false;
+    float pk = 0.0f;
+    for (size_t i = 0; i < n; ++i) pk = std::max(pk, std::max(std::fabs(d.pcm[2 * i]), std::fabs(d.pcm[2 * i + 1])));
+    if (pk < 1e-4f) return false;
+    const float t0 = std::max(0.004f, 0.03f * pk), t1 = std::max(0.002f, 0.005f * pk);
+    size_t i0 = 0, i1 = n - 1;
+    while (i0 < n && std::max(std::fabs(d.pcm[2 * i0]), std::fabs(d.pcm[2 * i0 + 1])) < t0) ++i0;
+    while (i1 > i0 && std::max(std::fabs(d.pcm[2 * i1]), std::fabs(d.pcm[2 * i1 + 1])) < t1) --i1;
+    if (i0 >= n) return false;
+    start_s = std::max(0.0, (double)i0 / rate - 0.010);
+    end_s = std::min((double)n / rate, (double)i1 / rate + 0.030);
+    return end_s > start_s + 0.02;
+}
+
 }  // namespace smp

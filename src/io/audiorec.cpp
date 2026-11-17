@@ -23,6 +23,9 @@ constexpr int MAX_TAKE_SECONDS = 600;                   // a take is read into m
 struct Active { bool on = false;  std::string file;  int64_t start_frame = 0; };
 AudioCapture g_cap[CHANNELS];
 Active g_active[CHANNELS];
+static int g_samp_ch = -1;                                  // the Rec channel whose input is being recorded for the Sampler (-1 = none)
+static std::string g_samp_file;                             // its file (a name in the samples folder)
+static bool g_samp_armed_by_us = false;                     // the Sampler armed the input (it lets it go again afterwards)
 struct Pending { int ch;  std::string file;  int64_t start;  std::future<std::shared_ptr<smp::Data>> fut;  std::string warn;  bool replace = false;  bool added = false; };   // replace: fills a take that is in the list but has no sound (relinked or reloaded)
 std::vector<Pending> g_pending;
 std::vector<CaptureDevice> g_devices;
@@ -269,7 +272,7 @@ int64_t end_frame() {
 }
 
 bool any_armed() { for (const Chan& c : g_chan) if (c.armed) return true;  return false; }
-bool input_active() { for (int i = 0; i < CHANNELS; ++i) if (g_chan[i].armed && (g_cap[i].peak(0) > 0.0005f || g_cap[i].peak(1) > 0.0005f)) return true;  return false; }
+bool input_active() { if (g_samp_ch >= 0) return true;  for (int i = 0; i < CHANNELS; ++i) if (g_chan[i].armed && (g_cap[i].peak(0) > 0.0005f || g_cap[i].peak(1) > 0.0005f)) return true;  return false; }
 bool recording() { for (int i = 0; i < CHANNELS; ++i) if (g_cap[i].recording()) return true;  return false; }
 bool loading() { return !g_pending.empty(); }
 
@@ -281,10 +284,48 @@ std::string folder() {
     return ec ? std::string() : d.string();
 }
 
+// ---------------------------------------------------------------- a recording for the Sampler tab (a sound for a channel; not part of the song)
+int sampler_channel() { return g_samp_ch; }
+double sampler_seconds() { return g_samp_ch >= 0 ? (double)g_cap[g_samp_ch].frames_written() / std::max(1, g_sample_rate) : 0.0; }
+bool transport_recording() { for (int i = 0; i < CHANNELS; ++i) if (g_active[i].on) return true;  return false; }
+std::string sampler_start(int ch) {
+    if (ch < 0 || ch >= CHANNELS) return "No such input";
+    if (g_samp_ch >= 0) return "Already recording";
+    if (transport_recording()) return "Stop the song's recording first";
+    if (folder().empty()) return "No samples folder (there is no $HOME)";
+    std::string err;
+    const bool was_armed = g_chan[ch].armed && g_cap[ch].is_open();
+    if (!was_armed && !arm(ch, true, err)) return err.empty() ? "The input could not be opened" : err;
+    const std::filesystem::path dir = folder();
+    const std::string name = smpdir::free_name(dir, "Sampler " + stamp() + ".wav");
+    if (!g_cap[ch].start_file((dir / name).string(), err, g_prefs.arec_format)) { if (!was_armed) arm(ch, false, err);  return err.empty() ? "The file could not be started" : err; }
+    g_samp_ch = ch;  g_samp_file = name;  g_samp_armed_by_us = !was_armed;
+    return "";
+}
+// Ends it. cancel: the file is deleted. Otherwise `file` gets the name of the recorded file ("" when nothing was recorded); returns "" or why it failed.
+std::string sampler_stop(std::string& file, bool cancel) {
+    file.clear();
+    if (g_samp_ch < 0) return "";
+    const int ch = g_samp_ch;
+    bool ok = true;
+    const int64_t frames = g_cap[ch].stop_file(&ok);
+    const std::string name = g_samp_file;
+    g_samp_ch = -1;  g_samp_file.clear();
+    std::string err;
+    if (g_samp_armed_by_us) arm(ch, false, err);
+    g_samp_armed_by_us = false;
+    const std::filesystem::path path = std::filesystem::path(folder()) / name;
+    if (cancel || frames <= 0) { std::error_code ec;  std::filesystem::remove(path, ec);  return cancel || frames <= 0 ? "" : ""; }
+    if (!ok) return "The disk write failed on the way";
+    file = name;
+    return "";
+}
+
 std::string begin(int64_t start_frame, bool loop_on) {
     std::string msg;
     for (int ch = 0; ch < CHANNELS; ++ch) {
         if (!g_chan[ch].armed || !g_cap[ch].is_open()) continue;
+        if (g_samp_ch == ch) { msg += (msg.empty() ? "" : "; ") + chan_name(ch) + " is recording a sound for the Sampler";  continue; }
         if (loop_on) { msg += (msg.empty() ? "" : "; ") + chan_name(ch) + " is not recorded while the loop is on";  continue; }
         const std::filesystem::path dir = folder();
         const std::string name = smpdir::free_name(dir, chan_name(ch) + " " + stamp() + ".wav");

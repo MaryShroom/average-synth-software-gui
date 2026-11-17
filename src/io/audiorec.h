@@ -72,6 +72,12 @@ double compensation_ms(int ch);                                 // what a take i
 void tap_get(int ch, float* left, float* right, int n);        // the last n frames (n <= 8192), left and right apart, oldest first
 void tap_loudness(int ch, std::vector<LoudBlock>& out);        // the 100 ms blocks measured since the last call (as audio.h's loudness_poll)
 
+// ---- a recording for the Sampler tab: the input of Rec ch is recorded into a new .wav in the samples folder, apart from the song
+std::string sampler_start(int ch);                              // arms the input when needed and starts the file; "" or why not (not while the song records)
+std::string sampler_stop(std::string& file, bool cancel = false);   // ends it: `file` = the name of the recorded file ("" = nothing / cancelled, the file is then deleted); returns "" or why it failed
+int    sampler_channel();                                       // the Rec channel being recorded (-1 = none)
+double sampler_seconds();                                       // how long it has recorded
+bool   transport_recording();                                   // the song's recording is running
 // ---- recording (called by the transport)
 bool any_armed();
 int64_t end_frame();                                            // the frame where the last take ends (0 without takes)

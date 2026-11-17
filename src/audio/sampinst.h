@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -35,10 +36,162 @@ struct Zone {
 // The instrument of a channel: one or more zones (a multisample: a different recording for each part of the keyboard) and what is the same for all of them.
 struct Patch {
     std::vector<Zone> zones;
-    bool   shift = false;                           // false: the sound is speeded up / slowed down to make each pitch (high keys are short). true: the pitch changes but the length stays
+    int    shift = 0;                               // 0 Pitch: the sound is speeded up / slowed down to make each pitch (high keys are short). 1 Shift (fast): the pitch changes but the length stays (two grains). 2 Shift (smooth): the same with a phase vocoder
     float  attack = 0.005f, decay = 0.3f, sustain = 1.0f, release = 0.25f;   // seconds, seconds, level 0..1, seconds
     std::string name;
     bool ok() const { for (const Zone& z : zones) if (z.ok()) return true;  return false; }
+};
+
+// "Shift (smooth)": a phase vocoder per voice, working at the data rate. A 2048-point FFT every 512 frames (4x overlap, Hann window) gives each bin's magnitude and true
+// frequency; the bins move to ratio x their place with their frequencies scaled and new phases are summed up, then the frames are overlap-added. The sound keeps
+// its speed and length and holds its tone much better than the grains of "Shift (fast)" on big shifts. The input is read at random from the sound (so loops work);
+// the output ring is read at the data speed. It starts 2048 frames before the sound (silence) so that the sound itself is complete from its first frame; that costs
+// a burst of 5 frames at the first sample of a voice. Same scheme as the Pitch effect's Smooth mode (fx_more.h), with a per-hop leveller instead of a delay line.
+struct Pv {
+    static constexpr int N = 2048, OS = 4, HOP = N / OS, NB = N / 2, RING = 16384;
+    static constexpr int MAXPK = NB / 2 + 2;
+    float in[2][N], acc[2][2 * N], last[2][NB + 1], ob[2][RING];
+    int pkp[2][MAXPK], npk[2], cp[MAXPK];  float pkt[2][MAXPK], ct[MAXPK];     // the partials of the last frame (bin, output phase) for each channel
+    float ph[NB + 1], mg[NB + 1], ymg[NB + 1];
+    float ws[2 * N], af[NB + 1], xre[2][NB + 1], xim[2][NB + 1], yre[2][NB + 1], yim[2][NB + 1];
+    bool silent_first = true;
+    long wr = 0, hop = 0;  double rp = 0.0, a0 = 0.0;  float pe_i = 0.0f, pe_o = 0.0f, g = 1.0f;
+    static constexpr float PI = 3.14159265358979f;
+
+    void reset(double start, bool silent) {
+        std::memset(acc, 0, sizeof acc);  std::memset(last, 0, sizeof last);  npk[0] = npk[1] = 0;
+        silent_first = silent;  wr = hop = 0;  a0 = start - N;  rp = N;  pe_i = pe_o = 0.0f;  g = 1.0f;
+    }
+    struct Tab { float cs[N / 2], sn[N / 2], hann[N];
+        Tab() { for (int i = 0; i < N / 2; ++i) { cs[i] = std::cos(2.0f * PI * (float)i / (float)N);  sn[i] = std::sin(2.0f * PI * (float)i / (float)N); }
+                for (int i = 0; i < N; ++i) hann[i] = 0.5f - 0.5f * std::cos(2.0f * PI * (float)i / (float)N); } };
+    static const Tab& tab() { static const Tab t;  return t; }
+    static void fft(float* d, int sign) {                           // in place, interleaved re / im, N points (sign -1 forward, +1 inverse)
+        const Tab& t = tab();
+        for (int i = 1, j = 0; i < N; ++i) {
+            int bit = N >> 1;
+            for (; j & bit; bit >>= 1) j ^= bit;
+            j ^= bit;
+            if (i < j) { std::swap(d[2 * i], d[2 * j]);  std::swap(d[2 * i + 1], d[2 * j + 1]); }
+        }
+        for (int len = 2; len <= N; len <<= 1) {
+            const int half = len >> 1, step = N / len;
+            for (int i = 0; i < N; i += len)
+                for (int k = 0; k < half; ++k) {
+                    const float wr_ = t.cs[k * step], wi = sign * t.sn[k * step];
+                    const int a = 2 * (i + k), b = 2 * (i + k + half);
+                    const float tr = d[b] * wr_ - d[b + 1] * wi, ti = d[b] * wi + d[b + 1] * wr_;
+                    d[b] = d[a] - tr;  d[b + 1] = d[a + 1] - ti;
+                    d[a] += tr;  d[a + 1] += ti;
+                }
+        }
+    }
+    static float fatan2(float y, float x) {                         // atan2 to about 1e-5
+        const float ax = std::fabs(x), ay = std::fabs(y), mx = std::max(ax, ay), mn = std::min(ax, ay);
+        if (mx == 0.0f) return 0.0f;
+        const float a = mn / mx, s = a * a;
+        float r = ((-0.0464964749f * s + 0.15931422f) * s - 0.327622764f) * s * a + a;
+        if (ay > ax) r = 1.57079633f - r;
+        if (x < 0.0f) r = PI - r;
+        return y < 0.0f ? -r : r;
+    }
+    static float fsin(float x) {                                    // sin for x in -pi .. 3pi/2, to about 4e-6
+        if (x > 1.57079633f) x = PI - x;  else if (x < -1.57079633f) x = -PI - x;
+        const float s = x * x;
+        return x * (1.0f + s * (-0.16666667f + s * (0.0083333333f + s * (-0.00019841270f + s * 0.0000027557319f))));
+    }
+    // one more frame: reads N input frames through at(pos, l, r), adds the shifted frame into the output and finishes HOP output frames. Both channels go through one
+    // complex FFT each way (left as the real part, right as the imaginary part), so a frame costs two FFTs.
+    template <class At> void run_hop(At& at, float ratio, float rate) {
+        const Tab& t = tab();
+        const double A = a0 + (double)hop * HOP;
+        float fin[2][HOP], ein = 0.0f, eout = 0.0f;
+        if (hop == 0 && silent_first) {                             // the lead-in is silence: nothing to analyse (the phases start at 0)
+            std::memset(fin, 0, sizeof fin);
+        } else {
+            for (int i = 0; i < N; ++i) { float l, r;  at(A + (double)i, l, r);  in[0][i] = l;  in[1][i] = r;  ws[2 * i] = l * t.hann[i];  ws[2 * i + 1] = r * t.hann[i]; }
+            for (int c = 0; c < 2; ++c) for (int k = 0; k < HOP; ++k) ein += in[c][k] * in[c][k];
+            fft(ws, -1);
+            for (int k = 0; k <= NB; ++k) {                         // split the two channels
+                const int j = (N - k) & (N - 1);
+                const float zr = ws[2 * k], zi = ws[2 * k + 1], jr = ws[2 * j], ji = ws[2 * j + 1];
+                xre[0][k] = 0.5f * (zr + jr);  xim[0][k] = 0.5f * (zi - ji);
+                xre[1][k] = 0.5f * (zi + ji);  xim[1][k] = 0.5f * (jr - zr);
+            }
+            const float expct = 2.0f * PI / (float)OS;
+            for (int c = 0; c < 2; ++c) {
+                for (int k = 0; k <= NB; ++k) {                     // analysis: the true frequency of each bin (in bins)
+                    const float re = xre[c][k], im = xim[c][k];
+                    mg[k] = re * re + im * im;
+                    const float phase = fatan2(im, re);
+                    float tmp = phase - last[c][k];  last[c][k] = phase;
+                    tmp -= (float)k * expct;
+                    long qpd = (long)(tmp / PI);
+                    qpd += qpd >= 0 ? (qpd & 1) : -(qpd & 1);
+                    tmp -= PI * (float)qpd;
+                    tmp = (float)OS * tmp / (2.0f * PI);
+                    ph[k] = phase;  af[k] = (float)k + tmp;
+                }
+                int n = 0;                                          // the peaks (partials): bins louder than the two on each side
+                for (int k = 2; k <= NB - 2 && n < MAXPK; ++k)
+                    if (mg[k] > 1.0e-14f && mg[k] > mg[k - 1] && mg[k] > mg[k + 1] && mg[k] > mg[k - 2] && mg[k] > mg[k + 2]) cp[n++] = k;
+                std::fill(yre[c], yre[c] + NB + 1, 0.0f);  std::fill(yim[c], yim[c] + NB + 1, 0.0f);  std::fill(ymg, ymg + NB + 1, 0.0f);
+                int jp = 0;
+                for (int j = 0; j < n; ++j) {
+                    const int p = cp[j];
+                    while (jp + 1 < npk[c] && std::abs(pkp[c][jp + 1] - p) <= std::abs(pkp[c][jp] - p)) ++jp;
+                    float th = ph[p];                               // a new partial starts with the phase it has; one that goes on keeps adding its (scaled) frequency
+                    if (hop > 0 && npk[c] > 0 && std::abs(pkp[c][jp] - p) <= 2) th = pkt[c][jp] + 2.0f * PI * (af[p] * ratio) / (float)OS;
+                    th -= 2.0f * PI * std::floor(th / (2.0f * PI) + 0.5f);          // (kept small, so a long note does not lose its precision)
+                    ct[j] = th;
+                    if (hop == 0) continue;                         // the first frame only gives the start phases
+                    // the partial and the bins around it (up to halfway to the next partial) move together, keeping their phases relative to the peak: that is what keeps a sine a clean sine
+                    const long q = (long)((float)p * ratio + 0.5f);  const int d = (int)q - p;
+                    float rot = th - ph[p];  rot -= 2.0f * PI * std::floor(rot / (2.0f * PI) + 0.5f);
+                    const float cr = fsin(1.57079633f - rot), ci = fsin(rot);
+                    const int lo = j == 0 ? 0 : (cp[j - 1] + p) / 2 + 1, hi = j == n - 1 ? NB : (p + cp[j + 1]) / 2;
+                    for (int k = lo; k <= hi; ++k) {
+                        const int k2 = k + d;
+                        if (k2 < 0 || k2 > NB || mg[k] <= ymg[k2]) continue;
+                        ymg[k2] = mg[k];
+                        yre[c][k2] = 2.0f * (xre[c][k] * cr - xim[c][k] * ci);  yim[c][k2] = 2.0f * (xre[c][k] * ci + xim[c][k] * cr);
+                    }
+                }
+                npk[c] = n;  for (int j = 0; j < n; ++j) { pkp[c][j] = cp[j];  pkt[c][j] = ct[j]; }
+                yim[c][0] = yim[c][NB] = 0.0f;                      // (a real signal)
+            }
+            if (hop > 0) {
+                for (int k = 0; k <= NB; ++k) { ws[2 * k] = yre[0][k] - yim[1][k];  ws[2 * k + 1] = yim[0][k] + yre[1][k]; }          // Z = YL + i YR
+                for (int k = NB + 1; k < N; ++k) { const int j = N - k;  ws[2 * k] = yre[0][j] + yim[1][j];  ws[2 * k + 1] = -yim[0][j] + yre[1][j]; }   // (the mirror half)
+                fft(ws, +1);
+                for (int k = 0; k < N; ++k) {
+                    const float w = t.hann[k] / ((float)NB * (float)OS * 1.5f);                   // (1.5 = the sum of the squared Hann windows at 4x overlap)
+                    acc[0][k] += w * ws[2 * k];  acc[1][k] += w * ws[2 * k + 1];
+                }
+            }
+        }
+        for (int c = 0; c < 2; ++c) {
+            for (int k = 0; k < HOP; ++k) { if (!(hop == 0 && silent_first)) fin[c][k] = acc[c][k];  eout += fin[c][k] * fin[c][k]; }
+            std::memmove(acc[c], acc[c] + HOP, N * sizeof(float));
+        }
+        // the leveller: the finished frames are brought to the level of the input they stand for (slowly: about 150 ms)
+        const float kk = 1.0f - std::exp(-(float)HOP / (0.15f * rate));
+        pe_i += kk * (ein - pe_i);  pe_o += kk * (eout - pe_o);
+        const float gn = std::clamp(std::sqrt((pe_i + 1.0e-9f) / (pe_o + 1.0e-9f)), 0.5f, 2.0f);
+        for (int k = 0; k < HOP; ++k) {
+            const float gg = g + (gn - g) * ((float)(k + 1) / (float)HOP);
+            for (int c = 0; c < 2; ++c) ob[c][(wr + k) & (RING - 1)] = fin[c][k] * gg;
+        }
+        g = gn;  wr += HOP;  ++hop;
+    }
+    void get(double pos, float& l, float& r) const {                // 4-point Hermite on the ring
+        const long i = (long)pos;  const float f = (float)(pos - (double)i);
+        for (int c = 0; c < 2; ++c) {
+            const float y0 = ob[c][(i - 1) & (RING - 1)], y1 = ob[c][i & (RING - 1)], y2 = ob[c][(i + 1) & (RING - 1)], y3 = ob[c][(i + 2) & (RING - 1)];
+            const float c1 = 0.5f * (y2 - y0), c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3, c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+            (c ? r : l) = ((c3 * f + c2) * f + c1) * f + y1;
+        }
+    }
 };
 
 class Keys {
@@ -48,6 +201,8 @@ public:
     void set_patch(std::shared_ptr<const Patch> p) {
         for (V& v : v_) v.on = false;
         patch_ = std::move(p);
+        const bool smooth = patch_ && patch_->shift == 2;                           // (allocated here, not in the audio callback)
+        for (V& v : v_) { if (smooth && !v.pv) v.pv.reset(new Pv);  else if (!smooth && v.pv) v.pv.reset(); }
     }
     const std::shared_ptr<const Patch>& patch() const { return patch_; }
     bool active() const { return patch_ && patch_->ok(); }
@@ -74,7 +229,7 @@ public:
                 if (!t) for (V& v : v_) if (!t || v.age < t->age) t = &v;
             }
             V& v = *t;
-            v.on = true;  v.key = key;  v.zone = zi;  v.pos = z.start > 0.0 ? std::min(z.start, (double)z.data->frames() - 2.0) : 0.0;  v.ph = 0.0;  v.stage = ATT;  v.level = 0.0f;  v.held_by_pedal = false;  v.age = ++age_;
+            v.on = true;  v.key = key;  v.zone = zi;  v.pos = z.start > 0.0 ? std::min(z.start, (double)z.data->frames() - 2.0) : 0.0;  v.ph = 0.0;  v.stage = ATT;  v.level = 0.0f;  v.held_by_pedal = false;  v.pv_on = false;  v.age = ++age_;
             v.vel = std::pow(std::clamp(velocity, 1, 127) / 127.0f, 1.6f);
             v.fade_in = 32;
         }
@@ -128,7 +283,9 @@ public:
                 else read(pcm, n, pos, l, r);
             };
             const double ratio = tune_ratio * std::pow(2.0, ((double)z.fine / 100.0 + (double)(v.key - z.root)) / 12.0);   // the pitch ratio of this key
-            const double step = p.shift ? base : base * ratio;                                    // how fast the position moves
+            const double step = p.shift ? base : base * ratio;
+            auto atp = [&](double pos, float& l, float& r) { if (pos < st) l = r = 0.0f; else at(pos, l, r); };   // (the lead-in of the smooth shifter is silence)
+            const float fratio = (float)ratio, orate = (float)z.data_rate;                                    // how fast the position moves
             const double dph = (ratio - 1.0) * base / W;                                          // shift mode: how fast the grains slide
             for (int i = 0; i < frames; ++i) {
                 switch (v.stage) {
@@ -140,8 +297,14 @@ public:
                 if (v.pos >= en && !z.loop) { v.on = false;  break; }
                 if (z.loop && v.pos >= le) v.pos -= L;                                            // (the crossfade made the join seamless)
                 float l, r;
-                if (!p.shift || std::fabs(ratio - 1.0) < 1e-6) at(v.pos, l, r);
-                else {                                                                            // two grains half a turn apart, each fading in and out (sin^2: the two add to 1)
+                if (!p.shift || (std::fabs(ratio - 1.0) < 1e-6 && !v.pv_on)) at(v.pos, l, r);
+                else if (p.shift == 2 && v.pv) {                                                  // smooth: the vocoder's output, read at the data speed
+                    Pv& pv = *v.pv;
+                    if (!v.pv_on) { pv.reset(v.pos, v.pos <= st + 0.5);  v.pv_on = true; }
+                    while (pv.wr < (long)pv.rp + 3) pv.run_hop(atp, fratio, orate);
+                    pv.get(pv.rp, l, r);
+                    pv.rp += base;
+                } else {                                                                            // two grains half a turn apart, each fading in and out (sin^2: the two add to 1)
                     float l1, r1, l2, r2;
                     double q = v.ph + 0.5;  q -= std::floor(q);
                     at(v.pos + W * (v.ph - 0.5), l1, r1);  at(v.pos + W * (q - 0.5), l2, r2);
@@ -160,7 +323,7 @@ public:
 
 private:
     enum Stage { ATT, DEC, REL };
-    struct V { bool on = false, held_by_pedal = false, fast = false;  int key = 0, zone = 0, fade_in = 0;  uint64_t age = 0;  double pos = 0.0, ph = 0.0;  Stage stage = ATT;  float level = 0.0f, vel = 1.0f; };
+    struct V { std::unique_ptr<Pv> pv;  bool pv_on = false;  bool on = false, held_by_pedal = false, fast = false;  int key = 0, zone = 0, fade_in = 0;  uint64_t age = 0;  double pos = 0.0, ph = 0.0;  Stage stage = ATT;  float level = 0.0f, vel = 1.0f; };
     static void read(const float* pcm, double n, double pos, float& l, float& r) {     // 4-point Hermite between the frames
         if (pos < 0.0) pos = 0.0;
         const long i = (long)pos;

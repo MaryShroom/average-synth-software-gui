@@ -762,6 +762,7 @@ private:
                         tmp /= freq_bin;
                         tmp = 2.0f * PI * tmp / (float)PV_OS + (float)k * expct;
                         pv_sum_[c][k] += tmp;
+                        pv_sum_[c][k] -= 2.0f * PI * std::floor(pv_sum_[c][k] / (2.0f * PI) + 0.5f);     // kept small: a long note does not lose the precision of its phases
                         const float ph = pv_sum_[c][k];
                         pv_ws_[2 * k] = pv_sm_[k] * std::cos(ph);  pv_ws_[2 * k + 1] = pv_sm_[k] * std::sin(ph);
                     }

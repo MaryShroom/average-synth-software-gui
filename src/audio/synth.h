@@ -150,7 +150,7 @@ struct Synth {
     static constexpr int MAX_ZONES = 16;
     struct SampleCfg {
         bool  on = false;                    // the channel plays its sounds
-        bool  shift = false;                 // false "Pitch": the sound is speeded up / slowed down (high keys are short). true "Shift": the pitch changes, the length stays
+        int   shift = 0;                     // 0 "Pitch": the sound is speeded up / slowed down (high keys are short). 1 "Shift (fast)" and 2 "Shift (smooth)": the pitch changes, the length stays
         float attack = 0.005f, decay = 0.3f, sustain = 1.0f, release = 0.25f;   // seconds, seconds, level, seconds (the same for every sound)
         std::vector<SampleZoneCfg> zones;
         bool operator==(const SampleCfg& o) const { return on == o.on && shift == o.shift && attack == o.attack && decay == o.decay && sustain == o.sustain && release == o.release && zones == o.zones; }

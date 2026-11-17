@@ -311,11 +311,14 @@ void draw_sampler_tab(Synth& s) {
     ImGui::AlignTextToFramePadding();
     ImGui::Text("Mode");
     ImGui::SameLine();
-    if (TextButton("Pitch", !k.shift)) { k.shift = false;  changed = true; }
+    if (TextButton("Pitch", k.shift == 0)) { k.shift = 0;  changed = true; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pitch: the sound is played faster for higher keys and slower for lower keys, like a tape or a record. High keys are short, low keys long and the sound changes character (a voice gets chipmunk-like).");
     ImGui::SameLine();
-    if (TextButton("Shift", k.shift)) { k.shift = true;  changed = true; }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Shift: the pitch changes but the sound keeps its speed and length, so a spoken word or a drum loop stays in time on every key. A little rough (a slight flutter) on big shifts; best within about 7 semitones of the root key.");
+    if (TextButton("Shift (smooth)", k.shift == 2)) { k.shift = 2;  changed = true; }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Shift (smooth): the pitch changes but the sound keeps its speed and length, so a spoken word or a drum loop stays in time on every key. It uses a phase vocoder: much cleaner than Shift (fast) on big shifts, a little soft on sharp attacks, and it uses more CPU (every playing note is analysed and rebuilt, so very many notes at once can load the DSP).");
+    ImGui::SameLine();
+    if (TextButton("Shift (fast)", k.shift == 1)) { k.shift = 1;  changed = true; }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Shift (fast): the same, made with two crossfading grains. Very light on the CPU, but a little rough (a slight flutter) on big shifts; best within about 7 semitones of the root key.");
     ImGui::SameLine();
     ImGui::TextDisabled(k.shift ? "same length on every key" : "higher keys are shorter");
 
@@ -383,7 +386,7 @@ void draw_sampler_tab(Synth& s) {
         float pkv = 0.0f;  for (float x : data->pcm) pkv = std::max(pkv, std::fabs(x));
         if (pkv > 1e-4f) { z.gain = std::clamp(0.9f / pkv, 0.1f, 4.0f);  changed = true; }
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Makes the loudest point of the sound 90 % of full scale (at a velocity of 127).");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Makes the loudest point of the sound 90 %% of full scale (at a velocity of 127).");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(90.0f);
     if (ImGui::DragInt("##lo", &z.lo, 0.2f, 0, 127, "%d")) { z.lo = std::clamp(z.lo, 0, z.hi);  changed = true; }
@@ -432,8 +435,8 @@ void draw_sampler_tab(Synth& s) {
             if (n == sounding) fill = ImGui::GetColorU32(ImGuiCol_ButtonActive);
             d2->AddRectFilled(p0, p1, fill);
             d2->AddRect(p0, p1, IM_COL32(20, 20, 24, 255));
-            if (pc == 0) { char t[8];  std::snprintf(t, sizeof t, "C%d", n / 12 - 1);  d2->AddText(ImVec2(p0.x + 2.0f, p1.y - 16.0f), IM_COL32(10, 10, 10, 255), t); }
-            if (root_of >= 0) { char t[8];  std::snprintf(t, sizeof t, "%d", root_of + 1);  d2->AddText(ImVec2(p0.x + 2.0f, p0.y + 2.0f), IM_COL32(255, 255, 255, 255), t); }
+            if (pc == 0) { char t[16];  std::snprintf(t, sizeof t, "C%d", n / 12 - 1);  d2->AddText(ImVec2(p0.x + 2.0f, p1.y - 16.0f), IM_COL32(10, 10, 10, 255), t); }
+            if (root_of >= 0) { char t[16];  std::snprintf(t, sizeof t, "%d", root_of + 1);  d2->AddText(ImVec2(p0.x + 2.0f, p0.y + 2.0f), IM_COL32(255, 255, 255, 255), t); }
         }
         ImGui::TextDisabled("Numbered keys = the root keys of the sounds. Blue keys = the keys of the sound you are editing. Grey keys play nothing.");
     }

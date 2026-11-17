@@ -745,6 +745,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
             ImGui::TextDisabled("Connected. Last message: %s", midi_last_message().empty() ? "none yet" : midi_last_message().c_str());
             int twice = 0, stray = 0;  midi_counts_odd(twice, stray);
             ImGui::TextDisabled("Keys pressed: %d, released: %d (pressed again without a release: %d, release without a press: %d)", n_on, n_off, twice, stray);
+            if (midi_dropped() > 0) ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%d messages were lost (the message queue was full: the window stopped for a while)", midi_dropped());
             static bool show_log = false;
             CheckBox("Message log", &show_log);
             if (show_log) {

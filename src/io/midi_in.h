@@ -20,6 +20,7 @@ const std::string& midi_device_name();                // the open device ("" = n
 const std::string& midi_error();                      // why the last open failed ("" = no error)
 void midi_pump(Synth& s);                             // GUI thread, every loop: apply what arrived, and retry the saved device now and then
 void midi_counts(int& notes_on, int& notes_off);
+int  midi_dropped();                                  // messages lost because the queue (4096) was full: should always be 0
 void midi_counts_odd(int& pressed_twice, int& released_unpressed);   // a key pressed again while still down / a release of a key that was not down
 std::vector<std::string> midi_log();                  // the last messages, oldest first ("0123.456  Note on C4, velocity 90  [90 3C 5A]")
 void midi_log_clear();       // how many note-on / note-off messages arrived since the start (a stuck note shows as on > off)

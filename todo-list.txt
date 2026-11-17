@@ -4,6 +4,15 @@
 * Pads: keep mono samples as mono in memory (now every pad sample is decoded to stereo 32-bit float, about 10 MB per minute at 44.1 kHz; mono as mono would halve it for mono sounds; 16-bit storage like the soundfonts would halve it again)  [open]
 * Sampler (audio109, first version done): more ideas: velocity layers (a soft and a hard recording of the same note), save the channel's sound as an .sf2, a formant-preserving Shift (so a voice keeps its vowel colour when shifted; audio115 added Shift (smooth), a phase vocoder), a cheaper start for Shift (smooth) chords (the first 4 frames of a note are computed at note on), channel presets that carry the sampler settings, a pitch envelope / filter  [open]
 * Tabs as icons: with so many tabs the tab row gets crowded in a small window. Idea from the user: turn the tabs into icons (with the name in a tooltip, maybe the name only for the active tab). Not started.
+* MIDI: missing / stuck note-offs on the user's USB keyboard (open, to test one by one; audio118 added tools/midi_stress.py and a "messages were lost" line in Settings > MIDI). What we know: the program's own handling passed a stress test (20000 random presses/releases on all channels, trills, 16-key chords, the pedal, CC 120/123: nothing stuck, nothing counted twice); the only place a message can be lost inside the program is the 4096 message queue, which can fill only if the window stops for several seconds. The usual suspects, to check in this order:
+  1. The front USB port of the PC (front ports hang off a header cable and often give weak power or noise): plug the keyboard into a rear port on the motherboard itself. [suspected by the user]
+  2. Power: a bus-powered keyboard that browns out (lights, built-in sound). Try a powered USB hub (external power, not the PC's controller) or the keyboard's own adapter if it has one. [the user has no powered hub yet]
+  3. A cheap or long cable, or a hub in between: try the shortest cable straight into the PC, another cable.
+  4. Another program holding the same MIDI port, or two connections to it (aconnect -l shows who is connected).
+  5. The Linux side: the ALSA / RtMidi buffer overflowing when the program stalls (watch for late blocks and "messages were lost").
+  6. The keyboard's firmware (some skip a release when keys are hit very fast; test with another MIDI program such as aseqdump / a MIDI monitor to see if the off ever leaves the keyboard).
+  7. The sustain pedal (notes end late, not never; a pedal on a bad contact looks like stuck notes).
+  How to tell them apart: run tools/midi_stress.py (a virtual port, no keyboard) to see if the program is clean, then play the real keyboard and compare the monitor's "pressed / released" counts after letting go of everything.
 * Program capture: tested live on Ubuntu 24.04 (PipeWire) on the office PC and the home PC (two Firefox tabs in one window are two sources, "all streams mixed" works, other programs are not recorded); the PulseAudio path (parec) is tested only against fake tools.
 * Performance and the knob  [open]
   Next: knob arcs as cached images or non-anti-aliased; redraw only the changed parts  [future version]

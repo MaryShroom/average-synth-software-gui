@@ -6,6 +6,7 @@
 
 #include <SDL.h>
 
+#include <atomic>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -25,6 +26,7 @@ namespace {
 struct Msg { uint8_t b[32]; uint8_t n; };            // up to 32 bytes: a short SysEx (the master volume message) fits
 
 std::mutex          g_q_mutex;
+std::atomic<int>    g_dropped{0};             // messages thrown away because the queue was full (the GUI thread did not empty it)
 std::deque<Msg>     g_queue;                  // filled by RtMidi's thread, emptied by midi_pump
 uint32_t            g_wake_event = 0;
 std::string         g_device;                 // the open device
@@ -44,7 +46,7 @@ void on_message(double, std::vector<unsigned char>* msg, void*) {
     for (size_t i = 0; i < msg->size(); ++i) m.b[i] = (*msg)[i];
     {
         std::lock_guard<std::mutex> lock(g_q_mutex);
-        if (g_queue.size() < 4096) g_queue.push_back(m);
+        if (g_queue.size() < 4096) g_queue.push_back(m);  else ++g_dropped;
     }
     if (g_wake_event) { SDL_Event e; SDL_zero(e); e.type = g_wake_event; SDL_PushEvent(&e); }   // wake the loop (SDL_PushEvent is thread safe)
 }
@@ -149,9 +151,10 @@ const std::string& midi_device_name() { return g_device; }
 const std::string& midi_error() { return g_error; }
 std::string midi_last_message() { return g_last; }
 void midi_counts(int& notes_on, int& notes_off) { notes_on = g_on_count;  notes_off = g_off_count; }
+int  midi_dropped() { return g_dropped.load(); }
 void midi_counts_odd(int& pressed_twice, int& released_unpressed) { pressed_twice = g_dup_on;  released_unpressed = g_stray_off; }
 std::vector<std::string> midi_log() { return std::vector<std::string>(g_log.begin(), g_log.end()); }
-void midi_log_clear() { g_log.clear();  g_on_count = g_off_count = g_dup_on = g_stray_off = 0; }
+void midi_log_clear() { g_log.clear();  g_on_count = g_off_count = g_dup_on = g_stray_off = 0;  g_dropped = 0; }
 
 // ---- tap tempo requests (the F8 key and MIDI) ----
 namespace { std::vector<double> g_taps; }

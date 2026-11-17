@@ -365,39 +365,43 @@ void draw_sampler_tab(Synth& s) {
     // the shape of each note
     ImGui::Spacing();
     ImGui::TextDisabled("Each note");
-    const float sw = std::max(120.0f, (ImGui::GetContentRegionAvail().x - 3.0f * ImGui::GetStyle().ItemSpacing.x) / 4.0f - 60.0f);
+    const float x0 = ImGui::GetCursorPosX(), half = ImGui::GetContentRegionAvail().x * 0.5f;     // two columns: the sliders shrink with the window, nothing is cut off
+    const float lw = ImGui::CalcTextSize("Sustain").x + ImGui::GetStyle().ItemInnerSpacing.x;
+    const float sw = std::max(60.0f, half - lw - ImGui::GetStyle().ItemSpacing.x);
     ImGui::SetNextItemWidth(sw);  if (ImGui::SliderFloat("Attack", &k.attack, 0.0f, 3.0f, "%.3f s", ImGuiSliderFlags_Logarithmic)) changed = true;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("How long the note takes to fade in.");
-    ImGui::SameLine();
+    ImGui::SameLine(x0 + half);
     ImGui::SetNextItemWidth(sw);  if (ImGui::SliderFloat("Decay", &k.decay, 0.001f, 8.0f, "%.3f s", ImGuiSliderFlags_Logarithmic)) changed = true;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("How long it takes to settle from full volume down to the Sustain level while the key is held.");
-    ImGui::SameLine();
     ImGui::SetNextItemWidth(sw);  if (ImGui::SliderFloat("Sustain", &k.sustain, 0.0f, 1.0f, "%.2f")) changed = true;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("The volume it stays at while the key is held (1 = full, 0 = it dies away by itself).");
-    ImGui::SameLine();
+    ImGui::SameLine(x0 + half);
     ImGui::SetNextItemWidth(sw);  if (ImGui::SliderFloat("Release", &k.release, 0.001f, 8.0f, "%.3f s", ImGuiSliderFlags_Logarithmic)) changed = true;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("How long the sound rings out after the key is let go.");
 
-    // level and the keys that play
-    ImGui::SetNextItemWidth(220.0f);
+    // level
+    ImGui::SetNextItemWidth(sw);
     if (ImGui::SliderFloat("Volume", &z.gain, 0.0f, 4.0f, "%.2f")) changed = true;
-    ImGui::SameLine();
+    ImGui::SameLine(x0 + half);
     if (ImGui::Button("Normalize")) {
         float pkv = 0.0f;  for (float x : data->pcm) pkv = std::max(pkv, std::fabs(x));
         if (pkv > 1e-4f) { z.gain = std::clamp(0.9f / pkv, 0.1f, 4.0f);  changed = true; }
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Makes the loudest point of the sound 90 %% of full scale (at a velocity of 127).");
+
+    // the keys that play it
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("Keys");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("The keys this sound answers. Sounds may overlap (they then play together, a layer). Far from the root key a sound gets thin or chipmunk-like: that is what more sounds are for.");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(90.0f);
+    ImGui::SetNextItemWidth(70.0f);
     if (ImGui::DragInt("##lo", &z.lo, 0.2f, 0, 127, "%d")) { z.lo = std::clamp(z.lo, 0, z.hi);  changed = true; }
     ImGui::SameLine(); ImGui::Text("%s", pitch_text(z.lo).c_str());
     ImGui::SameLine(); ImGui::Text("to");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(90.0f);
+    ImGui::SetNextItemWidth(70.0f);
     if (ImGui::DragInt("##hi", &z.hi, 0.2f, 0, 127, "%d")) { z.hi = std::clamp(z.hi, z.lo, 127);  changed = true; }
     ImGui::SameLine(); ImGui::Text("%s", pitch_text(z.hi).c_str());
-    ImGui::SameLine(); ImGui::TextDisabled("keys that play it");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("The keys this sound answers. Sounds may overlap (they then play together, a layer). Far from the root key a sound gets thin or chipmunk-like: that is what more sounds are for.");
 
     // try it
     ImGui::Spacing();

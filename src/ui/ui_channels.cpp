@@ -174,7 +174,14 @@ void instrument_popup(Synth& s, int c) {
     if (!s.ch[c].smp.zones.empty()) {                                       // the channel has its own sound (Sampler tab): switch between it and the soundfont
         const bool on = s.ch[c].smp.on;
         const std::string lbl = std::string(on ? "Back to the soundfont" : "Play the sampler sound") + ": " + s.sample_label(c);
-        if (ImGui::Selectable(lbl.c_str())) { s.ch[c].smp.on = !on;  s.apply_sample(c);  ImGui::CloseCurrentPopup(); }
+        std::string shown = lbl;                                            // a long name must not widen the pop-up: cut it to the list's width, the full name is in the tooltip
+        const float maxw = 260.0f - ImGui::GetStyle().FramePadding.x * 2.0f;
+        if (ImGui::CalcTextSize(shown.c_str()).x > maxw) {
+            while (shown.size() > 1 && ImGui::CalcTextSize((shown + "...").c_str()).x > maxw) shown.pop_back();
+            shown += "...";
+        }
+        if (ImGui::Selectable(shown.c_str(), false, 0, ImVec2(260.0f, 0.0f))) { s.ch[c].smp.on = !on;  s.apply_sample(c);  ImGui::CloseCurrentPopup(); }
+        if (shown != lbl && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", lbl.c_str());
     }
     if (ImGui::BeginChild("##instlist", ImVec2(260.0f, 300.0f), ImGuiChildFlags_None)) {
         for (int i = 0; i < (int)s.preset_names.size(); ++i) {

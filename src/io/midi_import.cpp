@@ -150,7 +150,9 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg, const MidiImp
     const int count = std::max(1, s.preset_count);
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         MidiImport::Chan& ic = in.ch[c];
+        const Synth::SampleCfg keep_smp = s.ch[c].smp;                              // the channel's own sounds (Sampler tab) stay for later; the song's instrument plays instead
         s.ch[c] = Synth::ChannelCfg{};
+        s.ch[c].smp = keep_smp;  s.ch[c].smp.on = false;
         s.ch[c].preset = ic.preset >= 0 ? std::min(ic.preset, count - 1) : def;
         s.ch[c].want_bank = ic.want_bank;  s.ch[c].want_prog = ic.want_prog;       // what the file asked for, also when the font lacks it
         s.ch[c].name = ic.name;                                                     // the file's track name, when one track holds just this channel
@@ -170,6 +172,7 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg, const MidiImp
         std::lock_guard<std::mutex> lock(g_mutex);
         s.apply_channels_locked();
     }
+    s.apply_samples();                                                              // tell the audio the sampler is off (the sounds are kept, switch back in the channel's instrument menu)
     int first = 0;
     while (first < Synth::NUM_CHANNELS - 1 && s.tracks[first].notes.empty()) ++first;
     s.select_channel(first);

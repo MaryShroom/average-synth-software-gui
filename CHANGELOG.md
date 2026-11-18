@@ -43,6 +43,8 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 - The Bend / Mod sliders (the Sliders layouts) are square boxes now: no rounded corners on the bars, the fill or the handle.
 - Audio tab: the take list is 20 % lower (8 rows to 80 % of that height, rounded to an even number of pixels).
 ### Fixed
+- The channel's instrument pop-up no longer grows wide when the sampler sound has a long name ("Play the sampler sound: Sampler 2026-11-18 12-06-53"): the line is cut to the list's width with "..." and the full name shows in a tooltip.
+- Importing a .mid file that replaces the song no longer leaves a ghost sampler: the channels' sampler sounds used to disappear from the Sampler tab while the old sound kept playing instead of the file's instrument. Now the sounds stay in the Sampler tab (switched off, so the song's own instruments play), and you can switch a channel back to its sampler sound in the channel's instrument menu.
 - The Play / Stop / Rec pill is round at its two ends again (the left end of Play and the right end of Rec; Stop in the middle stays square). It went square with the other rounded corners; it is the only rounded plate left.
 ### Added
 - Pitch Shifter: a new MODE. Smooth (the new default) is a phase vocoder that shifts every frequency on its own, so chords and full sounds stay clean (in a test an octave-up chord had 98% of its power at the three right pitches against 61% with Fast); it answers about 35 ms late, is levelled to the input level and costs about 2% of a core per instance. Fast is the old shifter (GRAIN only works there): almost no delay, best on single notes. Projects that saved the old shifter with its settings load in Smooth mode unless they stored MODE.

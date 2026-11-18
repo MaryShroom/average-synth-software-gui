@@ -24,7 +24,7 @@
 * MIDI import / export gaps. Not planned: format 2 files, MIDI-file synth controls the soundfont engine cannot render (aftertouch, filter) unless we write our own soundfont player.
   Controller (CC) candidates, in the order of benefit (what we have: CC 1, 7, 10, 11, 64, 71-74, 91, 93, 0 / 32, RPN 0-2, bend, pressure; live input can learn any CC 0-127):
   1. (done in audio122) CC 121 "reset all controllers", live and import.
-  2. 14-bit pairs (MSB + LSB: 7 + 39 volume, 1 + 33 mod, 10 + 42 pan): smoother fades, no stair-stepping; cheap on import and live.
+  2. 14-bit pairs (MSB + LSB): DONE live (audio123); lanes / import / export are still 7-bit (a 14-bit lane would be a bigger change).
   3. Custom CC lanes: a few free lanes, each with a CC number, that import / export and can be assigned to a target. Anything outside the list above is lost on import now.
   4. Later / maybe: CC 8 balance (pan on mono channels, balance on stereo ones), CC 126 / 127 (mono / poly on, to the channel Mono switch), CC 64 half-pedal (now on / off only), CC 66 sostenuto and 67 soft pedal, CC 92 / 94 / 95 (tremolo, celeste, phaser depth) as sends to the aux buses, CC 68 legato (mono voices).
   5. Portamento and breath (CC 5 / 65 and CC 2) are done (audio120). Left over: CC 37 (the fine part of the glide time), CC 84 (portamento control: the key to glide from), a glide in the TinySoundFont engine, breath to brightness, a legato-only glide (only when keys overlap).

@@ -32,6 +32,9 @@ uint32_t            g_wake_event = 0;
 std::string         g_device;                 // the open device
 std::string         g_error;
 std::string         g_last;                   // text of the last message
+// 14-bit controllers: CC 0..31 are the coarse (MSB) halves, CC 32..63 the fine (LSB) halves of the same controllers. The last coarse value of each is kept so a fine one can refine it.
+uint8_t             g_msb[32] = {};
+bool                g_msb_seen[32] = {};
 int                 g_on_count = 0, g_off_count = 0, g_dup_on = 0, g_stray_off = 0;
 std::deque<std::string> g_log;            // the last messages, as text (message monitor in Settings)
 uint32_t            g_last_try = 0;           // SDL ticks of the last reconnect attempt
@@ -291,7 +294,14 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
         src = SRC_PITCHBEND;
         std::snprintf(t, sizeof t, "Pitch bend %+.2f", (val - 0.5f) * 2.0f);
     } else if (cmd == 0xB0 && n >= 3) {
-        if (a == 120 || a == 123) {                                             // all sound / all notes off: let go of every key held through MIDI
+        if (a < 32) { g_msb[a] = (uint8_t)b;  g_msb_seen[a] = true; }
+        const bool fine = a >= 33 && a < 64 && a != 38 && g_msb_seen[a - 32] && !bound_to(a) && g_learn < 0;      // (CC 32 is the bank LSB, CC 38 the RPN data LSB: not fine halves)
+        if (fine) {                                                              // the fine half of a 14-bit controller: the same control as its coarse half, with the finer value
+            const int cc = a - 32, v14 = (g_msb[cc] << 7) | b;
+            if (cc == 2) s.set_breath(s.channel, v14 / 16383.0f);                // breath is hard-wired; the others go to what CC cc is bound to
+            else { src = cc;  val = v14 / 16383.0f; }
+            std::snprintf(t, sizeof t, "CC %d = %d (fine half of CC %d: 14 bit value %d of 16383)", a, b, cc, v14);
+        } else if (a == 120 || a == 123) {                                             // all sound / all notes off: let go of every key held through MIDI
             std::vector<int> ids;
             for (const auto& kv : s.held) if (kv.first >= MIDI_NOTE_ID) ids.push_back(kv.first);
             for (int id : ids) s.note_off(id);

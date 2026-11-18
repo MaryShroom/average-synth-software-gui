@@ -178,6 +178,8 @@ void draw_level_bars(ImVec2 p, float l, float r, float h);
 void item_text(const char* txt, float pad_l = 10.0f);
 std::string ch_text(const Synth& s, int c);
 std::string ch_item(const Synth& s, int c, const std::string& rest);
+std::string inst_label(const Synth& s, int c, bool strip_number = false);        // what channel c plays: the soundfont instrument, or "Sampler: <sound>" when it plays its own sounds
+std::string fit_text(const std::string& t, float max_w);                          // t, or its start + "..." when it is wider than max_w
 void channel_rename_popup(Synth& s, int c, bool open);
 void follow_user_scrolled();
 int64_t follow_lead_ticks(float lane_w, float key_w, float tick_px);

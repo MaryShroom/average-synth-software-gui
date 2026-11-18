@@ -458,9 +458,8 @@ void draw_channel_list(Synth& s) {
 
         {                                                                  // instrument name in the corner: click it to pick another instrument
             const int p = s.ch[c].preset;
-            std::string samp_name;
-            if (s.ch[c].smp.on) samp_name = "Sampler: " + s.sample_label(c);
-            const char* inm = s.ch[c].smp.on ? samp_name.c_str() : p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?";
+            const std::string iname = fit_text(inst_label(s, c), std::max(24.0f, w - 6.0f - 22.0f));       // too long for the preview: cut with "..."
+            const char* inm = iname.c_str();
             const float tw = ImGui::CalcTextSize(inm).x, th = ImGui::GetTextLineHeight();
             ImGui::SetCursorScreenPos(ImVec2(p0.x + 2.0f, p0.y + 1.0f));
             ImGui::SetNextItemAllowOverlap();

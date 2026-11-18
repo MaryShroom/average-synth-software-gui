@@ -530,12 +530,12 @@ void draw_mixer_tab(Synth& s) {
             // instrument
             const int pr = s.ch[c].preset;
             {
-                const char* nm = pr < (int)s.preset_names.size() ? s.preset_names[pr].c_str() : "?";
-                if (std::isdigit((unsigned char)nm[0])) { while (*nm && *nm != ' ') ++nm; while (*nm == ' ') ++nm; }   // "000 Piano 1": drop the program number, the strip is narrow
+                const std::string nm_s = fit_text(inst_label(s, c, true), iw - 10.0f - 2.0f);                        // "000 Piano 1": the program number dropped, the strip is narrow; too long: cut with "..."
+                const char* nm = nm_s.c_str();
                 ImGui::SetCursorScreenPos(ImVec2(ix, y));
                 if (ImGui::InvisibleButton("##inst", ImVec2(iw, name_h))) ImGui::OpenPopup("##instp");
                 const bool ih = ImGui::IsItemHovered();
-                if (ih) ImGui::SetTooltip("Instrument of channel %d: click to change it (%s).", c + 1, s.preset_names.size() > (size_t)pr ? s.preset_names[pr].c_str() : "?");
+                if (ih) ImGui::SetTooltip("Instrument of channel %d: click to change it (%s).", c + 1, inst_label(s, c).c_str());
                 const float arrow_w = 10.0f;                                      // a small arrow on the right: this is a dropdown
                 dl->PushClipRect(ImVec2(ix, y), ImVec2(ix + iw - arrow_w, y + name_h), true);
                 const float tw = ImGui::CalcTextSize(nm).x, avail = iw - arrow_w;

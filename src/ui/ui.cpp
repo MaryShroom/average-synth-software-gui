@@ -908,11 +908,12 @@ void draw_ui(Synth& s, const Stats& st) {
     const float tog_w = tog_icon ? icon_btn_w(IC_PIANO, "") : std::max(ImGui::CalcTextSize("Hide piano").x, ImGui::CalcTextSize("Show piano").x) + pad;
     // ---- channel and instrument (click "Ch 4" for the channel list, the name for the instrument list), right-anchored left of the piano toggle ----
     const std::string foot_ch_s = s.cur().name.empty() ? "Ch " + std::to_string(s.channel + 1) : "Ch " + std::to_string(s.channel + 1) + " " + s.cur().name;
-    const char* foot_ch = foot_ch_s.c_str();
-    const char* foot_nm = s.cur().preset >= 0 && s.cur().preset < (int)s.preset_names.size() ? s.preset_names[s.cur().preset].c_str() : "?";
-    if (std::isdigit((unsigned char)foot_nm[0])) { while (*foot_nm && *foot_nm != ' ') ++foot_nm; while (*foot_nm == ' ') ++foot_nm; }
-    const float foot_ch_w = std::min(ImGui::CalcTextSize(foot_ch).x + 10.0f, 130.0f);
-    const float foot_nm_w = std::min(ImGui::CalcTextSize(foot_nm).x, 150.0f) + 22.0f;
+    const std::string foot_nm_full = inst_label(s, s.channel, true);
+    const float foot_ch_w = std::min(ImGui::CalcTextSize(foot_ch_s.c_str()).x + 10.0f, 130.0f);
+    const float foot_nm_w = std::min(ImGui::CalcTextSize(foot_nm_full.c_str()).x, 150.0f) + 22.0f;
+    const std::string foot_ch_str = fit_text(foot_ch_s, foot_ch_w - 8.0f), foot_nm_str = fit_text(foot_nm_full, foot_nm_w - 22.0f);       // too long: cut with "..."
+    const char* foot_ch = foot_ch_str.c_str();
+    const char* foot_nm = foot_nm_str.c_str();
     const float foot_w = foot_ch_w + foot_nm_w;
     ImGui::SameLine(0.0f, 0.0f);
     ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - tog_w - foot_w - 8.0f));
@@ -931,7 +932,7 @@ void draw_ui(Synth& s, const Stats& st) {
             if (ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
             for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
                 const int p = s.ch[c].preset;
-                const std::string item = ch_item(s, c, p < (int)s.preset_names.size() ? s.preset_names[p] : std::string("?"));
+                const std::string item = ch_item(s, c, inst_label(s, c));
                 if (ImGui::Selectable(item.c_str(), c == s.channel)) s.select_channel(c);
             }
             ImGui::EndPopup();

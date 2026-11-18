@@ -48,7 +48,7 @@ void draw_pads_tab(Synth& s) {
             if (ImGui::Selectable("Selected channel", ps.channel == -2)) ps.channel = -2;
             for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
                 const int p = s.ch[c].preset;
-                const std::string item = ch_item(s, c, std::string(p < (int)s.preset_names.size() ? s.preset_names[p].c_str() : "?") + (s.is_drum_channel(c) ? "  (drum kit)" : ""));
+                const std::string item = ch_item(s, c, inst_label(s, c) + (s.is_drum_channel(c) ? "  (drum kit)" : ""));
                 if (ImGui::Selectable(item.c_str(), ps.channel == c)) ps.channel = c;
             }
             ImGui::EndCombo();

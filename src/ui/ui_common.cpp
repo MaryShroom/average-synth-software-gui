@@ -58,6 +58,23 @@ std::string ch_item(const Synth& s, int c, const std::string& rest) {
     return t + s.ch[c].name + (rest.empty() ? std::string() : "  - " + rest);
 }
 
+std::string inst_label(const Synth& s, int c, bool strip_number) {
+    if (s.ch[c].smp.on && !s.ch[c].smp.zones.empty()) return "Sampler: " + s.sample_label(c);
+    const int p = s.ch[c].preset;
+    std::string n = p >= 0 && p < (int)s.preset_names.size() ? s.preset_names[(size_t)p] : std::string("?");
+    if (strip_number && !n.empty() && std::isdigit((unsigned char)n[0])) { size_t i = 0;  while (i < n.size() && n[i] != ' ') ++i;  while (i < n.size() && n[i] == ' ') ++i;  n = n.substr(i); }
+    return n;
+}
+std::string fit_text(const std::string& t, float max_w) {
+    if (ImGui::CalcTextSize(t.c_str()).x <= max_w) return t;
+    std::string r = t;
+    while (!r.empty()) {
+        do r.pop_back(); while (!r.empty() && ((unsigned char)r.back() & 0xC0) == 0x80);          // (whole UTF-8 characters)
+        if (ImGui::CalcTextSize((r + "...").c_str()).x <= max_w) break;
+    }
+    return r + "...";
+}
+
 // The channel name box: a small popup that opens on a double-click or right-click on a channel's label.
 // Call it every frame right after the label item (same ID stack); open = true on the frame that asks for it.
 // Enter applies, Esc / a click elsewhere cancels, an empty name goes back to "Channel N".

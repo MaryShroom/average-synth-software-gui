@@ -235,8 +235,8 @@ void draw_rack_tab(Synth& s) {
             }
             {
                 const int pr = s.ch[c].preset;
-                const char* nm = pr < (int)s.preset_names.size() ? s.preset_names[pr].c_str() : "?";
-                if (std::isdigit((unsigned char)nm[0])) { while (*nm && *nm != ' ') ++nm; while (*nm == ' ') ++nm; }
+                const std::string nm_s = fit_text(inst_label(s, c, true), name_w - 26.0f);                           // (too long: cut with "...")
+                const char* nm = nm_s.c_str();
                 const float nx = org.x + 50.0f;
                 ImGui::SetCursorScreenPos(ImVec2(nx - 2.0f, y + 2.0f));
                 if (ImGui::InvisibleButton("##inst", ImVec2(name_w - 12.0f, rh - 6.0f))) { s.select_channel(c); ImGui::OpenPopup("##instp"); }

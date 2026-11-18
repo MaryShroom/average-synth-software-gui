@@ -30,6 +30,7 @@ struct Zone {
     double loop_start = 0.0, loop_end = 0.0;        // frames of the data
     float  gain = 1.0f;                             // 0..4
     int    lo = 0, hi = 127;                        // the keys that play it (zones may overlap: they then play together)
+    int    vlo = 1, vhi = 127;                      // the velocities that play it (a soft and a hard recording of the same note: velocity layers)
     bool ok() const { return data && data->frames() > 1; }
 };
 
@@ -224,9 +225,21 @@ public:
     void note_on(int key, int velocity) {
         if (!active()) return;
         const int prev_key = last_key_;  last_key_ = key;
-        for (int zi = 0; zi < (int)patch_->zones.size(); ++zi) {                    // every zone that answers this key (usually one)
+        // every zone that answers this key and this velocity (usually one). If the keys have a sound but none for this velocity (a gap between the layers), the layer nearest in velocity plays.
+        const int vel_in = std::clamp(velocity, 1, 127);
+        int fallback = -1, fb_dist = 1000, started = 0;
+        for (int zi = 0; zi < (int)patch_->zones.size(); ++zi) {
             const Zone& z = patch_->zones[zi];
             if (!z.ok() || key < z.lo || key > z.hi) continue;
+            if (vel_in < z.vlo || vel_in > z.vhi) { const int dd = vel_in < z.vlo ? z.vlo - vel_in : vel_in - z.vhi;  if (dd < fb_dist) { fb_dist = dd;  fallback = zi; }  continue; }
+            ++started;  start_zone(zi, key, velocity, prev_key);
+        }
+        if (!started && fallback >= 0) start_zone(fallback, key, velocity, prev_key);
+    }
+private:
+    void start_zone(int zi, int key, int velocity, int prev_key) {
+        {
+            const Zone& z = patch_->zones[zi];
             V* t = nullptr;
             for (V& v : v_) if (!v.on) { t = &v;  break; }
             if (!t) {                                                               // all busy: the quietest voice in its release, else the oldest
@@ -241,6 +254,7 @@ public:
             v.fade_in = 32;
         }
     }
+public:
     void note_off(int key) {
         for (V& v : v_) if (v.on && v.key == key && v.stage != REL && !v.held_by_pedal) {
             if (sustain_) v.held_by_pedal = true; else begin_release(v);

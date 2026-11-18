@@ -67,6 +67,7 @@ void Synth::apply_sample(int c) {
             q.loop_end = z.loop_end > z.loop_start ? std::clamp((double)z.loop_end * r.rate, q.loop_start + 2.0, q.end) : q.end;
             q.gain = std::clamp(z.gain, 0.0f, 4.0f);
             q.lo = std::clamp(z.lo, 0, 127);  q.hi = std::clamp(z.hi, q.lo, 127);
+            q.vlo = std::clamp(z.vlo, 1, 127);  q.vhi = std::clamp(z.vhi, q.vlo, 127);
         }
         p->zones.push_back(q);
     }
@@ -78,12 +79,31 @@ void Synth::spread_sample_zones(int c) {
     std::vector<int> o(z.size());
     for (size_t i = 0; i < o.size(); ++i) o[i] = (int)i;
     std::stable_sort(o.begin(), o.end(), [&](int a, int b) { return z[(size_t)a].root < z[(size_t)b].root; });
-    for (size_t k = 0; k < o.size(); ++k) {
-        SampleZoneCfg& q = z[(size_t)o[k]];
-        q.lo = k == 0 ? 0 : z[(size_t)o[k - 1]].hi + 1;
-        q.hi = k + 1 == o.size() ? 127 : (q.root + z[(size_t)o[k + 1]].root) / 2;
-        if (k && q.hi < q.lo) q.hi = q.lo;                              // (two sounds on the same root: the second one gets one key at least)
-        q.hi = std::min(q.hi, 127);
+    // recordings of the same root key are one group (velocity layers, below): the groups share the keyboard, each answering the keys nearest to its root
+    std::vector<std::pair<size_t, size_t>> grp;                                         // [first, end) in the sorted order
+    for (size_t k = 0; k < o.size();) { size_t e = k + 1;  while (e < o.size() && z[(size_t)o[e]].root == z[(size_t)o[k]].root) ++e;  grp.push_back({ k, e });  k = e; }
+    for (size_t gi = 0; gi < grp.size(); ++gi) {
+        const int lo = gi == 0 ? 0 : z[(size_t)o[grp[gi - 1].first]].hi + 1;
+        int hi = gi + 1 == grp.size() ? 127 : (z[(size_t)o[grp[gi].first]].root + z[(size_t)o[grp[gi + 1].first]].root) / 2;
+        hi = std::min(std::max(hi, lo), 127);
+        for (size_t k = grp[gi].first; k < grp[gi].second; ++k) { z[(size_t)o[k]].lo = lo;  z[(size_t)o[k]].hi = hi; }
+    }
+    // two or more recordings of the same key (the same root) are velocity layers: they share the keys and take a slice of the velocities each, the first in the list the softest.
+    // A group that already has its slices (nobody covers the whole 1..127) is left as the player set it.
+    for (size_t k = 0; k < o.size();) {
+        size_t e = k + 1;
+        while (e < o.size() && z[(size_t)o[e]].root == z[(size_t)o[k]].root) ++e;
+        const int n = (int)(e - k);
+        if (n > 1) {
+            std::vector<int> g(o.begin() + (long)k, o.begin() + (long)e);
+            std::sort(g.begin(), g.end());                                              // (list order, not the sort above)
+            bool fresh = false;
+            for (int i : g) if (z[(size_t)i].vlo <= 1 && z[(size_t)i].vhi >= 127) fresh = true;
+            const int lo = z[(size_t)g[0]].lo, hi = z[(size_t)g[0]].hi;
+            for (int i : g) { z[(size_t)i].lo = lo;  z[(size_t)i].hi = hi; }           // the same keys for all of them
+            if (fresh) for (int j = 0; j < n; ++j) { SampleZoneCfg& q = z[(size_t)g[(size_t)j]];  q.vlo = j * 127 / n + 1;  q.vhi = (j + 1) * 127 / n; }
+        }
+        k = e;
     }
 }
 std::string Synth::add_sample_zone(int c, const std::string& file, int* index, bool trim) {

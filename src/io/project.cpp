@@ -78,7 +78,7 @@ static ProjectData take_snapshot(const Synth& s) {
             os << "sampler " << c << " on=" << (k.on ? 1 : 0) << " mode=" << k.shift << " a=" << k.attack << " d=" << k.decay << " s=" << k.sustain << " r=" << k.release << " fc=" << k.cutoff << " fq=" << k.reso << " fa=" << k.fenv << " fd=" << k.fdec << " pa=" << k.penv << " pd=" << k.pdec << "\n";
             for (const Synth::SampleZoneCfg& z : k.zones)
                 os << "szone " << c << " root=" << z.root << " fine=" << z.fine << " st=" << z.start << " en=" << z.end << " loop=" << (z.loop ? 1 : 0) << " ls=" << z.loop_start << " le=" << z.loop_end
-                   << " gain=" << z.gain << " lo=" << z.lo << " hi=" << z.hi << " file=" << z.file << "\n";
+                   << " gain=" << z.gain << " lo=" << z.lo << " hi=" << z.hi << " vlo=" << z.vlo << " vhi=" << z.vhi << " file=" << z.file << "\n";
             d.samptxt += os.str();
         }
         for (const NoteEvent& n : s.tracks[c].notes) if (n.length > 0) d.notes[c].push_back(n);
@@ -251,7 +251,7 @@ uint64_t project_fingerprint(const Synth& s) {
             for (float v : { k.attack, k.decay, k.sustain, k.release, k.cutoff, k.reso, k.fenv, k.fdec, k.penv, k.pdec }) mix(bits(v));
             for (const Synth::SampleZoneCfg& z : k.zones) {
                 mix(0xB00000000ull + z.file.size() + (z.loop ? 100 : 0));  for (unsigned char ch : z.file) mix(ch);
-                mix((uint64_t)(int64_t)z.root);  mix((uint64_t)(int64_t)z.lo);  mix((uint64_t)(int64_t)z.hi);
+                mix((uint64_t)(int64_t)z.root);  mix((uint64_t)(int64_t)z.lo);  mix((uint64_t)(int64_t)z.hi);  mix((uint64_t)(int64_t)z.vlo);  mix((uint64_t)(int64_t)z.vhi);
                 for (float v : { z.fine, z.start, z.end, z.loop_start, z.loop_end, z.gain }) mix(bits(v));
             }
         }
@@ -642,6 +642,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                     else if (name == "en") z.end = (float)std::max(0.0, v);                  else if (name == "ls") z.loop_start = (float)std::max(0.0, v);
                     else if (name == "le") z.loop_end = (float)std::max(0.0, v);             else if (name == "gain") z.gain = (float)std::clamp(v, 0.0, 4.0);
                     else if (name == "lo") z.lo = (int)std::clamp(v, 0.0, 127.0);            else if (name == "hi") z.hi = (int)std::clamp(v, 0.0, 127.0);
+                    else if (name == "vlo") z.vlo = (int)std::clamp(v, 1.0, 127.0);          else if (name == "vhi") z.vhi = (int)std::clamp(v, 1.0, 127.0);
                 }
                 if (has_file && (int)k.zones.size() < Synth::MAX_ZONES) k.zones.push_back(z);   // ("sampler" lines of audio109 / 110 have the first sound's fields and file= too)
             }

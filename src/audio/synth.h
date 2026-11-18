@@ -145,7 +145,8 @@ struct Synth {
         bool  loop = false;  float loop_start = 0.0f, loop_end = 0.0f;   // seconds; loop_end <= loop_start: to the end of the played part
         float gain = 1.0f;
         int   lo = 0, hi = 127;              // the keys that play it
-        bool operator==(const SampleZoneCfg& o) const { return file == o.file && root == o.root && fine == o.fine && start == o.start && end == o.end && loop == o.loop && loop_start == o.loop_start && loop_end == o.loop_end && gain == o.gain && lo == o.lo && hi == o.hi; }
+        int   vlo = 1, vhi = 127;            // the velocities that play it (velocity layers)
+        bool operator==(const SampleZoneCfg& o) const { return file == o.file && root == o.root && fine == o.fine && start == o.start && end == o.end && loop == o.loop && loop_start == o.loop_start && loop_end == o.loop_end && gain == o.gain && lo == o.lo && hi == o.hi && vlo == o.vlo && vhi == o.vhi; }
     };
     static constexpr int MAX_ZONES = 16;
     struct SampleCfg {

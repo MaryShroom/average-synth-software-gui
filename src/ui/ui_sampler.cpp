@@ -202,7 +202,7 @@ void draw_sampler_tab(Synth& s) {
         ImGui::PushID(i);
         if (TextButton(l, i == sel)) sel = i;
         ImGui::PopID();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\nroot %s, keys %s to %s", k.zones[(size_t)i].file.c_str(), pitch_text(k.zones[(size_t)i].root).c_str(), pitch_text(k.zones[(size_t)i].lo).c_str(), pitch_text(k.zones[(size_t)i].hi).c_str());
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\nroot %s, keys %s to %s, velocity %d to %d", k.zones[(size_t)i].file.c_str(), pitch_text(k.zones[(size_t)i].root).c_str(), pitch_text(k.zones[(size_t)i].lo).c_str(), pitch_text(k.zones[(size_t)i].hi).c_str(), k.zones[(size_t)i].vlo, k.zones[(size_t)i].vhi);
     }
     ImGui::SameLine();
     if (ImGui::Button("Remove this sound")) { s.remove_sample_zone(c, sel);  sel = std::max(0, sel - 1);  ImGui::PopTextWrapPos();  return; }
@@ -422,6 +422,16 @@ void draw_sampler_tab(Synth& s) {
     ImGui::SetNextItemWidth(70.0f);
     if (ImGui::DragInt("##hi", &z.hi, 0.2f, 0, 127, "%d")) { z.hi = std::clamp(z.hi, z.lo, 127);  changed = true; }
     ImGui::SameLine(); ImGui::Text("%s", pitch_text(z.hi).c_str());
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("Velocity");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("How hard the key must be pressed for this sound (1 to 127). Put a soft and a hard recording of the same note on the same keys and give them different velocity ranges (a velocity layer): soft playing then sounds soft, not just quieter. Two sounds with the same root key split the range by themselves when you add them. A velocity nobody covers plays the nearest layer.");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(70.0f);
+    if (ImGui::DragInt("##vlo", &z.vlo, 0.2f, 1, 127, "%d")) { z.vlo = std::clamp(z.vlo, 1, z.vhi);  changed = true; }
+    ImGui::SameLine(); ImGui::Text("to");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(70.0f);
+    if (ImGui::DragInt("##vhi", &z.vhi, 0.2f, 1, 127, "%d")) { z.vhi = std::clamp(z.vhi, z.vlo, 127);  changed = true; }
 
     // try it
     ImGui::Spacing();

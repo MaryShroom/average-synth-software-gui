@@ -235,19 +235,129 @@ void draw_mixer_tab(Synth& s) {
     ImGui::SameLine();
     mixer_presets_button(s);
 
-    // ---- the settings of the selected channel (set and forget), apart from the strips: shown while the "knobs" button is on ----
+    const float master_w = std::max(88.0f, ImGui::CalcTextSize("Limit -00.0 dB").x + 14.0f);
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float chans_w = std::max(100.0f, avail.x - master_w - gs.ItemSpacing.x);
+    // the panels' geometry (the right column: the two panels above the strips; the master stays at the left, over the whole height)
+    const float pkd = std::floor(34.0f * g_prefs.knob_scale / 100.0f), pkcell = pkd + lh + 3.0f;
+    const float cell = std::max(pkd + 8.0f, ImGui::CalcTextSize("RELEASE").x + 12.0f);          // a knob's column: as wide as the longest label
+    const int   NSND = 9;                                                                          // brightness, resonance, release, attack, pressure, soundfont sends, breath, portamento, glide time
+    const float availw = chans_w, padx2 = 2.0f * gs.WindowPadding.x;
+    int R = 3;                                                                                     // rows: the fewest in which both panels fit side by side
+    for (int r = 1; r <= 3; ++r) if (((6 + r - 1) / r + (NSND + r - 1) / r) * cell + 2.0f * padx2 + gs.ItemSpacing.x <= availw) { R = r;  break; }
+    const int   ccols = (6 + R - 1) / R, scols = (NSND + R - 1) / R, srows = R;
+    const float setw = std::min(ccols * cell + padx2, availw);
+    const float soundw = std::min(availw - setw - gs.ItemSpacing.x, scols * cell + padx2);
+    const float ph = lh + (float)R * pkcell + 3.0f * gs.WindowPadding.y + 2.0f;
+    const float panel_h = kn ? ph + gs.ItemSpacing.y : 0.0f;
+    const int   N = Synth::NUM_CHANNELS;
+    const int   NA = arec::CHANNELS;                                                             // the two audio strips (Rec 1, Rec 2) follow the 16 channels
+    const float asep = 10.0f;                                                                    // the gap before them
+    const float strip_w = std::clamp(std::floor((chans_w - asep) / (N + NA + 1)), 84.0f, 96.0f);    // the same width with the knobs shown or hidden (a strip holds two columns of knobs)
+    const bool  need_scroll = strip_w * (N + NA + 1) + asep > chans_w + 0.5f;
+    const float sb_h = need_scroll ? gs.ScrollbarSize : 0.0f;
+    const float vh_all = std::max(120.0f, avail.y - gs.ItemSpacing.y), vh = std::max(120.0f, vh_all - panel_h);       // vh_all: the master; vh: the strips (under the panels)                               // the two viewports (master, channels) fill the tab; the tab itself never scrolls
+    const float H = std::max(150.0f, vh - sb_h - 3.0f), Hm = std::max(150.0f, vh_all - sb_h - 3.0f);                                          // height of one strip
+
+    const float pad = 3.0f, gap = 4.0f;
+    const float hdr_h = fh, name_h = lh + 2.0f, db_h = lh + 2.0f, ms_h = fh;
+    const float knob_d = std::clamp(strip_w - 22.0f, 24.0f, 38.0f), pan_h = knob_d + 2.0f;
+    const float kd = std::min(std::floor(34.0f * g_prefs.knob_scale / 100.0f), std::floor(strip_w * 0.5f) - 2.0f), kcell_h = kd + lh + 3.0f;                                           // a small knob and its label
+    const float pad_sz = std::min(strip_w - 2.0f * pad, 76.0f), pad_row_h = pad_sz + lh + 3.0f + 3.0f;   // the bend / mod pad: a square row of its own
+    const float lock_h = lh + 4.0f + 2.0f;                                                       // the bend lock button under the pad
+    static bool bend_lock[16] = {};                                                              // per channel: the bend stays where it was left
+    const float knob_rows_h = 0.0f;                                                              // (the knobs are in the settings panel at the top of the tab)
+    const float knobs_h = knob_rows_h + (fh + 3.0f) + 4.0f + pad_row_h + lock_h;   // 3 rows of knobs (the last one holds GAIN alone), a row of Sustain / Mono, the pad, then the bend range bar
+    const float send_h = lh + 4.0f, sends_h = (NUM_AUX + 1) * send_h + 2.0f * NUM_AUX;                              // the reverb and chorus send bars and the EQ bar
+    const float fixed_h = 2.0f * pad + hdr_h + name_h + pan_h + sends_h + db_h + ms_h + 6.0f * gap + knobs_h + gap;   // everything but the fader, margins included
+    const float fader_h = std::max(80.0f, H - fixed_h);
+    const float rec_fixed = 2.0f * pad + hdr_h + name_h + pan_h + (kcell_h + 3.0f + gap) + db_h + ms_h + (sends_h + gap) + (send_h + 2.0f) + db_h + ms_h + 8.0f * gap;   // what a Rec strip needs besides its fader: balance, GAIN, sends and EQ
+    const float SH = std::max(fixed_h + fader_h, rec_fixed + 60.0f);                           // the strip's real height (H, or more in a very short window)
+    const float fixed_h0 = fixed_h - (knobs_h + gap);                                           // what a strip needs without the settings panel (the master strip)
+    const float SHm = fixed_h0 + std::max(80.0f, Hm - fixed_h0);                                // the master strip's height: the same whether the settings are shown or not
+    // a window too short for a strip scrolls the channels viewport up and down (its sideways scrollbar stays at the bottom of the viewport)
+    const float fader_pos[] = { 1.0f, std::pow(10.0f, -6.0f / 40.0f), 0.5f, std::pow(10.0f, -20.0f / 40.0f), 0.1f };   // 0, -6, -12, -20, -40 dB (volume is 40 * log10)
+    const float master_pos[] = { (0.0f - Synth::MASTER_DB_MIN) / (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN),
+                                 (-6.0f - Synth::MASTER_DB_MIN) / (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN),
+                                 (-12.0f - Synth::MASTER_DB_MIN) / (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN),
+                                 (-20.0f - Synth::MASTER_DB_MIN) / (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN),
+                                 (-40.0f - Synth::MASTER_DB_MIN) / (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN) };
+
+    auto centred = [&](float x0, float w, float y, const char* t, ImU32 col) {       // text centred in [x0, x0 + w), clipped to it
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->PushClipRect(ImVec2(x0, y), ImVec2(x0 + w, y + lh + 2.0f), true);
+        const float tw = ImGui::CalcTextSize(t).x;
+        dl->AddText(ImVec2(std::floor(x0 + std::max(0.0f, (w - tw) * 0.5f)), y), col, t);
+        dl->PopClipRect();
+    };
+
+    // ---- master (on the left, always visible) ----
+    if (begin_fixed_child("##mixmaster", ImVec2(master_w, vh_all), ImGuiChildFlags_None, ImGuiWindowFlags_None)) {
+        const ImVec2 org = ImGui::GetCursorScreenPos();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const float x0 = org.x, ix = x0 + pad, iw = master_w - 2.0f * pad;
+        float y = org.y;
+        dl->AddRectFilled(ImVec2(x0 + 1.0f, y), ImVec2(x0 + master_w - 1.0f, y + SHm), TC(MIX_MASTER_FILL));
+        dl->AddRect(ImVec2(x0 + 1.0f, y), ImVec2(x0 + master_w - 1.0f, y + SHm), TC(MIX_MASTER_EDGE));
+        dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), TC(MIX_MASTER_HDR));
+        centred(ix, iw, y + pad + (hdr_h - lh) * 0.5f, "Master", TC(MIX_HDR_TEXT));
+        y += pad + hdr_h + gap;
+
+        // peak hold (1.5 s), or how much the limiter takes off
+        {
+            static float hold = 0.0f;
+            static double hold_t = 0.0;
+            const float ml = g_master_level[0].load(), mr = g_master_level[1].load(), now_v = std::max(ml, mr);
+            const double now_t = ImGui::GetTime();
+            if (now_v <= 0.0f || now_v >= hold || now_t - hold_t > 1.5) { hold = now_v; hold_t = now_t; }
+            char pk[24];
+            const float lim = g_limiter_gr.load();
+            if (lim > 0.0f) std::snprintf(pk, sizeof pk, "Limit -%.1f dB", lim);
+            else if (hold <= 0.0f) std::snprintf(pk, sizeof pk, "Peak -inf");
+            else std::snprintf(pk, sizeof pk, "Peak %.1f dB", 20.0f * std::log10(hold));
+            centred(ix, iw, y, pk, lim > 0.0f ? TC(LIMIT_ON) : hold >= 0.89f ? TC(METER_HOT) : TC(MIX_PEAK_DIM));
+        }
+        y += name_h + gap;
+
+        const float mfader_h = SHm - (2.0f * pad + hdr_h + name_h + db_h + ms_h + 4.0f * gap);      // no instrument, pan or knobs here: the fader takes their room
+        {
+            const float range = Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN;
+            float v = (s.master_db - Synth::MASTER_DB_MIN) / range;
+            if (mixer_fader("##mvol", ImVec2(ix, y), iw, mfader_h, &v, (Synth::MASTER_DB_DEFAULT - Synth::MASTER_DB_MIN) / range, master_pos, 5,
+                            g_master_level[0].load(), g_master_level[1].load(), FADER_DB_LABELS)) {
+                s.master_db = std::round(Synth::MASTER_DB_MIN + v * range);
+                s.apply_volume();
+            }
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Master volume in dB (0 dB = full level).\nDrag, wheel (Shift = fine), double-click = %.0f dB.", Synth::MASTER_DB_DEFAULT);
+        }
+        y += mfader_h + gap;
+
+        {
+            char t[16];
+            if (s.master_db <= Synth::MASTER_DB_MIN + 0.5f) std::snprintf(t, sizeof t, "-inf"); else std::snprintf(t, sizeof t, "%.0f", s.master_db);
+            centred(ix, iw, y, t, TC(MIX_DB_TEXT));
+        }
+        y += db_h + gap;
+
+        {
+            const bool m = s.muted;
+            ImGui::SetCursorScreenPos(ImVec2(ix, y));
+            const bool mi = icon_available(IC_MUTE) && icon_available(IC_UNMUTE);
+            if (m && !mi) { push_btn(TC(CH_MUTE)); }
+            if (mi ? IconSized("##mm", m ? IC_MUTE : IC_UNMUTE, ImVec2(iw, ms_h), m, TC(CH_MUTE)) : ImGui::Button(m ? "Unmute###mm" : "Mute###mm", ImVec2(iw, ms_h))) s.toggle_mute();
+            if (m && !mi) ImGui::PopStyleColor(2);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Master mute: silences all instruments (the metronome keeps going).");
+        }
+    }
+    ImGui::EndChild();
+
+    // ---- the right column: the two panels, then the 16 channels ----
+    ImGui::SameLine();
+    ImGui::BeginGroup();
+    // the settings and the sound controllers of the selected channel (shown while the top-left button is on)
     if (kn) {
         const int c = s.channel;
-        const float pkd = std::floor(34.0f * g_prefs.knob_scale / 100.0f), pkcell = pkd + lh + 3.0f;
-        const float cell = std::max(pkd + 8.0f, ImGui::CalcTextSize("RELEASE").x + 12.0f);          // a knob's column: as wide as the longest label
-        const int   NSND = 9;                                                                          // brightness, resonance, release, attack, pressure, soundfont sends, breath, portamento, glide time
-        const float availw = ImGui::GetContentRegionAvail().x, padx2 = 2.0f * gs.WindowPadding.x;
-        int R = 3;                                                                                     // rows: the fewest in which both panels fit side by side
-        for (int r = 1; r <= 3; ++r) if (((6 + r - 1) / r + (NSND + r - 1) / r) * cell + 2.0f * padx2 + gs.ItemSpacing.x <= availw) { R = r;  break; }
-        const int   ccols = (6 + R - 1) / R, scols = (NSND + R - 1) / R, srows = R;
-        const float setw = std::min(ccols * cell + padx2, availw);
-        const float soundw = std::min(availw - setw - gs.ItemSpacing.x, scols * cell + padx2);
-        const float ph = lh + (float)R * pkcell + 3.0f * gs.WindowPadding.y + 2.0f;
         if (begin_fixed_child("##mixset", ImVec2(setw, ph), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
             ImGui::TextDisabled("Channel settings: %s", ch_text(s, c).c_str());
             const ImVec2 org = ImGui::GetCursorScreenPos();
@@ -375,113 +485,6 @@ void draw_mixer_tab(Synth& s) {
         }
     }
 
-    const float master_w = std::max(88.0f, ImGui::CalcTextSize("Limit -00.0 dB").x + 14.0f);
-    const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float chans_w = std::max(100.0f, avail.x - master_w - gs.ItemSpacing.x);
-    const int   N = Synth::NUM_CHANNELS;
-    const int   NA = arec::CHANNELS;                                                             // the two audio strips (Rec 1, Rec 2) follow the 16 channels
-    const float asep = 10.0f;                                                                    // the gap before them
-    const float strip_w = std::clamp(std::floor((chans_w - asep) / (N + NA + 1)), 84.0f, 96.0f);    // the same width with the knobs shown or hidden (a strip holds two columns of knobs)
-    const bool  need_scroll = strip_w * (N + NA + 1) + asep > chans_w + 0.5f;
-    const float sb_h = need_scroll ? gs.ScrollbarSize : 0.0f;
-    const float vh = std::max(120.0f, avail.y - gs.ItemSpacing.y);                               // the two viewports (master, channels) fill the tab; the tab itself never scrolls
-    const float H = std::max(150.0f, vh - sb_h - 3.0f);                                          // height of one strip
-
-    const float pad = 3.0f, gap = 4.0f;
-    const float hdr_h = fh, name_h = lh + 2.0f, db_h = lh + 2.0f, ms_h = fh;
-    const float knob_d = std::clamp(strip_w - 22.0f, 24.0f, 38.0f), pan_h = knob_d + 2.0f;
-    const float kd = std::min(std::floor(34.0f * g_prefs.knob_scale / 100.0f), std::floor(strip_w * 0.5f) - 2.0f), kcell_h = kd + lh + 3.0f;                                           // a small knob and its label
-    const float pad_sz = std::min(strip_w - 2.0f * pad, 76.0f), pad_row_h = pad_sz + lh + 3.0f + 3.0f;   // the bend / mod pad: a square row of its own
-    const float lock_h = lh + 4.0f + 2.0f;                                                       // the bend lock button under the pad
-    static bool bend_lock[16] = {};                                                              // per channel: the bend stays where it was left
-    const float knob_rows_h = 0.0f;                                                              // (the knobs are in the settings panel at the top of the tab)
-    const float knobs_h = knob_rows_h + (fh + 3.0f) + 4.0f + pad_row_h + lock_h;   // 3 rows of knobs (the last one holds GAIN alone), a row of Sustain / Mono, the pad, then the bend range bar
-    const float send_h = lh + 4.0f, sends_h = (NUM_AUX + 1) * send_h + 2.0f * NUM_AUX;                              // the reverb and chorus send bars and the EQ bar
-    const float fixed_h = 2.0f * pad + hdr_h + name_h + pan_h + sends_h + db_h + ms_h + 6.0f * gap + knobs_h + gap;   // everything but the fader, margins included
-    const float fader_h = std::max(80.0f, H - fixed_h);
-    const float rec_fixed = 2.0f * pad + hdr_h + name_h + pan_h + (kcell_h + 3.0f + gap) + db_h + ms_h + (sends_h + gap) + (send_h + 2.0f) + db_h + ms_h + 8.0f * gap;   // what a Rec strip needs besides its fader: balance, GAIN, sends and EQ
-    const float SH = std::max(fixed_h + fader_h, rec_fixed + 60.0f);                           // the strip's real height (H, or more in a very short window)
-    const float fixed_h0 = fixed_h - (knobs_h + gap);                                           // what a strip needs without the settings panel (the master strip)
-    const float SHm = fixed_h0 + std::max(80.0f, H - fixed_h0);                                // the master strip's height: the same whether the settings are shown or not
-    // a window too short for a strip scrolls the channels viewport up and down (its sideways scrollbar stays at the bottom of the viewport)
-    const float fader_pos[] = { 1.0f, std::pow(10.0f, -6.0f / 40.0f), 0.5f, std::pow(10.0f, -20.0f / 40.0f), 0.1f };   // 0, -6, -12, -20, -40 dB (volume is 40 * log10)
-    const float master_pos[] = { (0.0f - Synth::MASTER_DB_MIN) / (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN),
-                                 (-6.0f - Synth::MASTER_DB_MIN) / (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN),
-                                 (-12.0f - Synth::MASTER_DB_MIN) / (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN),
-                                 (-20.0f - Synth::MASTER_DB_MIN) / (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN),
-                                 (-40.0f - Synth::MASTER_DB_MIN) / (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN) };
-
-    auto centred = [&](float x0, float w, float y, const char* t, ImU32 col) {       // text centred in [x0, x0 + w), clipped to it
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->PushClipRect(ImVec2(x0, y), ImVec2(x0 + w, y + lh + 2.0f), true);
-        const float tw = ImGui::CalcTextSize(t).x;
-        dl->AddText(ImVec2(std::floor(x0 + std::max(0.0f, (w - tw) * 0.5f)), y), col, t);
-        dl->PopClipRect();
-    };
-
-    // ---- master (on the left, always visible) ----
-    if (begin_fixed_child("##mixmaster", ImVec2(master_w, vh), ImGuiChildFlags_None, ImGuiWindowFlags_None)) {
-        const ImVec2 org = ImGui::GetCursorScreenPos();
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        const float x0 = org.x, ix = x0 + pad, iw = master_w - 2.0f * pad;
-        float y = org.y;
-        dl->AddRectFilled(ImVec2(x0 + 1.0f, y), ImVec2(x0 + master_w - 1.0f, y + SHm), TC(MIX_MASTER_FILL));
-        dl->AddRect(ImVec2(x0 + 1.0f, y), ImVec2(x0 + master_w - 1.0f, y + SHm), TC(MIX_MASTER_EDGE));
-        dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), TC(MIX_MASTER_HDR));
-        centred(ix, iw, y + pad + (hdr_h - lh) * 0.5f, "Master", TC(MIX_HDR_TEXT));
-        y += pad + hdr_h + gap;
-
-        // peak hold (1.5 s), or how much the limiter takes off
-        {
-            static float hold = 0.0f;
-            static double hold_t = 0.0;
-            const float ml = g_master_level[0].load(), mr = g_master_level[1].load(), now_v = std::max(ml, mr);
-            const double now_t = ImGui::GetTime();
-            if (now_v <= 0.0f || now_v >= hold || now_t - hold_t > 1.5) { hold = now_v; hold_t = now_t; }
-            char pk[24];
-            const float lim = g_limiter_gr.load();
-            if (lim > 0.0f) std::snprintf(pk, sizeof pk, "Limit -%.1f dB", lim);
-            else if (hold <= 0.0f) std::snprintf(pk, sizeof pk, "Peak -inf");
-            else std::snprintf(pk, sizeof pk, "Peak %.1f dB", 20.0f * std::log10(hold));
-            centred(ix, iw, y, pk, lim > 0.0f ? TC(LIMIT_ON) : hold >= 0.89f ? TC(METER_HOT) : TC(MIX_PEAK_DIM));
-        }
-        y += name_h + gap;
-
-        const float mfader_h = SHm - (2.0f * pad + hdr_h + name_h + db_h + ms_h + 4.0f * gap);      // no instrument, pan or knobs here: the fader takes their room
-        {
-            const float range = Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN;
-            float v = (s.master_db - Synth::MASTER_DB_MIN) / range;
-            if (mixer_fader("##mvol", ImVec2(ix, y), iw, mfader_h, &v, (Synth::MASTER_DB_DEFAULT - Synth::MASTER_DB_MIN) / range, master_pos, 5,
-                            g_master_level[0].load(), g_master_level[1].load(), FADER_DB_LABELS)) {
-                s.master_db = std::round(Synth::MASTER_DB_MIN + v * range);
-                s.apply_volume();
-            }
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("Master volume in dB (0 dB = full level).\nDrag, wheel (Shift = fine), double-click = %.0f dB.", Synth::MASTER_DB_DEFAULT);
-        }
-        y += mfader_h + gap;
-
-        {
-            char t[16];
-            if (s.master_db <= Synth::MASTER_DB_MIN + 0.5f) std::snprintf(t, sizeof t, "-inf"); else std::snprintf(t, sizeof t, "%.0f", s.master_db);
-            centred(ix, iw, y, t, TC(MIX_DB_TEXT));
-        }
-        y += db_h + gap;
-
-        {
-            const bool m = s.muted;
-            ImGui::SetCursorScreenPos(ImVec2(ix, y));
-            const bool mi = icon_available(IC_MUTE) && icon_available(IC_UNMUTE);
-            if (m && !mi) { push_btn(TC(CH_MUTE)); }
-            if (mi ? IconSized("##mm", m ? IC_MUTE : IC_UNMUTE, ImVec2(iw, ms_h), m, TC(CH_MUTE)) : ImGui::Button(m ? "Unmute###mm" : "Mute###mm", ImVec2(iw, ms_h))) s.toggle_mute();
-            if (m && !mi) ImGui::PopStyleColor(2);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Master mute: silences all instruments (the metronome keeps going).");
-        }
-    }
-    ImGui::EndChild();
-
-    // ---- the 16 channels ----
-    ImGui::SameLine();
     if (ImGui::BeginChild("##mixchans", ImVec2(chans_w, vh), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {   // plain child: scrolls sideways, and up / down when a strip does not fit
         const ImVec2 org = ImGui::GetCursorScreenPos();
         ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -938,4 +941,5 @@ void draw_mixer_tab(Synth& s) {
         ImGui::Dummy(ImVec2(strip_w * (N + NA + 1) + asep, 0.0f));                       // the scrollable width
     }
     ImGui::EndChild();
+    ImGui::EndGroup();
 }

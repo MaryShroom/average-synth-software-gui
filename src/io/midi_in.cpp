@@ -287,6 +287,10 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
             for (const auto& kv : s.held) if (kv.first >= MIDI_NOTE_ID) ids.push_back(kv.first);
             for (int id : ids) s.note_off(id);
             std::snprintf(t, sizeof t, "CC %d = %d (all notes off)", a, b);
+        } else if ((a == 2 || a == 65 || a == 5) && g_learn < 0 && !bound_to(a)) {          // breath, portamento on / off and glide time (of the selected channel)
+            if (a == 2) { s.set_breath(s.channel, b / 127.0f);  std::snprintf(t, sizeof t, "CC 2 = %d (breath of channel %d)", b, s.channel + 1); }
+            else if (a == 65) { s.set_porta(s.channel, b >= 64);  std::snprintf(t, sizeof t, "CC 65 = %d (portamento %s on channel %d)", b, b >= 64 ? "on" : "off", s.channel + 1); }
+            else { s.set_portatime(s.channel, b);  std::snprintf(t, sizeof t, "CC 5 = %d (glide time %.0f ms on channel %d)", b, porta_seconds(b) * 1000.0f, s.channel + 1); }
         } else if (a >= 71 && a <= 74 && g_learn < 0 && !bound_to(a)) {                    // sound controllers (WASTE): resonance, release, attack, brightness
             static const int KIND[4] = { SND_RES, SND_RELEASE, SND_ATTACK, SND_BRIGHT };
             static const char* NAME[4] = { "resonance", "release time", "attack time", "brightness" };

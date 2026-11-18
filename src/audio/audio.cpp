@@ -451,6 +451,11 @@ std::atomic<float> g_ch_bend[AUDIO_CHANNELS];
 std::atomic<float> g_ch_mod[AUDIO_CHANNELS];
 std::atomic<float> g_ch_snd[AUDIO_CHANNELS][SND_COUNT];
 std::atomic<float> g_ch_sfsend[AUDIO_CHANNELS];
+std::atomic<float> g_ch_breath[AUDIO_CHANNELS];
+static const bool g_breath_init = [] { for (auto& e : g_ch_breath) e = 1.0f; return true; }();      // breath starts open: a song without CC 2 is not touched
+std::atomic<bool>  g_ch_porta[AUDIO_CHANNELS];
+std::atomic<int>   g_ch_portatime[AUDIO_CHANNELS];
+static const bool g_porta_init = [] { for (auto& e : g_ch_portatime) e = 64; return true; }();
 std::atomic<float> g_ch_expr[AUDIO_CHANNELS];
 static const bool g_expr_init = [] { for (auto& e : g_ch_expr) e = 1.0f; return true; }();   // atomics start at 0: expression starts at full
 std::atomic<float> g_ch_gain[AUDIO_CHANNELS];
@@ -459,7 +464,7 @@ std::atomic<float> g_ch_vol[AUDIO_CHANNELS];
 std::atomic<float> g_ch_pan[AUDIO_CHANNELS];
 
 void audio_apply_volume(int c) {
-    const float v = g_ch_vol[c].load() * g_ch_expr[c].load();                                   // volume and expression multiply, like CC 7 and CC 11
+    const float v = g_ch_vol[c].load() * g_ch_expr[c].load() * g_ch_breath[c].load();                                   // volume and expression multiply, like CC 7 and CC 11
     (void)v;                                                                                      // the fader (volume x expression, squared: a more natural curve) is applied by the mixer, after the engine: see data_callback
     if (g_sf[c]) sf_channel_set_volume(g_sf[c], c, g_ch_gain[c].load());                         // the engine only gets the gain trim
 }
@@ -483,6 +488,9 @@ void apply_controller_locked(int c, int type, int value) {
         case CTL_VOLUME:  g_ch_vol[c] = vol_from_value(value);  audio_apply_volume(c);                                break;
         case CTL_PAN:     g_ch_pan[c] = pan_from_value(value);  audio_apply_pan(c);                                   break;
         case CTL_EXPRESSION: g_ch_expr[c] = vol_from_value(value);  audio_apply_volume(c);                           break;
+        case CTL_BREATH:     g_ch_breath[c] = vol_from_value(value);  audio_apply_volume(c);                         break;
+        case CTL_PORTA:      g_ch_porta[c] = value >= 64;                                                              break;
+        case CTL_PORTATIME:  g_ch_portatime[c] = std::clamp(value, 0, 127);                                          break;
         case CTL_BRIGHT: case CTL_RESONANCE: case CTL_RELEASE: case CTL_ATTACK: case CTL_PRESSURE:
             g_ch_snd[c][type - CTL_BRIGHT] = snd_from_value(type - CTL_BRIGHT, value);                                  break;
         default: break;
@@ -774,6 +782,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             }
             sf_channel_set_pitchwheel(g_sf[c], c, wheel);       // does nothing when the value did not change
             for (int k = 0; k < SND_COUNT; ++k) sf_channel_set_ctl(g_sf[c], c, k, g_ch_snd[c][k].load(std::memory_order_relaxed));   // WASTE only
+            sf_channel_set_porta(g_sf[c], c, g_ch_porta[c].load(std::memory_order_relaxed) ? porta_seconds(g_ch_portatime[c].load(std::memory_order_relaxed)) : 0.0f);   // the glide (WASTE and the Sampler)
         }
 
         for (ma_uint32 done = 0; done < frameCount; ) {
@@ -842,7 +851,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             for (int c = 0; c < AUDIO_CHANNELS; ++c) {
                 const bool silent = g_ch_muted[c].load(std::memory_order_relaxed) || (any_solo && !g_ch_solo[c].load(std::memory_order_relaxed));
                 const float mute_target = silent ? 0.0f : 1.0f;
-                const float fv = g_ch_vol[c].load(std::memory_order_relaxed) * g_ch_expr[c].load(std::memory_order_relaxed);
+                const float fv = g_ch_vol[c].load(std::memory_order_relaxed) * g_ch_expr[c].load(std::memory_order_relaxed) * g_ch_breath[c].load(std::memory_order_relaxed);
                 const float fader_target = fv * fv;                      // the fader: volume x expression, squared (applied here, not in the engine, so a send can be taken before it)
                 if (sf_active_voice_count(g_sf[c]) == 0) {              // idle channels cost almost nothing
                     mute_gain[c] = mute_target;                           // nothing to fade: a note that starts later is muted at once

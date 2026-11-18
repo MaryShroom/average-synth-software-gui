@@ -211,6 +211,7 @@ public:
     void set_pan(float p01) { pan_ = std::clamp(p01, 0.0f, 1.0f); }
     void set_tuning(float semis) { tune_ = semis; }
     void set_bend(float semis) { bend_ = semis; }
+    void set_porta(float seconds) { porta_s_ = seconds; }           // portamento: a new note glides from the last key in this time (0 = off)
     void set_sustain(bool on) {
         sustain_ = on;
         if (!on) for (V& v : v_) if (v.on && v.held_by_pedal) { v.held_by_pedal = false;  begin_release(v); }
@@ -219,6 +220,7 @@ public:
     // velocity 1..127
     void note_on(int key, int velocity) {
         if (!active()) return;
+        const int prev_key = last_key_;  last_key_ = key;
         for (int zi = 0; zi < (int)patch_->zones.size(); ++zi) {                    // every zone that answers this key (usually one)
             const Zone& z = patch_->zones[zi];
             if (!z.ok() || key < z.lo || key > z.hi) continue;
@@ -230,6 +232,8 @@ public:
             }
             V& v = *t;
             v.on = true;  v.key = key;  v.zone = zi;  v.pos = z.start > 0.0 ? std::min(z.start, (double)z.data->frames() - 2.0) : 0.0;  v.ph = 0.0;  v.stage = ATT;  v.level = 0.0f;  v.held_by_pedal = false;  v.pv_on = false;  v.age = ++age_;
+            v.glide = 0.0;  v.glide_step = 0.0;
+            if (porta_s_ > 0.0f && prev_key >= 0 && prev_key != key) { v.glide = (prev_key - key) * 100.0;  v.glide_step = std::fabs(v.glide) / ((double)porta_s_ * out_rate_); }
             v.vel = std::pow(std::clamp(velocity, 1, 127) / 127.0f, 1.6f);
             v.fade_in = 32;
         }
@@ -282,7 +286,12 @@ public:
                 } else if (pos < st || pos >= en) { l = r = 0.0f; }
                 else read(pcm, n, pos, l, r);
             };
-            const double ratio = tune_ratio * std::pow(2.0, ((double)z.fine / 100.0 + (double)(v.key - z.root)) / 12.0);   // the pitch ratio of this key
+            double ratio = tune_ratio * std::pow(2.0, ((double)z.fine / 100.0 + (double)(v.key - z.root)) / 12.0);   // the pitch ratio of this key
+            if (v.glide != 0.0) {                                                                // portamento: a straight slide (in cents) to the key's own pitch
+                ratio *= std::pow(2.0, v.glide / 1200.0);
+                const double d = v.glide_step * frames;
+                v.glide = std::fabs(v.glide) <= d ? 0.0 : v.glide - std::copysign(d, v.glide);
+            }
             const double step = p.shift ? base : base * ratio;
             auto atp = [&](double pos, float& l, float& r) { if (pos < st) l = r = 0.0f; else at(pos, l, r); };   // (the lead-in of the smooth shifter is silence)
             const float fratio = (float)ratio, orate = (float)z.data_rate;                                    // how fast the position moves
@@ -323,7 +332,7 @@ public:
 
 private:
     enum Stage { ATT, DEC, REL };
-    struct V { std::unique_ptr<Pv> pv;  bool pv_on = false;  bool on = false, held_by_pedal = false, fast = false;  int key = 0, zone = 0, fade_in = 0;  uint64_t age = 0;  double pos = 0.0, ph = 0.0;  Stage stage = ATT;  float level = 0.0f, vel = 1.0f; };
+    struct V { double glide = 0.0, glide_step = 0.0;  std::unique_ptr<Pv> pv;  bool pv_on = false;  bool on = false, held_by_pedal = false, fast = false;  int key = 0, zone = 0, fade_in = 0;  uint64_t age = 0;  double pos = 0.0, ph = 0.0;  Stage stage = ATT;  float level = 0.0f, vel = 1.0f; };
     static void read(const float* pcm, double n, double pos, float& l, float& r) {     // 4-point Hermite between the frames
         if (pos < 0.0) pos = 0.0;
         const long i = (long)pos;
@@ -341,7 +350,7 @@ private:
     std::shared_ptr<const Patch> patch_;
     V v_[VOICES];
     int out_rate_ = 44100;
-    float vol_ = 1.0f, pan_ = 0.5f, tune_ = 0.0f, bend_ = 0.0f;
+    float vol_ = 1.0f, pan_ = 0.5f, tune_ = 0.0f, bend_ = 0.0f, porta_s_ = 0.0f;  int last_key_ = -1;
     bool sustain_ = false;
     uint64_t age_ = 0;
 };

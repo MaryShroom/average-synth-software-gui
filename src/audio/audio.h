@@ -233,6 +233,9 @@ extern std::atomic<bool>    g_metronome;
 enum CtlType { CTL_BEND, CTL_MOD, CTL_SUSTAIN, CTL_VOLUME, CTL_PAN,
                CTL_BRIGHT, CTL_RESONANCE, CTL_RELEASE, CTL_ATTACK, CTL_PRESSURE,      // the sound controllers of WASTE: CC 74, 71, 72, 73 and channel pressure
                CTL_EXPRESSION,                                                       // CC 11: the second volume, 0..127 (the Expression knob is what it holds before its first event)
+               CTL_BREATH,                                                           // CC 2: breath controller, 0..127: multiplies the volume (127 = open, the default)
+               CTL_PORTA,                                                            // CC 65: portamento (glide) on / off: 0..63 off, 64..127 on
+               CTL_PORTATIME,                                                        // CC 5: the glide time, 0..127 (see porta_seconds)
                CTL_COUNT };
 constexpr int CTL_STRIP_N = 5;                   // the lanes the strip under the piano roll offers (the others are in the Control tab only)
 constexpr int BEND_CENTER = 8192;                // pitch bend 0..16383 (MIDI pitch wheel), 8192 = no bend
@@ -285,6 +288,10 @@ void audio_apply_pan(int c);                                // same for g_ch_pan
 constexpr float GAIN_DB_MIN = -12.0f, GAIN_DB_MAX = 24.0f;              // the GAIN knob of a channel
 inline float gain_from_db(float db) { return std::pow(10.0f, db / 20.0f); }
 extern std::atomic<float> g_ch_gain[AUDIO_CHANNELS];        // the channel's gain trim as a factor (1 = 0 dB), applied with the volume
+extern std::atomic<float> g_ch_breath[AUDIO_CHANNELS];      // breath controller (MIDI CC 2), 0..1, multiplied with the volume and the expression (1 = open)
+extern std::atomic<bool>  g_ch_porta[AUDIO_CHANNELS];       // portamento on (MIDI CC 65)
+extern std::atomic<int>   g_ch_portatime[AUDIO_CHANNELS];   // the glide time as a MIDI value 0..127 (MIDI CC 5): 10 ms .. 3 s, see porta_seconds
+inline float porta_seconds(int v) { return 0.01f * std::pow(300.0f, std::clamp(v, 0, 127) / 127.0f); }
 extern std::atomic<float> g_ch_expr[AUDIO_CHANNELS];        // expression: a second volume (MIDI CC 11), 0..1, multiplied with the channel volume
 enum { SND_BRIGHT = WCTL_BRIGHT, SND_RES = WCTL_RES, SND_RELEASE = WCTL_RELEASE, SND_ATTACK = WCTL_ATTACK, SND_PRESSURE = WCTL_PRESSURE, SND_COUNT = WCTL_COUNT };
 extern std::atomic<float> g_ch_sfsend[AUDIO_CHANNELS];   // trim of the soundfont's own reverb / chorus sends of a channel (WASTE): -1..+1, 0 = as the soundfont says, the sends are multiplied by 1 + this

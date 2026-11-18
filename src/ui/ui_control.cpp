@@ -17,6 +17,9 @@ static const CtlLaneInfo CTL_LANES[CTL_COUNT] = {
     { "Attack",  127,      64,          theme::CTL_ATTACK },
     { "Pressure", 127,     -1,          theme::CTL_PRESSURE },
     { "Expression", 127,   -1,          theme::CTL_EXPRESSION },    // CC 11, a second volume: the Expression knob is what it holds before its first event
+    { "Breath",  127,      -1,          theme::CTL_BREATH },        // CC 2: multiplies the volume (127 = open)
+    { "Portamento", 127,   -1,          theme::CTL_PORTA },         // CC 65: glide on (64..127) / off
+    { "Glide time", 127,   -1,          theme::CTL_PORTATIME },     // CC 5: how long the glide takes
 };
 
 // The Tempo lane: the song's tempo as a sixth lane of the Control tab (one for the whole song, not per channel). A lane value is
@@ -82,6 +85,8 @@ static void ctl_format(int type, int v, int bend_range, char* b, size_t n, bool 
             else std::snprintf(b, n, "%c%d", v < 64 ? 'L' : 'R', v < 64 ? (64 - v) * 100 / 64 : (v - 64) * 100 / 63);
             break;
         case CTL_VOLUME: vol_db_text((float)std::clamp(v, 0, 127) / 127.0f, b, n, axis ? 0 : 1); break;      // dB, like the knob and the master
+        case CTL_PORTA:  std::snprintf(b, n, "%s", v >= 64 ? "On" : "Off"); break;
+        case CTL_PORTATIME: { const float sec = porta_seconds(v);  if (sec < 1.0f) std::snprintf(b, n, "%.0f ms", sec * 1000.0f); else std::snprintf(b, n, "%.1f s", sec); break; }
         case CTL_BRIGHT: case CTL_RESONANCE: case CTL_RELEASE: case CTL_ATTACK: {        // -100% .. +100% around the middle (64)
             const int p = (int)std::lround(snd_from_value(type - CTL_BRIGHT, v) * 100.0f);
             if (p == 0) std::snprintf(b, n, "0"); else std::snprintf(b, n, "%+d%%", p);
@@ -104,6 +109,9 @@ static int ctl_initial(const Synth& s, int c, int type) {
         case CTL_BRIGHT: case CTL_RESONANCE: case CTL_RELEASE: case CTL_ATTACK: return snd_to_value(type - CTL_BRIGHT, k.snd[type - CTL_BRIGHT]);
         case CTL_PRESSURE: return 0;
         case CTL_EXPRESSION: return vol_to_value(k.expression);
+        case CTL_BREATH:     return vol_to_value(k.breath);
+        case CTL_PORTA:      return k.porta ? 127 : 0;
+        case CTL_PORTATIME:  return k.portatime;
         default:          return pan_to_value(k.pan);
     }
 }
@@ -414,7 +422,7 @@ void draw_control_tab(Synth& s) {
     // ---- toolbar ----
     auto tip = [](const char* text) { if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", text); };
     const TbWrap tb;                                       // the toolbar wraps (see TbWrap)
-    static const int ORDER[] = { LANE_VEL, CTL_BEND, CTL_MOD, CTL_SUSTAIN, CTL_VOLUME, CTL_EXPRESSION, CTL_PAN, CTL_BRIGHT, CTL_RESONANCE, CTL_RELEASE, CTL_ATTACK, CTL_PRESSURE, LANE_TEMPO };
+    static const int ORDER[] = { LANE_VEL, CTL_BEND, CTL_MOD, CTL_SUSTAIN, CTL_VOLUME, CTL_EXPRESSION, CTL_BREATH, CTL_PAN, CTL_PORTA, CTL_PORTATIME, CTL_BRIGHT, CTL_RESONANCE, CTL_RELEASE, CTL_ATTACK, CTL_PRESSURE, LANE_TEMPO };
     for (int k = 0; k < (int)(sizeof ORDER / sizeof ORDER[0]); ++k) {            // Velocity first, then the controller lanes (Expression next to Volume) and Tempo
         const int i = ORDER[k];
         if (k) tb.next(TbWrap::btn(lane_info(i).name));
@@ -422,6 +430,9 @@ void draw_control_tab(Synth& s) {
         if (TextButton(lane_info(i).name, on)) lane = i;
         if (i == LANE_VEL) tip("The velocity of every note of this channel: one bar per note, as high as it is loud.\nThe same data as the notes in the piano roll (and its strip), so Undo here is the notes' undo.");
         if (i == CTL_EXPRESSION) tip("Expression (MIDI CC 11): a second volume that multiplies the channel volume. Before its first point the Expression knob of the Mixer strip rules.\nRecorded when you turn the knob during a recording, saved in the project and written to .mid and .wav.");
+        if (i == CTL_BREATH) tip("Breath (MIDI CC 2): a breath controller or wind sensor. It multiplies the channel volume: 127 = open (the default), lower = softer, 0 = silent. Before its first point it is open.\nRecorded when a MIDI controller sends CC 2 during a recording, saved in the project and written to .mid and .wav.");
+        if (i == CTL_PORTA) tip("Portamento (MIDI CC 65): while it is on, a new note does not jump: its pitch slides from the last note of the channel (a trombone, a synth lead, a bass slide). The slide time is the Glide time lane (CC 5).\nWorks with the WASTE soundfont engine and the Sampler (not TinySoundFont). Before its first point it is off.");
+        if (i == CTL_PORTATIME) tip("Glide time (MIDI CC 5): how long the slide takes when Portamento is on, from 10 ms to 3 s (the same time for a small or a big step).");
         if (i == LANE_TEMPO) tip("The tempo of the whole song (the same for every channel), as a graph. Editable while stopped.\nExact numbers: the Tempo points list under the graph.");
         // a dot in the lane's colour when this channel has data in it (Tempo: when the song has tempo changes)
         if (i == LANE_VEL ? false : i == LANE_TEMPO ? g_tempo.size() > 1 : !t.ctl[i].empty()) {

@@ -566,6 +566,25 @@ void draw_mixer_tab(Synth& s) {
                                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) s.set_sfsend(c, 0.0f);
                             }
                         }
+                        ImGui::Separator();
+                        {   // breath (CC 2) and portamento (CC 65 / CC 5) of this channel
+                            int br = (int)std::lround(g_ch_breath[c].load() * 127.0f);
+                            ImGui::SetNextItemWidth(170.0f);
+                            if (ImGui::SliderInt("Breath  (CC 2)##br", &br, 0, 127, "%d")) s.set_breath(c, br / 127.0f);
+                            if (ImGui::IsItemHovered()) {
+                                ImGui::SetTooltip("Breath controller: multiplies the channel volume (127 = open, the default). A wind controller or breath sensor sends it as CC 2.");
+                                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) s.set_breath(c, 1.0f);
+                            }
+                            bool po = g_ch_porta[c].load();
+                            if (CheckBox("Portamento  (CC 65)##po", &po)) s.set_porta(c, po);
+                            if (ImGui::IsItemHovered()) ImGui::SetTooltip("A new note slides from the last note of this channel instead of jumping (WASTE engine and the Sampler).");
+                            int pt = g_ch_portatime[c].load();
+                            ImGui::SetNextItemWidth(170.0f);
+                            char ptxt[24];  const float psec = porta_seconds(pt);
+                            if (psec < 1.0f) std::snprintf(ptxt, sizeof ptxt, "%.0f ms", psec * 1000.0f); else std::snprintf(ptxt, sizeof ptxt, "%.1f s", psec);
+                            if (ImGui::SliderInt("Glide time  (CC 5)##pt", &pt, 0, 127, ptxt)) s.set_portatime(c, pt);
+                            if (ImGui::IsItemHovered()) ImGui::SetTooltip("How long the slide takes: 10 ms to 3 s, the same for a small or a big step.");
+                        }
                         if (ImGui::Button("Reset all")) { for (int k = 0; k < SND_COUNT; ++k) s.set_snd(c, k, 0.0f);  s.set_sfsend(c, 0.0f); }
                         ImGui::SameLine();
                         ImGui::TextDisabled("(double-click a slider: reset)");

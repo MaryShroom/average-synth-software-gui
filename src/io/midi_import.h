@@ -254,6 +254,9 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                     case 72:  add_lane(mc, CTL_RELEASE, e.tick, e.b);  break;
                     case 73:  add_lane(mc, CTL_ATTACK, e.tick, e.b);  break;
                     case 11:  if (cc11_lane[mc]) add_lane(mc, CTL_EXPRESSION, e.tick, e.b);  break;
+                    case 2:   add_lane(mc, CTL_BREATH, e.tick, e.b);  break;                           // breath, portamento (on / off, time): lanes (the channel's own settings hold what they have before their first point)
+                    case 65:  add_lane(mc, CTL_PORTA, e.tick, e.b >= 64 ? 127 : 0);  break;
+                    case 5:   add_lane(mc, CTL_PORTATIME, e.tick, e.b);  break;
                     case 101: s.rpn_m = e.b;  break;
                     case 100: s.rpn_l = e.b;  break;
                     case 6:
@@ -269,7 +272,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                     case 93:  cc93[mc] = e.b;  if (cho_first[mc] < 0) cho_first[mc] = e.b;
                               if (noted[mc] && e.b != (cho_at[mc] >= 0 ? cho_at[mc] : cho_first[mc])) ++send_changes;
                               break;
-                    case 5: case 65: case 66: case 67: case 76: case 77: case 78: ++ignored_cc[e.a];  break;
+                    case 66: case 67: case 76: case 77: case 78: ++ignored_cc[e.a];  break;
                     case 98: case 99: ++ignored_cc[99];  break;                                        // NRPN (manufacturer-specific sound edits)
                     default: break;
                 }
@@ -392,7 +395,6 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
         if (has(71)) add("resonance");
         if (has(73) || has(72)) add("attack / release");
         if (has(76) || has(77) || has(78)) add("vibrato settings");
-        if (has(5) || has(65)) add("portamento");
         if (has(66)) add("sostenuto");
         if (has(67)) add("soft pedal");
         if (has(99)) add("NRPN");

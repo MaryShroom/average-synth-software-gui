@@ -98,6 +98,7 @@ struct Voice {
     int  preset = -1, key = 0, channel = 0, heldSustain = 0;
     const tsf_region* region = nullptr;
     double pitchInputTimecents = 0, pitchOutputFactor = 0, pos = 0;
+    double glideCents = 0, glideStep = 0;                  // portamento: how far (cents) the note still is from its pitch, and how much of that it loses per sample
     float  noteGainDB = 0, panL = 0, panR = 0;
     bool   legacy = false;                                 // TinySoundFont rules for envelopes, pan and gain steps (tests)
     float  qDb = 0;                                        // the region's filter resonance in dB (before the standard's -3.01)
@@ -193,6 +194,8 @@ struct Chan {
     bool  sustain = false;
     float panOffset = 0, gainDB = 0, pitchRange = 2, tuning = 0;
     float ctl[WCTL_COUNT] = { 0, 0, 0, 0, 0 };            // brightness, resonance, release, attack: -1..+1; pressure 0..1
+    float portaTime = 0;                                   // portamento: the glide time in seconds (0 = off)
+    int   lastKey = -1;                                    // the last key played on this channel: the next note glides from it
 };
 
 class Player {
@@ -222,6 +225,7 @@ public:
         for (auto& x : v_) if (x.preset != -1 && x.channel == ch) pan_factors(x, x.region->pan + pan - 0.5f);
         c_[ch].panOffset = pan - 0.5f;
     }
+    void set_porta(int ch, float seconds) { c_[ch].portaTime = seconds; }
     void set_ctl(int ch, int k, float v) {
         if (k < 0 || k >= WCTL_COUNT) return;
         if (k == WCTL_PRESSURE) { c_[ch].ctl[k] = std::clamp(v, 0.0f, 1.0f); return; }
@@ -243,6 +247,7 @@ public:
         const int pi = c_[ch].preset;
         if (pi < 0 || pi >= t_->presetNum) return;
         velocity = std::min(velocity, 127);
+        const int prevKey = c_[ch].lastKey;  c_[ch].lastKey = key;                   // (portamento glides from it)
         const bool legacy = g_waste_legacy.load(std::memory_order_relaxed);
         const float legacyGain = legacy ? vel_to_gain(velocity) : 1.0f;      // what TinySoundFont would be given
         const short midiVel = legacy ? (short)(legacyGain * 127) : (short)velocity;
@@ -293,6 +298,11 @@ public:
             v.noteGainDB = t_->globalGainDB - r->attenuation * atten_scale(legacy) - velDB * attK + c_[ch].gainDB;
             v.fcCents = (float)r->initialFilterFc + velFc * fcK;
             calc_pitch(v, shift(c_[ch]));
+            v.glideCents = 0.0;  v.glideStep = 0.0;
+            if (!legacy && c_[ch].portaTime > 0.0f && prevKey >= 0 && prevKey != key) {     // portamento: the note starts at the last key's pitch and slides to its own in the glide time
+                v.glideCents = (prevKey - key) * 100.0;
+                v.glideStep = std::fabs(v.glideCents) / ((double)c_[ch].portaTime * rate());
+            }
             pan_factors(v, r->pan + c_[ch].panOffset);
             v.pos = r->offset;
             const bool doLoop = (r->loop_mode != TSF_LOOPMODE_NONE && r->loop_start < r->loop_end);
@@ -459,7 +469,7 @@ private:
         const float sr = rate();
         float fc0 = 0, lfoToFc = 0, envToFc = 0;
         if (dynLp) fc0 = v.fcCents + bright + mo.fc, lfoToFc = (float)region->modLfoToFilterFc + mo.lfoFc, envToFc = (float)region->modEnvToFilterFc;
-        const bool dynPitch = (region->modLfoToPitch || region->modEnvToPitch || region->vibLfoToPitch || pressVibCents != 0.0f || mo.pitch != 0.0f || mo.vib != 0.0f || mo.lfoPitch != 0.0f);
+        const bool dynPitch = (v.glideCents != 0.0 || region->modLfoToPitch || region->modEnvToPitch || region->vibLfoToPitch || pressVibCents != 0.0f || mo.pitch != 0.0f || mo.vib != 0.0f || mo.lfoPitch != 0.0f);
         double ratio = 0; float lfoToPitch = 0, vibToPitch = 0, envToPitch = 0;
         if (dynPitch) lfoToPitch = (float)region->modLfoToPitch + mo.lfoPitch, vibToPitch = (float)region->vibLfoToPitch + pressVibCents + mo.vib, envToPitch = (float)region->modEnvToPitch;
         else ratio = tsf_timecents2Secsd(v.pitchInputTimecents) * v.pitchOutputFactor;
@@ -532,8 +542,14 @@ private:
             const int blockN = block;
             double da0 = 0, da1 = 0, db1 = 0, db2 = 0;
             if (ramp) { da0 = (lpNew.a0 - lp.a0) / blockN; da1 = (lpNew.a1 - lp.a1) / blockN; db1 = (lpNew.b1 - lp.b1) / blockN; db2 = (lpNew.b2 - lp.b2) / blockN; }
+            double ratio_glide = 0.0;
+            if (v.glideCents != 0.0) {                                 // portamento: a straight slide (in cents) to the note's own pitch
+                const double d = v.glideStep * blockN;
+                ratio_glide = v.glideCents;
+                v.glideCents = std::fabs(v.glideCents) <= d ? 0.0 : v.glideCents - std::copysign(d, v.glideCents);
+            }
             if (dynPitch)
-                ratio = tsf_timecents2Secsd(v.pitchInputTimecents + mo.pitch + (v.modlfo.level * lfoToPitch + v.viblfo.level * vibToPitch + v.modenv.level * envToPitch)) * v.pitchOutputFactor;
+                ratio = tsf_timecents2Secsd(v.pitchInputTimecents + ratio_glide + mo.pitch + (v.modlfo.level * lfoToPitch + v.viblfo.level * vibToPitch + v.modenv.level * envToPitch)) * v.pitchOutputFactor;
             if (dynGain) noteGain = tsf_decibelsToGain(v.noteGainDB - exAttDB + v.modlfo.level * lfoToVol);
             if (interp == WASTE_SINC8) { scale = ratio > 1.05 ? std::min(ratio, 4.0) : 1.0; half = (int)std::ceil(4.0 * scale); }
             const float gainMono = noteGain * v.ampenv.level;
@@ -713,6 +729,7 @@ void  sf_channel_set_pitchwheel(SfInst* f, int c, int w)  { tsf_channel_set_pitc
 void  sf_channel_set_volume(SfInst* f, int c, float v)    { tsf_channel_set_volume(f->t, c, v);      f->own->set_volume(c, v);  f->samp->set_volume(v); }
 void  sf_channel_set_pan(SfInst* f, int c, float p)       { tsf_channel_set_pan(f->t, c, p);         f->own->set_pan(c, p);  f->samp->set_pan(p); }
 void  sf_channel_set_ctl(SfInst* f, int c, int k, float v) { f->own->set_ctl(c, k, v); }
+void  sf_channel_set_porta(SfInst* f, int c, float seconds) { f->own->set_porta(c, seconds);  f->samp->set_porta(seconds); }
 void  sf_channel_set_sustain(SfInst* f, int c, int on)    { tsf_channel_set_sustain(f->t, c, on);    f->own->set_sustain(c, on != 0);  f->samp->set_sustain(on != 0); }
 
 void sf_channel_note_on(SfInst* f, int c, int key, int velocity) {

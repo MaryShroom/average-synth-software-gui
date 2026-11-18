@@ -366,7 +366,7 @@ void draw_sampler_tab(Synth& s) {
     ImGui::Spacing();
     ImGui::TextDisabled("Each note");
     const float x0 = ImGui::GetCursorPosX(), half = ImGui::GetContentRegionAvail().x * 0.5f;     // two columns: the sliders shrink with the window, nothing is cut off
-    const float lw = ImGui::CalcTextSize("Sustain").x + ImGui::GetStyle().ItemInnerSpacing.x;
+    const float lw = ImGui::CalcTextSize("Filter time").x + ImGui::GetStyle().ItemInnerSpacing.x;
     const float sw = std::max(60.0f, half - lw - ImGui::GetStyle().ItemSpacing.x);
     ImGui::SetNextItemWidth(sw);  if (ImGui::SliderFloat("Attack", &k.attack, 0.0f, 3.0f, "%.3f s", ImGuiSliderFlags_Logarithmic)) changed = true;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("How long the note takes to fade in.");
@@ -378,6 +378,26 @@ void draw_sampler_tab(Synth& s) {
     ImGui::SameLine(x0 + half);
     ImGui::SetNextItemWidth(sw);  if (ImGui::SliderFloat("Release", &k.release, 0.001f, 8.0f, "%.3f s", ImGuiSliderFlags_Logarithmic)) changed = true;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("How long the sound rings out after the key is let go.");
+
+    // filter and pitch envelope
+    ImGui::Spacing();
+    ImGui::TextDisabled("Filter and pitch");
+    ImGui::SetNextItemWidth(sw);  if (ImGui::SliderFloat("Cutoff", &k.cutoff, 20.0f, 20000.0f, k.cutoff >= 19999.0f ? "off" : "%.0f Hz", ImGuiSliderFlags_Logarithmic)) changed = true;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("A low-pass filter: cuts the high tones above this pitch, so the sound gets duller. All the way right = no filter.");
+    ImGui::SameLine(x0 + half);
+    ImGui::SetNextItemWidth(sw);  if (ImGui::SliderFloat("Resonance", &k.reso, 0.0f, 1.0f, "%.2f")) changed = true;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Boosts the tones right at the cutoff: a thin, whistling or \"wow\" colour. High values ring.");
+    ImGui::SetNextItemWidth(sw);  if (ImGui::SliderFloat("Filter env", &k.fenv, -6.0f, 6.0f, "%+.1f oct")) changed = true;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("How far each note opens (+) or closes (-) the filter at its start, in octaves of the cutoff. It then falls back to the Cutoff over the time on the right. 0 = off.");
+    ImGui::SameLine(x0 + half);
+    ImGui::SetNextItemWidth(sw);  if (ImGui::SliderFloat("Filter time", &k.fdec, 0.005f, 5.0f, "%.3f s", ImGuiSliderFlags_Logarithmic)) changed = true;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("How long the filter takes to come back to the Cutoff after the note starts.");
+    ImGui::SetNextItemWidth(sw);  if (ImGui::SliderFloat("Pitch env", &k.penv, -24.0f, 24.0f, "%+.1f st")) changed = true;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Each note starts this many semitones higher (+) or lower (-) and slides to its own pitch: a laser zap, a kick drum thump, a scoop. 0 = off.");
+    ImGui::SameLine(x0 + half);
+    ImGui::SetNextItemWidth(sw);  if (ImGui::SliderFloat("Pitch time", &k.pdec, 0.005f, 3.0f, "%.3f s", ImGuiSliderFlags_Logarithmic)) changed = true;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("How long the pitch takes to settle.");
+    if (ImGui::Button("Reset filter and pitch")) { k.cutoff = 20000.0f; k.reso = 0.0f; k.fenv = 0.0f; k.fdec = 0.5f; k.penv = 0.0f; k.pdec = 0.1f;  changed = true; }
 
     // level
     ImGui::SetNextItemWidth(sw);

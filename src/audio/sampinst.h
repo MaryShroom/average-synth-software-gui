@@ -38,6 +38,9 @@ struct Patch {
     std::vector<Zone> zones;
     int    shift = 0;                               // 0 Pitch: the sound is speeded up / slowed down to make each pitch (high keys are short). 1 Shift (fast): the pitch changes but the length stays (two grains). 2 Shift (smooth): the same with a phase vocoder
     float  attack = 0.005f, decay = 0.3f, sustain = 1.0f, release = 0.25f;   // seconds, seconds, level 0..1, seconds
+    // filter and pitch envelope (the same for every sound of the channel). The filter is a resonant low pass: cutoff (Hz; 20000 and no filter envelope = off), resonance 0..1,
+    // and an envelope that moves the cutoff by fenv octaves at the note start and falls back over fdec seconds. The pitch envelope bends each note by penv semitones at its start and falls back over pdec seconds.
+    float  cutoff = 20000.0f, reso = 0.0f, fenv = 0.0f, fdec = 0.5f, penv = 0.0f, pdec = 0.1f;
     std::string name;
     bool ok() const { for (const Zone& z : zones) if (z.ok()) return true;  return false; }
 };
@@ -232,7 +235,7 @@ public:
             }
             V& v = *t;
             v.on = true;  v.key = key;  v.zone = zi;  v.pos = z.start > 0.0 ? std::min(z.start, (double)z.data->frames() - 2.0) : 0.0;  v.ph = 0.0;  v.stage = ATT;  v.level = 0.0f;  v.held_by_pedal = false;  v.pv_on = false;  v.age = ++age_;
-            v.glide = 0.0;  v.glide_step = 0.0;
+            v.glide = 0.0;  v.glide_step = 0.0;  v.fe = v.pe = 1.0f;  v.ic1[0] = v.ic1[1] = v.ic2[0] = v.ic2[1] = 0.0f;
             if (porta_s_ > 0.0f && prev_key >= 0 && prev_key != key) { v.glide = (prev_key - key) * 100.0;  v.glide_step = std::fabs(v.glide) / ((double)porta_s_ * out_rate_); }
             v.vel = std::pow(std::clamp(velocity, 1, 127) / 127.0f, 1.6f);
             v.fade_in = 32;
@@ -257,6 +260,9 @@ public:
         const float sus = std::clamp(p.sustain, 0.0f, 1.0f);
         const float ang = pan_ * 1.5707963f;
         const float gl = std::cos(ang) * 1.4142135f, gr = std::sin(ang) * 1.4142135f;
+        const bool use_f = p.cutoff < 19000.0f || p.fenv != 0.0f, use_pe = p.penv != 0.0f;
+        const float kfe = std::exp(-4.6f / std::max(1.0f, p.fdec * sr)), kpe_blk = std::exp(-4.6f * (float)frames / std::max(1.0f, p.pdec * sr));
+        const float fres = std::clamp(p.reso, 0.0f, 0.97f), fk = 2.0f - 2.0f * fres, fmax = 0.45f * sr;
         const double tune_ratio = std::pow(2.0, (double)(tune_ + bend_) / 12.0);
         for (V& v : v_) {
             if (!v.on) continue;
@@ -292,7 +298,9 @@ public:
                 const double d = v.glide_step * frames;
                 v.glide = std::fabs(v.glide) <= d ? 0.0 : v.glide - std::copysign(d, v.glide);
             }
+            if (use_pe) { ratio *= std::pow(2.0, (double)(p.penv * v.pe) / 12.0);  v.pe *= kpe_blk; }   // the pitch envelope (per block)
             const double step = p.shift ? base : base * ratio;
+            float fa1 = 0, fa2 = 0, fa3 = 0;
             auto atp = [&](double pos, float& l, float& r) { if (pos < st) l = r = 0.0f; else at(pos, l, r); };   // (the lead-in of the smooth shifter is silence)
             const float fratio = (float)ratio, orate = (float)z.data_rate;                                    // how fast the position moves
             const double dph = (ratio - 1.0) * base / W;                                          // shift mode: how fast the grains slide
@@ -321,6 +329,19 @@ public:
                     l = l1 * w1 * w1 + l2 * w2 * w2;  r = r1 * w1 * w1 + r2 * w2 * w2;
                     v.ph += dph;  v.ph -= std::floor(v.ph);
                 }
+                if (use_f) {                                                                      // resonant low pass (state variable), its cutoff follows the envelope
+                    if ((i & 7) == 0) {
+                        const float fc = std::clamp(p.cutoff * std::exp2(p.fenv * v.fe), 20.0f, fmax);
+                        const float gg = std::tan(3.14159265f * fc / sr);
+                        fa1 = 1.0f / (1.0f + gg * (gg + fk));  fa2 = gg * fa1;  fa3 = gg * fa2;
+                    }
+                    v.fe *= kfe;
+                    float* io[2] = { &l, &r };
+                    for (int c = 0; c < 2; ++c) {
+                        const float x = *io[c], v3 = x - v.ic2[c], v1 = fa1 * v.ic1[c] + fa2 * v3, v2 = v.ic2[c] + fa2 * v.ic1[c] + fa3 * v3;
+                        v.ic1[c] = 2.0f * v1 - v.ic1[c];  v.ic2[c] = 2.0f * v2 - v.ic2[c];  *io[c] = v2;
+                    }
+                }
                 float g = base_gain * v.vel * v.level;
                 if (v.fade_in > 0) { g *= 1.0f - (float)v.fade_in / 32.0f;  --v.fade_in; }
                 if (!z.loop) { const double left = en - v.pos;  if (left < 96.0) g *= (float)(left / 96.0); }   // the end of the sound fades, no click
@@ -332,7 +353,7 @@ public:
 
 private:
     enum Stage { ATT, DEC, REL };
-    struct V { double glide = 0.0, glide_step = 0.0;  std::unique_ptr<Pv> pv;  bool pv_on = false;  bool on = false, held_by_pedal = false, fast = false;  int key = 0, zone = 0, fade_in = 0;  uint64_t age = 0;  double pos = 0.0, ph = 0.0;  Stage stage = ATT;  float level = 0.0f, vel = 1.0f; };
+    struct V { float fe = 1.0f, pe = 1.0f, ic1[2] = {0, 0}, ic2[2] = {0, 0};  double glide = 0.0, glide_step = 0.0;  std::unique_ptr<Pv> pv;  bool pv_on = false;  bool on = false, held_by_pedal = false, fast = false;  int key = 0, zone = 0, fade_in = 0;  uint64_t age = 0;  double pos = 0.0, ph = 0.0;  Stage stage = ATT;  float level = 0.0f, vel = 1.0f; };
     static void read(const float* pcm, double n, double pos, float& l, float& r) {     // 4-point Hermite between the frames
         if (pos < 0.0) pos = 0.0;
         const long i = (long)pos;

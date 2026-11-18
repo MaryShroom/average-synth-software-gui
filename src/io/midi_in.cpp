@@ -39,6 +39,15 @@ uint32_t            g_last_try = 0;           // SDL ticks of the last reconnect
 #ifdef ASS_HAVE_MIDI
 std::unique_ptr<RtMidiIn> g_in;
 
+// A full queue (the window did not run for a while) throws away only the continuous moves (wheels, bend, pressure): a lost note-off would leave a note stuck,
+// so notes, program changes, the pedal and the "all notes off" family may fill the queue up to 65536 messages (about 2 MB).
+bool queue_takes(const uint8_t* b, size_t queued) {
+    if (queued < 4096) return true;
+    const int st = b[0] & 0xF0;
+    const bool keep = st == 0x80 || st == 0x90 || st == 0xC0 || (st == 0xB0 && (b[1] == 64 || b[1] >= 120));
+    return keep && queued < 65536;
+}
+
 void on_message(double, std::vector<unsigned char>* msg, void*) {
     if (!msg || msg->empty() || msg->size() > sizeof(Msg::b)) return;       // a long SysEx (a dump) is ignored
     Msg m{};
@@ -46,7 +55,7 @@ void on_message(double, std::vector<unsigned char>* msg, void*) {
     for (size_t i = 0; i < msg->size(); ++i) m.b[i] = (*msg)[i];
     {
         std::lock_guard<std::mutex> lock(g_q_mutex);
-        if (g_queue.size() < 4096) g_queue.push_back(m);  else ++g_dropped;
+        if (queue_takes(m.b, g_queue.size())) g_queue.push_back(m);  else ++g_dropped;
     }
     if (g_wake_event) { SDL_Event e; SDL_zero(e); e.type = g_wake_event; SDL_PushEvent(&e); }   // wake the loop (SDL_PushEvent is thread safe)
 }
@@ -287,6 +296,9 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
             for (const auto& kv : s.held) if (kv.first >= MIDI_NOTE_ID) ids.push_back(kv.first);
             for (int id : ids) s.note_off(id);
             std::snprintf(t, sizeof t, "CC %d = %d (all notes off)", a, b);
+        } else if (a == 121) {                                                  // reset all controllers (the selected channel): bend centre, mod 0, expression full, pedal up, pressure 0
+            s.set_bend(s.channel, 0.0f);  s.set_mod(s.channel, 0.0f);  s.set_expression(s.channel, 1.0f);  s.set_sustain(s.channel, false);  s.set_snd(s.channel, SND_PRESSURE, 0.0f);
+            std::snprintf(t, sizeof t, "CC 121 = %d (reset all controllers of channel %d)", b, s.channel + 1);
         } else if ((a == 2 || a == 65 || a == 5) && g_learn < 0 && !bound_to(a)) {          // breath, portamento on / off and glide time (of the selected channel)
             if (a == 2) { s.set_breath(s.channel, b / 127.0f);  std::snprintf(t, sizeof t, "CC 2 = %d (breath of channel %d)", b, s.channel + 1); }
             else if (a == 65) { s.set_porta(s.channel, b >= 64);  std::snprintf(t, sizeof t, "CC 65 = %d (portamento %s on channel %d)", b, b >= 64 ? "on" : "off", s.channel + 1); }

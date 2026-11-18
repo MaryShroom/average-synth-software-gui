@@ -202,6 +202,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
             if (cc11_first[e.ch] < 0) { cc11_first[e.ch] = e.b;  cc11_first_tick[e.ch] = (int)std::min<int64_t>(e.tick, INT32_MAX);  if (e.tick > 0) cc11_lane[e.ch] = true; }
             else if (e.b != cc11_first[e.ch]) cc11_lane[e.ch] = true;
         }
+        else if (e.kind == K_CC && e.a == 121 && cc11_first[e.ch] >= 0 && cc11_first[e.ch] != 127) cc11_lane[e.ch] = true;     // a reset after a fixed CC 11 puts the expression back to full: that needs the lane
     int64_t last_tick = 0;
     bool full = false;
 
@@ -254,6 +255,10 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                     case 72:  add_lane(mc, CTL_RELEASE, e.tick, e.b);  break;
                     case 73:  add_lane(mc, CTL_ATTACK, e.tick, e.b);  break;
                     case 11:  if (cc11_lane[mc]) add_lane(mc, CTL_EXPRESSION, e.tick, e.b);  break;
+                    case 121: {                                                                       // reset all controllers: the lanes that exist go back to neutral at that tick
+                        static const int NEUTRAL[][2] = { { CTL_BEND, BEND_CENTER }, { CTL_MOD, 0 }, { CTL_SUSTAIN, 0 }, { CTL_EXPRESSION, 127 }, { CTL_PRESSURE, 0 } };
+                        for (const auto& n : NEUTRAL) if (!lane[mc][n[0]].empty()) add_lane(mc, n[0], e.tick, n[1]);
+                        break; }
                     case 2:   add_lane(mc, CTL_BREATH, e.tick, e.b);  break;                           // breath, portamento (on / off, time): lanes (the channel's own settings hold what they have before their first point)
                     case 65:  add_lane(mc, CTL_PORTA, e.tick, e.b >= 64 ? 127 : 0);  break;
                     case 5:   add_lane(mc, CTL_PORTATIME, e.tick, e.b);  break;

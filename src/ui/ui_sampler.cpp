@@ -207,6 +207,30 @@ void draw_sampler_tab(Synth& s) {
     ImGui::SameLine();
     if (ImGui::Button("Remove this sound")) { s.remove_sample_zone(c, sel);  sel = std::max(0, sel - 1);  ImGui::PopTextWrapPos();  return; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes the selected sound out of the channel (the file stays in the samples folder). Without any sound the channel plays its soundfont instrument again.");
+    bool moved_away = false;
+    for (int mv = 0; mv < 2; ++mv) {                                                   // Copy to ... / Move to ...: the whole sampler of this channel goes to another channel
+        ImGui::SameLine();
+        const char* what = mv ? "Move to..." : "Copy to...";
+        if (ImGui::Button(what)) ImGui::OpenPopup(mv ? "##smpmove" : "##smpcopy");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip(mv ? "Moves all the sounds and settings of this channel to another channel; this channel is left without a sampler sound." : "Copies all the sounds and settings of this channel to another channel (the sound files are shared, nothing is read again). A channel that already has sounds gets them replaced.");
+        if (ImGui::BeginPopup(mv ? "##smpmove" : "##smpcopy")) {
+            ImGui::TextDisabled("%s channel", mv ? "Move to" : "Copy to");
+            for (int i = 0; i < Synth::NUM_CHANNELS; ++i) {
+                if (i == c) continue;
+                char t[96];
+                std::snprintf(t, sizeof t, "%d%s%s%s", i + 1, s.ch[i].name.empty() ? "" : "  ", s.ch[i].name.c_str(), s.ch[i].smp.zones.empty() ? "" : "   (replaces its sounds)");
+                if (ImGui::Selectable(t)) {
+                    s.copy_sampler(c, i, mv != 0);
+                    g_zone_sel[i] = sel;
+                    if (mv) { s.select_channel(i);  moved_away = true; }
+                    char m[96];  std::snprintf(m, sizeof m, "Sampler %s channel %d", mv ? "moved to" : "copied to", i + 1);  ui_toast(m, false);
+                    ImGui::CloseCurrentPopup();
+                }
+            }
+            ImGui::EndPopup();
+        }
+    }
+    if (moved_away) { ImGui::PopTextWrapPos();  return; }                                  // (this channel has no sounds left; the next frame shows the other channel)
     if (k.zones.size() > 1) {
         ImGui::SameLine();
         if (ImGui::Button("Spread the keys")) { s.spread_sample_zones(c);  s.apply_sample(c); }

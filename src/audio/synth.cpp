@@ -133,6 +133,14 @@ std::string Synth::add_sample_zone(int c, const std::string& file, int* index, b
     apply_sample(c);
     return "";
 }
+void Synth::copy_sampler(int from, int to, bool move) {
+    if (from == to || from < 0 || to < 0 || from >= NUM_CHANNELS || to >= NUM_CHANNELS || ch[from].smp.zones.empty()) return;
+    ch[to].smp = ch[from].smp;
+    samp_rt[to] = samp_rt[from];
+    if (move) { ch[from].smp = SampleCfg{};  samp_rt[from].clear(); }
+    apply_sample(to);
+    apply_sample(from);
+}
 void Synth::remove_sample_zone(int c, int i) {
     SampleCfg& k = ch[c].smp;
     if (i < 0 || i >= (int)k.zones.size()) return;

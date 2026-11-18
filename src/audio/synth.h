@@ -301,6 +301,7 @@ struct Synth {
     void apply_samples();                      // all 16
     std::string add_sample_zone(int c, const std::string& file, int* index = nullptr, bool trim = false);   // trim: the silence at both ends of a recording is cut off (start / end points)   // adds the file as a new sound with fitting defaults (volume, pitch guess), spreads the key ranges, turns the sampler on; "" or why not
     void remove_sample_zone(int c, int i);
+    void copy_sampler(int from, int to, bool move);   // the whole sampler of a channel (all sounds and settings) goes to another channel, replacing what that had; move: the first channel is left without one. The decoded sounds are shared, nothing is read again.
     void spread_sample_zones(int c);           // key ranges: each sound answers the keys nearest to its root key, the first down to the lowest key, the last up to the highest
     static std::string sample_path(const std::string& file);        // a name in the samples folder -> its full path
     std::string sample_label(int c) const;     // the first sound's name without extension, "+ n" for more

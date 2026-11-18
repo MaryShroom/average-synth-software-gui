@@ -9,7 +9,8 @@
 //
 // What is in a preset: the instrument (as a bank and a program: the soundfont itself is not stored), volume, gain, expression, pan, velocity, mono,
 // transpose, tune, bend range, the four Sound settings (WASTE), the Rev / Cho sends and the channel's equalizer. What is not: notes, recorded lanes,
-// mute, solo, sustain, modulation, the channel's name. Loading can skip the instrument ("Apply instrument" off) and the effects (the sends and the
+// mute, solo, sustain, modulation, the channel's name. A channel with its own sounds (Sampler tab) saves them as part of the instrument: "sampler" and "szone" lines
+// (the settings, the key / velocity ranges and the file names; the sound files stay in the samples folder). Loading can skip the instrument ("Apply instrument" off) and the effects (the sends and the
 // equalizer: "Keep effects" on). Header-only, no ImGui.
 #pragma once
 
@@ -49,6 +50,8 @@ struct Preset {
     float send[NUM_AUX] = {};                      // the sends to aux 1..4 (aux 1 / 2 are the reverb / chorus of a default setup)
     int   send_pre = 0;                            // bit k: the send to aux k is taken before the fader
     fx::EqParams eq;                               // the channel equalizer (its on flag is part of the preset)
+    bool  has_smp = false;                         // the channel plays its own sounds (the Sampler tab): they are part of the instrument. The sound files stay in the samples folder, the preset keeps their names.
+    Synth::SampleCfg smp;
 };
 
 inline fs::path dir() { return prefs_config_dir() / "chpresets"; }
@@ -75,7 +78,22 @@ inline Preset capture(Synth& s, int c) {
     for (int k = 0; k < NUM_AUX; ++k) { p.send[k] = g_ch_send[c][k].load();  if (g_ch_send_pre[c][k].load()) p.send_pre |= 1 << k; }
     FxSettings f;  fx_get(f);
     p.eq = f.ch_eq[c];
+    if (!s.ch[c].smp.zones.empty()) { p.has_smp = true;  p.smp = s.ch[c].smp; }
     return p;
+}
+
+// The sampler part of a preset (it goes with the instrument): a preset with sounds replaces the channel's sounds and settings; a preset with a soundfont instrument
+// and no sounds switches the channel's sampler off (its sounds stay in the Sampler tab); a preset with neither (Default) leaves the channel's sampler alone.
+inline void apply_sampler(Synth& s, int c, const Preset& p) {
+    if (p.has_smp) {
+        s.ch[c].smp = p.smp;
+        if ((int)s.ch[c].smp.zones.size() > Synth::MAX_ZONES) s.ch[c].smp.zones.resize(Synth::MAX_ZONES);
+        s.samp_rt[c].clear();
+        s.apply_sample(c);
+    } else if (p.bank >= 0 && s.ch[c].smp.on) {
+        s.ch[c].smp.on = false;
+        s.apply_sample(c);
+    }
 }
 
 // Puts a preset on channel c. Returns a note for the status line ("" = all applied); the instrument is left alone when this soundfont lacks it.
@@ -86,6 +104,7 @@ inline std::string apply(Synth& s, int c, const Preset& p, bool apply_instrument
         if (idx >= 0) { if (s.channel != c) s.select_channel(c);  s.select_preset(idx); }
         else note = "the instrument is not in this soundfont, the channel keeps its own";
     }
+    if (apply_instrument) apply_sampler(s, c, p);
     s.set_volume(c, p.volume);  s.set_gain_db(c, p.gain_db);  s.set_expression(c, p.expression);
     s.ch[c].velocity = std::clamp(p.velocity, 1, 127);
     s.set_pan(c, p.pan);  s.set_mono(c, p.mono);
@@ -109,6 +128,14 @@ inline std::string to_text(const Preset& p) {
       << " bend_range=" << p.bend_range << " bright=" << p.snd[SND_BRIGHT] << " resonance=" << p.snd[SND_RES] << " release=" << p.snd[SND_RELEASE]
       << " attack=" << p.snd[SND_ATTACK] << " sfsend=" << p.sfsend << " reverb=" << p.send[0] << " chorus=" << p.send[1]
       << " send3=" << p.send[2] << " send4=" << p.send[3] << " sendpre=" << p.send_pre << "\n";
+    if (p.has_smp) {
+        const Synth::SampleCfg& k = p.smp;
+        o << "sampler on=" << (k.on ? 1 : 0) << " mode=" << k.shift << " a=" << k.attack << " d=" << k.decay << " s=" << k.sustain << " r=" << k.release << " fc=" << k.cutoff << " fq=" << k.reso
+          << " fa=" << k.fenv << " fd=" << k.fdec << " pa=" << k.penv << " pd=" << k.pdec << "\n";
+        for (const Synth::SampleZoneCfg& z : k.zones)
+            o << "szone root=" << z.root << " fine=" << z.fine << " st=" << z.start << " en=" << z.end << " loop=" << (z.loop ? 1 : 0) << " ls=" << z.loop_start << " le=" << z.loop_end
+              << " gain=" << z.gain << " lo=" << z.lo << " hi=" << z.hi << " vlo=" << z.vlo << " vhi=" << z.vhi << " file=" << z.file << "\n";     // (file last: a name may hold spaces)
+    }
     o << "ceq on=" << (p.eq.on ? 1 : 0) << " bands=" << p.eq.bands << "\n";
     for (int i = 0; i < p.eq.bands; ++i) {
         const fx::EqBand& b = p.eq.b[i];
@@ -164,6 +191,31 @@ inline bool parse(const std::string& text, Preset& out, std::string& msg) {
             p.send[0] = (float)num("reverb", 0, 0, 1);  p.send[1] = (float)num("chorus", 0, 0, 1);
             p.send[2] = (float)num("send3", 0, 0, 1);  p.send[3] = (float)num("send4", 0, 0, 1);  p.send_pre = (int)num("sendpre", 0, 0, (1 << NUM_AUX) - 1);
             have_channel = true;
+        } else if (key == "sampler") {
+            const auto kv = read_pairs(ls);
+            auto num = [&kv](const char* k, double def, double lo, double hi) { auto it = kv.find(k);  return it == kv.end() ? def : std::clamp(it->second, lo, hi); };
+            Synth::SampleCfg& k = p.smp;
+            k.on = num("on", 1, 0, 1) != 0;  k.shift = (int)num("mode", 0, 0, 2);
+            k.attack = (float)num("a", k.attack, 0, 10);  k.decay = (float)num("d", k.decay, 0.001, 20);  k.sustain = (float)num("s", k.sustain, 0, 1);  k.release = (float)num("r", k.release, 0.001, 20);
+            k.cutoff = (float)num("fc", k.cutoff, 20, 20000);  k.reso = (float)num("fq", k.reso, 0, 1);  k.fenv = (float)num("fa", k.fenv, -8, 8);  k.fdec = (float)num("fd", k.fdec, 0.005, 20);
+            k.penv = (float)num("pa", k.penv, -48, 48);  k.pdec = (float)num("pd", k.pdec, 0.005, 20);
+            p.has_smp = true;
+        } else if (key == "szone") {
+            const size_t fp = line.find(" file=");
+            std::istringstream hs(fp == std::string::npos ? line : line.substr(0, fp));
+            std::string k0;  hs >> k0;
+            const auto kv = read_pairs(hs);
+            auto num = [&kv](const char* k, double def, double lo, double hi) { auto it = kv.find(k);  return it == kv.end() ? def : std::clamp(it->second, lo, hi); };
+            if (fp == std::string::npos || (int)p.smp.zones.size() >= Synth::MAX_ZONES) continue;
+            Synth::SampleZoneCfg z;
+            z.file = line.substr(fp + 6);
+            z.root = (int)num("root", z.root, 0, 127);  z.fine = (float)num("fine", 0, -100, 100);
+            z.start = (float)num("st", 0, 0, 1e5);  z.end = (float)num("en", 0, 0, 1e5);  z.loop = num("loop", 0, 0, 1) != 0;
+            z.loop_start = (float)num("ls", 0, 0, 1e5);  z.loop_end = (float)num("le", 0, 0, 1e5);  z.gain = (float)num("gain", 1, 0, 4);
+            z.lo = (int)num("lo", 0, 0, 127);  z.hi = (int)num("hi", 127, 0, 127);  z.vlo = (int)num("vlo", 1, 1, 127);  z.vhi = (int)num("vhi", 127, 1, 127);
+            if (z.hi < z.lo) z.hi = z.lo;  if (z.vhi < z.vlo) z.vhi = z.vlo;
+            if (!z.file.empty()) p.smp.zones.push_back(z);
+            p.has_smp = true;
         } else if (key == "ceq") {
             const auto kv = read_pairs(ls);
             auto it = kv.find("on");  if (it != kv.end()) p.eq.on = it->second != 0;
@@ -180,6 +232,7 @@ inline bool parse(const std::string& text, Preset& out, std::string& msg) {
         }
     }
     if (!header || !have_channel) { msg = "Not a channel preset";  return false; }
+    if (p.has_smp && p.smp.zones.empty()) p.has_smp = false;                    // a "sampler" line without any sound is nothing
     if (bands >= 0) p.eq.bands = bands;
     p.eq.clamp();
     out = p;

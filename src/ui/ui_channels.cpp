@@ -96,7 +96,7 @@ static bool channel_presets_popup(Synth& s, int c) {
     static PresetListState st;
     static char nm[64];
     static bool apply_inst = true, keep_fx = false;
-    struct Undo { bool have = false;  int c = 0;  chp::Preset p;  int inst = 0; };      // what the channel was before the last load
+    struct Undo { bool have = false;  int c = 0;  chp::Preset p;  int inst = 0;  Synth::SampleCfg smp; };      // what the channel was before the last load
     static Undo undo;
     bool loaded = false;
     if (ImGui::Button("Presets...##chp")) { st.names = chp::list();  st.del_pending.clear();  st.ren_from.clear();  ImGui::OpenPopup("##chpre"); }
@@ -105,14 +105,14 @@ static bool channel_presets_popup(Synth& s, int c) {
     const float w = 320.0f;
     ImGui::TextDisabled("Presets for %s", ch_text(s, c).c_str());
     auto do_apply = [&](const chp::Preset& p, const std::string& what) {
-        undo.have = true;  undo.c = c;  undo.p = chp::capture(s, c);  undo.inst = s.ch[c].preset;
+        undo.have = true;  undo.c = c;  undo.p = chp::capture(s, c);  undo.inst = s.ch[c].preset;  undo.smp = s.ch[c].smp;
         const std::string note = chp::apply(s, c, p, apply_inst, keep_fx);
         ui_toast("Channel " + std::to_string(c + 1) + ": preset " + what + (note.empty() ? "" : " (" + note + ")"), !note.empty());
         loaded = true;
         ImGui::CloseCurrentPopup();
     };
     CheckBox("Apply instrument", &apply_inst);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the preset's instrument is loaded too. Off: only the settings (volume, pan, sound ...) are loaded.\nThe instrument is looked up by bank and program in the loaded soundfont.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the preset's instrument is loaded too. Off: only the settings (volume, pan, sound ...) are loaded.\nThe instrument is looked up by bank and program in the loaded soundfont. A preset made from a channel with its own sounds (Sampler tab)\ncarries them too (their settings and file names: the files stay in the samples folder).");
     ImGui::SameLine();
     CheckBox("Keep effects", &keep_fx);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the channel's Rev / Cho sends and its equalizer stay as they are.\nOff: the preset's sends and equalizer are loaded.");
@@ -121,6 +121,7 @@ static bool channel_presets_popup(Synth& s, int c) {
     if (undo.have) {
         if (ImGui::Selectable(("Undo the last load (channel " + std::to_string(undo.c + 1) + ")").c_str())) {
             chp::apply(s, undo.c, undo.p, false, false);                                        // the settings, the sends and the equalizer ...
+            if (!(s.ch[undo.c].smp == undo.smp)) { s.ch[undo.c].smp = undo.smp;  s.samp_rt[undo.c].clear();  s.apply_sample(undo.c); }   // ... the sampler sounds
             if (s.ch[undo.c].preset != undo.inst) { const int sel = s.channel;  s.select_channel(undo.c);  s.select_preset(undo.inst);  if (sel != undo.c) s.select_channel(sel); }   // ... and the instrument
             undo.have = false;
             ui_toast("Channel " + std::to_string(c + 1) + ": back as before the preset", false);

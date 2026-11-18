@@ -327,6 +327,19 @@ static void draw_settings_sections(Synth& s, const int grp) {
         ImGui::SliderInt("##knobsz", &g_prefs.knob_scale, 75, 150, "%d%%", ImGuiSliderFlags_AlwaysClamp);
         ImGui::SameLine();
         if (ImGui::Button("100%##knobsz")) g_prefs.knob_scale = 100;
+        ImGui::AlignTextToFramePadding();
+        ImGui::Text("Tabs show:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(160.0f);
+        {
+            static const char* TS[] = { "Names", "Icons", "Icons and names" };
+            if (ImGui::BeginCombo("##tabstyle", TS[std::clamp(g_prefs.tab_style, 0, 2)])) {
+                for (int i = 0; i < 3; ++i) if (ImGui::Selectable(TS[i], i == g_prefs.tab_style)) g_prefs.tab_style = i;
+                ImGui::EndCombo();
+            }
+        }
+        ImGui::SameLine();
+        ImGui::TextDisabled("(Icons: the name shows when the pointer rests on a tab)");
         CheckBox("Knobs as an image (icons/knob.svg)", &g_prefs.knob_image);
         ImGui::SameLine();
         ImGui::TextDisabled("(off: the ring with a live arc, costs more to draw)");

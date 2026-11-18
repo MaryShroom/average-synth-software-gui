@@ -814,20 +814,42 @@ void draw_ui(Synth& s, const Stats& st) {
         ImGui::Spacing();
         static bool first_tabs = true;                                 // Settings > Start with tab: selected on the first frame only
         auto start_flag = [&](int i) { return first_tabs && g_prefs.start_tab == i ? ImGuiTabItemFlags_SetSelected : 0; };
+        // a tab: its icon (Settings > Interface > Tabs: names, icons with the name in the tooltip, or both). The ID is the name, so the choice never changes which tab is open.
+        auto tab_item = [&](const char* name, Icon ic, ImGuiTabItemFlags fl) -> bool {
+            const int st = icon_available(ic) ? g_prefs.tab_style : 0;
+            const float isz = std::floor(ImGui::GetFontSize() * 1.2f);
+            std::string lab;
+            if (st != 0) {
+                lab.assign((size_t)std::max(1, (int)std::ceil((isz + (st == 2 ? 5.0f : 0.0f)) / std::max(1.0f, ImGui::CalcTextSize(" ").x))), ' ');
+                if (st == 2) lab += name;
+            } else lab = name;
+            lab += "###";  lab += name;
+            const bool open = ImGui::BeginTabItem(lab.c_str(), nullptr, fl);
+            if (st != 0 && ImGui::IsItemVisible()) {
+                const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+                const bool hov = ImGui::IsItemHovered();
+                const ImVec2 c(st == 1 ? std::floor((a.x + b.x) * 0.5f) : std::floor(a.x + ImGui::GetStyle().FramePadding.x + isz * 0.5f), std::floor((a.y + b.y) * 0.5f));
+                ImVec2 uv0, uv1;  icon_uv(ic, uv0, uv1);
+                ImGui::GetWindowDrawList()->AddImage(g_icon_tex, ImVec2(c.x - isz * 0.5f, c.y - isz * 0.5f), ImVec2(c.x + isz * 0.5f, c.y + isz * 0.5f), uv0, uv1,
+                                                     ImGui::GetColorU32(ImGuiCol_Text, open || hov ? 1.0f : 0.72f));
+            }
+            if (st == 1 && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", name);
+            return open;
+        };
         if (ImGui::BeginTabBar("##tabs")) {
-            if (ImGui::BeginTabItem("Channels", nullptr, start_flag(0))) { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_channel_list(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Mixer", nullptr, start_flag(1)))    { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_mixer_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Effects", nullptr, (g_goto_effects ? ImGuiTabItemFlags_SetSelected : 0) | start_flag(2)))  { g_goto_effects = false; if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_effects_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Rack", nullptr, start_flag(3)))     { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_rack_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Piano Roll", nullptr, start_flag(4))) { draw_piano_roll(s); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Control", nullptr, start_flag(5)))  { draw_control_tab(s); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Audio", nullptr, start_flag(10)))   { draw_audio_tab(s); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Sampler", nullptr, start_flag(11)))  { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_sampler_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Notes", nullptr, start_flag(6)))    { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_notes_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Pads", nullptr, start_flag(7)))     { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_pads_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Project", nullptr, start_flag(8)))  { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_project_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (ImGui::BeginTabItem("Settings", nullptr, start_flag(9))) { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_settings_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
-            if (g_prefs.visual_tab && ImGui::BeginTabItem("Visual", nullptr, g_goto_visual ? ImGuiTabItemFlags_SetSelected : 0)) { g_goto_visual = false; if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_visual_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (tab_item("Channels", IC_TAB_CHANNELS, start_flag(0))) { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_channel_list(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (tab_item("Mixer", IC_TAB_MIXER, start_flag(1)))    { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_mixer_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (tab_item("Effects", IC_TAB_EFFECTS, (g_goto_effects ? ImGuiTabItemFlags_SetSelected : 0) | start_flag(2)))  { g_goto_effects = false; if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_effects_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (tab_item("Rack", IC_TAB_RACK, start_flag(3)))     { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_rack_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (tab_item("Piano Roll", IC_TAB_PIANOROLL, start_flag(4))) { draw_piano_roll(s); ImGui::EndTabItem(); }
+            if (tab_item("Control", IC_TAB_CONTROL, start_flag(5)))  { draw_control_tab(s); ImGui::EndTabItem(); }
+            if (tab_item("Audio", IC_TAB_AUDIO, start_flag(10)))   { draw_audio_tab(s); ImGui::EndTabItem(); }
+            if (tab_item("Sampler", IC_TAB_SAMPLER, start_flag(11)))  { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_sampler_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (tab_item("Notes", IC_TAB_NOTES, start_flag(6)))    { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_notes_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (tab_item("Pads", IC_TAB_PADS, start_flag(7)))     { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_pads_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (tab_item("Project", IC_TAB_PROJECT, start_flag(8)))  { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_project_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (tab_item("Settings", IC_TAB_SETTINGS, start_flag(9))) { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_settings_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (g_prefs.visual_tab && tab_item("Visual", IC_TAB_VISUAL, g_goto_visual ? ImGuiTabItemFlags_SetSelected : 0)) { g_goto_visual = false; if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_visual_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             ImGui::EndTabBar();
             first_tabs = false;
         }

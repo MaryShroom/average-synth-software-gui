@@ -42,6 +42,9 @@ const Name NAMES[] = {
     { IC_RESET_PADS, "reset_pads" }, { IC_SAW, "saw" }, { IC_SINE, "sine" }, { IC_SQUARE, "square" }, { IC_TRIANGLE, "triangle" },
     { IC_HEIGHT, "height" }, { IC_ZOOM, "zoom" }, { IC_SNAP, "snap" }, { IC_SNAP, "grid_snap" }, { IC_RESOLUTION, "resolution" },
     { IC_ADD, "add" }, { IC_REMOVE, "remove" }, { IC_TEMPO_POINTS, "tempo_points" }, { IC_NUMPAD, "numpad" }, { IC_KEYBOARD, "keyboard" }, { IC_VELOCITY, "velocity" }, { IC_ARM1, "r1" }, { IC_ARM2, "r2" }, { IC_CHECK, "checkmark" },
+    { IC_TAB_CHANNELS, "tab_channels" }, { IC_TAB_MIXER, "tab_mixer" }, { IC_TAB_EFFECTS, "tab_effects" }, { IC_TAB_RACK, "tab_rack" }, { IC_TAB_PIANOROLL, "tab_pianoroll" },
+    { IC_TAB_CONTROL, "tab_control" }, { IC_TAB_AUDIO, "tab_audio" }, { IC_TAB_SAMPLER, "tab_sampler" }, { IC_TAB_NOTES, "tab_notes" }, { IC_TAB_PADS, "tab_pads" },
+    { IC_TAB_PROJECT, "tab_project" }, { IC_TAB_SETTINGS, "tab_settings" }, { IC_TAB_VISUAL, "tab_visual" },
 };
 
 SDL_Texture* g_tex = nullptr;

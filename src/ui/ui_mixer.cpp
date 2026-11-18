@@ -215,16 +215,16 @@ static void mixer_presets_button(Synth& s) {
 
 // The master strip (left) and 16 channel strips side by side (they scroll sideways when the window is narrow).
 // Every channel strip: header (click = select the channel), instrument, pan knob, sends, [the channel's settings: velocity, transpose, tune,
-// expression, gain, Sustain and Mono, the bend / mod pad and the bend range bar], fader + meter, dB, Mute / Solo. "Hide knobs" folds away only the five knobs (velocity, transpose, tune, expression, gain); Sustain / Mono, the bend / mod pad, bend lock, range and Sound stay.
+// expression, gain, Sustain and Mono, the bend / mod pad and the bend range bar], fader + meter, dB, Mute / Solo. The settings of the selected channel (velocity, transpose, tune, expression, gain, bend range) are in a panel at the top of the tab.
 void draw_mixer_tab(Synth& s) {
     const ImGuiStyle& gs = ImGui::GetStyle();
     const float fh = ImGui::GetFrameHeight(), lh = ImGui::GetTextLineHeight();
     const bool  kn = s.show_mix;
 
     ImGui::AlignTextToFramePadding();
-    if (IconButton("cs", kn ? IC_HIDE_SETTINGS : IC_SHOW_SETTINGS, kn ? "Hide knobs" : "Show knobs")) s.show_mix = !s.show_mix;
-    if (icon_available(kn ? IC_HIDE_SETTINGS : IC_SHOW_SETTINGS) && ImGui::IsItemHovered()) ImGui::SetTooltip(kn ? "Hide knobs" : "Show knobs");
-    if (ImGui::IsItemHovered()) ui_hint("Show or hide the five knobs of every strip: velocity, transpose, tune, expression, gain");
+    if (IconButton("cs", kn ? IC_HIDE_SETTINGS : IC_SHOW_SETTINGS, kn ? "Hide channel settings" : "Show channel settings")) s.show_mix = !s.show_mix;
+    if (icon_available(kn ? IC_HIDE_SETTINGS : IC_SHOW_SETTINGS) && ImGui::IsItemHovered()) ImGui::SetTooltip(kn ? "Hide channel settings" : "Show channel settings");
+    if (ImGui::IsItemHovered()) ui_hint("Show or hide the two panels at the top for the selected channel: its settings (velocity, transpose, tune, expression, gain, bend range) and its sound controllers (brightness, resonance, release, attack, pressure, soundfont sends, breath, portamento, glide time). The strips keep the live controls only.");
     ImGui::SameLine();
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("%s selected.", ch_text(s, s.channel).c_str());
@@ -234,6 +234,146 @@ void draw_mixer_tab(Synth& s) {
     solos_off_button(s);
     ImGui::SameLine();
     mixer_presets_button(s);
+
+    // ---- the settings of the selected channel (set and forget), apart from the strips: shown while the "knobs" button is on ----
+    if (kn) {
+        const int c = s.channel;
+        const float pkd = std::floor(34.0f * g_prefs.knob_scale / 100.0f), pkcell = pkd + lh + 3.0f;
+        const float cell = std::max(pkd + 8.0f, ImGui::CalcTextSize("RELEASE").x + 12.0f);          // a knob's column: as wide as the longest label
+        const int   NSND = 9;                                                                          // brightness, resonance, release, attack, pressure, soundfont sends, breath, portamento, glide time
+        const float availw = ImGui::GetContentRegionAvail().x, padx2 = 2.0f * gs.WindowPadding.x;
+        int R = 3;                                                                                     // rows: the fewest in which both panels fit side by side
+        for (int r = 1; r <= 3; ++r) if (((6 + r - 1) / r + (NSND + r - 1) / r) * cell + 2.0f * padx2 + gs.ItemSpacing.x <= availw) { R = r;  break; }
+        const int   ccols = (6 + R - 1) / R, scols = (NSND + R - 1) / R, srows = R;
+        const float setw = std::min(ccols * cell + padx2, availw);
+        const float soundw = std::min(availw - setw - gs.ItemSpacing.x, scols * cell + padx2);
+        const float ph = lh + (float)R * pkcell + 3.0f * gs.WindowPadding.y + 2.0f;
+        if (begin_fixed_child("##mixset", ImVec2(setw, ph), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+            ImGui::TextDisabled("Channel settings: %s", ch_text(s, c).c_str());
+            const ImVec2 org = ImGui::GetCursorScreenPos();
+            const float py = org.y;
+            auto pcx = [&](int i) { return org.x + (0.5f + (float)(i % ccols)) * cell; };
+            auto pcy = [&](int i) { return py + (float)(i / ccols) * pkcell; };                                // six knobs, in rows when the window is narrow
+            auto place = [&](float cx, float row_y, const char* label) {
+                const float w = std::max(pkd, ImGui::CalcTextSize(label).x);
+                ImGui::SetCursorScreenPos(ImVec2(std::floor(cx - w * 0.5f), row_y));
+            };
+            const Synth::ChannelCfg def{};
+            const bool drum = s.is_drum_channel(c);
+            const float kd = pkd;
+            char txt[16];
+                place(pcx(0), pcy(0), "VEL");
+                float vel = (float)s.ch[c].velocity;
+                std::snprintf(txt, sizeof txt, "%d", s.ch[c].velocity);
+                if (Knob("##vel", "VEL", &vel, 1.0f, 127.0f, (float)def.velocity, txt, kd, false, 1.0f)) s.ch[c].velocity = (int)std::lround(vel);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Channel %d velocity: for the notes you play on it.\nDouble-click to reset to %d.", c + 1, def.velocity);
+
+                place(pcx(1), pcy(1), "TRN");
+                ImGui::BeginDisabled(drum);
+                float trn = (float)s.ch[c].transpose;
+                if (drum || s.ch[c].transpose == 0) std::snprintf(txt, sizeof txt, "0"); else std::snprintf(txt, sizeof txt, "%+d", s.ch[c].transpose);
+                if (Knob("##trn", "TRN", &trn, -24.0f, 24.0f, 0.0f, txt, kd, true, 1.0f)) s.set_transpose(c, (int)std::lround(trn));
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip(drum ? "Drum kits are not transposed (each key is a different drum)." : "Transpose in semitones (-24..+24): changes what you hear,\nthe notes you recorded stay as played.\nDouble-click to reset to 0.");
+                ImGui::EndDisabled();
+
+                place(pcx(2), pcy(2), "TUNE");
+                float tune = (float)s.ch[c].tune;
+                if (s.ch[c].tune == 0) std::snprintf(txt, sizeof txt, "0"); else std::snprintf(txt, sizeof txt, "%+d", s.ch[c].tune);
+                if (Knob("##tune", "TUNE", &tune, -100.0f, 100.0f, 0.0f, txt, kd, true, 1.0f)) s.set_tune(c, (int)std::lround(tune));
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Fine tuning in cents (100 cents = 1 semitone), -100..+100.\nDouble-click to reset to 0.");
+
+                place(pcx(3), pcy(3), "EXP");
+                float ex = std::round(g_ch_expr[c].load() * 127.0f);                    // what sounds now: it follows the Expression lane while the song plays
+                std::snprintf(txt, sizeof txt, "%d", (int)ex);
+                if (Knob("##exp", "EXP", &ex, 0.0f, 127.0f, 127.0f, txt, kd, false, 1.0f)) s.set_expression(c, ex / 127.0f);
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Expression (like MIDI CC 11): a second volume that multiplies the channel volume,\nfor balancing a channel without touching its fader (127 = full).\nFollows the Expression lane (Control tab) while the song plays and is recorded into it when you turn it during a recording.\nSaved in the project and written to .mid and .wav. Double-click to reset to 127.");
+
+                place(pcx(4), pcy(4), "GAIN");
+                float gdb = s.ch[c].gain_db;
+                if (std::fabs(gdb) < 0.05f) std::snprintf(txt, sizeof txt, "0"); else if (std::fabs(gdb - std::round(gdb)) < 0.05f) std::snprintf(txt, sizeof txt, "%+.0f", gdb); else std::snprintf(txt, sizeof txt, "%+.1f", gdb);
+                if (Knob("##gain", "GAIN", &gdb, GAIN_DB_MIN, GAIN_DB_MAX, 0.0f, txt, kd, false, 0.5f)) s.set_gain_db(c, std::round(gdb * 2.0f) / 2.0f);
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Channel %d gain in dB (-12..+24): a trim before the fader, for an instrument that the soundfont records quiet.\nIt applies to everything on the channel. The master limiter catches what gets too loud.\nSaved in the project and used by the audio export. Double-click to reset to 0 dB.", c + 1);
+                place(pcx(5), pcy(5), "RNG");                                                       // pitch bend range of the pad, 1 to 12 semitones
+                ImGui::BeginDisabled(drum);
+                float rng = (float)s.ch[c].bend_range;
+                std::snprintf(txt, sizeof txt, "%d", s.ch[c].bend_range);
+                if (Knob("##rng", "RNG", &rng, 1.0f, 12.0f, (float)def.bend_range, txt, kd, false, 1.0f)) s.set_bend_range(c, (int)std::lround(rng));
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip(drum ? "Drum kits have no pitch bend." : "Pitch bend range in semitones (1..12) for the pad's full left / right.\nDouble-click to reset to %d.", def.bend_range);
+                ImGui::EndDisabled();
+        }
+        ImGui::EndChild();
+        if (soundw > cell) {                                    // the sound controllers of the selected channel (they were behind the strip's Sound button): live, so they are one look away
+            ImGui::SameLine();
+            if (begin_fixed_child("##mixsnd", ImVec2(soundw, ph), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+                ImGui::TextDisabled("Sound: %s", ch_text(s, c).c_str());
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Reset##snd")) { for (int k = 0; k < SND_COUNT; ++k) s.set_snd(c, k, 0.0f);  s.set_sfsend(c, 0.0f);  s.set_breath(c, 1.0f);  s.set_porta(c, false);  s.set_portatime(c, 64); }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts all these controls of channel %d back to their middle / default (a double-click on a knob resets that knob).", c + 1);
+                if (g_sf_engine.load() != SF_ENGINE_OWN) {
+                    ImGui::SameLine();
+                    ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "(no effect: the engine is TinySoundFont; Settings > Soundfont engine > WASTE)");
+                }
+                const ImVec2 so = ImGui::GetCursorScreenPos();
+                char txt[16];
+                const float kd = pkd;
+                auto cellpos = [&](int i, const char* label) {
+                    const float w = std::max(kd, ImGui::CalcTextSize(label).x);
+                    ImGui::SetCursorScreenPos(ImVec2(std::floor(so.x + ((float)(i % scols) + 0.5f) * cell - w * 0.5f), so.y + (float)(i / scols) * pkcell));
+                };
+                static const char* SL[SND_COUNT] = { "BRIGHT", "RESO", "RELEASE", "ATTACK", "PRESS" };
+                static const char* ST[SND_COUNT] = {
+                    "Brightness (CC 74): the filter cutoff, up to 2 octaves each way. Raising it only helps instruments whose filter is closed.",
+                    "Resonance (CC 71): the filter peak, +-12 dB.",
+                    "Release time (CC 72): 4 times shorter .. longer.",
+                    "Attack time (CC 73): 4 times shorter .. longer.",
+                    "Pressure (aftertouch): vibrato up to 50 cents." };
+                for (int k = 0; k < SND_COUNT; ++k) {
+                    cellpos(k, SL[k]);
+                    const bool bip = k != SND_PRESSURE;
+                    float v = g_ch_snd[c][k].load() * 100.0f;
+                    std::snprintf(txt, sizeof txt, bip ? "%+.0f" : "%.0f", v);
+                    if (Knob(("##snd" + std::to_string(k)).c_str(), SL[k], &v, bip ? -100.0f : 0.0f, 100.0f, 0.0f, txt, kd, bip, 1.0f)) s.set_snd(c, k, std::fabs(v) < 2.0f ? 0.0f : v / 100.0f);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\nDouble-click to reset.", ST[k]);
+                }
+                {   // the soundfont's own reverb / chorus sends of this channel: 0..200 %, 100 = as the soundfont says
+                    cellpos(SND_COUNT, "SF SEND");
+                    float pc = std::round(100.0f + 100.0f * g_ch_sfsend[c].load());
+                    if (pc == 0.0f) std::snprintf(txt, sizeof txt, "off"); else std::snprintf(txt, sizeof txt, "%.0f", pc);
+                    if (Knob("##sfs", "SF SEND", &pc, 0.0f, 200.0f, 100.0f, txt, kd, false, 1.0f)) s.set_sfsend(c, std::abs(pc - 100.0f) <= 1.0f ? 0.0f : (pc - 100.0f) / 100.0f);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("How much of the soundfont's own reverb and chorus this channel sends to the Reverb and Chorus (Effects tab): 100 = as the soundfont says, 0 = none.\nDouble-click to reset.");
+                }
+                {   // breath (CC 2)
+                    cellpos(SND_COUNT + 1, "BREATH");
+                    float br = std::round(g_ch_breath[c].load() * 127.0f);
+                    std::snprintf(txt, sizeof txt, "%.0f", br);
+                    if (Knob("##br", "BREATH", &br, 0.0f, 127.0f, 127.0f, txt, kd, false, 1.0f)) s.set_breath(c, br / 127.0f);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Breath controller (CC 2): multiplies the channel volume (127 = open, the default). A wind controller or breath sensor sends it.\nDouble-click to reset.");
+                }
+                {   // portamento (CC 65) on / off, then its glide time (CC 5)
+                    const bool po = g_ch_porta[c].load();
+                    cellpos(SND_COUNT + 2, "PORTA");
+                    const ImVec2 bp = ImGui::GetCursorScreenPos();
+                    ImGui::SetCursorScreenPos(ImVec2(bp.x, bp.y + 0.5f * (kd - fh) + 2.0f));
+                    if (po) { push_btn(TC(MIX_RANGE)); }
+                    if (ImGui::Button("Porta##po", ImVec2(std::max(kd, ImGui::CalcTextSize("Porta").x + 8.0f), fh))) s.set_porta(c, !po);
+                    if (po) ImGui::PopStyleColor(2);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Portamento (CC 65): a new note slides from the last note of this channel instead of jumping (WASTE engine and the Sampler).");
+                    cellpos(SND_COUNT + 3, "GLIDE");
+                    int pt = g_ch_portatime[c].load();
+                    float ptf = (float)pt;
+                    const float psec = porta_seconds(pt);
+                    if (psec < 1.0f) std::snprintf(txt, sizeof txt, "%.0fms", psec * 1000.0f); else std::snprintf(txt, sizeof txt, "%.1fs", psec);
+                    if (Knob("##pt", "GLIDE", &ptf, 0.0f, 127.0f, 64.0f, txt, kd, false, 1.0f)) s.set_portatime(c, (int)std::lround(ptf));
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Glide time (CC 5): how long the slide takes, 10 ms to 3 s, the same for a small or a big step.\nDouble-click to reset.");
+                }
+            }
+            ImGui::EndChild();
+        }
+    }
 
     const float master_w = std::max(88.0f, ImGui::CalcTextSize("Limit -00.0 dB").x + 14.0f);
     const ImVec2 avail = ImGui::GetContentRegionAvail();
@@ -254,8 +394,8 @@ void draw_mixer_tab(Synth& s) {
     const float pad_sz = std::min(strip_w - 2.0f * pad, 76.0f), pad_row_h = pad_sz + lh + 3.0f + 3.0f;   // the bend / mod pad: a square row of its own
     const float lock_h = lh + 4.0f + 2.0f;                                                       // the bend lock button under the pad
     static bool bend_lock[16] = {};                                                              // per channel: the bend stays where it was left
-    const float knob_rows_h = kn ? 3.0f * (kcell_h + 3.0f) : 0.0f;                              // the five knobs: the only part "Hide knobs" folds away
-    const float knobs_h = knob_rows_h + (fh + 3.0f) + 4.0f + pad_row_h + lock_h + (lh + 4.0f) + gap + (lh + 4.0f) + gap;   // 3 rows of knobs (the last one holds GAIN alone), a row of Sustain / Mono, the pad, then the bend range bar
+    const float knob_rows_h = 0.0f;                                                              // (the knobs are in the settings panel at the top of the tab)
+    const float knobs_h = knob_rows_h + (fh + 3.0f) + 4.0f + pad_row_h + lock_h;   // 3 rows of knobs (the last one holds GAIN alone), a row of Sustain / Mono, the pad, then the bend range bar
     const float send_h = lh + 4.0f, sends_h = (NUM_AUX + 1) * send_h + 2.0f * NUM_AUX;                              // the reverb and chorus send bars and the EQ bar
     const float fixed_h = 2.0f * pad + hdr_h + name_h + pan_h + sends_h + db_h + ms_h + 6.0f * gap + knobs_h + gap;   // everything but the fader, margins included
     const float fader_h = std::max(80.0f, H - fixed_h);
@@ -443,43 +583,6 @@ void draw_mixer_tab(Synth& s) {
                 };
                 const float r0 = y, r1 = y + kcell_h + 3.0f, rg = y + 2.0f * (kcell_h + 3.0f), r2 = y + knob_rows_h;        // rg: the GAIN knob, r2: the row of Sustain / Mono buttons
 
-                if (kn) {
-                place(cx0, r0, "VEL");
-                float vel = (float)s.ch[c].velocity;
-                std::snprintf(txt, sizeof txt, "%d", s.ch[c].velocity);
-                if (Knob("##vel", "VEL", &vel, 1.0f, 127.0f, (float)def.velocity, txt, kd, false, 1.0f)) s.ch[c].velocity = (int)std::lround(vel);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Channel %d velocity: for the notes you play on it.\nDouble-click to reset to %d.", c + 1, def.velocity);
-
-                place(cx1, r0, "TRN");
-                ImGui::BeginDisabled(drum);
-                float trn = (float)s.ch[c].transpose;
-                if (drum || s.ch[c].transpose == 0) std::snprintf(txt, sizeof txt, "0"); else std::snprintf(txt, sizeof txt, "%+d", s.ch[c].transpose);
-                if (Knob("##trn", "TRN", &trn, -24.0f, 24.0f, 0.0f, txt, kd, true, 1.0f)) s.set_transpose(c, (int)std::lround(trn));
-                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                    ImGui::SetTooltip(drum ? "Drum kits are not transposed (each key is a different drum)." : "Transpose in semitones (-24..+24): changes what you hear,\nthe notes you recorded stay as played.\nDouble-click to reset to 0.");
-                ImGui::EndDisabled();
-
-                place(cx0, r1, "TUNE");
-                float tune = (float)s.ch[c].tune;
-                if (s.ch[c].tune == 0) std::snprintf(txt, sizeof txt, "0"); else std::snprintf(txt, sizeof txt, "%+d", s.ch[c].tune);
-                if (Knob("##tune", "TUNE", &tune, -100.0f, 100.0f, 0.0f, txt, kd, true, 1.0f)) s.set_tune(c, (int)std::lround(tune));
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Fine tuning in cents (100 cents = 1 semitone), -100..+100.\nDouble-click to reset to 0.");
-
-                place(cx1, r1, "EXP");
-                float ex = std::round(g_ch_expr[c].load() * 127.0f);                    // what sounds now: it follows the Expression lane while the song plays
-                std::snprintf(txt, sizeof txt, "%d", (int)ex);
-                if (Knob("##exp", "EXP", &ex, 0.0f, 127.0f, 127.0f, txt, kd, false, 1.0f)) s.set_expression(c, ex / 127.0f);
-                if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("Expression (like MIDI CC 11): a second volume that multiplies the channel volume,\nfor balancing a channel without touching its fader (127 = full).\nFollows the Expression lane (Control tab) while the song plays and is recorded into it when you turn it during a recording.\nSaved in the project and written to .mid and .wav. Double-click to reset to 127.");
-
-                place(0.5f * (cx0 + cx1), rg, "GAIN");
-                float gdb = s.ch[c].gain_db;
-                if (std::fabs(gdb) < 0.05f) std::snprintf(txt, sizeof txt, "0"); else if (std::fabs(gdb - std::round(gdb)) < 0.05f) std::snprintf(txt, sizeof txt, "%+.0f", gdb); else std::snprintf(txt, sizeof txt, "%+.1f", gdb);
-                if (Knob("##gain", "GAIN", &gdb, GAIN_DB_MIN, GAIN_DB_MAX, 0.0f, txt, kd, false, 0.5f)) s.set_gain_db(c, std::round(gdb * 2.0f) / 2.0f);
-                if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("Channel %d gain in dB (-12..+24): a trim before the fader, for an instrument that the soundfont records quiet.\nIt applies to everything on the channel. The master limiter catches what gets too loud.\nSaved in the project and used by the audio export. Double-click to reset to 0 dB.", c + 1);
-
-                }   // kn: the five knobs
 
                 // Sustain and Mono: side by side in a row of their own
                 {
@@ -528,73 +631,7 @@ void draw_mixer_tab(Synth& s) {
                 ImGui::EndDisabled();
                 y += lock_h;
 
-                // pitch bend range of the pad: a thin bar, 1 to 12 semitones
-                ImGui::BeginDisabled(drum);
-                int rng = s.ch[c].bend_range;
-                if (step_bar("##rng", ImVec2(ix, y), iw, lh + 4.0f, &rng, 1, 12, def.bend_range, "RNG", TC(MIX_RANGE))) s.set_bend_range(c, rng);
-                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-                    ImGui::SetTooltip(drum ? "Drum kits have no pitch bend." : "Pitch bend range in semitones (1..12) for the pad's full left / right.\nDrag, wheel = 1, double-click to reset to %d.", def.bend_range);
-                ImGui::EndDisabled();
-                y += lh + 4.0f + gap;
 
-                // live sound controllers (WASTE): a button that opens the sliders
-                {
-                    bool moved = false;
-                    for (int k = 0; k < SND_COUNT; ++k) if (g_ch_snd[c][k].load() != 0.0f) moved = true;
-                    if (g_ch_sfsend[c].load() != 0.0f) moved = true;
-                    ImGui::SetCursorScreenPos(ImVec2(ix, y));
-                    if (moved) { push_btn(TC(MIX_RANGE)); }
-                    if (ImGui::Button("Sound##snd", ImVec2(iw, lh + 4.0f))) ImGui::OpenPopup("##sndp");
-                    if (moved) ImGui::PopStyleColor(2);
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Sound controllers of channel %d (WASTE engine): brightness, resonance, release, attack, pressure,\nand the trim of the soundfont\'s own reverb / chorus sends. Lit while one is away from its middle. Your MIDI keyboard's CC 71-74 and pressure move them for the selected channel.", c + 1);
-                    if (ImGui::BeginPopup("##sndp")) {
-                        static const char* NAMES[SND_COUNT] = { "Brightness  (CC 74)", "Resonance  (CC 71)", "Release time  (CC 72)", "Attack time  (CC 73)", "Pressure  (aftertouch)" };
-                        ImGui::TextDisabled("Sound of channel %d", c + 1);
-                        for (int k = 0; k < SND_COUNT; ++k) {
-                            float v = g_ch_snd[c][k].load();
-                            ImGui::SetNextItemWidth(170.0f);
-                            const bool bip = k != SND_PRESSURE;
-                            if (ImGui::SliderFloat(NAMES[k], &v, bip ? -1.0f : 0.0f, 1.0f, bip ? "%+.2f" : "%.2f")) s.set_snd(c, k, std::fabs(v) < 0.02f ? 0.0f : v);
-                            if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) s.set_snd(c, k, 0.0f);
-                        }
-                        {   // the soundfont's own reverb / chorus sends of this channel: 0..200 %, 100 = as the soundfont says
-                            int pc = (int)std::lround(100.0f + 100.0f * g_ch_sfsend[c].load());
-                            ImGui::SetNextItemWidth(170.0f);
-                            if (ImGui::SliderInt("Soundfont sends##sfs", &pc, 0, 200, pc == 0 ? "Off" : "%d%%")) s.set_sfsend(c, std::abs(pc - 100) <= 1 ? 0.0f : (pc - 100) / 100.0f);
-                            if (ImGui::IsItemHovered()) {
-                                ImGui::SetTooltip("How much of the soundfont's own reverb and chorus this channel sends to the Reverb and Chorus (Effects tab): 100 %% = as the\nsoundfont says, 0 = none. The channel's equalizer shapes them too. Settings > Soundfont engine > send level is the level of all channels.");
-                                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) s.set_sfsend(c, 0.0f);
-                            }
-                        }
-                        ImGui::Separator();
-                        {   // breath (CC 2) and portamento (CC 65 / CC 5) of this channel
-                            int br = (int)std::lround(g_ch_breath[c].load() * 127.0f);
-                            ImGui::SetNextItemWidth(170.0f);
-                            if (ImGui::SliderInt("Breath  (CC 2)##br", &br, 0, 127, "%d")) s.set_breath(c, br / 127.0f);
-                            if (ImGui::IsItemHovered()) {
-                                ImGui::SetTooltip("Breath controller: multiplies the channel volume (127 = open, the default). A wind controller or breath sensor sends it as CC 2.");
-                                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) s.set_breath(c, 1.0f);
-                            }
-                            bool po = g_ch_porta[c].load();
-                            if (CheckBox("Portamento  (CC 65)##po", &po)) s.set_porta(c, po);
-                            if (ImGui::IsItemHovered()) ImGui::SetTooltip("A new note slides from the last note of this channel instead of jumping (WASTE engine and the Sampler).");
-                            int pt = g_ch_portatime[c].load();
-                            ImGui::SetNextItemWidth(170.0f);
-                            char ptxt[24];  const float psec = porta_seconds(pt);
-                            if (psec < 1.0f) std::snprintf(ptxt, sizeof ptxt, "%.0f ms", psec * 1000.0f); else std::snprintf(ptxt, sizeof ptxt, "%.1f s", psec);
-                            if (ImGui::SliderInt("Glide time  (CC 5)##pt", &pt, 0, 127, ptxt)) s.set_portatime(c, pt);
-                            if (ImGui::IsItemHovered()) ImGui::SetTooltip("How long the slide takes: 10 ms to 3 s, the same for a small or a big step.");
-                        }
-                        if (ImGui::Button("Reset all")) { for (int k = 0; k < SND_COUNT; ++k) s.set_snd(c, k, 0.0f);  s.set_sfsend(c, 0.0f); }
-                        ImGui::SameLine();
-                        ImGui::TextDisabled("(double-click a slider: reset)");
-                        ImGui::Separator();
-                        if (g_sf_engine.load() != SF_ENGINE_OWN) ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "No effect now: the engine is TinySoundFont.\nSettings > Soundfont engine > WASTE.");
-                        ImGui::TextDisabled("Brightness: filter cutoff, up to 2 octaves each way\n(raising it only helps instruments whose filter is closed).\nResonance: +-12 dB.  Release / attack: 4 times shorter .. longer.\nPressure: vibrato up to 50 cents.\nRecorded while recording (lanes in the Control tab);\nthe four settings are saved with the project.");
-                        ImGui::EndPopup();
-                    }
-                    y += lh + 4.0f + gap;
-                }
             }
 
             // fader + meter

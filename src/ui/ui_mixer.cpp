@@ -14,7 +14,8 @@ static bool mixer_fader(const char* id, ImVec2 p, float w, float h, float* v01, 
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImGuiStorage* st = ImGui::GetStateStorage();
     const float handle_h = 12.0f, half = handle_h * 0.5f;
-    const float reg_w = std::max(16.0f, w - BARS_W - 8.0f);                       // the fader part; the meter takes the rest
+    const float lab_w = 18.0f;                                                     // the dB numbers of the level bars, right of them
+    const float reg_w = std::max(16.0f, w - BARS_W - 8.0f - lab_w);                // the fader part; the meter and its numbers take the rest
     const float top = p.y + half, usable = std::max(1.0f, h - handle_h);
     ImGui::SetCursorScreenPos(p);
     ImGui::InvisibleButton(id, ImVec2(reg_w, h));
@@ -58,6 +59,18 @@ static bool mixer_fader(const char* id, ImVec2 p, float w, float h, float* v01, 
     dl->AddRectFilled(ImVec2(cx - hw * 0.5f + 3.0f, hy), ImVec2(cx + hw * 0.5f - 3.0f, hy + 1.0f), TC(MIX_CAP_LINE));
 
     draw_level_bars(ImVec2(p.x + reg_w + 8.0f, p.y), lv, rv, h);
+    {   // dB numbers beside the level bars (the bars are a -60..0 dB scale; the marks sit where the colours change: -6 red, -18 yellow)
+        static const float  MDB[5] = { 0.0f, -6.0f, -18.0f, -30.0f, -45.0f };
+        static const char*  MTX[5] = { "0", "-6", "-18", "-30", "-45" };
+        ImFont* fnt = ImGui::GetFont();
+        const float fs = std::max(9.0f, ImGui::GetFontSize() * 0.72f), by = p.y + 3.0f, bh = h - 6.0f, lx = p.x + reg_w + 8.0f + BARS_W;
+        for (int i = 0; i < 5; ++i) {
+            const float y = std::floor(by + bh * (1.0f - (MDB[i] + 60.0f) / 60.0f));
+            const ImVec2 ts = fnt->CalcTextSizeA(fs, FLT_MAX, 0.0f, MTX[i]);
+            dl->AddLine(ImVec2(lx, y + 0.5f), ImVec2(lx + 2.0f, y + 0.5f), TC(MIX_TICK));
+            dl->AddText(fnt, fs, ImVec2(lx + 3.0f, std::floor(y - ts.y * 0.5f)), TC(MIX_TICK_TEXT), MTX[i]);
+        }
+    }
     return v != before;
 }
 

@@ -481,9 +481,13 @@ void draw_mixer_tab(Synth& s) {
                     cellpos(SND_COUNT + 2, "PORTA");
                     const ImVec2 bp = ImGui::GetCursorScreenPos();
                     ImGui::SetCursorScreenPos(ImVec2(bp.x, bp.y + 0.5f * (kd - fh) + 2.0f));
-                    if (po) { push_btn(TC(MIX_RANGE)); }
-                    if (ImGui::Button("Porta##po", ImVec2(std::max(kd, ImGui::CalcTextSize("Porta").x + 8.0f), fh))) s.set_porta(c, !po);
-                    if (po) ImGui::PopStyleColor(2);
+                    if (icon_available(IC_PORTA)) {                                                        // the icon (a note sliding up to another); text if the icon file is missing
+                        if (IconSized("##po", IC_PORTA, ImVec2(kd, fh), po, TC(MIX_RANGE))) s.set_porta(c, !po);
+                    } else {
+                        if (po) { push_btn(TC(MIX_RANGE)); }
+                        if (ImGui::Button("Porta##po", ImVec2(std::max(kd, ImGui::CalcTextSize("Porta").x + 8.0f), fh))) s.set_porta(c, !po);
+                        if (po) ImGui::PopStyleColor(2);
+                    }
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Portamento (CC 65): a new note slides from the last note of this channel instead of jumping (WASTE engine and the Sampler).");
                     cellpos(SND_COUNT + 3, "GLIDE");
                     int pt = g_ch_portatime[c].load();

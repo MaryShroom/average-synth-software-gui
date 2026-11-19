@@ -36,7 +36,7 @@ const Name NAMES[] = {
     { IC_FOLLOW_OFF, "follow_off" }, { IC_FOLLOW_PAGE, "follow_page" }, { IC_FOLLOW_PAUSE, "follow_pause" }, { IC_FOLLOW_SMOOTH, "follow_smooth" },
     { IC_HIDE_SETTINGS, "hide_channel_settings" }, { IC_SHOW_SETTINGS, "show_channel_settings" },
     { IC_TIME_SIG, "time_signature" }, 
-    { IC_PROJECT_FILE, "project_file" }, { IC_PROJECT_FILE, "asproj_file" }, { IC_MID_FILE, "mid_file" }, { IC_NEXT, "next" }, { IC_PREV, "prev" }, { IC_SUSTAIN, "sustain" }, { IC_MONO, "mono" }, { IC_CLEAR, "clear" }, { IC_WAV_FILE, "wav_file" },
+    { IC_PROJECT_FILE, "project_file" }, { IC_PROJECT_FILE, "asproj_file" }, { IC_MID_FILE, "mid_file" }, { IC_NEXT, "next" }, { IC_PREV, "prev" }, { IC_SUSTAIN, "sustain" }, { IC_MONO, "mono" }, { IC_PORTA, "porta" }, { IC_CLEAR, "clear" }, { IC_WAV_FILE, "wav_file" },
     { IC_BANK_A, "bank_a" }, { IC_BANK_B, "bank_b" }, { IC_BANK_C, "bank_c" }, { IC_CLOSE, "close" }, { IC_DOWN, "down" }, { IC_UP, "up" }, { IC_HELP, "help" },
     { IC_LINE, "line" }, { IC_MAXIMIZE, "maximize" }, { IC_MINIMIZE, "minimize" }, { IC_RESTORE, "restore" }, { IC_RAMP, "ramp" }, { IC_RANDOM, "random" },
     { IC_RESET_PADS, "reset_pads" }, { IC_SAW, "saw" }, { IC_SINE, "sine" }, { IC_SQUARE, "square" }, { IC_TRIANGLE, "triangle" },

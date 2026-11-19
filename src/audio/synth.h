@@ -151,11 +151,12 @@ struct Synth {
     static constexpr int MAX_ZONES = 16;
     struct SampleCfg {
         bool  on = false;                    // the channel plays its sounds
+        bool  formant = false;               // Shift (smooth): the sound keeps its own colour (formants) when the pitch moves
         int   shift = 0;                     // 0 "Pitch": the sound is speeded up / slowed down (high keys are short). 1 "Shift (fast)" and 2 "Shift (smooth)": the pitch changes, the length stays
         float attack = 0.005f, decay = 0.3f, sustain = 1.0f, release = 0.25f;   // seconds, seconds, level, seconds (the same for every sound)
         float cutoff = 20000.0f, reso = 0.0f, fenv = 0.0f, fdec = 0.5f, penv = 0.0f, pdec = 0.1f;   // filter (Hz, 0..1, octaves, seconds) and pitch envelope (semitones, seconds)
         std::vector<SampleZoneCfg> zones;
-        bool operator==(const SampleCfg& o) const { return cutoff == o.cutoff && reso == o.reso && fenv == o.fenv && fdec == o.fdec && penv == o.penv && pdec == o.pdec && on == o.on && shift == o.shift && attack == o.attack && decay == o.decay && sustain == o.sustain && release == o.release && zones == o.zones; }
+        bool operator==(const SampleCfg& o) const { return cutoff == o.cutoff && reso == o.reso && fenv == o.fenv && fdec == o.fdec && penv == o.penv && pdec == o.pdec && on == o.on && shift == o.shift && formant == o.formant && attack == o.attack && decay == o.decay && sustain == o.sustain && release == o.release && zones == o.zones; }
     };
     struct ChannelCfg {
         SampleCfg smp;

@@ -37,6 +37,7 @@ struct Zone {
 // The instrument of a channel: one or more zones (a multisample: a different recording for each part of the keyboard) and what is the same for all of them.
 struct Patch {
     std::vector<Zone> zones;
+    bool   formant = false;                         // Shift (smooth) only: keep the sound's own spectral envelope (its formants) while the pitch moves
     int    shift = 0;                               // 0 Pitch: the sound is speeded up / slowed down to make each pitch (high keys are short). 1 Shift (fast): the pitch changes but the length stays (two grains). 2 Shift (smooth): the same with a phase vocoder
     float  attack = 0.005f, decay = 0.3f, sustain = 1.0f, release = 0.25f;   // seconds, seconds, level 0..1, seconds
     // filter and pitch envelope (the same for every sound of the channel). The filter is a resonant low pass: cutoff (Hz; 20000 and no filter envelope = off), resonance 0..1,
@@ -106,7 +107,10 @@ struct Pv {
     }
     // one more frame: reads N input frames through at(pos, l, r), adds the shifted frame into the output and finishes HOP output frames. Both channels go through one
     // complex FFT each way (left as the real part, right as the imaginary part), so a frame costs two FFTs.
-    template <class At> void run_hop(At& at, float ratio, float rate) {
+    // Formants kept (keep = true): the spectral envelope is read from the partials of the frame (their loudness, with the tiny ones next to a loud one left out, joined by
+    // straight lines in dB), and every partial that is moved to ratio x its place is scaled by envelope(new place) / envelope(old place): the shifted sound has the colour of the
+    // original (a voice shifted up does not turn into a chipmunk), the partials only change their pitch.
+    template <class At> void run_hop(At& at, float ratio, float rate, bool keep = false) {
         const Tab& t = tab();
         const double A = a0 + (double)hop * HOP;
         float fin[2][HOP], ein = 0.0f, eout = 0.0f;
@@ -140,6 +144,32 @@ struct Pv {
                 for (int k = 2; k <= NB - 2 && n < MAXPK; ++k)
                     if (mg[k] > 1.0e-14f && mg[k] > mg[k - 1] && mg[k] > mg[k + 1] && mg[k] > mg[k - 2] && mg[k] > mg[k + 2]) cp[n++] = k;
                 std::fill(yre[c], yre[c] + NB + 1, 0.0f);  std::fill(yim[c], yim[c] + NB + 1, 0.0f);  std::fill(ymg, ymg + NB + 1, 0.0f);
+                float gj[MAXPK];
+                for (int j = 0; j < n; ++j) gj[j] = 1.0f;
+                if (keep && n > 1 && std::fabs(ratio - 1.0f) > 1.0e-3f) {
+                    static constexpr float LOWEST = 0.01f;                     // (power: -20 dB) a peak this far under a loud neighbour is a side lobe or noise, not the envelope
+                    const int FW = std::max(6, (int)(300.0f * (float)N / rate));      // "next to": about 300 Hz
+                    float nx[MAXPK], ny[MAXPK];  int nn = 0;
+                    for (int j = 0; j < n; ++j) {
+                        const float a = mg[cp[j]];  float mx = a;
+                        for (int i = j - 1; i >= 0 && cp[j] - cp[i] <= FW; --i) mx = std::max(mx, mg[cp[i]]);
+                        for (int i = j + 1; i < n && cp[i] - cp[j] <= FW; ++i) mx = std::max(mx, mg[cp[i]]);
+                        if (a >= LOWEST * mx) { nx[nn] = (float)cp[j];  ny[nn] = 0.5f * std::log(a);  ++nn; }
+                    }
+                    if (nn > 1) {
+                        int ia = 0, ib = 0;
+                        auto env = [&](float x, int& ip) {
+                            if (x <= nx[0]) return ny[0];
+                            if (x >= nx[nn - 1]) return ny[nn - 1];
+                            while (ip + 1 < nn && nx[ip + 1] <= x) ++ip;
+                            return ny[ip] + (x - nx[ip]) / (nx[ip + 1] - nx[ip]) * (ny[ip + 1] - ny[ip]);
+                        };
+                        for (int j = 0; j < n; ++j) {
+                            const float x0 = (float)cp[j], x1 = (float)((long)((float)cp[j] * ratio + 0.5f));
+                            gj[j] = std::clamp(std::exp(env(x1, ib) - env(x0, ia)), 0.05f, 20.0f);
+                        }
+                    }
+                }
                 int jp = 0;
                 for (int j = 0; j < n; ++j) {
                     const int p = cp[j];
@@ -158,7 +188,7 @@ struct Pv {
                         const int k2 = k + d;
                         if (k2 < 0 || k2 > NB || mg[k] <= ymg[k2]) continue;
                         ymg[k2] = mg[k];
-                        yre[c][k2] = 2.0f * (xre[c][k] * cr - xim[c][k] * ci);  yim[c][k2] = 2.0f * (xre[c][k] * ci + xim[c][k] * cr);
+                        yre[c][k2] = 2.0f * gj[j] * (xre[c][k] * cr - xim[c][k] * ci);  yim[c][k2] = 2.0f * gj[j] * (xre[c][k] * ci + xim[c][k] * cr);
                     }
                 }
                 npk[c] = n;  for (int j = 0; j < n; ++j) { pkp[c][j] = cp[j];  pkt[c][j] = ct[j]; }
@@ -332,7 +362,7 @@ public:
                 else if (p.shift == 2 && v.pv) {                                                  // smooth: the vocoder's output, read at the data speed
                     Pv& pv = *v.pv;
                     if (!v.pv_on) { pv.reset(v.pos, v.pos <= st + 0.5);  v.pv_on = true; }
-                    while (pv.wr < (long)pv.rp + 3) pv.run_hop(atp, fratio, orate);
+                    while (pv.wr < (long)pv.rp + 3) pv.run_hop(atp, fratio, orate, p.formant);
                     pv.get(pv.rp, l, r);
                     pv.rp += base;
                 } else {                                                                            // two grains half a turn apart, each fading in and out (sin^2: the two add to 1)

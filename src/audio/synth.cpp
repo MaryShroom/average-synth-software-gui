@@ -42,7 +42,7 @@ void Synth::apply_sample(int c) {
     auto& rt = samp_rt[c];
     rt.resize(k.zones.size());
     auto p = std::make_shared<smp::Patch>();
-    p->shift = k.shift;
+    p->shift = k.shift;  p->formant = k.formant;
     p->attack = std::clamp(k.attack, 0.0f, 10.0f);  p->decay = std::clamp(k.decay, 0.001f, 20.0f);  p->sustain = std::clamp(k.sustain, 0.0f, 1.0f);  p->release = std::clamp(k.release, 0.001f, 20.0f);
     p->cutoff = std::clamp(k.cutoff, 20.0f, 20000.0f);  p->reso = std::clamp(k.reso, 0.0f, 1.0f);  p->fenv = std::clamp(k.fenv, -8.0f, 8.0f);  p->fdec = std::clamp(k.fdec, 0.005f, 20.0f);
     p->penv = std::clamp(k.penv, -48.0f, 48.0f);  p->pdec = std::clamp(k.pdec, 0.005f, 20.0f);

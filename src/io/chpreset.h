@@ -131,7 +131,7 @@ inline std::string to_text(const Preset& p) {
     if (p.has_smp) {
         const Synth::SampleCfg& k = p.smp;
         o << "sampler on=" << (k.on ? 1 : 0) << " mode=" << k.shift << " a=" << k.attack << " d=" << k.decay << " s=" << k.sustain << " r=" << k.release << " fc=" << k.cutoff << " fq=" << k.reso
-          << " fa=" << k.fenv << " fd=" << k.fdec << " pa=" << k.penv << " pd=" << k.pdec << "\n";
+          << " fa=" << k.fenv << " fd=" << k.fdec << " pa=" << k.penv << " pd=" << k.pdec << " fm=" << (k.formant ? 1 : 0) << "\n";
         for (const Synth::SampleZoneCfg& z : k.zones)
             o << "szone root=" << z.root << " fine=" << z.fine << " st=" << z.start << " en=" << z.end << " loop=" << (z.loop ? 1 : 0) << " ls=" << z.loop_start << " le=" << z.loop_end
               << " gain=" << z.gain << " lo=" << z.lo << " hi=" << z.hi << " vlo=" << z.vlo << " vhi=" << z.vhi << " file=" << z.file << "\n";     // (file last: a name may hold spaces)
@@ -198,7 +198,7 @@ inline bool parse(const std::string& text, Preset& out, std::string& msg) {
             k.on = num("on", 1, 0, 1) != 0;  k.shift = (int)num("mode", 0, 0, 2);
             k.attack = (float)num("a", k.attack, 0, 10);  k.decay = (float)num("d", k.decay, 0.001, 20);  k.sustain = (float)num("s", k.sustain, 0, 1);  k.release = (float)num("r", k.release, 0.001, 20);
             k.cutoff = (float)num("fc", k.cutoff, 20, 20000);  k.reso = (float)num("fq", k.reso, 0, 1);  k.fenv = (float)num("fa", k.fenv, -8, 8);  k.fdec = (float)num("fd", k.fdec, 0.005, 20);
-            k.penv = (float)num("pa", k.penv, -48, 48);  k.pdec = (float)num("pd", k.pdec, 0.005, 20);
+            k.penv = (float)num("pa", k.penv, -48, 48);  k.pdec = (float)num("pd", k.pdec, 0.005, 20);  k.formant = num("fm", 0, 0, 1) != 0;
             p.has_smp = true;
         } else if (key == "szone") {
             const size_t fp = line.find(" file=");

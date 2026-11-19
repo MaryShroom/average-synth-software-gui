@@ -345,6 +345,11 @@ void draw_sampler_tab(Synth& s) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Shift (fast): the same, made with two crossfading grains. Very light on the CPU, but a little rough (a slight flutter) on big shifts; best within about 7 semitones of the root key.");
     ImGui::SameLine();
     ImGui::TextDisabled(k.shift ? "same length on every key" : "higher keys are shorter");
+    ImGui::BeginDisabled(k.shift != 2);
+    ImGui::AlignTextToFramePadding();  ImGui::TextDisabled("Voice");  ImGui::SameLine();
+    if (TextButton("Keep formants", k.formant && k.shift == 2)) { k.formant = !k.formant;  changed = true; }
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Keep formants (Shift (smooth) only): the sound keeps its own colour while the pitch moves. A voice or a vowel sung higher stays a man or a woman instead of turning into a chipmunk (or a giant when it goes lower); the same for a horn or a flute. It costs a little more CPU. Off = every part of the spectrum moves with the pitch, which is what a tape does.");
 
     // pitch
     ImGui::Spacing();

@@ -75,7 +75,7 @@ static ProjectData take_snapshot(const Synth& s) {
         if (!s.ch[c].smp.zones.empty()) {
             const Synth::SampleCfg& k = s.ch[c].smp;
             std::ostringstream os;
-            os << "sampler " << c << " on=" << (k.on ? 1 : 0) << " mode=" << k.shift << " a=" << k.attack << " d=" << k.decay << " s=" << k.sustain << " r=" << k.release << " fc=" << k.cutoff << " fq=" << k.reso << " fa=" << k.fenv << " fd=" << k.fdec << " pa=" << k.penv << " pd=" << k.pdec << "\n";
+            os << "sampler " << c << " on=" << (k.on ? 1 : 0) << " mode=" << k.shift << " a=" << k.attack << " d=" << k.decay << " s=" << k.sustain << " r=" << k.release << " fc=" << k.cutoff << " fq=" << k.reso << " fa=" << k.fenv << " fd=" << k.fdec << " pa=" << k.penv << " pd=" << k.pdec << " fm=" << (k.formant ? 1 : 0) << "\n";
             for (const Synth::SampleZoneCfg& z : k.zones)
                 os << "szone " << c << " root=" << z.root << " fine=" << z.fine << " st=" << z.start << " en=" << z.end << " loop=" << (z.loop ? 1 : 0) << " ls=" << z.loop_start << " le=" << z.loop_end
                    << " gain=" << z.gain << " lo=" << z.lo << " hi=" << z.hi << " vlo=" << z.vlo << " vhi=" << z.vhi << " file=" << z.file << "\n";
@@ -247,7 +247,7 @@ uint64_t project_fingerprint(const Synth& s) {
         mix(0x700000000ull + s.ch[c].name.size());  for (unsigned char ch : s.ch[c].name) mix(ch);
         {
             const Synth::SampleCfg& k = s.ch[c].smp;
-            mix(0xA00000000ull + k.zones.size() + (k.on ? 100 : 0) + (k.shift * 200));
+            mix(0xA00000000ull + k.zones.size() + (k.on ? 100 : 0) + (k.shift * 200) + (k.formant ? 1000 : 0));
             for (float v : { k.attack, k.decay, k.sustain, k.release, k.cutoff, k.reso, k.fenv, k.fdec, k.penv, k.pdec }) mix(bits(v));
             for (const Synth::SampleZoneCfg& z : k.zones) {
                 mix(0xB00000000ull + z.file.size() + (z.loop ? 100 : 0));  for (unsigned char ch : z.file) mix(ch);
@@ -637,6 +637,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                     else if (name == "fc") k.cutoff = (float)std::clamp(v, 20.0, 20000.0);   else if (name == "fq") k.reso = (float)std::clamp(v, 0.0, 1.0);
                     else if (name == "fa") k.fenv = (float)std::clamp(v, -8.0, 8.0);         else if (name == "fd") k.fdec = (float)std::clamp(v, 0.005, 20.0);
                     else if (name == "pa") k.penv = (float)std::clamp(v, -48.0, 48.0);       else if (name == "pd") k.pdec = (float)std::clamp(v, 0.005, 20.0);
+                    else if (name == "fm") k.formant = v != 0;
                     else if (name == "root") z.root = (int)std::clamp(v, 0.0, 127.0);        else if (name == "fine") z.fine = (float)std::clamp(v, -100.0, 100.0);
                     else if (name == "loop") z.loop = v != 0;                                else if (name == "st") z.start = (float)std::max(0.0, v);
                     else if (name == "en") z.end = (float)std::max(0.0, v);                  else if (name == "ls") z.loop_start = (float)std::max(0.0, v);

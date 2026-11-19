@@ -732,24 +732,31 @@ void  sf_channel_set_ctl(SfInst* f, int c, int k, float v) { f->own->set_ctl(c, 
 void  sf_channel_set_porta(SfInst* f, int c, float seconds) { f->own->set_porta(c, seconds);  f->samp->set_porta(seconds); }
 void  sf_channel_set_sustain(SfInst* f, int c, int on)    { tsf_channel_set_sustain(f->t, c, on);    f->own->set_sustain(c, on != 0);  f->samp->set_sustain(on != 0); }
 
+std::atomic<uint16_t> g_sounding[128];
+static void sounding_clear(int c) { if (c < 0 || c > 15) return;  for (auto& m : g_sounding) m.fetch_and((uint16_t)~(1u << c), std::memory_order_relaxed); }
 void sf_channel_note_on(SfInst* f, int c, int key, int velocity) {
+    if (key >= 0 && key < 128 && c >= 0 && c < 16) g_sounding[key].fetch_or((uint16_t)(1u << c), std::memory_order_relaxed);
     if (f->samp->active()) { f->samp->note_on(key, velocity);  return; }
     // TinySoundFont is handed the loudness the "Velocity response" setting makes of the velocity; WASTE takes the MIDI velocity itself
     if (engine(f) == SF_ENGINE_OWN) f->own->note_on(c, key, velocity); else tsf_channel_note_on(f->t, c, key, vel_to_gain(velocity));
 }
 void sf_channel_note_off(SfInst* f, int c, int key) {
+    if (key >= 0 && key < 128 && c >= 0 && c < 16) g_sounding[key].fetch_and((uint16_t)~(1u << c), std::memory_order_relaxed);
     f->samp->note_off(key);                                   // (a note that started before the sample instrument was chosen still ends)
     if (engine(f) == SF_ENGINE_OWN) f->own->note_off(c, key); else tsf_channel_note_off(f->t, c, key);
 }
 void sf_channel_note_off_all(SfInst* f, int c) {
+    sounding_clear(c);
     f->samp->all_off();
     if (engine(f) == SF_ENGINE_OWN) f->own->off_all(c); else tsf_channel_note_off_all(f->t, c);
 }
 void sf_channel_sounds_off_all(SfInst* f, int c) {
+    sounding_clear(c);
     f->samp->sounds_off();
     if (engine(f) == SF_ENGINE_OWN) f->own->sounds_off(c); else tsf_channel_sounds_off_all(f->t, c);
 }
 void sf_note_off_all(SfInst* f) {
+    for (int c = 0; c < 16; ++c) sounding_clear(c);
     f->samp->all_off();
     if (engine(f) == SF_ENGINE_OWN) f->own->off_all(); else tsf_note_off_all(f->t);
 }

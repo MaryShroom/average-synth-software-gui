@@ -20,7 +20,8 @@
 
 namespace fx {
 
-constexpr int GEN_MAX = 7;
+constexpr int GEN_MAX = 11;
+constexpr int VOC_VOICES = 12;                          // the vocoder's own synth: how many notes at once
 enum GenFxId { GEN_FLANGER = 0, GEN_PHASER, GEN_TREMOLO, GEN_DRIVE, GEN_FILTER, GEN_COMP, GEN_CRUSH, GEN_RING, GEN_WIDE, GEN_GATE, GEN_TAPE, GEN_PITCH, GEN_WAH, GEN_PING, GEN_TILT, GEN_ENSEMBLE, GEN_STUTTER, GEN_LOFI, GEN_REVSH, GEN_GRAIN, GEN_VOCODER, GEN_COUNT };      // saved by key name, never by number
 
 // The note lengths of the SYNC choice (one full sweep of the LFO lasts this long); index 0 = free running.
@@ -196,15 +197,19 @@ inline const GenDesc& gen_desc(int g) {
             { "freeze",  "FREEZE",  0.0f, 1.0f, 0.0f, false, "Off\0" "On\0", "", "On: stops listening and keeps the last moment of sound; the grains go on playing it as a held, shimmering cloud (even after the notes end). Off again to listen to new sound." },
             { "mix",     "MIX",     0.0f, 1.0f, 0.6f, false, nullptr, "%", "How loud the grain cloud is in the output (on top of each channel's send; the original sound goes on playing)." } },
           "Granular: the sound is cut into tiny grains that are played back scattered, stretched or shifted: clouds, textures, glitchy stutters. FREEZE holds a moment of sound as an endless pad. Use a high send; it adds the cloud to the original." },
-        { "vocoder", "Vocoder", "Voc", 7, {
+        { "vocoder", "Vocoder", "Voc", 11, {
             { "src",     "VOICE",   0.0f, 1.0f, 0.0f, false, "Rec 1\0" "Rec 2\0", "", "Which Rec channel's sound is the voice (the modulator): its live input (monitor on) or its takes. It is taken before the channel's level, so you can pull that fader down and still use it." },
+            { "carrier", "CARRIER", 0.0f, 3.0f, 1.0f, false, "Send\0" "Saw\0" "Pulse\0" "Whisper\0", "", "The sound the voice is put on. Send = whatever is sent to this aux (a pad, strings...). Saw / Pulse = a built-in synth that plays the notes you hold (or the song plays), no send needed. Whisper = noise: a whispering voice, no notes needed." },
+            { "plays",   "PLAYS",   0.0f, 16.0f, 0.0f, false, "All\0" "Ch 1\0" "Ch 2\0" "Ch 3\0" "Ch 4\0" "Ch 5\0" "Ch 6\0" "Ch 7\0" "Ch 8\0" "Ch 9\0" "Ch 10\0" "Ch 11\0" "Ch 12\0" "Ch 13\0" "Ch 14\0" "Ch 15\0" "Ch 16\0", "", "Saw / Pulse: whose notes the built-in synth plays: All = every channel, or one channel (then you can mute that channel and hear only the vocoder)." },
             { "bands",   "BANDS",   8.0f, 24.0f, 16.0f, false, nullptr, "", "How many frequency bands the voice is split into: few = a rough, robotic sound, many = clearer words." },
             { "attack",  "ATTACK",  1.0f, 50.0f, 4.0f, true, nullptr, "ms", "How fast a band opens when the voice gets louder: short = crisp consonants, long = smeared." },
             { "release", "RELEASE", 5.0f, 500.0f, 50.0f, true, nullptr, "ms", "How fast a band closes when the voice gets quieter: short = choppy, long = a smooth, sustained robot." },
-            { "formant", "FORMANT", -12.0f, 12.0f, 0.0f, false, nullptr, "", "Moves the bands of the sent sound up or down (semitones) against the voice: + = a smaller, brighter throat, - = a bigger, darker one." },
-            { "hiss",    "HISS",    0.0f, 1.0f, 0.4f, false, nullptr, "%", "Adds noise that follows the voice's high 's' and 't' sounds, so words stay understandable even when the sent sound has little treble." },
+            { "formant", "FORMANT", -12.0f, 12.0f, 0.0f, false, nullptr, "", "Moves the bands of the carrier up or down (semitones) against the voice: + = a smaller, brighter throat, - = a bigger, darker one." },
+            { "octave",  "OCTAVE",  -2.0f, 2.0f, 0.0f, false, nullptr, "", "Saw / Pulse: moves the built-in synth's notes up or down in octaves (whole steps)." },
+            { "hiss",    "HISS",    0.0f, 1.0f, 0.4f, false, nullptr, "%", "Adds noise that follows the voice's high 's' and 't' sounds, so words stay understandable even when the carrier has little treble." },
+            { "dry",     "DRY SOUND", 0.0f, 1.0f, 1.0f, false, "Keep\0" "Mute\0", "", "Mute: while this vocoder is on, the voice (the Rec channel) and, with Saw / Pulse, the channels the built-in synth follows are not heard on their own, only through the vocoder (their sends to effects stay). Keep: they play as usual, with the vocoder added on top." },
             { "mix",     "MIX",     0.0f, 1.0f, 1.0f, false, nullptr, "%", "How loud the vocoded voice is in the output (on top of each channel's send; the original sound goes on playing, so lower that send's dry level if you want only the robot)." } },
-          "Vocoder: the shape of a voice (Rec 1 or Rec 2) is put on the sound sent here: a talking synth. Send a rich, sustained sound (a saw pad or strings, held chords), switch the Rec channel's monitor on and talk or sing into the microphone." },
+          "Vocoder: the shape of a voice (Rec 1 or Rec 2) is put on another sound: a talking synth. CARRIER Saw or Pulse is a built-in synth that plays the notes you hold: switch the Rec channel's monitor on, hold a chord and talk or sing into the microphone. CARRIER Send uses the sound sent to this aux instead (a pad or strings, held chords)." },
     };
     return d[g < 0 || g >= GEN_COUNT ? 0 : g];
 }
@@ -255,6 +260,18 @@ public:
     void set_beat(double q_pos, double q_sec) { q_pos_ = q_pos;  q_sec_ = std::clamp(q_sec, 0.01, 6.0); }
     // The voice for the vocoder: one block of interleaved stereo (the Rec channel's sound), valid until the next call; null = silence.
     void set_modulator(const float* stereo, int frames) { mod_ = stereo;  mod_n_ = frames; }
+    // The keys (MIDI note numbers, ascending) that the vocoder's own synth plays during the next block.
+    void set_notes(const int* keys, int count) {
+        vc_nn_ = std::min(count, VC_V);  for (int i = 0; i < vc_nn_; ++i) vc_notes_[i] = keys[i];
+        for (VcVoice& v : vc_v_) { v.on = false;  for (int i = 0; i < vc_nn_; ++i) if (v.note == vc_notes_[i]) v.on = true; }
+        for (int i = 0; i < vc_nn_; ++i) {
+            bool have = false;  for (const VcVoice& v : vc_v_) have = have || (v.on && v.note == vc_notes_[i]);
+            if (have) continue;
+            VcVoice* t = nullptr;  for (VcVoice& v : vc_v_) if (v.note < 0) { t = &v;  break; }
+            if (!t) { t = &vc_v_[0];  for (VcVoice& v : vc_v_) if (!v.on && v.g < t->g) t = &v; }
+            t->note = vc_notes_[i];  t->on = true;  t->g = 0.0f;  t->phl = t->phr = 0.0f;
+        }
+    }
     void set_rate(float sr) { sr_ = std::clamp(sr, 8000.0f, 96000.0f); }
     void clear() {
         std::memset(fl_buf_, 0, sizeof fl_buf_);  fl_w_ = 0;  fl_fb_[0] = fl_fb_[1] = 0.0f;
@@ -283,7 +300,7 @@ public:
         if (gr_ring_[0].empty()) { gr_ring_[0].assign(GR_N, 0.0f);  gr_ring_[1].assign(GR_N, 0.0f); }
         else { std::fill(gr_ring_[0].begin(), gr_ring_[0].end(), 0.0f);  std::fill(gr_ring_[1].begin(), gr_ring_[1].end(), 0.0f); }
         gr_w_ = 0;  gr_wait_ = 0.0f;  for (Grain& g : gr_g_) g.on = false;
-        std::memset(vc_a_, 0, sizeof vc_a_);  std::memset(vc_s_, 0, sizeof vc_s_);  std::memset(vc_env_, 0, sizeof vc_env_);  std::memset(vc_hp_, 0, sizeof vc_hp_);  vc_henv_ = 0.0f;  vc_nb_ = 0;  vc_hn_[0] = vc_hn_[1] = 0.0f;
+        std::memset(vc_a_, 0, sizeof vc_a_);  std::memset(vc_s_, 0, sizeof vc_s_);  std::memset(vc_env_, 0, sizeof vc_env_);  std::memset(vc_hp_, 0, sizeof vc_hp_);  vc_henv_ = 0.0f;  vc_nb_ = 0;  vc_hn_[0] = vc_hn_[1] = 0.0f;  for (VcVoice& v : vc_v_) v = VcVoice();  vc_nn_ = 0;
         for (float& p : phase_) p = 0.0f;
     }
     // Processes one block of effect `g` with the numbers `p` (the table's order): ADDS the result times MIX to out.
@@ -1014,6 +1031,15 @@ private:
     Svf vc_a_[VC_B][2];  Svf vc_s_[2][VC_B][2];  float vc_env_[VC_B];  float vc_hp_[4];  float vc_henv_ = 0.0f;  float vc_hn_[2] = {};
     float vc_ca_[VC_B][3], vc_cs_[VC_B][3], vc_k_ = 1.0f;  int vc_nb_ = 0;  float vc_form_ = 1e9f;  unsigned vc_rng_ = 1234567u;
     const float* mod_ = nullptr;  int mod_n_ = 0;
+    struct VcVoice { int note = -1;  bool on = false;  float g = 0.0f, phl = 0.0f, phr = 0.0f; };
+    static constexpr int VC_V = VOC_VOICES;
+    VcVoice vc_v_[VC_V];  int vc_notes_[VC_V] = {};  int vc_nn_ = 0;
+    static float blep(float t, float dt) { if (t < dt) { t /= dt;  return t + t - t * t - 1.0f; }  if (t > 1.0f - dt) { t = (t - 1.0f) / dt;  return t * t + t + t + 1.0f; }  return 0.0f; }
+    static float vc_osc(bool pulse, float ph, float dt) {                    // a saw or a square, with the edges smoothed (PolyBLEP): little aliasing
+        if (!pulse) return 2.0f * ph - 1.0f - blep(ph, dt);
+        const float p2 = ph + 0.5f - (ph >= 0.5f ? 1.0f : 0.0f);
+        return (ph < 0.5f ? 1.0f : -1.0f) + blep(ph, dt) - blep(p2, dt);
+    }
     static float svf_bp(Svf& s, const float (&c)[3], float k, float x) {
         const float v3 = x - s.ic2, v1 = c[0] * s.ic1 + c[1] * v3, v2 = s.ic2 + c[1] * s.ic1 + c[2] * v3;
         s.ic1 = 2.0f * v1 - s.ic1;  s.ic2 = 2.0f * v2 - s.ic2;
@@ -1024,8 +1050,8 @@ private:
         c[0] = 1.0f / (1.0f + g * (g + k));  c[1] = g * c[0];  c[2] = g * c[1];
     }
     void vocoder(const float* p, const float* in, float* out, int n) {
-        const int nb = std::clamp((int)std::lround(p[1]), 8, VC_B);
-        const float form = p[4], mix = p[6], hiss = p[5];
+        const int nb = std::clamp((int)std::lround(p[3]), 8, VC_B), cm = std::clamp((int)std::lround(p[1]), 0, 3), oct = std::clamp((int)std::lround(p[7]), -2, 2);
+        const float form = p[6], mix = p[10], hiss = p[8];
         if (nb != vc_nb_ || form != vc_form_) {                                 // the bands: log-spaced 100 Hz .. 8 kHz; the carrier's bands are moved by FORMANT
             vc_nb_ = nb;  vc_form_ = form;
             const double oct = std::log2(80.0) / nb;
@@ -1037,7 +1063,7 @@ private:
                 svf_coef(vc_ca_[b], fc, vc_k_, sr_);  svf_coef(vc_cs_[b], fc * ratio, vc_k_, sr_);
             }
         }
-        const float ca = std::exp(-1.0f / (p[2] * 0.001f * sr_)), cr = std::exp(-1.0f / (p[3] * 0.001f * sr_));
+        const float ca = std::exp(-1.0f / (p[4] * 0.001f * sr_)), cr = std::exp(-1.0f / (p[5] * 0.001f * sr_));
         const float hpa = std::exp(-2.0f * PI * 5000.0f / sr_), hpn = std::exp(-2.0f * PI * 4000.0f / sr_);
         const float GAIN = 50.0f * std::pow((float)nb / 16.0f, 0.77f);                // (about the level of the sent sound for a voice that is as loud as it)
         const bool have = mod_ && mod_n_ >= n;
@@ -1059,8 +1085,21 @@ private:
                 const float w = (float)(vc_rng_ & 0xFFFFFF) / 8388608.0f - 1.0f;
                 vc_hn_[0] = hpn * vc_hn_[0] + (1.0f - hpn) * w;  nz = (w - vc_hn_[0]) * vc_henv_ * hiss * 12.0f;
             }
+            float cs[2] = { 0.0f, 0.0f };                                            // the built-in carrier (CARRIER is not Send)
+            if (cm == 3) { for (int c = 0; c < 2; ++c) { vc_rng_ ^= vc_rng_ << 13;  vc_rng_ ^= vc_rng_ >> 17;  vc_rng_ ^= vc_rng_ << 5;  cs[c] = 0.3f * ((float)(vc_rng_ & 0xFFFFFF) / 8388608.0f - 1.0f); } }
+            else if (cm > 0) {
+                for (VcVoice& v : vc_v_) {
+                    if (v.note < 0) continue;
+                    v.g += ((v.on ? 1.0f : 0.0f) - v.g) * 0.004f;
+                    if (!v.on && v.g < 0.0005f) { v.note = -1;  continue; }
+                    const float f = 440.0f * std::pow(2.0f, (float)(v.note + 12 * oct - 69) / 12.0f);
+                    const float il = f * 0.9985f / sr_, ir = f * 1.0015f / sr_;             // a hair apart left / right: a wider sound
+                    v.phl += il;  if (v.phl >= 1.0f) v.phl -= 1.0f;  v.phr += ir;  if (v.phr >= 1.0f) v.phr -= 1.0f;
+                    cs[0] += 0.3f * v.g * vc_osc(cm == 2, v.phl, il);  cs[1] += 0.3f * v.g * vc_osc(cm == 2, v.phr, ir);
+                }
+            }
             for (int c = 0; c < 2; ++c) {
-                const float x = in[2 * i + c] + dn;
+                const float x = (cm == 0 ? in[2 * i + c] : cs[c]) + dn;
                 float acc = 0.0f;
                 for (int b = 0; b < nb; ++b) acc += svf_bp(vc_s_[c][b][1], vc_cs_[b], vc_k_, svf_bp(vc_s_[c][b][0], vc_cs_[b], vc_k_, x)) * vc_env_[b];
                 out[2 * i + c] += mix * (std::tanh(GAIN * acc) + nz);            // (soft limit: a held tone in a band the voice is loud in must not blast)

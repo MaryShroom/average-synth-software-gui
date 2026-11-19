@@ -65,6 +65,7 @@ void  sf_channel_set_porta(SfInst* f, int ch, float seconds);           // porta
 void  sf_channel_note_on(SfInst* f, int ch, int key, int velocity);   // MIDI velocity 1..127: TinySoundFont gets it through vel_to_gain, WASTE uses it as it is
 void  sf_channel_note_off(SfInst* f, int ch, int key);
 void  sf_channel_note_off_all(SfInst* f, int ch);
+extern std::atomic<uint16_t> g_sounding[128];   // per key: bit c is set while channel c holds that key down (played by hand, by MIDI or by the song); the vocoder's own synth plays these
 void  sf_channel_sounds_off_all(SfInst* f, int ch);
 void  sf_note_off_all(SfInst* f);
 int   sf_active_voice_count(SfInst* f);

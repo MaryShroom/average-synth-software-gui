@@ -716,6 +716,8 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
     if (aux_ret.size() < 2 * (size_t)frameCount) aux_ret.assign(2 * (size_t)frameCount, 0.0f);
     if (pre_buf.size() < 2 * MAX_CHUNK) pre_buf.assign(2 * MAX_CHUNK, 0.0f);
     bool aux_fed[NUM_AUX] = {};
+    bool voc_dry_ch[AUDIO_CHANNELS] = {}, voc_dry_rec[atrk::CHANNELS] = {};      // a vocoder with DRY SOUND = Mute: the voice and the channels its synth follows are not heard on their own
+    static float dry_gain[AUDIO_CHANNELS] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 }, rdry_gain[atrk::CHANNELS] = { 1, 1 };
     float peak[AUDIO_CHANNELS][2] = {};                 // loudest sample per channel in this callback
     static float mute_gain[AUDIO_CHANNELS] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };   // 1 = heard, 0 = muted; fades between
     static float fader_gain[AUDIO_CHANNELS] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };  // the fader as of the last chunk: ramps to the new one (no click)
@@ -760,6 +762,16 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 for (int k = 0; k < NUM_AUX; ++k) g_aux_eq[k].set(fxc.ch_eq[AUDIO_CHANNELS + 2 + k], (float)g_sample_rate);
             }
         }
+    for (int k = 0; k < NUM_AUX; ++k) {
+        const AuxCfg& ac = fxc.aux[k];
+        if (!ac.active() || ac.mute || aux_gen(ac.type) != fx::GEN_VOCODER) continue;
+        const float* vp = ac.gen.v[fx::GEN_VOCODER];
+        if (vp[9] < 0.5f) continue;
+        voc_dry_rec[std::clamp((int)std::lround(vp[0]), 0, atrk::CHANNELS - 1)] = true;
+        const int carrier = (int)std::lround(vp[1]), plays = std::clamp((int)std::lround(vp[2]), 0, 16);
+        if (carrier == 1 || carrier == 2) for (int c = 0; c < AUDIO_CHANNELS; ++c) if (plays == 0 || c == plays - 1) voc_dry_ch[c] = true;
+    }
+
         for (int k = 0; k < NUM_AUX; ++k) std::fill(aux_bus[k].begin(), aux_bus[k].begin() + 2 * (size_t)frameCount, 0.0f);
 
         running = g_transport_running.load();
@@ -932,8 +944,12 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                     float* b = aux_bus[k].data() + 2 * (size_t)done;
                     for (ma_uint32 i = 0; i < 2 * n; ++i) b[i] += src[i] * s;
                 }
+                const float dry_t = voc_dry_ch[c] ? 0.0f : 1.0f;
                 for (ma_uint32 i = 0; i < n; ++i) {
-                    const float l = scratch[2 * i], r = scratch[2 * i + 1];
+                    const float l0 = scratch[2 * i], r0 = scratch[2 * i + 1];
+                    float dg = 1.0f;
+                    if (dry_gain[c] != 1.0f || dry_t != 1.0f) { dry_gain[c] += std::clamp(dry_t - dry_gain[c], -MUTE_STEP, MUTE_STEP);  dg = dry_gain[c]; }
+                    const float l = l0 * dg, r = r0 * dg;
                     peak[c][0] = std::max(peak[c][0], std::fabs(l));
                     peak[c][1] = std::max(peak[c][1], std::fabs(r));
                     dst[2 * i] += l;  dst[2 * i + 1] += r;
@@ -1001,7 +1017,11 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                     aux_fed[k] = true;
                     for (ma_uint32 i = 0; i < 2 * frameCount; ++i) aux_bus[k][i] += src[i] * s;
                 }
-                for (ma_uint32 i = 0; i < 2 * frameCount; ++i) out[i] += b[i];
+                {   // into the mix: a vocoder with DRY SOUND = Mute takes this channel's own sound out (its sends and the voice for the vocoder stay), faded over 5 ms
+                    const float dt = voc_dry_rec[a] ? 0.0f : 1.0f;
+                    if (rdry_gain[a] == 1.0f && dt == 1.0f) { for (ma_uint32 i = 0; i < 2 * frameCount; ++i) out[i] += b[i]; }
+                    else for (ma_uint32 i = 0; i < frameCount; ++i) { rdry_gain[a] += std::clamp(dt - rdry_gain[a], -MUTE_STEP, MUTE_STEP);  out[2 * i] += b[2 * i] * rdry_gain[a];  out[2 * i + 1] += b[2 * i + 1] * rdry_gain[a]; }
+                }
             }
             if (ttap) {
                 const uint32_t w0 = g_cspec_w.load(std::memory_order_relaxed);
@@ -1028,6 +1048,20 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             if (ac.type == AUXT_DELAY) {
                 dly_s = ac.dly.sync ? (float)(fx::delay_div_quarters(ac.dly.div) * quarter_seconds_at(cur_pos)) : std::clamp(ac.dly.time_ms, 10.0f, 2000.0f) * 0.001f;
                 g_aux_dly[k].set_time(dly_s * (float)g_sample_rate);
+            }
+            if (aux_gen(ac.type) == fx::GEN_VOCODER) {                            // the vocoder's own synth: the notes that sound now (any channel or the chosen one); it needs no send
+                const float* vp = ac.gen.v[fx::GEN_VOCODER];
+                const int carrier = std::clamp((int)std::lround(vp[1]), 0, 3), plays = std::clamp((int)std::lround(vp[2]), 0, 16);
+                int keys[fx::VOC_VOICES], nk = 0;
+                if (carrier == 1 || carrier == 2) {
+                    const uint16_t chmask = plays == 0 ? (uint16_t)0xFFFF : (uint16_t)(1u << (plays - 1));
+                    for (int key = 0; key < 128 && nk < fx::VOC_VOICES; ++key) if (g_sounding[key].load(std::memory_order_relaxed) & chmask) keys[nk++] = key;
+                    if (nk > 0) aux_fed[k] = true;
+                } else if (carrier == 3) {                                         // whisper: runs while the voice is loud enough to hear
+                    const int src = std::clamp((int)std::lround(vp[0]), 0, atrk::CHANNELS - 1);
+                    if (g_mod_buf[src].size() >= 2 * (size_t)frameCount) for (ma_uint32 i = 0; i < 2 * frameCount; i += 8) if (std::fabs(g_mod_buf[src][i]) > 0.0005f) { aux_fed[k] = true;  break; }
+                }
+                g_aux_gen[k].set_notes(keys, nk);
             }
             if (aux_fed[k]) aux_tail[k] = ac.type == AUXT_REVERB ? 10 * g_sample_rate : ac.type == AUXT_CHORUS ? g_sample_rate / 4 : aux_gen(ac.type) >= 0 ? ((aux_gen(ac.type) == fx::GEN_PING || aux_gen(ac.type) == fx::GEN_REVSH) ? 8 * g_sample_rate : aux_gen(ac.type) == fx::GEN_GRAIN ? 4 * g_sample_rate : aux_gen(ac.type) == fx::GEN_VOCODER ? g_sample_rate / 2 : g_sample_rate) : (int)(fx::delay_tail_seconds(ac.dly, dly_s) * (float)g_sample_rate);
             if (aux_tail[k] <= 0) continue;

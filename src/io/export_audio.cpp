@@ -257,6 +257,20 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
         for (int c = 0; c < AUDIO_CHANNELS; ++c) aux_used[k] = aux_used[k] || S.send[c][k] > 0.0f;
     }
     if (sf_wet) { if (ex_rev >= 0) aux_used[ex_rev] = true;  if (ex_cho >= 0) aux_used[ex_cho] = true; }
+    bool voc_dry_ch[AUDIO_CHANNELS] = {}, voc_dry_rec[2] = {};      // a vocoder (as in the live engine): its own synth needs no send, and DRY SOUND = Mute takes the voice and the channels it follows out of the mix
+    for (int k = 0; k < NUM_AUX; ++k) {
+        const AuxCfg& ac = S.fx.aux[k];
+        if (!ac.active() || aux_gen(ac.type) != fx::GEN_VOCODER) continue;
+        const float* vp = ac.gen.v[fx::GEN_VOCODER];
+        const int carrier = std::clamp((int)std::lround(vp[1]), 0, 3), plays = std::clamp((int)std::lround(vp[2]), 0, 16);
+        if (carrier > 0) aux_used[k] = true;
+        if (ac.mute || vp[9] < 0.5f) continue;
+        voc_dry_rec[std::clamp((int)std::lround(vp[0]), 0, 1)] = true;
+        if (carrier == 1 || carrier == 2) for (int c = 0; c < AUDIO_CHANNELS; ++c) if (plays == 0 || c == plays - 1) voc_dry_ch[c] = true;
+    }
+    uint16_t snd_mask[128] = {};                            // per key: the channels holding it (the vocoder's own synth plays these)
+    float dry_g[AUDIO_CHANNELS], rdry_g[2] = { 1.0f, 1.0f };
+    for (float& g : dry_g) g = 1.0f;
     float dly_frames[NUM_AUX] = {};                         // a used delay's repeat time (frames): the end waits long enough for its next repeat
     auto quarter_s_at = [&](int64_t frame) {
         double q = 0.5;
@@ -286,7 +300,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
     bool wind_down = false;                                 // the cap was reached: all sounds end, then we stop
     int wind_blocks = 0;
 
-    static thread_local float block[2 * BLOCK], scratch[2 * BLOCK], aux_bus[NUM_AUX][2 * BLOCK], aux_ret[2 * BLOCK], pre_blk[2 * BLOCK], rec_pre[2][2 * BLOCK], rec_blk[2][2 * BLOCK], wet_r[2 * BLOCK], wet_c[2 * BLOCK];
+    static thread_local float block[2 * BLOCK], scratch[2 * BLOCK], aux_bus[NUM_AUX][2 * BLOCK], aux_ret[2 * BLOCK], pre_blk[2 * BLOCK], rec_pre[2][2 * BLOCK], rec_blk[2][2 * BLOCK], rec_mod[2][2 * BLOCK], wet_r[2 * BLOCK], wet_c[2 * BLOCK];
     // delay start: silence before the song (the limiter's own delay is dropped from the first block below, so this is exact)
     std::fill(block, block + 2 * BLOCK, 0.0f);
     for (int64_t left = S.lead_frames; left > 0; ) {
@@ -312,6 +326,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
         }
 
         std::fill(block, block + 2 * BLOCK, 0.0f);
+        for (int a = 0; a < 2; ++a) std::fill(rec_mod[a], rec_mod[a] + 2 * BLOCK, 0.0f);
         for (int k = 0; k < NUM_AUX; ++k) std::fill(aux_bus[k], aux_bus[k] + 2 * BLOCK, 0.0f);
         for (int done = 0; done < BLOCK; ) {
             int n = BLOCK - done;
@@ -348,10 +363,10 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                     const int tr = S.ch[c].transpose;
                     const int key = e.note + tr;
                     trans_applied[c][e.note] = (int8_t)tr;
-                    if (key >= 0 && key <= 127) sf_channel_note_on(sf[c], c, key, e.velocity);
+                    if (key >= 0 && key <= 127) { sf_channel_note_on(sf[c], c, key, e.velocity);  snd_mask[key] |= (uint16_t)(1u << c); }
                 } else {
                     const int key = e.note + trans_applied[c][e.note];
-                    if (key >= 0 && key <= 127) sf_channel_note_off(sf[c], c, key);
+                    if (key >= 0 && key <= 127) { sf_channel_note_off(sf[c], c, key);  snd_mask[key] &= (uint16_t)~(1u << c); }
                 }
             }
             if (next < ev.size()) n = (int)std::min<int64_t>(n, ev[next].frame - pos);
@@ -409,7 +424,8 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                     if (ex_rev >= 0) for (int i = 0; i < 2 * n; ++i) aux_bus[ex_rev][2 * (size_t)done + i] += wet_r[i];
                     if (ex_cho >= 0) for (int i = 0; i < 2 * n; ++i) aux_bus[ex_cho][2 * (size_t)done + i] += wet_c[i];
                 }
-                for (int i = 0; i < n; ++i) { dst[2 * i] += scratch[2 * i];  dst[2 * i + 1] += scratch[2 * i + 1]; }
+                if (dry_g[c] == 1.0f && !voc_dry_ch[c]) { for (int i = 0; i < n; ++i) { dst[2 * i] += scratch[2 * i];  dst[2 * i + 1] += scratch[2 * i + 1]; } }
+                else { const float dt = voc_dry_ch[c] ? 0.0f : 1.0f;  for (int i = 0; i < n; ++i) { dry_g[c] += std::clamp(dt - dry_g[c], -MUTE_STEP, MUTE_STEP);  dst[2 * i] += scratch[2 * i] * dry_g[c];  dst[2 * i + 1] += scratch[2 * i + 1] * dry_g[c]; } }
                 for (int k = 0; k < NUM_AUX; ++k) {                           // the channel's own sends: after the fader, or before it (pre)
                     const float s = S.fx.aux[k].active() ? S.send[c][k] : 0.0f;
                     if (s <= 0.0f) continue;
@@ -434,6 +450,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                 bool rec_has_pre = false;
                 for (int k = 0; k < NUM_AUX && !rec_has_pre; ++k) rec_has_pre = S.fx.aux[k].active() && S.rec_send_pre[a][k] && S.rec_send[a][k] > 0.0f;
                 if (rec_has_pre) std::copy(rec_blk[a], rec_blk[a] + 2 * BLOCK, rec_pre[a]);
+                std::copy(rec_blk[a], rec_blk[a] + 2 * BLOCK, rec_mod[a]);                // the voice for a vocoder: after the equalizer, before the level
                 if (S.take_level[a] != 1.0f) for (int i = 0; i < 2 * BLOCK; ++i) rec_blk[a][i] *= S.take_level[a];     // the level (fader), after the equalizer
                 for (int k = 0; k < NUM_AUX; ++k) {
                     const float s = S.fx.aux[k].active() ? S.rec_send[a][k] : 0.0f;
@@ -441,7 +458,8 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                     const float* src = (rec_has_pre && S.rec_send_pre[a][k]) ? rec_pre[a] : rec_blk[a];
                     for (int i = 0; i < 2 * BLOCK; ++i) aux_bus[k][i] += src[i] * s;
                 }
-                for (int i = 0; i < 2 * BLOCK; ++i) block[i] += rec_blk[a][i];
+                if (rdry_g[a] == 1.0f && !voc_dry_rec[a]) { for (int i = 0; i < 2 * BLOCK; ++i) block[i] += rec_blk[a][i]; }
+                else { const float dt = voc_dry_rec[a] ? 0.0f : 1.0f;  for (int i = 0; i < BLOCK; ++i) { rdry_g[a] += std::clamp(dt - rdry_g[a], -MUTE_STEP, MUTE_STEP);  block[2 * i] += rec_blk[a][2 * i] * rdry_g[a];  block[2 * i + 1] += rec_blk[a][2 * i + 1] * rdry_g[a]; } }
             }
         }
         for (int k = 0; k < NUM_AUX; ++k) {                                   // the effects' sound is added (through the return's mute and balance), then the equalizer, then the master gain
@@ -451,6 +469,17 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
             if (ac.type == AUXT_REVERB) aux_rev[k].process(aux_bus[k], aux_ret, BLOCK);
             else if (ac.type == AUXT_CHORUS) aux_cho[k].process(aux_bus[k], aux_ret, BLOCK);
             else if (aux_gen(ac.type) >= 0) {
+                if (aux_gen(ac.type) == fx::GEN_VOCODER) {
+                    const float* vp = ac.gen.v[fx::GEN_VOCODER];
+                    const int carrier = std::clamp((int)std::lround(vp[1]), 0, 3), plays = std::clamp((int)std::lround(vp[2]), 0, 16);
+                    int keys[fx::VOC_VOICES], nk = 0;
+                    if (carrier == 1 || carrier == 2) {
+                        const uint16_t chmask = plays == 0 ? (uint16_t)0xFFFF : (uint16_t)(1u << (plays - 1));
+                        for (int key = 0; key < 128 && nk < fx::VOC_VOICES; ++key) if (snd_mask[key] & chmask) keys[nk++] = key;
+                    }
+                    aux_gen_fx[k].set_notes(keys, nk);
+                    aux_gen_fx[k].set_modulator(rec_mod[std::clamp((int)std::lround(vp[0]), 0, 1)], BLOCK);
+                }
                 aux_gen_fx[k].set_beat(quarters_at(pos0), quarter_s_at(pos0));
                 aux_gen_fx[k].process(aux_gen(ac.type), ac.gen.v[aux_gen(ac.type)], aux_bus[k], aux_ret, BLOCK);
             }

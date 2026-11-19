@@ -3,12 +3,12 @@
 //
 //   # Average Synth Software channel preset
 //   chpreset 1
-//   channel bank=0 program=24 volume=0.8 gain=0 expression=1 pan=0 velocity=102 mono=0 transpose=0 tune=0 bend_range=2 bright=0 resonance=0 release=0 attack=0 reverb=0.2 chorus=0
+//   channel bank=0 program=24 volume=0.8 gain=0 expression=1 pan=0 velocity=102 mono=0 transpose=0 tune=0 bend_range=2 bright=0 resonance=0 release=0 attack=0 reverb=0.2 chorus=0 breath=1 porta=0 glide=64
 //   ceq on=1 bands=5
 //   ceqband 1 type=1 freq=100 gain=3 q=0.71
 //
 // What is in a preset: the instrument (as a bank and a program: the soundfont itself is not stored), volume, gain, expression, pan, velocity, mono,
-// transpose, tune, bend range, the four Sound settings (WASTE), the Rev / Cho sends and the channel's equalizer. What is not: notes, recorded lanes,
+// transpose, tune, bend range, the four Sound settings (WASTE), breath, portamento on / off and the glide time (not Pressure: it follows the key, it is not a setting), the Rev / Cho sends and the channel's equalizer. What is not: notes, recorded lanes,
 // mute, solo, sustain, modulation, the channel's name. A channel with its own sounds (Sampler tab) saves them as part of the instrument: "sampler" and "szone" lines
 // (the settings, the key / velocity ranges and the file names; the sound files stay in the samples folder). Loading can skip the instrument ("Apply instrument" off) and the effects (the sends and the
 // equalizer: "Keep effects" on). Header-only, no ImGui.
@@ -45,6 +45,12 @@ struct Preset {
     int   velocity = 102;
     bool  mono = false;
     int   transpose = 0, tune = 0, bend_range = 2;
+    // the performance settings of the channel: breath (CC 2, 1 = open), portamento on / off (CC 65) and the glide time (CC 5, a MIDI value 0..127). A preset file from before these existed
+    // has no such keys: has_perf is false and loading it leaves them alone (Default and the factory presets set them to their defaults).
+    bool  has_perf = true;
+    float breath = 1.0f;
+    bool  porta = false;
+    int   portatime = 64;
     float sfsend = 0.0f;                           // trim of the soundfont's own reverb / chorus sends, -1..+1
     float snd[4] = { 0, 0, 0, 0 };                 // brightness, resonance, release, attack
     float send[NUM_AUX] = {};                      // the sends to aux 1..4 (aux 1 / 2 are the reverb / chorus of a default setup)
@@ -75,6 +81,7 @@ inline Preset capture(Synth& s, int c) {
     p.transpose = s.ch[c].transpose;  p.tune = s.ch[c].tune;  p.bend_range = s.ch[c].bend_range;
     for (int k = 0; k < 4; ++k) p.snd[k] = s.ch[c].snd[k];
     p.sfsend = s.ch[c].sfsend;
+    p.breath = s.ch[c].breath;  p.porta = s.ch[c].porta;  p.portatime = s.ch[c].portatime;
     for (int k = 0; k < NUM_AUX; ++k) { p.send[k] = g_ch_send[c][k].load();  if (g_ch_send_pre[c][k].load()) p.send_pre |= 1 << k; }
     FxSettings f;  fx_get(f);
     p.eq = f.ch_eq[c];
@@ -111,6 +118,7 @@ inline std::string apply(Synth& s, int c, const Preset& p, bool apply_instrument
     s.set_transpose(c, p.transpose);  s.set_tune(c, p.tune);  s.set_bend_range(c, p.bend_range);
     for (int k = 0; k < 4; ++k) s.set_snd(c, k, p.snd[k]);
     s.set_sfsend(c, p.sfsend);
+    if (p.has_perf) { s.set_breath(c, p.breath);  s.set_porta(c, p.porta);  s.set_portatime(c, p.portatime); }
     if (!keep_effects) {
         for (int k = 0; k < NUM_AUX; ++k) { g_ch_send[c][k] = std::clamp(p.send[k], 0.0f, 1.0f);  g_ch_send_pre[c][k] = (p.send_pre >> k & 1) != 0; }
         FxSettings f;  fx_get(f);
@@ -127,7 +135,9 @@ inline std::string to_text(const Preset& p) {
       << " pan=" << p.pan << " velocity=" << p.velocity << " mono=" << (p.mono ? 1 : 0) << " transpose=" << p.transpose << " tune=" << p.tune
       << " bend_range=" << p.bend_range << " bright=" << p.snd[SND_BRIGHT] << " resonance=" << p.snd[SND_RES] << " release=" << p.snd[SND_RELEASE]
       << " attack=" << p.snd[SND_ATTACK] << " sfsend=" << p.sfsend << " reverb=" << p.send[0] << " chorus=" << p.send[1]
-      << " send3=" << p.send[2] << " send4=" << p.send[3] << " sendpre=" << p.send_pre << "\n";
+      << " send3=" << p.send[2] << " send4=" << p.send[3] << " sendpre=" << p.send_pre;
+    if (p.has_perf) o << " breath=" << p.breath << " porta=" << (p.porta ? 1 : 0) << " glide=" << p.portatime;
+    o << "\n";
     if (p.has_smp) {
         const Synth::SampleCfg& k = p.smp;
         o << "sampler on=" << (k.on ? 1 : 0) << " mode=" << k.shift << " a=" << k.attack << " d=" << k.decay << " s=" << k.sustain << " r=" << k.release << " fc=" << k.cutoff << " fq=" << k.reso
@@ -164,6 +174,7 @@ inline bool parse(const std::string& text, Preset& out, std::string& msg) {
     std::string line;
     bool header = false, have_channel = false;
     Preset p;
+    p.has_perf = false;                              // (until a file says otherwise)
     int bands = -1;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -190,6 +201,10 @@ inline bool parse(const std::string& text, Preset& out, std::string& msg) {
             p.snd[SND_RELEASE] = (float)num("release", 0, -1, 1);  p.snd[SND_ATTACK] = (float)num("attack", 0, -1, 1);  p.sfsend = (float)num("sfsend", 0, -1, 1);
             p.send[0] = (float)num("reverb", 0, 0, 1);  p.send[1] = (float)num("chorus", 0, 0, 1);
             p.send[2] = (float)num("send3", 0, 0, 1);  p.send[3] = (float)num("send4", 0, 0, 1);  p.send_pre = (int)num("sendpre", 0, 0, (1 << NUM_AUX) - 1);
+            if (kv.count("breath") || kv.count("porta") || kv.count("glide")) {
+                p.has_perf = true;
+                p.breath = (float)num("breath", 1, 0, 1);  p.porta = num("porta", 0, 0, 1) != 0;  p.portatime = (int)num("glide", 64, 0, 127);
+            }
             have_channel = true;
         } else if (key == "sampler") {
             const auto kv = read_pairs(ls);

@@ -42,7 +42,7 @@ struct ProjectData {
     int key_root = -1;  bool key_minor = false;        // song key (-1 = none)
     notenames::CustomMap notenames;                    // the project's own note names (empty = the defaults of the app settings)
     std::string font;                                  // file name of the soundfont, "-" = none
-    struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; int bend_range; float mod; int sustain; int want_bank, want_prog; float expression; float gain_db; float breath; int porta; int portatime; } ch[Synth::NUM_CHANNELS];
+    struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; int bend_range; float mod; int sustain; int want_bank, want_prog; float expression; float gain_db; float breath; int porta; int portatime; int portalegato; } ch[Synth::NUM_CHANNELS];
     float send[Synth::NUM_CHANNELS][NUM_AUX] = {};     // each channel's amount for each aux bus
     int   send_pre[Synth::NUM_CHANNELS] = {};          // bit k: the send to aux k is taken before the channel's fader
     float sfsend[Synth::NUM_CHANNELS] = {};            // trim of the soundfont's own reverb / chorus sends (-1..+1)
@@ -67,7 +67,7 @@ static ProjectData take_snapshot(const Synth& s) {
     d.markers = s.markers;  d.key_root = s.key_root;  d.key_minor = s.key_minor;
     d.font  = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("-");
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
-        d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0, s.ch[c].transpose, s.ch[c].tune, s.ch[c].muted ? 1 : 0, s.ch[c].bend_range, s.ch[c].mod, s.ch[c].sustain ? 1 : 0, s.ch[c].want_bank, s.ch[c].want_prog, s.ch[c].expression, s.ch[c].gain_db, s.ch[c].breath, s.ch[c].porta ? 1 : 0, s.ch[c].portatime };
+        d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0, s.ch[c].transpose, s.ch[c].tune, s.ch[c].muted ? 1 : 0, s.ch[c].bend_range, s.ch[c].mod, s.ch[c].sustain ? 1 : 0, s.ch[c].want_bank, s.ch[c].want_prog, s.ch[c].expression, s.ch[c].gain_db, s.ch[c].breath, s.ch[c].porta ? 1 : 0, s.ch[c].portatime, s.ch[c].portalegato ? 1 : 0 };
         for (int k = 0; k < 4; ++k) d.snd[c][k] = s.ch[c].snd[k];
         d.sfsend[c] = s.ch[c].sfsend;
         for (int k = 0; k < NUM_AUX; ++k) { d.send[c][k] = g_ch_send[c][k].load();  if (g_ch_send_pre[c][k].load()) d.send_pre[c] |= 1 << k; }
@@ -157,7 +157,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
           << " velocity=" << d.ch[c].velocity << " mono=" << d.ch[c].mono << " transpose=" << d.ch[c].transpose
           << " tune=" << d.ch[c].tune << " muted=" << d.ch[c].muted << " bend_range=" << d.ch[c].bend_range
           << " mod=" << d.ch[c].mod << " sustain=" << d.ch[c].sustain
-          << " bank=" << d.ch[c].want_bank << " program=" << d.ch[c].want_prog << " expression=" << d.ch[c].expression << " gain=" << d.ch[c].gain_db << " breath=" << d.ch[c].breath << " porta=" << d.ch[c].porta << " portatime=" << d.ch[c].portatime
+          << " bank=" << d.ch[c].want_bank << " program=" << d.ch[c].want_prog << " expression=" << d.ch[c].expression << " gain=" << d.ch[c].gain_db << " breath=" << d.ch[c].breath << " porta=" << d.ch[c].porta << " portatime=" << d.ch[c].portatime << " legato=" << d.ch[c].portalegato
           << " reverb=" << d.send[c][FX_REVERB] << " chorus=" << d.send[c][FX_CHORUS] << " send3=" << d.send[c][2] << " send4=" << d.send[c][3] << " sendpre=" << d.send_pre[c]
           << " bright=" << d.snd[c][SND_BRIGHT] << " resonance=" << d.snd[c][SND_RES] << " release=" << d.snd[c][SND_RELEASE] << " attack=" << d.snd[c][SND_ATTACK] << " sfsend=" << d.sfsend[c] << "\n";     // the wanted instrument (-1: none); older versions skip the keys
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
@@ -240,7 +240,7 @@ uint64_t project_fingerprint(const Synth& s) {
             for (const CtlEvent& e : s.tracks[c].ctl[t]) { mix((uint64_t)e.tick);  mix((uint64_t)(uint32_t)e.value); }
         }
         mix((uint64_t)(int64_t)s.ch[c].transpose);
-        mix((uint64_t)(int64_t)s.ch[c].bend_range);  mix(bits(s.ch[c].mod));  mix(s.ch[c].sustain ? 1 : 0);  mix(bits(s.ch[c].expression));  mix(bits(s.ch[c].gain_db));  mix(bits(s.ch[c].breath));  mix(s.ch[c].porta ? 1 : 0);  mix((uint64_t)s.ch[c].portatime);
+        mix((uint64_t)(int64_t)s.ch[c].bend_range);  mix(bits(s.ch[c].mod));  mix(s.ch[c].sustain ? 1 : 0);  mix(bits(s.ch[c].expression));  mix(bits(s.ch[c].gain_db));  mix(bits(s.ch[c].breath));  mix(s.ch[c].porta ? 1 : 0);  mix((uint64_t)s.ch[c].portatime);  mix(s.ch[c].portalegato ? 1 : 0);
         for (int k = 0; k < 4; ++k) mix(bits(s.ch[c].snd[k]));
         mix(bits(s.ch[c].sfsend));
         for (int k = 0; k < NUM_AUX; ++k) { mix(bits(g_ch_send[c][k].load()));  mix(g_ch_send_pre[c][k].load() ? 1 : 0); }
@@ -404,7 +404,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
 
     // Parse everything first, so a bad file never leaves the synth half-loaded.
     struct Cfg { int preset = 0; float volume = 1.0f, pan = 0.0f; int velocity = 102; bool mono = false; int transpose = 0; int tune = 0; bool muted = false;
-                int bend_range = Synth::ChannelCfg{}.bend_range; float mod = Synth::ChannelCfg{}.mod; bool sustain = false; float expression = 1.0f; float gain_db = 0.0f; float breath = 1.0f; bool porta = false; int portatime = 64;
+                int bend_range = Synth::ChannelCfg{}.bend_range; float mod = Synth::ChannelCfg{}.mod; bool sustain = false; float expression = 1.0f; float gain_db = 0.0f; float breath = 1.0f; bool porta = false; int portatime = 64; bool portalegato = false;
                  int want_bank = -1, want_prog = -1; float send_rev = 0.0f, send_cho = 0.0f, send_x[2] = { 0.0f, 0.0f }; int send_pre = 0; float snd[4] = { 0, 0, 0, 0 }; float sfsend = 0.0f; };
     double bpm = 120.0;
     int ts_num = 4, ts_den = 4;
@@ -499,6 +499,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 v.breath     = (float)num("breath",     v.breath,     0, 1);
                 v.porta      = num("porta",             v.porta,      0, 1) != 0;
                 v.portatime  = (int)num("portatime",    v.portatime,  0, 127);
+                v.portalegato = num("legato",          v.portalegato, 0, 1) != 0;
                 v.gain_db    = (float)num("gain",       v.gain_db,    GAIN_DB_MIN, GAIN_DB_MAX);
                 v.send_rev   = (float)num("reverb",   v.send_rev, 0, 1);
                 v.send_cho   = (float)num("chorus",   v.send_cho, 0, 1);
@@ -725,6 +726,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         s.ch[c].breath     = std::clamp(cfg[c].breath, 0.0f, 1.0f);
         s.ch[c].porta      = cfg[c].porta;
         s.ch[c].portatime  = std::clamp(cfg[c].portatime, 0, 127);
+        s.ch[c].portalegato = cfg[c].portalegato != 0;
         s.ch[c].gain_db    = std::clamp(cfg[c].gain_db, GAIN_DB_MIN, GAIN_DB_MAX);
         s.ch[c].name       = names[c];
         s.ch[c].smp        = samples[c];

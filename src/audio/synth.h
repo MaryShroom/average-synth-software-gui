@@ -177,6 +177,7 @@ struct Synth {
         float expression = 1.0f;   // 0..1: a second volume that multiplies the channel volume (MIDI CC 11); recorded while recording (the Expression lane), saved in projects
         float breath = 1.0f;       // 0..1: breath controller (MIDI CC 2), multiplies the volume; 1 = open (the default); recorded while recording (the Breath lane), saved in projects
         bool  porta = false;       // portamento (MIDI CC 65): a new note glides from the channel's last note (WASTE and the Sampler); recorded (the Portamento lane), saved in projects
+        bool  portalegato = false; // portamento only between overlapping keys: the held note itself slides (no new attack); saved in projects and presets, no lane
         int   portatime = 64;      // the glide time as a MIDI value 0..127 (MIDI CC 5): 10 ms .. 3 s (porta_seconds); recorded (the Porta time lane), saved in projects
         int   bend_range = 2;      // pitch bend range in semitones, 1..12 (saved in projects)
         int   tune = 0;            // cents, -100..+100: fine tuning of the whole channel (also while a note rings)
@@ -339,6 +340,7 @@ struct Synth {
     void set_expression(int c, float e);       // any channel, 0..1
     void set_breath(int c, float b);           // any channel, 0..1 (CC 2)
     void set_porta(int c, bool on);            // any channel: portamento on / off (CC 65)
+    void set_portalegato(int c, bool on);      // any channel: legato portamento on / off
     void set_portatime(int c, int v);          // any channel: the glide time as a MIDI value 0..127 (CC 5)
     void set_gain_db(int c, float db);         // any channel, -12..+24 dB
     void set_bend(int c, float b);             // any channel (the Mixer): same as set_channel_bend ...

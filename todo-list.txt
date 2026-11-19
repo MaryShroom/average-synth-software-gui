@@ -27,7 +27,7 @@
   2. 14-bit pairs (MSB + LSB): DONE live (audio123); lanes / import / export are still 7-bit (a 14-bit lane would be a bigger change).
   3. Custom CC lanes: a few free lanes, each with a CC number, that import / export and can be assigned to a target. Anything outside the list above is lost on import now.
   4. Later / maybe: CC 8 balance (pan on mono channels, balance on stereo ones), CC 126 / 127 (mono / poly on, to the channel Mono switch), CC 64 half-pedal (now on / off only), CC 66 sostenuto and 67 soft pedal, CC 92 / 94 / 95 (tremolo, celeste, phaser depth) as sends to the aux buses, CC 68 legato (mono voices).
-  5. Portamento and breath (CC 5 / 65 and CC 2) are done (audio120). Left over: CC 37 (the fine part of the glide time), CC 84 (portamento control: the key to glide from), a glide in the TinySoundFont engine, breath to brightness, a legato-only glide (only when keys overlap).
+  5. Portamento and breath (CC 5 / 65 and CC 2) are done (audio120). Left over: CC 37 (the fine part of the glide time), CC 84 (portamento control: the key to glide from), a glide in the TinySoundFont engine, breath to brightness, (legato-only glide done in audio147: the Porta button cycles off / Porta / Legato; return glide, CC 68 and the Legato icon in audio148). Legato leftovers: a lane for it (record / import / export), a retrigger of the attack when the note slid back.
   Not wanted: CC 122 local control (for keyboards with their own sound), CC 124 / 125 omni on / off (obsolete), NRPN.
 * App preferences: add options together with the feature that needs them  [ongoing]
 * Then: minor bugs / issues, one by one (the user lists them).

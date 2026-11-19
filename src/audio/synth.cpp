@@ -155,7 +155,7 @@ void Synth::apply_channels_locked() {
     for (int c = 0; c < NUM_CHANNELS; ++c) {
         sf_channel_set_presetindex(g_sf[c], c, ch[c].preset);
         g_ch_vol[c] = ch[c].volume;
-        g_ch_expr[c] = ch[c].expression;  g_ch_breath[c] = ch[c].breath;  g_ch_porta[c] = ch[c].porta;  g_ch_portatime[c] = ch[c].portatime;
+        g_ch_expr[c] = ch[c].expression;  g_ch_breath[c] = ch[c].breath;  g_ch_porta[c] = ch[c].porta;  g_ch_porta_legato[c] = ch[c].portalegato;  g_ch_portatime[c] = ch[c].portatime;
         g_ch_gain[c] = gain_from_db(ch[c].gain_db);
         audio_apply_volume(c);
         apply_pan_locked(c);
@@ -364,6 +364,11 @@ void Synth::set_porta(int c, bool on) {
     record_ctl_locked(c, CTL_PORTA, on ? 127 : 0);
 }
 
+void Synth::set_portalegato(int c, bool on) {
+    if (c < 0 || c >= NUM_CHANNELS) return;
+    ch[c].portalegato = on;
+    g_ch_porta_legato[c] = on;
+}
 void Synth::set_portatime(int c, int v) {
     if (c < 0 || c >= NUM_CHANNELS) return;
     ch[c].portatime = std::clamp(v, 0, 127);
@@ -1479,7 +1484,7 @@ void Synth::restore_controllers_locked() {
         g_ch_snd[c][SND_PRESSURE] = 0.0f;
         g_play_sustain[c] = false;
         apply_sustain_locked(c);
-        g_ch_vol[c] = ch[c].volume;  g_ch_expr[c] = ch[c].expression;  g_ch_breath[c] = ch[c].breath;  g_ch_porta[c] = ch[c].porta;  g_ch_portatime[c] = ch[c].portatime;  audio_apply_volume(c);
+        g_ch_vol[c] = ch[c].volume;  g_ch_expr[c] = ch[c].expression;  g_ch_breath[c] = ch[c].breath;  g_ch_porta[c] = ch[c].porta;  g_ch_porta_legato[c] = ch[c].portalegato;  g_ch_portatime[c] = ch[c].portatime;  audio_apply_volume(c);
         apply_pan_locked(c);
     }
 }

@@ -195,7 +195,9 @@ struct Chan {
     float panOffset = 0, gainDB = 0, pitchRange = 2, tuning = 0;
     float ctl[WCTL_COUNT] = { 0, 0, 0, 0, 0 };            // brightness, resonance, release, attack: -1..+1; pressure 0..1
     float portaTime = 0;                                   // portamento: the glide time in seconds (0 = off)
+    bool  portaLegato = false;                             // portamento only between overlapping keys, and then the same note slides (no new attack)
     int   lastKey = -1;                                    // the last key played on this channel: the next note glides from it
+    smp::HeldKeys held;                                    // the keys that are down (legato portamento: the note slides back to the one before when the newest is let go)
 };
 
 class Player {
@@ -226,6 +228,7 @@ public:
         c_[ch].panOffset = pan - 0.5f;
     }
     void set_porta(int ch, float seconds) { c_[ch].portaTime = seconds; }
+    void set_porta_legato(int ch, bool on) { c_[ch].portaLegato = on; }
     void set_ctl(int ch, int k, float v) {
         if (k < 0 || k >= WCTL_COUNT) return;
         if (k == WCTL_PRESSURE) { c_[ch].ctl[k] = std::clamp(v, 0.0f, 1.0f); return; }
@@ -247,12 +250,24 @@ public:
         const int pi = c_[ch].preset;
         if (pi < 0 || pi >= t_->presetNum) return;
         velocity = std::min(velocity, 127);
+        c_[ch].held.push(key);
         const int prevKey = c_[ch].lastKey;  c_[ch].lastKey = key;                   // (portamento glides from it)
         const bool legacy = g_waste_legacy.load(std::memory_order_relaxed);
         const float legacyGain = legacy ? vel_to_gain(velocity) : 1.0f;      // what TinySoundFont would be given
         const short midiVel = legacy ? (short)(legacyGain * 127) : (short)velocity;
         const float velDB = legacy ? tsf_gainToDecibels(1.0f / legacyGain) : velocity_attenuation_db(velocity);
         const float velFc = legacy ? 0.0f : -2400.0f * (127 - velocity) / 127.0f;
+        if (!legacy && c_[ch].portaLegato && c_[ch].portaTime > 0.0f && prevKey >= 0 && prevKey != key) {      // legato portamento: the last key is still down, so its note (all its layers) slides to this key, with no new attack
+            int moved = 0;
+            for (auto& x : v_) {
+                if (x.preset != pi || x.channel != ch || x.key != prevKey || x.ampenv.segment >= TSF_SEGMENT_RELEASE || x.heldSustain) continue;
+                x.glideCents += (double)(prevKey - key) * 100.0;                  // (the pitch it has now, as an offset from the new key)
+                x.key = key;  calc_pitch(x, shift(c_[ch]));
+                x.glideStep = std::fabs(x.glideCents) / ((double)c_[ch].portaTime * rate());
+                ++moved;
+            }
+            if (moved) return;
+        }
         const unsigned playIndex = playIndex_++;
         tsf_preset& P = t_->presets[pi];
         for (tsf_region* r = P.regions, *re = r + P.regionNum; r != re; ++r) {
@@ -325,6 +340,18 @@ public:
         }
     }
     void note_off(int ch, int key) {
+        c_[ch].held.remove(key);
+        if (c_[ch].portaLegato && c_[ch].portaTime > 0.0f && c_[ch].held.n > 0 && !g_waste_legacy.load(std::memory_order_relaxed)) {      // legato: another key is still down, so the note slides back to it instead of ending
+            const int top = c_[ch].held.top();  int moved = 0;
+            for (auto& x : v_) {
+                if (x.preset == -1 || x.channel != ch || x.key != key || x.ampenv.segment >= TSF_SEGMENT_RELEASE || x.heldSustain) continue;
+                x.glideCents += (double)(key - top) * 100.0;
+                x.key = top;  calc_pitch(x, shift(c_[ch]));
+                x.glideStep = std::fabs(x.glideCents) / ((double)c_[ch].portaTime * rate());
+                ++moved;
+            }
+            if (moved) { c_[ch].lastKey = top;  return; }
+        }
         // ends the oldest sounding note of that key (all its layers); with sustain on it is only marked as held
         Voice* first = nullptr;
         for (auto& x : v_) {
@@ -338,10 +365,10 @@ public:
             if (c_[ch].sustain) x.heldSustain = 1; else end(x);
         }
     }
-    void off_all(int ch)    { for (auto& x : v_) if (x.preset != -1 && x.channel == ch && x.ampenv.segment < TSF_SEGMENT_RELEASE) end(x); }
-    void off_all()          { for (auto& x : v_) if (x.preset != -1 && x.ampenv.segment < TSF_SEGMENT_RELEASE) end(x); }
-    void sounds_off(int ch) { for (auto& x : v_) if (x.preset != -1 && x.channel == ch && (x.ampenv.segment < TSF_SEGMENT_RELEASE || x.ampenv.parameters.release)) end_quick(x); }
-    void kill_all()         { for (auto& x : v_) x.preset = -1; }
+    void off_all(int ch)    { c_[ch].held.clear();  for (auto& x : v_) if (x.preset != -1 && x.channel == ch && x.ampenv.segment < TSF_SEGMENT_RELEASE) end(x); }
+    void off_all()          { for (auto& c : c_) c.held.clear();  for (auto& x : v_) if (x.preset != -1 && x.ampenv.segment < TSF_SEGMENT_RELEASE) end(x); }
+    void sounds_off(int ch) { c_[ch].held.clear();  for (auto& x : v_) if (x.preset != -1 && x.channel == ch && (x.ampenv.segment < TSF_SEGMENT_RELEASE || x.ampenv.parameters.release)) end_quick(x); }
+    void kill_all()         { for (auto& c : c_) c.held.clear();  for (auto& x : v_) x.preset = -1; }
     int  active() const     { int n = 0; for (auto& x : v_) if (x.preset != -1) ++n; return n; }
 
     // rev / cho (optional, stereo, already cleared by the caller): the soundfont's own reverb / chorus send of every voice is added there
@@ -730,6 +757,7 @@ void  sf_channel_set_volume(SfInst* f, int c, float v)    { tsf_channel_set_volu
 void  sf_channel_set_pan(SfInst* f, int c, float p)       { tsf_channel_set_pan(f->t, c, p);         f->own->set_pan(c, p);  f->samp->set_pan(p); }
 void  sf_channel_set_ctl(SfInst* f, int c, int k, float v) { f->own->set_ctl(c, k, v); }
 void  sf_channel_set_porta(SfInst* f, int c, float seconds) { f->own->set_porta(c, seconds);  f->samp->set_porta(seconds); }
+void  sf_channel_set_porta_legato(SfInst* f, int c, bool on) { f->own->set_porta_legato(c, on);  f->samp->set_porta_legato(on); }
 void  sf_channel_set_sustain(SfInst* f, int c, int on)    { tsf_channel_set_sustain(f->t, c, on);    f->own->set_sustain(c, on != 0);  f->samp->set_sustain(on != 0); }
 
 std::atomic<uint16_t> g_sounding[128];

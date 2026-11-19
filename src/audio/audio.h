@@ -289,6 +289,7 @@ constexpr float GAIN_DB_MIN = -12.0f, GAIN_DB_MAX = 24.0f;              // the G
 inline float gain_from_db(float db) { return std::pow(10.0f, db / 20.0f); }
 extern std::atomic<float> g_ch_gain[AUDIO_CHANNELS];        // the channel's gain trim as a factor (1 = 0 dB), applied with the volume
 extern std::atomic<float> g_ch_breath[AUDIO_CHANNELS];      // breath controller (MIDI CC 2), 0..1, multiplied with the volume and the expression (1 = open)
+extern std::atomic<bool>  g_ch_porta_legato[AUDIO_CHANNELS];      // portamento only between overlapping keys (the held note slides, no new attack)
 extern std::atomic<bool>  g_ch_porta[AUDIO_CHANNELS];       // portamento on (MIDI CC 65)
 extern std::atomic<int>   g_ch_portatime[AUDIO_CHANNELS];   // the glide time as a MIDI value 0..127 (MIDI CC 5): 10 ms .. 3 s, see porta_seconds
 inline float porta_seconds(int v) { return 0.01f * std::pow(300.0f, std::clamp(v, 0, 127) / 127.0f); }

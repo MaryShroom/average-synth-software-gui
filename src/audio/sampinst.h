@@ -19,6 +19,15 @@
 
 namespace smp {
 
+// The keys that are down on a channel, in the order they were pressed (legato portamento: when the newest one is let go while an older one is still down, the note slides back to it).
+struct HeldKeys {
+    int k[24];  int n = 0;
+    void remove(int key) { int j = 0;  for (int i = 0; i < n; ++i) if (k[i] != key) k[j++] = k[i];  n = j; }
+    void push(int key) { remove(key);  if (n == 24) { for (int i = 1; i < n; ++i) k[i - 1] = k[i];  --n; }  k[n++] = key; }
+    void clear() { n = 0; }
+    int  top() const { return k[n - 1]; }
+};
+
 // One sound of the instrument: the data, the part that plays, the key where it plays at its own pitch, an optional loop, a volume, and the keys it answers.
 struct Zone {
     std::shared_ptr<const Data> data;               // interleaved stereo
@@ -245,7 +254,8 @@ public:
     void set_pan(float p01) { pan_ = std::clamp(p01, 0.0f, 1.0f); }
     void set_tuning(float semis) { tune_ = semis; }
     void set_bend(float semis) { bend_ = semis; }
-    void set_porta(float seconds) { porta_s_ = seconds; }           // portamento: a new note glides from the last key in this time (0 = off)
+    void set_porta(float seconds) { porta_s_ = seconds; }
+    void set_porta_legato(bool on) { porta_legato_ = on; }           // portamento only between overlapping keys: the held note slides, no new attack           // portamento: a new note glides from the last key in this time (0 = off)
     void set_sustain(bool on) {
         sustain_ = on;
         if (!on) for (V& v : v_) if (v.on && v.held_by_pedal) { v.held_by_pedal = false;  begin_release(v); }
@@ -255,6 +265,16 @@ public:
     void note_on(int key, int velocity) {
         if (!active()) return;
         const int prev_key = last_key_;  last_key_ = key;
+        held_.push(key);
+        if (porta_legato_ && porta_s_ > 0.0f && prev_key >= 0 && prev_key != key) {      // legato: the last key is still down, so its note slides to this key (no new attack)
+            int moved = 0;
+            for (V& v : v_) if (v.on && v.key == prev_key && v.stage != REL && !v.held_by_pedal) {
+                v.glide += (double)(v.key - key) * 100.0;  v.key = key;
+                v.glide_step = std::fabs(v.glide) / ((double)porta_s_ * out_rate_);
+                ++moved;
+            }
+            if (moved) return;
+        }
         // every zone that answers this key and this velocity (usually one). If the keys have a sound but none for this velocity (a gap between the layers), the layer nearest in velocity plays.
         const int vel_in = std::clamp(velocity, 1, 127);
         int fallback = -1, fb_dist = 1000, started = 0;
@@ -286,12 +306,22 @@ private:
     }
 public:
     void note_off(int key) {
+        held_.remove(key);
+        if (porta_legato_ && porta_s_ > 0.0f && held_.n > 0) {                             // legato: another key is still down, so the note slides back to it instead of ending
+            const int top = held_.top();  int moved = 0;
+            for (V& v : v_) if (v.on && v.key == key && v.stage != REL && !v.held_by_pedal) {
+                v.glide += (double)(v.key - top) * 100.0;  v.key = top;
+                v.glide_step = std::fabs(v.glide) / ((double)porta_s_ * out_rate_);
+                ++moved;
+            }
+            if (moved) { last_key_ = top;  return; }
+        }
         for (V& v : v_) if (v.on && v.key == key && v.stage != REL && !v.held_by_pedal) {
             if (sustain_) v.held_by_pedal = true; else begin_release(v);
         }
     }
-    void all_off() { for (V& v : v_) if (v.on) { v.held_by_pedal = false;  begin_release(v); } }       // every key up (the sound rings out its release)
-    void sounds_off() { for (V& v : v_) if (v.on) { v.stage = REL;  v.fast = true;  v.held_by_pedal = false; } }   // every voice ends in about 10 ms
+    void all_off() { held_.clear();  for (V& v : v_) if (v.on) { v.held_by_pedal = false;  begin_release(v); } }       // every key up (the sound rings out its release)
+    void sounds_off() { held_.clear();  for (V& v : v_) if (v.on) { v.stage = REL;  v.fast = true;  v.held_by_pedal = false; } }   // every voice ends in about 10 ms
     int  voices() const { int n = 0;  for (const V& v : v_) n += v.on ? 1 : 0;  return n; }
 
     void render(float* out, int frames) {
@@ -415,7 +445,7 @@ private:
     std::shared_ptr<const Patch> patch_;
     V v_[VOICES];
     int out_rate_ = 44100;
-    float vol_ = 1.0f, pan_ = 0.5f, tune_ = 0.0f, bend_ = 0.0f, porta_s_ = 0.0f;  int last_key_ = -1;
+    HeldKeys held_;  bool porta_legato_ = false;  float vol_ = 1.0f, pan_ = 0.5f, tune_ = 0.0f, bend_ = 0.0f, porta_s_ = 0.0f;  int last_key_ = -1;
     bool sustain_ = false;
     uint64_t age_ = 0;
 };

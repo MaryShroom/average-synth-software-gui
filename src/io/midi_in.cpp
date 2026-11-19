@@ -309,8 +309,9 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
         } else if (a == 121) {                                                  // reset all controllers (the selected channel): bend centre, mod 0, expression full, pedal up, pressure 0
             s.set_bend(s.channel, 0.0f);  s.set_mod(s.channel, 0.0f);  s.set_expression(s.channel, 1.0f);  s.set_sustain(s.channel, false);  s.set_snd(s.channel, SND_PRESSURE, 0.0f);
             std::snprintf(t, sizeof t, "CC 121 = %d (reset all controllers of channel %d)", b, s.channel + 1);
-        } else if ((a == 2 || a == 65 || a == 5) && g_learn < 0 && !bound_to(a)) {          // breath, portamento on / off and glide time (of the selected channel)
+        } else if ((a == 2 || a == 65 || a == 5 || a == 68) && g_learn < 0 && !bound_to(a)) {          // breath, portamento on / off, glide time and the legato footswitch (of the selected channel)
             if (a == 2) { s.set_breath(s.channel, b / 127.0f);  std::snprintf(t, sizeof t, "CC 2 = %d (breath of channel %d)", b, s.channel + 1); }
+            else if (a == 68) { s.set_portalegato(s.channel, b >= 64);  std::snprintf(t, sizeof t, "CC 68 = %d (legato portamento %s on channel %d)", b, b >= 64 ? "on" : "off", s.channel + 1); }
             else if (a == 65) { s.set_porta(s.channel, b >= 64);  std::snprintf(t, sizeof t, "CC 65 = %d (portamento %s on channel %d)", b, b >= 64 ? "on" : "off", s.channel + 1); }
             else { s.set_portatime(s.channel, b);  std::snprintf(t, sizeof t, "CC 5 = %d (glide time %.0f ms on channel %d)", b, porta_seconds(b) * 1000.0f, s.channel + 1); }
         } else if (a >= 71 && a <= 74 && g_learn < 0 && !bound_to(a)) {                    // sound controllers (WASTE): resonance, release, attack, brightness

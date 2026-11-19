@@ -434,7 +434,7 @@ void draw_mixer_tab(Synth& s) {
             if (begin_fixed_child("##mixsnd", ImVec2(soundw, ph), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
                 ImGui::TextDisabled("Sound: %s", ch_text(s, c).c_str());
                 ImGui::SameLine();
-                if (ImGui::SmallButton("Reset##snd")) { for (int k = 0; k < SND_COUNT; ++k) s.set_snd(c, k, 0.0f);  s.set_sfsend(c, 0.0f);  s.set_breath(c, 1.0f);  s.set_porta(c, false);  s.set_portatime(c, 64); }
+                if (ImGui::SmallButton("Reset##snd")) { for (int k = 0; k < SND_COUNT; ++k) s.set_snd(c, k, 0.0f);  s.set_sfsend(c, 0.0f);  s.set_breath(c, 1.0f);  s.set_porta(c, false);  s.set_portalegato(c, false);  s.set_portatime(c, 64); }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts all these controls of channel %d back to their middle / default (a double-click on a knob resets that knob).", c + 1);
                 if (g_sf_engine.load() != SF_ENGINE_OWN) {
                     ImGui::SameLine();
@@ -478,17 +478,23 @@ void draw_mixer_tab(Synth& s) {
                 }
                 {   // portamento (CC 65) on / off, then its glide time (CC 5)
                     const bool po = g_ch_porta[c].load();
-                    cellpos(SND_COUNT + 2, "PORTA");
+                    auto porta_cycle = [&] {                                                                // off > Porta > Legato > off
+                        if (!po) { s.set_portalegato(c, false);  s.set_porta(c, true); }
+                        else if (!g_ch_porta_legato[c].load()) s.set_portalegato(c, true);
+                        else { s.set_porta(c, false);  s.set_portalegato(c, false); }
+                    };
+                    const bool leg = g_ch_porta_legato[c].load();
+                    cellpos(SND_COUNT + 2, "PORTA");                                                    // (always this label: the cell must not move when the mode changes; Legato has its own icon)
                     const ImVec2 bp = ImGui::GetCursorScreenPos();
                     ImGui::SetCursorScreenPos(ImVec2(bp.x, bp.y + 0.5f * (kd - fh) + 2.0f));
-                    if (icon_available(IC_PORTA)) {                                                        // the icon (a note sliding up to another); text if the icon file is missing
-                        if (IconSized("##po", IC_PORTA, ImVec2(kd, fh), po, TC(MIX_RANGE))) s.set_porta(c, !po);
+                    if (icon_available(IC_PORTA)) {                                                        // the icon (a note sliding up to another; with a slur over it in Legato mode); text if the icon file is missing
+                        if (IconSized("##po", po && leg && icon_available(IC_LEGATO) ? IC_LEGATO : IC_PORTA, ImVec2(kd, fh), po, TC(MIX_RANGE))) porta_cycle();
                     } else {
                         if (po) { push_btn(TC(MIX_RANGE)); }
-                        if (ImGui::Button("Porta##po", ImVec2(std::max(kd, ImGui::CalcTextSize("Porta").x + 8.0f), fh))) s.set_porta(c, !po);
+                        if (ImGui::Button(po && leg ? "Legato##po" : "Porta##po", ImVec2(std::max(kd, ImGui::CalcTextSize("Legato").x + 8.0f), fh))) porta_cycle();
                         if (po) ImGui::PopStyleColor(2);
                     }
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Portamento (CC 65): a new note slides from the last note of this channel instead of jumping (WASTE engine and the Sampler).");
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Portamento (CC 65): a new note slides from the last note of this channel instead of jumping (WASTE engine and the Sampler).\nClick: off > Porta (every note slides in, with its own attack) > Legato (slur icon, MIDI CC 68) > off.\nLegato: only a key pressed while the last one is still held slides: the same note, no new attack. Let the newest key go while an older one is still down and the note slides back to it.");
                     cellpos(SND_COUNT + 3, "GLIDE");
                     int pt = g_ch_portatime[c].load();
                     float ptf = (float)pt;

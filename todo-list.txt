@@ -51,6 +51,6 @@
 * Stress tests on the home PC and the office PC (i5-2320, 6 GB) done; the README has System requirements (audio86, 87).
 * UI: smaller-window fixes (audio91-93), smaller gap under the master volume bar (audio89).
 * Sampler tab (audio109-117): one sound or up to 16 (multisample) from a WAV / FLAC / MP3 / Ogg file or recorded in the tab, start / end, root key with Detect, fine tune, loop with crossfade, ADSR, volume / normalize, key range; Pitch, Shift (smooth: a phase vocoder) and Shift (fast); saved in the project and packages, in the export.
-* Aux effects added after the Drive / Gate ones: Tape Saturator, Pitch Shifter (Fast and Smooth), Auto-Wah, Multi-Tap Delay, Tilt Filter, Stereo Ensemble, Beat Repeat, Lo-fi / Vinyl, Reverse / Shimmer (audio101-107).
+* Aux effects added after the Drive / Gate ones: Tape Saturator, Pitch Shifter (Fast and Smooth), Auto-Wah, Multi-Tap Delay, Tilt Filter, Stereo Ensemble, Beat Repeat, Lo-fi / Vinyl, Reverse / Shimmer (audio101-107), Granular (audio141). A vocoder (the Rec input as the voice that shapes the synth) is still an idea.
 * Portamento and Breath (audio120): lanes CC 65 / 5 / 2 with live MIDI, import / export, project and .wav; glide in WASTE and the Sampler.
 * DSP bar tooltip: real work, lock wait and the rest (audio111). MIDI: tools/midi_stress.py and the "messages were lost" line (audio118); MIDI controller coverage listed above.

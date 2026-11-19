@@ -21,7 +21,7 @@
 namespace fx {
 
 constexpr int GEN_MAX = 7;
-enum GenFxId { GEN_FLANGER = 0, GEN_PHASER, GEN_TREMOLO, GEN_DRIVE, GEN_FILTER, GEN_COMP, GEN_CRUSH, GEN_RING, GEN_WIDE, GEN_GATE, GEN_TAPE, GEN_PITCH, GEN_WAH, GEN_PING, GEN_TILT, GEN_ENSEMBLE, GEN_STUTTER, GEN_LOFI, GEN_REVSH, GEN_COUNT };      // saved by key name, never by number
+enum GenFxId { GEN_FLANGER = 0, GEN_PHASER, GEN_TREMOLO, GEN_DRIVE, GEN_FILTER, GEN_COMP, GEN_CRUSH, GEN_RING, GEN_WIDE, GEN_GATE, GEN_TAPE, GEN_PITCH, GEN_WAH, GEN_PING, GEN_TILT, GEN_ENSEMBLE, GEN_STUTTER, GEN_LOFI, GEN_REVSH, GEN_GRAIN, GEN_COUNT };      // saved by key name, never by number
 
 // The note lengths of the SYNC choice (one full sweep of the LFO lasts this long); index 0 = free running.
 #define SYNC_CHOICES "Free\0" "4/1\0" "2/1\0" "1/1\0" "1/2\0" "1/4\0" "1/8\0" "1/16\0" "1/4 dotted\0" "1/8 dotted\0" "1/4 triplet\0" "1/8 triplet\0"
@@ -187,6 +187,15 @@ inline const GenDesc& gen_desc(int g) {
             { "tone",     "TONE",     1000.0f, 16000.0f, 6000.0f, true, nullptr, "Hz", "Each trip round gets duller: lower = the build-up stays soft." },
             { "mix",      "MIX",      0.0f, 1.0f, 0.5f, false, nullptr, "%", "How loud the effect is in the output (on top of each channel's send)." } },
           "Reverse: a reverse delay, the sound comes back backwards and swells. Shimmer: a glowing tail of echoes climbing an octave each time. Both ring out for several seconds." },
+        { "grain", "Granular", "Grn", 7, {
+            { "size",    "SIZE",    10.0f, 500.0f, 80.0f, true, nullptr, "ms", "The length of each grain, a tiny piece of the sound: short = a fine, buzzy dust, long = you can hear what the sound was." },
+            { "density", "DENSITY", 1.0f, 100.0f, 20.0f, true, nullptr, "", "How many grains start every second: few = scattered blips, many = a smooth, thick cloud." },
+            { "pos",     "POSITION", 20.0f, 1200.0f, 250.0f, true, nullptr, "ms", "How far back in time the grains are taken from (the effect keeps the last 1.2 seconds of what is sent to it)." },
+            { "scatter", "SCATTER", 0.0f, 1.0f, 0.4f, false, nullptr, "%", "Randomness: each grain is taken from a slightly different time and placed at a different spot between left and right. 0 = a steady, repeating texture." },
+            { "pitch",   "PITCH",   -24.0f, 24.0f, 0.0f, false, nullptr, "", "The pitch of the grains in semitones (+12 = an octave up). Grains that are played faster or slower also change the sound's colour." },
+            { "freeze",  "FREEZE",  0.0f, 1.0f, 0.0f, false, "Off\0" "On\0", "", "On: stops listening and keeps the last moment of sound; the grains go on playing it as a held, shimmering cloud (even after the notes end). Off again to listen to new sound." },
+            { "mix",     "MIX",     0.0f, 1.0f, 0.6f, false, nullptr, "%", "How loud the grain cloud is in the output (on top of each channel's send; the original sound goes on playing)." } },
+          "Granular: the sound is cut into tiny grains that are played back scattered, stretched or shifted: clouds, textures, glitchy stutters. FREEZE holds a moment of sound as an endless pad. Use a high send; it adds the cloud to the original." },
     };
     return d[g < 0 || g >= GEN_COUNT ? 0 : g];
 }
@@ -260,6 +269,9 @@ public:
         if (rv_buf_[0].empty()) { rv_buf_[0].assign(RV_N, 0.0f);  rv_buf_[1].assign(RV_N, 0.0f); }
         else { std::fill(rv_buf_[0].begin(), rv_buf_[0].end(), 0.0f);  std::fill(rv_buf_[1].begin(), rv_buf_[1].end(), 0.0f); }
         rv_w_ = 0;  rv_p_ = 0.0f;  rv_len_ = -1.0f;  std::memset(rv_lp_, 0, sizeof rv_lp_);  std::memset(sh_buf_, 0, sizeof sh_buf_);  sh_w_ = 0;  sh_p_ = 0.0f;  std::memset(ap_buf_, 0, sizeof ap_buf_);  std::memset(ap_w_, 0, sizeof ap_w_);
+        if (gr_ring_[0].empty()) { gr_ring_[0].assign(GR_N, 0.0f);  gr_ring_[1].assign(GR_N, 0.0f); }
+        else { std::fill(gr_ring_[0].begin(), gr_ring_[0].end(), 0.0f);  std::fill(gr_ring_[1].begin(), gr_ring_[1].end(), 0.0f); }
+        gr_w_ = 0;  gr_wait_ = 0.0f;  for (Grain& g : gr_g_) g.on = false;
         for (float& p : phase_) p = 0.0f;
     }
     // Processes one block of effect `g` with the numbers `p` (the table's order): ADDS the result times MIX to out.
@@ -284,6 +296,7 @@ public:
             case GEN_STUTTER: stutter(p, in, out, frames);  break;
             case GEN_LOFI:    lofi(p, in, out, frames);     break;
             case GEN_REVSH:   revsh(p, in, out, frames);    break;
+            case GEN_GRAIN:   grain(p, in, out, frames);    break;
             default: break;
         }
     }
@@ -931,6 +944,53 @@ private:
                 sh_p_ -= 1.0f / W;  sh_p_ -= std::floor(sh_p_);                      // (ratio 2: inc = (1 - 2) / W)
             }
             rv_w_ = (rv_w_ + 1) & (RV_N - 1);
+        }
+    }
+
+    // ---- granular: the last GR_N frames of the input are kept in a ring; grains (a Hann-windowed piece of the ring, read at the PITCH speed) start at random times at
+    // DENSITY per second, from POSITION ms back (+ SCATTER of random), at a random spot between left and right (SCATTER). FREEZE stops writing the ring. At most 64 grains
+    // sound at once. The sum is scaled by the number of grains that overlap, so the level stays about the same whatever SIZE and DENSITY are.
+    static constexpr int GR_N = 131072, GR_MAX = 64;
+    struct Grain { bool on = false;  double pos = 0.0, inc = 1.0;  int t = 0, len = 1;  float gl = 1.0f, gr = 1.0f; };
+    std::vector<float> gr_ring_[2];  int gr_w_ = 0;  float gr_wait_ = 0.0f;  Grain gr_g_[GR_MAX];  unsigned gr_rng_ = 2463534242u;
+    float gr_rand() { gr_rng_ ^= gr_rng_ << 13;  gr_rng_ ^= gr_rng_ >> 17;  gr_rng_ ^= gr_rng_ << 5;  return (float)(gr_rng_ & 0xFFFFFF) / 16777216.0f; }          // 0..1
+    void grain(const float* p, const float* in, float* out, int n) {
+        const float size_ms = p[0], dens = p[1], pos_ms = p[2], scat = p[3], semi = p[4], mix = p[6];
+        const bool frozen = p[5] > 0.5f;
+        const double r = std::pow(2.0, (double)semi / 12.0);
+        const float norm = 1.0f / std::sqrt(std::max(1.0f, 0.5f * dens * size_ms * 0.001f));
+        for (int i = 0; i < n; ++i) {
+            if (!frozen) { gr_ring_[0][gr_w_] = in[2 * i];  gr_ring_[1][gr_w_] = in[2 * i + 1];  gr_w_ = (gr_w_ + 1) & (GR_N - 1); }
+            gr_wait_ -= 1.0f;
+            if (gr_wait_ <= 0.0f) {
+                gr_wait_ += (sr_ / dens) * (0.5f + gr_rand());                                  // the next grain: about 1 / DENSITY later, a little random
+                Grain* g = nullptr;  for (Grain& q : gr_g_) if (!q.on) { g = &q;  break; }
+                if (g) {
+                    double len = (double)size_ms * 0.001 * (double)sr_;
+                    double d = (double)pos_ms * 0.001 * (double)sr_ * (1.0 + (double)scat * 1.5 * ((double)gr_rand() - 0.5) * 2.0 * 0.5) + (double)scat * (double)gr_rand() * 0.15 * (double)sr_;
+                    const double reach = frozen ? r : std::max(0.0, r - 1.0);                   // how fast the read point catches up with the write point: keep it behind
+                    d = std::max(d, reach * len + 64.0);
+                    if (d > (double)(GR_N - 16)) { d = (double)(GR_N - 16);  len = std::min(len, (d - 64.0) / std::max(reach, 0.001)); }
+                    g->len = std::max(16, (int)len);  g->t = 0;
+                    g->pos = (double)gr_w_ - d;  while (g->pos < 0.0) g->pos += (double)GR_N;
+                    g->inc = r;
+                    const float pan = scat * (gr_rand() * 2.0f - 1.0f);
+                    g->gl = std::min(1.0f, 1.0f - pan);  g->gr = std::min(1.0f, 1.0f + pan);
+                    g->on = true;
+                }
+            }
+            float al = 0.0f, ar = 0.0f;
+            for (Grain& g : gr_g_) {
+                if (!g.on) continue;
+                const float x = (float)g.t / (float)g.len, w = 0.5f - 0.5f * std::cos(2.0f * PI * x);
+                const int i0 = (int)g.pos & (GR_N - 1), i1 = (i0 + 1) & (GR_N - 1);
+                const float fr = (float)(g.pos - std::floor(g.pos));
+                al += w * g.gl * (gr_ring_[0][i0] * (1.0f - fr) + gr_ring_[0][i1] * fr);
+                ar += w * g.gr * (gr_ring_[1][i0] * (1.0f - fr) + gr_ring_[1][i1] * fr);
+                g.pos += g.inc;  if (g.pos >= (double)GR_N) g.pos -= (double)GR_N;
+                if (++g.t >= g.len) g.on = false;
+            }
+            out[2 * i] += mix * norm * al;  out[2 * i + 1] += mix * norm * ar;
         }
     }
 };

@@ -1025,7 +1025,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 dly_s = ac.dly.sync ? (float)(fx::delay_div_quarters(ac.dly.div) * quarter_seconds_at(cur_pos)) : std::clamp(ac.dly.time_ms, 10.0f, 2000.0f) * 0.001f;
                 g_aux_dly[k].set_time(dly_s * (float)g_sample_rate);
             }
-            if (aux_fed[k]) aux_tail[k] = ac.type == AUXT_REVERB ? 10 * g_sample_rate : ac.type == AUXT_CHORUS ? g_sample_rate / 4 : aux_gen(ac.type) >= 0 ? ((aux_gen(ac.type) == fx::GEN_PING || aux_gen(ac.type) == fx::GEN_REVSH) ? 8 * g_sample_rate : g_sample_rate) : (int)(fx::delay_tail_seconds(ac.dly, dly_s) * (float)g_sample_rate);
+            if (aux_fed[k]) aux_tail[k] = ac.type == AUXT_REVERB ? 10 * g_sample_rate : ac.type == AUXT_CHORUS ? g_sample_rate / 4 : aux_gen(ac.type) >= 0 ? ((aux_gen(ac.type) == fx::GEN_PING || aux_gen(ac.type) == fx::GEN_REVSH) ? 8 * g_sample_rate : aux_gen(ac.type) == fx::GEN_GRAIN ? 4 * g_sample_rate : g_sample_rate) : (int)(fx::delay_tail_seconds(ac.dly, dly_s) * (float)g_sample_rate);
             if (aux_tail[k] <= 0) continue;
             float* ret = aux_ret.data();                                          // the effect's sound on its own, so the return can be muted / balanced
             std::fill(ret, ret + 2 * (size_t)frameCount, 0.0f);

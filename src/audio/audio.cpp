@@ -196,7 +196,8 @@ static std::atomic<uint32_t> g_fx_ver{1};
 static fx::Reverb g_aux_rev[NUM_AUX];                  // each aux bus has one instance of every effect; the one of its type runs
 static fx::Chorus g_aux_cho[NUM_AUX];
 static fx::Delay  g_aux_dly[NUM_AUX];
-static fx::GenFx  g_aux_gen[NUM_AUX];                      // the effects of fx_more.h
+static fx::GenFx  g_aux_gen[NUM_AUX];
+static std::vector<float> g_mod_buf[atrk::CHANNELS];       // each Rec channel's sound after its equalizer, before its level: the voice of a vocoder                      // the effects of fx_more.h
 static fx::Eq     g_eq;
 static fx::Eq     g_ch_eq[AUDIO_CHANNELS];                 // the channel equalizers
 static fx::Eq     g_ch_eq_wr[AUDIO_CHANNELS], g_ch_eq_wc[AUDIO_CHANNELS];   // the same equalizer for the soundfont's own reverb / chorus sends of the channel (a filter holds its own sound, so each signal needs its own)
@@ -964,6 +965,8 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 if (rbuf[a].size() < 2 * (size_t)frameCount) rbuf[a].assign(2 * (size_t)frameCount, 0.0f);
                 std::fill(rbuf[a].begin(), rbuf[a].begin() + 2 * (size_t)frameCount, 0.0f);
                 chbuf[a] = rbuf[a].data();
+                if (g_mod_buf[a].size() < 2 * (size_t)frameCount) g_mod_buf[a].assign(2 * (size_t)frameCount, 0.0f);
+                std::fill(g_mod_buf[a].begin(), g_mod_buf[a].begin() + 2 * (size_t)frameCount, 0.0f);
             }
             g_atrk.render(out, (int)frameCount, base, running, wrap_index, wrap_to, apk, -1, nullptr, chbuf);      // (the tap of a Rec channel is taken below, after its equalizer)
             for (int a = 0; a < atrk::CHANNELS; ++a) {
@@ -978,6 +981,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 }
                 if (!running && !monitored) { if (g_rec_eq_dirty[a]) { g_rec_eq[a].clear();  g_rec_eq_dirty[a] = false; }  rec_level_prev[a] = -1.0f;  continue; }
                 if (g_rec_eq[a].active()) { g_rec_eq[a].process(b, (int)frameCount);  g_rec_eq_dirty[a] = true; }
+                std::copy(b, b + 2 * (size_t)frameCount, g_mod_buf[a].begin());
                 bool rec_pre = false;                                                                      // a pre-fader send: keep the sound before the level
                 for (int k = 0; k < NUM_AUX && !rec_pre; ++k) rec_pre = fxc.aux[k].active() && g_rec_send_pre[a][k].load(std::memory_order_relaxed) && g_rec_send[a][k].load(std::memory_order_relaxed) > 0.0f;
                 static std::vector<float> rec_pre_buf[2];
@@ -1025,7 +1029,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 dly_s = ac.dly.sync ? (float)(fx::delay_div_quarters(ac.dly.div) * quarter_seconds_at(cur_pos)) : std::clamp(ac.dly.time_ms, 10.0f, 2000.0f) * 0.001f;
                 g_aux_dly[k].set_time(dly_s * (float)g_sample_rate);
             }
-            if (aux_fed[k]) aux_tail[k] = ac.type == AUXT_REVERB ? 10 * g_sample_rate : ac.type == AUXT_CHORUS ? g_sample_rate / 4 : aux_gen(ac.type) >= 0 ? ((aux_gen(ac.type) == fx::GEN_PING || aux_gen(ac.type) == fx::GEN_REVSH) ? 8 * g_sample_rate : aux_gen(ac.type) == fx::GEN_GRAIN ? 4 * g_sample_rate : g_sample_rate) : (int)(fx::delay_tail_seconds(ac.dly, dly_s) * (float)g_sample_rate);
+            if (aux_fed[k]) aux_tail[k] = ac.type == AUXT_REVERB ? 10 * g_sample_rate : ac.type == AUXT_CHORUS ? g_sample_rate / 4 : aux_gen(ac.type) >= 0 ? ((aux_gen(ac.type) == fx::GEN_PING || aux_gen(ac.type) == fx::GEN_REVSH) ? 8 * g_sample_rate : aux_gen(ac.type) == fx::GEN_GRAIN ? 4 * g_sample_rate : aux_gen(ac.type) == fx::GEN_VOCODER ? g_sample_rate / 2 : g_sample_rate) : (int)(fx::delay_tail_seconds(ac.dly, dly_s) * (float)g_sample_rate);
             if (aux_tail[k] <= 0) continue;
             float* ret = aux_ret.data();                                          // the effect's sound on its own, so the return can be muted / balanced
             std::fill(ret, ret + 2 * (size_t)frameCount, 0.0f);
@@ -1033,6 +1037,10 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             else if (ac.type == AUXT_CHORUS) g_aux_cho[k].process(aux_bus[k].data(), ret, (int)frameCount);
             else if (aux_gen(ac.type) >= 0) {
                 g_aux_gen[k].set_beat(running ? tempo_ticks_d((double)base) / (double)PPQ : -1.0, quarter_seconds_at(base));
+                if (aux_gen(ac.type) == fx::GEN_VOCODER) {
+                    const int src = std::clamp((int)std::lround(ac.gen.v[fx::GEN_VOCODER][0]), 0, atrk::CHANNELS - 1);
+                    g_aux_gen[k].set_modulator(g_mod_buf[src].size() >= 2 * (size_t)frameCount ? g_mod_buf[src].data() : nullptr, (int)frameCount);
+                }
                 g_aux_gen[k].process(aux_gen(ac.type), ac.gen.v[aux_gen(ac.type)], aux_bus[k].data(), ret, (int)frameCount);
             }
             else g_aux_dly[k].process(aux_bus[k].data(), ret, (int)frameCount);

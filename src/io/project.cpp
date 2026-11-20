@@ -180,6 +180,8 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
               << " pingpong=" << (a.dly.pingpong ? 1 : 0) << " mix=" << a.dly.mix << "\n";
             fx::gen_write(f, k, a.gen);
         }
+        f << "vocoder on=" << (d.fx.voc.on ? 1 : 0) << " mute=" << (d.fx.voc.mute ? 1 : 0) << " bal=" << d.fx.voc.bal << "\n";
+        fx::gen_write(f, NUM_AUX, d.fx.voc.gen);                                   // (the vocoder's numbers: "auxgen" with the index after the last aux)
     }
     f << "eq on=" << (d.fx.eq.on ? 1 : 0) << " bands=" << d.fx.eq.bands << "\n";
     for (int i = 0; i < fx::EQ_MAX_BANDS; ++i)
@@ -270,6 +272,11 @@ uint64_t project_fingerprint(const Synth& s) {
             for (float v : { a.rev.size, a.rev.damp, a.rev.width, a.rev.predelay_ms, a.rev.mix, a.cho.rate, a.cho.depth, a.cho.mix, a.bal, a.dly.time_ms, a.dly.feedback, a.dly.damp, a.dly.mix }) mix(bits(v));
         }
         for (const fx::EqBand& b : f.eq.b) { mix((uint64_t)b.type);  mix(bits(b.freq));  mix(bits(b.gain));  mix(bits(b.q)); }
+        {   // the vocoder unit
+            const AuxCfg& a = f.voc;
+            mix(0x520000000ull + (a.on ? 4096 : 0) + (a.mute ? 8192 : 0));  mix(bits(a.bal));
+            for (int i = 0; i < fx::GEN_MAX; ++i) mix(bits(a.gen.v[fx::GEN_VOCODER][i]));
+        }
         for (int c = 0; c < EQ_SLOTS; ++c) {                                            // the channel equalizers (only those that are not the default)
             const fx::EqParams& e = f.ch_eq[c];
             if (e == fx::EqParams()) continue;
@@ -535,8 +542,12 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
             }
         } else if (key == "auxgen") {                                                  // the effects of fx_more.h: "auxgen <aux> <effect> <param>=<value> ..."
             int k = -1;  std::string gk;
-            if (!(in >> k >> gk) || k < 0 || k >= NUM_AUX) continue;
-            fx::gen_read(fxs.aux[k].gen, gk, read_pairs(in));
+            if (!(in >> k >> gk) || k < 0 || k > NUM_AUX) continue;
+            fx::gen_read(k == NUM_AUX ? fxs.voc.gen : fxs.aux[k].gen, gk, read_pairs(in));      // (the index after the last aux = the vocoder unit)
+        } else if (key == "vocoder") {
+            const std::map<std::string, double> kv = read_pairs(in);
+            auto num = [&kv](const char* n, double def, double lo, double hi) { auto it = kv.find(n); return it == kv.end() ? def : std::clamp(it->second, lo, hi); };
+            fxs.voc.on = num("on", fxs.voc.on, 0, 1) != 0;  fxs.voc.mute = num("mute", fxs.voc.mute, 0, 1) != 0;  fxs.voc.bal = (float)num("bal", fxs.voc.bal, -1, 1);
         } else if (key == "aux" || key == "auxrev" || key == "auxcho" || key == "auxdly") {
             int k = -1;
             if (!(in >> k) || k < 0 || k >= NUM_AUX) continue;
@@ -736,6 +747,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         for (int k = 2; k < NUM_AUX; ++k) g_ch_send[c][k] = std::clamp(cfg[c].send_x[k - 2], 0.0f, 1.0f);
         for (int k = 0; k < NUM_AUX; ++k) g_ch_send_pre[c][k] = (cfg[c].send_pre >> k & 1) != 0;
     }
+    fx_move_vocoder(fxs);                                            // (a file from before the vocoder had its own unit)
     fx_set(fxs);
     g_export_delay_start = delay_start;  g_export_delay_end = delay_end;
     notenames::g_proj = note_names;  notenames::touch();

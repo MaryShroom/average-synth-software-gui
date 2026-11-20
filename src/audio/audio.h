@@ -165,16 +165,28 @@ extern std::atomic<bool>  g_rec_send_pre[2][NUM_AUX];
 constexpr int EQ_SLOTS = AUDIO_CHANNELS + 2 + NUM_AUX;   // equalizer slots: 0..15 the channels, 16 / 17 = Rec 1 / Rec 2, 18..21 = the returns of Aux 1..4
 struct FxSettings {
     AuxCfg aux[NUM_AUX];                             // the aux buses: they start as Reverb, Chorus, Delay and an empty one
-    FxSettings() { aux[0].type = AUXT_REVERB;  aux[1].type = AUXT_CHORUS;  aux[2].type = AUXT_DELAY; }
+    AuxCfg voc;                                      // the vocoder: its own unit next to the aux buses (type is always the vocoder; on = off by default). It takes the voice from Rec 1 / 2 and its carrier from the channels, so it needs no send.
+    FxSettings() { aux[0].type = AUXT_REVERB;  aux[1].type = AUXT_CHORUS;  aux[2].type = AUXT_DELAY;  voc.type = AUXT_GEN0 + fx::GEN_VOCODER;  voc.on = false; }
     fx::EqParams eq;                                 // the master equalizer
     fx::EqParams ch_eq[EQ_SLOTS];                    // each channel's own equalizer (slots 16 and 17: Rec 1 and Rec 2, 18 to 21: the returns of Aux 1 to 4) (off by default): before the channel's sends, mute fade and meter
     bool operator==(const FxSettings& o) const {
         if (!(eq == o.eq)) return false;
         for (int k = 0; k < NUM_AUX; ++k) if (!(aux[k] == o.aux[k])) return false;
+        if (!(voc == o.voc)) return false;
         for (int c = 0; c < EQ_SLOTS; ++c) if (!(ch_eq[c] == o.ch_eq[c])) return false;
         return true;
     }
 };
+// An older file kept the vocoder in one of the aux buses: the first one becomes the vocoder unit (its numbers, on, mute, balance), the aux is emptied.
+inline void fx_move_vocoder(FxSettings& f) {
+    bool moved = false;
+    for (int k = 0; k < NUM_AUX; ++k) {
+        AuxCfg& a = f.aux[k];
+        if (aux_gen(a.type) != fx::GEN_VOCODER) continue;
+        if (!moved) { for (int i = 0; i < fx::GEN_MAX; ++i) f.voc.gen.v[fx::GEN_VOCODER][i] = a.gen.v[fx::GEN_VOCODER][i];  f.voc.on = a.on;  f.voc.mute = a.mute;  f.voc.bal = a.bal;  moved = true; }
+        a.type = AUXT_OFF;
+    }
+}
 void fx_get(FxSettings& out);
 void fx_set(const FxSettings& in);                   // clamps nothing: the caller keeps values in range (fx::EqParams::clamp)
 void fx_reset();                                     // defaults, and every channel's sends back to 0
@@ -323,8 +335,8 @@ int64_t song_pos_now_locked();                         // caller holds g_mutex; 
 // Load a soundfont and swap it in (also used for the first load). Returns false and keeps the old one on failure.
 // `under_lock` (optional) runs right after the swap with g_mutex still held, so the audio thread never renders a note on the new
 // soundfont before the channels' instruments are set (the slow loading itself happens before the lock).
-// The aux bus's vocoder, for the band display (read only, may be a block old); null when k is out of range.
-const fx::GenFx* audio_aux_gen(int k);
+// The vocoder, for the band display (read only, may be a block old).
+const fx::GenFx* audio_vocoder();
 bool switch_soundfont(const std::string& path, const std::function<void()>& under_lock = {});
 
 // Which keys an instrument can play, and what the soundfont calls the sample on each one.

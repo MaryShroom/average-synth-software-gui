@@ -30,7 +30,9 @@ inline const char* EXT = ".mixpreset";
 struct Preset {
     chp::Preset ch[Synth::NUM_CHANNELS];
     AuxCfg aux[NUM_AUX];                              // the four aux buses: effect type, settings, return mute / balance
-    Preset() { FxSettings d;  for (int k = 0; k < NUM_AUX; ++k) aux[k] = d.aux[k]; }
+    AuxCfg voc;                                       // the vocoder unit (not an aux bus)
+    bool has_voc = false;                             // the file says something about the vocoder (an older one does not: applying it leaves the vocoder as it is)
+    Preset() { FxSettings d;  for (int k = 0; k < NUM_AUX; ++k) aux[k] = d.aux[k];  voc = d.voc; }
     fx::EqParams eq;                                  // the master equalizer
     bool has_rec = false;                             // the Rec 1 / Rec 2 strips are part of this preset
     struct Rec { float level = 1.0f, balance = 0.0f, send[NUM_AUX] = {}; int pre = 0; } rec[arec::CHANNELS];   // send: one per aux; pre: bit k = send k is before the level
@@ -52,6 +54,7 @@ inline Preset capture(Synth& s) {
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) m.ch[c] = chp::capture(s, c);
     FxSettings f;  fx_get(f);
     for (int k = 0; k < NUM_AUX; ++k) m.aux[k] = f.aux[k];
+    m.voc = f.voc;  m.has_voc = true;
     m.eq = f.eq;
     m.has_rec = true;
     for (int a = 0; a < arec::CHANNELS; ++a) {
@@ -81,6 +84,7 @@ inline std::string apply(Synth& s, const Preset& m, bool keep_instruments, bool 
     if (!keep_effects) {
         FxSettings f;  fx_get(f);
         for (int k = 0; k < NUM_AUX; ++k) f.aux[k] = m.aux[k];
+        if (m.has_voc) f.voc = m.voc;
         f.eq = m.eq;
         fx_set(f);
     }
@@ -106,6 +110,8 @@ inline std::string to_text(const Preset& m) {
               << " pingpong=" << (a.dly.pingpong ? 1 : 0) << " mix=" << a.dly.mix << "\n";
             fx::gen_write(o, k, a.gen);
         }
+        o << "vocoder on=" << (m.voc.on ? 1 : 0) << " mute=" << (m.voc.mute ? 1 : 0) << " bal=" << m.voc.bal << "\n";
+        fx::gen_write(o, NUM_AUX, m.voc.gen);                                   // (the vocoder's numbers: "auxgen" with the index after the last aux)
     }
     o << "eq on=" << (m.eq.on ? 1 : 0) << " bands=" << m.eq.bands << "\n";
     for (int i = 0; i < m.eq.bands; ++i) {
@@ -161,8 +167,14 @@ inline bool parse(const std::string& text, Preset& out, std::string& msg) {
             ca.cho.mix = (float)num("cmix", ca.cho.mix, 0, 1);
         } else if (key == "auxgen") {
             int k = -1;  std::string gk;
-            if (!(ls >> k >> gk) || k < 0 || k >= NUM_AUX) continue;
-            fx::gen_read(m.aux[k].gen, gk, chp::read_pairs(ls));
+            if (!(ls >> k >> gk) || k < 0 || k > NUM_AUX) continue;
+            fx::gen_read(k == NUM_AUX ? m.voc.gen : m.aux[k].gen, gk, chp::read_pairs(ls));
+            if (k == NUM_AUX) m.has_voc = true;
+        } else if (key == "vocoder") {
+            const auto kv = chp::read_pairs(ls);
+            auto num = [&kv](const char* n, double def, double lo, double hi) { auto it = kv.find(n);  return it == kv.end() ? def : std::clamp(it->second, lo, hi); };
+            m.voc.on = num("on", m.voc.on, 0, 1) != 0;  m.voc.mute = num("mute", m.voc.mute, 0, 1) != 0;  m.voc.bal = (float)num("bal", m.voc.bal, -1, 1);
+            m.has_voc = true;
         } else if (key == "aux" || key == "auxrev" || key == "auxcho" || key == "auxdly") {
             int k = -1;
             if (!(ls >> k) || k < 0 || k >= NUM_AUX) continue;
@@ -210,6 +222,12 @@ inline bool parse(const std::string& text, Preset& out, std::string& msg) {
     if (!header) { msg = "Not a mixer preset";  return false; }
     if (bands >= 0) m.eq.bands = bands;
     m.eq.clamp();
+    {   // an older preset kept the vocoder in an aux bus
+        FxSettings t;  for (int k = 0; k < NUM_AUX; ++k) t.aux[k] = m.aux[k];
+        t.voc = m.voc;
+        bool had = false;  for (int k = 0; k < NUM_AUX; ++k) had = had || aux_gen(t.aux[k].type) == fx::GEN_VOCODER;
+        if (had) { fx_move_vocoder(t);  for (int k = 0; k < NUM_AUX; ++k) m.aux[k] = t.aux[k];  m.voc = t.voc;  m.has_voc = true; }
+    }
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) if (have[c] && !chp::parse(block[c], m.ch[c], msg)) return false;   // a missing channel keeps its default
     out = m;
     return true;

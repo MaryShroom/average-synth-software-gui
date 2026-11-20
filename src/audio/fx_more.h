@@ -20,7 +20,7 @@
 
 namespace fx {
 
-constexpr int GEN_MAX = 11;
+constexpr int GEN_MAX = 12;
 constexpr int VOC_BANDS = 24;                           // the vocoder: most bands
 constexpr int VOC_VOICES = 12;                          // the vocoder's own synth: how many notes at once
 enum GenFxId { GEN_FLANGER = 0, GEN_PHASER, GEN_TREMOLO, GEN_DRIVE, GEN_FILTER, GEN_COMP, GEN_CRUSH, GEN_RING, GEN_WIDE, GEN_GATE, GEN_TAPE, GEN_PITCH, GEN_WAH, GEN_PING, GEN_TILT, GEN_ENSEMBLE, GEN_STUTTER, GEN_LOFI, GEN_REVSH, GEN_GRAIN, GEN_VOCODER, GEN_COUNT };      // saved by key name, never by number
@@ -198,19 +198,20 @@ inline const GenDesc& gen_desc(int g) {
             { "freeze",  "FREEZE",  0.0f, 1.0f, 0.0f, false, "Off\0" "On\0", "", "On: stops listening and keeps the last moment of sound; the grains go on playing it as a held, shimmering cloud (even after the notes end). Off again to listen to new sound." },
             { "mix",     "MIX",     0.0f, 1.0f, 0.6f, false, nullptr, "%", "How loud the grain cloud is in the output (on top of each channel's send; the original sound goes on playing)." } },
           "Granular: the sound is cut into tiny grains that are played back scattered, stretched or shifted: clouds, textures, glitchy stutters. FREEZE holds a moment of sound as an endless pad. Use a high send; it adds the cloud to the original." },
-        { "vocoder", "Vocoder", "Voc", 11, {
-            { "src",     "VOICE",   0.0f, 1.0f, 0.0f, false, "Rec 1\0" "Rec 2\0", "", "Which Rec channel's sound is the voice (the modulator): its live input (monitor on) or its takes. It is taken before the channel's level, so you can pull that fader down and still use it." },
-            { "carrier", "CARRIER", 0.0f, 3.0f, 1.0f, false, "Send\0" "Saw\0" "Pulse\0" "Whisper\0", "", "The sound the voice is put on. Send = whatever is sent to this aux (a pad, strings...). Saw / Pulse = a built-in synth that plays the notes you hold (or the song plays), no send needed. Whisper = noise: a whispering voice, no notes needed." },
-            { "plays",   "PLAYS",   0.0f, 16.0f, 0.0f, false, "All\0" "Ch 1\0" "Ch 2\0" "Ch 3\0" "Ch 4\0" "Ch 5\0" "Ch 6\0" "Ch 7\0" "Ch 8\0" "Ch 9\0" "Ch 10\0" "Ch 11\0" "Ch 12\0" "Ch 13\0" "Ch 14\0" "Ch 15\0" "Ch 16\0", "", "Saw / Pulse: whose notes the built-in synth plays: All = every channel, or one channel (then you can mute that channel and hear only the vocoder)." },
+        { "vocoder", "Vocoder", "Voc", 12, {
+            { "src",     "VOICE",   0.0f, 1.0f, 0.0f, false, "Rec 1\0" "Rec 2\0", "", "Which Rec channel's sound is the voice (the modulator): its live input (monitor on) or its takes, after the channel's equalizer. FADER decides if it is taken before or after the channel's level." },
+            { "tap",     "FADER",   0.0f, 1.0f, 0.0f, false, "Pre\0" "Post\0", "", "Where the voice (and, with the Channel carrier, the channels' sound) is taken: Pre = before the strip's fader, so the fader does not change the vocoder (you can pull it down and still use it); Post = after the fader, so the fader fades the vocoder too. The Rec channel's equalizer is always before it." },
+            { "carrier", "CARRIER", 0.0f, 3.0f, 1.0f, false, "Channel\0" "Saw\0" "Pulse\0" "Whisper\0", "", "The sound the voice is put on. Channel = the real sound of the channel(s) PLAYS picks (a pad, strings...), no send needed. Saw / Pulse = a built-in synth that plays the notes you hold (or the song plays), no send needed. Whisper = noise: a whispering voice, no notes needed." },
+            { "plays",   "PLAYS",   0.0f, 16.0f, 0.0f, false, "All\0" "Ch 1\0" "Ch 2\0" "Ch 3\0" "Ch 4\0" "Ch 5\0" "Ch 6\0" "Ch 7\0" "Ch 8\0" "Ch 9\0" "Ch 10\0" "Ch 11\0" "Ch 12\0" "Ch 13\0" "Ch 14\0" "Ch 15\0" "Ch 16\0", "", "Whose sound the vocoder uses: with Channel, those channels' audio; with Saw / Pulse, whose notes the built-in synth plays. All = every channel, or one channel (then, with DRY SOUND = Mute, you hear only the vocoder)." },
             { "bands",   "BANDS",   8.0f, 24.0f, 16.0f, false, nullptr, "", "How many frequency bands the voice is split into: few = a rough, robotic sound, many = clearer words." },
             { "attack",  "ATTACK",  1.0f, 50.0f, 4.0f, true, nullptr, "ms", "How fast a band opens when the voice gets louder: short = crisp consonants, long = smeared." },
             { "release", "RELEASE", 5.0f, 500.0f, 50.0f, true, nullptr, "ms", "How fast a band closes when the voice gets quieter: short = choppy, long = a smooth, sustained robot." },
             { "formant", "FORMANT", -12.0f, 12.0f, 0.0f, false, nullptr, "", "Moves the bands of the carrier up or down (semitones) against the voice: + = a smaller, brighter throat, - = a bigger, darker one." },
             { "octave",  "OCTAVE",  -2.0f, 2.0f, 0.0f, false, nullptr, "", "Saw / Pulse: moves the built-in synth's notes up or down in octaves (whole steps)." },
             { "hiss",    "HISS",    0.0f, 1.0f, 0.4f, false, nullptr, "%", "Adds noise that follows the voice's high 's' and 't' sounds, so words stay understandable even when the carrier has little treble." },
-            { "dry",     "DRY SOUND", 0.0f, 1.0f, 1.0f, false, "Keep\0" "Mute\0", "", "Mute: while this vocoder is on, the voice (the Rec channel) and, with Saw / Pulse, the channels the built-in synth follows are not heard on their own, only through the vocoder (their sends to effects stay). Keep: they play as usual, with the vocoder added on top." },
+            { "dry",     "DRY SOUND", 0.0f, 1.0f, 1.0f, false, "Keep\0" "Mute\0", "", "Mute: while this vocoder is on, the voice (the Rec channel) and, with Channel / Saw / Pulse, the channels PLAYS picks are not heard on their own, only through the vocoder (their sends to effects stay). Keep: they play as usual, with the vocoder added on top." },
             { "mix",     "MIX",     0.0f, 1.0f, 1.0f, false, nullptr, "%", "How loud the vocoded voice is in the output (on top of each channel's send; the original sound goes on playing, so lower that send's dry level if you want only the robot)." } },
-          "Vocoder: the shape of a voice (Rec 1 or Rec 2) is put on another sound: a talking synth. CARRIER Saw or Pulse is a built-in synth that plays the notes you hold: switch the Rec channel's monitor on, hold a chord and talk or sing into the microphone. CARRIER Send uses the sound sent to this aux instead (a pad or strings, held chords)." },
+          "Vocoder: the shape of a voice (Rec 1 or Rec 2) is put on another sound: a talking synth. CARRIER Saw or Pulse is a built-in synth that plays the notes you hold: switch the Rec channel's monitor on, hold a chord and talk or sing into the microphone. CARRIER Channel uses the real sound of a channel instead (a pad or strings, held chords). The vocoder is its own unit, not one of Aux 1-4: it takes the voice from Rec 1 / Rec 2 and the carrier from the channels directly, so it needs no sends." },
     };
     return d[g < 0 || g >= GEN_COUNT ? 0 : g];
 }
@@ -1057,8 +1058,8 @@ private:
         c[0] = 1.0f / (1.0f + g * (g + k));  c[1] = g * c[0];  c[2] = g * c[1];
     }
     void vocoder(const float* p, const float* in, float* out, int n) {
-        const int nb = std::clamp((int)std::lround(p[3]), 8, VC_B), cm = std::clamp((int)std::lround(p[1]), 0, 3), oct = std::clamp((int)std::lround(p[7]), -2, 2);
-        const float form = p[6], mix = p[10], hiss = p[8];
+        const int nb = std::clamp((int)std::lround(p[4]), 8, VC_B), cm = std::clamp((int)std::lround(p[2]), 0, 3), oct = std::clamp((int)std::lround(p[8]), -2, 2);
+        const float form = p[7], mix = p[11], hiss = p[9];
         if (nb != vc_nb_ || form != vc_form_) {                                 // the bands: log-spaced 100 Hz .. 8 kHz; the carrier's bands are moved by FORMANT
             vc_nb_ = nb;  vc_form_ = form;
             const double oct = std::log2(80.0) / nb;
@@ -1070,7 +1071,7 @@ private:
                 svf_coef(vc_ca_[b], fc, vc_k_, sr_);  svf_coef(vc_cs_[b], fc * ratio, vc_k_, sr_);
             }
         }
-        const float ca = std::exp(-1.0f / (p[4] * 0.001f * sr_)), cr = std::exp(-1.0f / (p[5] * 0.001f * sr_));
+        const float ca = std::exp(-1.0f / (p[5] * 0.001f * sr_)), cr = std::exp(-1.0f / (p[6] * 0.001f * sr_));
         const float hpa = std::exp(-2.0f * PI * 5000.0f / sr_), hpn = std::exp(-2.0f * PI * 4000.0f / sr_);
         const float GAIN = 50.0f * std::pow((float)nb / 16.0f, 0.77f);                // (about the level of the sent sound for a voice that is as loud as it)
         const bool have = mod_ && mod_n_ >= n;

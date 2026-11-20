@@ -242,9 +242,9 @@ static void eq_presets_button(fx::EqParams& eq, int& sel) {
 
 // The knobs of one of the effects of fx_more.h, from its table: choices (a list) first as drop-downs, then a knob for every number.
 // The vocoder's bands: the voice's level in each band (bars) and what comes out of the same band (the line on top), -60 .. 0 dB, with a quick fall.
-static void draw_vocoder_bands(int aux) {
-    const fx::GenFx* gf = audio_aux_gen(aux);
-    static float shown_in[NUM_AUX][fx::VOC_BANDS], shown_out[NUM_AUX][fx::VOC_BANDS];
+static void draw_vocoder_bands() {
+    const fx::GenFx* gf = audio_vocoder();
+    static float shown_in[fx::VOC_BANDS], shown_out[fx::VOC_BANDS];
     const int nb = gf ? std::clamp((int)gf->vis_n, 0, fx::VOC_BANDS) : 0;
     const float w = ImGui::GetContentRegionAvail().x, h = std::floor(44.0f * std::max(1.0f, g_prefs.knob_scale / 100.0f));
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
@@ -255,14 +255,14 @@ static void draw_vocoder_bands(int aux) {
     const int n = nb > 0 ? nb : 0;
     for (int b = 0; b < fx::VOC_BANDS; ++b) {
         const float ti = b < n ? lvl(gf->vis_in[b]) : 0.0f, to = b < n ? lvl(gf->vis_out[b]) : 0.0f;
-        float& si = shown_in[aux][b];  float& so = shown_out[aux][b];
+        float& si = shown_in[b];  float& so = shown_out[b];
         si = ti > si ? ti : si + (ti - si) * 0.25f;  so = to > so ? to : so + (to - so) * 0.25f;
     }
     if (n > 0) {
         const float bw = w / (float)n;
         for (int b = 0; b < n; ++b) {
             const float x0 = p0.x + bw * (float)b + 1.0f, x1 = p0.x + bw * (float)(b + 1) - 1.0f;
-            const float yi = p0.y + h - shown_in[aux][b] * (h - 2.0f), yo = p0.y + h - shown_out[aux][b] * (h - 2.0f);
+            const float yi = p0.y + h - shown_in[b] * (h - 2.0f), yo = p0.y + h - shown_out[b] * (h - 2.0f);
             dl->AddRectFilled(ImVec2(x0, yi), ImVec2(x1, p0.y + h), IM_COL32(60, 130, 200, 255));
             dl->AddRectFilled(ImVec2(x0, yo - 1.0f), ImVec2(x1, yo + 1.0f), IM_COL32(255, 190, 70, 255));
         }
@@ -274,7 +274,7 @@ static void draw_vocoder_bands(int aux) {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("The bands, low to high (100 Hz to 8 kHz).\nBlue bars: how loud the voice is in each band.\nOrange line: what comes out of the vocoder in that band.\nIf the bars move and the line does not, the carrier has nothing in that band (hold a chord, or use Whisper).");
 }
 
-static void draw_gen_params(int g, float* v, float kd, int aux = -1) {
+static void draw_gen_params(int g, float* v, float kd) {
     const fx::GenDesc& d = fx::gen_desc(g);
     bool any_choice = false;
     for (int i = 0; i < d.n; ++i) {
@@ -334,7 +334,7 @@ static void draw_gen_params(int g, float* v, float kd, int aux = -1) {
         if (rate_knob) ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s%s%s\nDouble-click to reset.", pr.tip, *pr.unit && std::strcmp(pr.unit, "%") ? "  (" : "", *pr.unit && std::strcmp(pr.unit, "%") ? (std::string(pr.unit) + ")").c_str() : "");
     }
-    if (g == fx::GEN_VOCODER && aux >= 0) draw_vocoder_bands(aux);
+    if (g == fx::GEN_VOCODER) draw_vocoder_bands();
 }
 
 static const FxSettings* g_eq_names_fx = nullptr;        // the settings of this frame (the names of the aux returns follow their effect)
@@ -385,7 +385,7 @@ void draw_effects_tab(Synth& s) {
                 ImGui::SameLine();
                 ImGui::SetNextItemWidth(112.0f);
                 if (ImGui::BeginCombo("##auxtype", aux_type_name(a.type))) {
-                    for (int t = 0; t < AUXT_COUNT; ++t) if (ImGui::Selectable(aux_type_name(t), a.type == t)) a.type = t;
+                    for (int t = 0; t < AUXT_COUNT; ++t) { if (t == AUXT_GEN0 + fx::GEN_VOCODER) continue;  if (ImGui::Selectable(aux_type_name(t), a.type == t)) a.type = t; }       // (the vocoder is its own panel below)
                     ImGui::EndCombo();
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Which effect this aux bus runs. The settings of the other effects are kept,\nso you can switch back without losing them.%s%s", aux_gen(a.type) >= 0 ? "\n\n" : "", aux_gen(a.type) >= 0 ? fx::gen_desc(aux_gen(a.type)).tip : "");
@@ -484,7 +484,7 @@ void draw_effects_tab(Synth& s) {
                     Knob("##dmix", "MIX", &dl.mix, 0.0f, 1.0f, d.mix, tx, kd);
                     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How loud the echoes are in the output (on top of each channel's send).\nDouble-click to reset.");
                 } else if (aux_gen(a.type) >= 0) {
-                    draw_gen_params(aux_gen(a.type), a.gen.v[aux_gen(a.type)], kd, k);
+                    draw_gen_params(aux_gen(a.type), a.gen.v[aux_gen(a.type)], kd);
                 } else {
                     ImGui::TextDisabled("Pick an effect to use this aux bus.");
                 }
@@ -495,6 +495,33 @@ void draw_effects_tab(Synth& s) {
             ImGui::PopID();
         }
         need_prev = need_now;
+        {   // The vocoder: its own unit under the aux buses (it takes the voice from Rec 1 / Rec 2 and the carrier from the channels, so it has no sends)
+            AuxCfg& a = f.voc;
+            a.type = AUXT_GEN0 + fx::GEN_VOCODER;
+            ImGui::PushID("vocunit");
+            if (ImGui::BeginChild("##vocunit", ImVec2(W, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+                CheckBox("Vocoder", &a.on);
+                if (ImGui::IsItemHovered()) ui_hint("The vocoder is its own unit, not one of the aux buses: the voice of Rec 1 or Rec 2 shapes a carrier (a built-in synth, noise, or the sound of channels). Off = nothing runs");
+                ImGui::SameLine();
+                CheckBox("Mute##vret", &a.mute);
+                if (ImGui::IsItemHovered()) ui_hint("Mute the vocoder's output (it keeps running). The voice and the carrier channels are then heard on their own again, even with DRY SOUND = Mute");
+                ImGui::SameLine();
+                ImGui::SetNextItemWidth(72.0f);
+                float bp = a.bal * 100.0f;
+                char bt[16];
+                if (std::fabs(bp) < 0.5f) std::snprintf(bt, sizeof bt, "C"); else std::snprintf(bt, sizeof bt, "%c%.0f", bp < 0 ? 'L' : 'R', std::fabs(bp));
+                if (ImGui::SliderFloat("##vbal", &bp, -100.0f, 100.0f, bt, ImGuiSliderFlags_AlwaysClamp)) a.bal = bp / 100.0f;
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && ImGui::IsMouseDoubleClicked(0)) a.bal = 0.0f;
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Balance of the vocoder's output: L = left only, C = centre, R = right only.\nDouble-click to centre. The level is the MIX knob.");
+                ImGui::SameLine();
+                ImGui::TextDisabled("(own unit: voice from Rec 1 / Rec 2)");
+                ImGui::BeginDisabled(!a.on);
+                draw_gen_params(fx::GEN_VOCODER, a.gen.v[fx::GEN_VOCODER], kd);
+                ImGui::EndDisabled();
+            }
+            ImGui::EndChild();
+            ImGui::PopID();
+        }
         ImGui::PopStyleColor();
     }
 

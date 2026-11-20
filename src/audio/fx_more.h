@@ -21,6 +21,7 @@
 namespace fx {
 
 constexpr int GEN_MAX = 11;
+constexpr int VOC_BANDS = 24;                           // the vocoder: most bands
 constexpr int VOC_VOICES = 12;                          // the vocoder's own synth: how many notes at once
 enum GenFxId { GEN_FLANGER = 0, GEN_PHASER, GEN_TREMOLO, GEN_DRIVE, GEN_FILTER, GEN_COMP, GEN_CRUSH, GEN_RING, GEN_WIDE, GEN_GATE, GEN_TAPE, GEN_PITCH, GEN_WAH, GEN_PING, GEN_TILT, GEN_ENSEMBLE, GEN_STUTTER, GEN_LOFI, GEN_REVSH, GEN_GRAIN, GEN_VOCODER, GEN_COUNT };      // saved by key name, never by number
 
@@ -274,6 +275,7 @@ public:
     }
     void set_rate(float sr) { sr_ = std::clamp(sr, 8000.0f, 96000.0f); }
     void clear() {
+        vis_n = 0;  std::memset(vis_in, 0, sizeof vis_in);  std::memset(vis_out, 0, sizeof vis_out);
         std::memset(fl_buf_, 0, sizeof fl_buf_);  fl_w_ = 0;  fl_fb_[0] = fl_fb_[1] = 0.0f;
         std::memset(ph_z_, 0, sizeof ph_z_);  ph_fb_[0] = ph_fb_[1] = 0.0f;
         std::memset(dr_lp_, 0, sizeof dr_lp_);  std::memset(dr_dc_, 0, sizeof dr_dc_);  std::memset(os_up_, 0, sizeof os_up_);  std::memset(os_dn_, 0, sizeof os_dn_);
@@ -1026,11 +1028,16 @@ private:
 
     // ---- vocoder: the voice (modulator) is split into VC_B band-pass bands, each one followed by an envelope; the sent sound (carrier) goes through the same bands
     // (shifted by FORMANT) and each band is scaled by the voice's envelope of that band. A noise path follows the voice's treble for the consonants.
-    static constexpr int VC_B = 24;
+    static constexpr int VC_B = VOC_BANDS;
     struct Svf { float ic1 = 0.0f, ic2 = 0.0f; };
-    Svf vc_a_[VC_B][2];  Svf vc_s_[2][VC_B][2];  float vc_env_[VC_B];  float vc_hp_[4];  float vc_henv_ = 0.0f;  float vc_hn_[2] = {};
+    Svf vc_a_[VC_B][2];  Svf vc_s_[2][VC_B][2];  float vc_env_[VC_B];  float vc_pk_[VC_B] = {};  float vc_hp_[4];  float vc_henv_ = 0.0f;  float vc_hn_[2] = {};
     float vc_ca_[VC_B][3], vc_cs_[VC_B][3], vc_k_ = 1.0f;  int vc_nb_ = 0;  float vc_form_ = 1e9f;  unsigned vc_rng_ = 1234567u;
     const float* mod_ = nullptr;  int mod_n_ = 0;
+public:
+    // For the band display (read by the window, a torn read only shows a slightly old bar): the voice's level in each band, and the level that comes out of it
+    // (the largest in the last block, after the soft limit). vis_n = bands in use, 0 = the vocoder has not run.
+    float vis_in[VC_B] = {};  float vis_out[VC_B] = {};  volatile int vis_n = 0;
+private:
     struct VcVoice { int note = -1;  bool on = false;  float g = 0.0f, phl = 0.0f, phr = 0.0f; };
     static constexpr int VC_V = VOC_VOICES;
     VcVoice vc_v_[VC_V];  int vc_notes_[VC_V] = {};  int vc_nn_ = 0;
@@ -1101,10 +1108,16 @@ private:
             for (int c = 0; c < 2; ++c) {
                 const float x = (cm == 0 ? in[2 * i + c] : cs[c]) + dn;
                 float acc = 0.0f;
-                for (int b = 0; b < nb; ++b) acc += svf_bp(vc_s_[c][b][1], vc_cs_[b], vc_k_, svf_bp(vc_s_[c][b][0], vc_cs_[b], vc_k_, x)) * vc_env_[b];
+                for (int b = 0; b < nb; ++b) {
+                    const float yb = svf_bp(vc_s_[c][b][1], vc_cs_[b], vc_k_, svf_bp(vc_s_[c][b][0], vc_cs_[b], vc_k_, x)) * vc_env_[b];
+                    acc += yb;
+                    if (c == 0) { const float ay = std::fabs(yb); if (ay > vc_pk_[b]) vc_pk_[b] = ay; }
+                }
                 out[2 * i + c] += mix * (std::tanh(GAIN * acc) + nz);            // (soft limit: a held tone in a band the voice is loud in must not blast)
             }
         }
+        for (int b = 0; b < nb; ++b) { vis_in[b] = vc_env_[b];  vis_out[b] = std::tanh(GAIN * vc_pk_[b]);  vc_pk_[b] = 0.0f; }
+        vis_n = nb;
     }
 };
 

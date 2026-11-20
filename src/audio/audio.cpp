@@ -197,6 +197,7 @@ static fx::Reverb g_aux_rev[NUM_AUX];                  // each aux bus has one i
 static fx::Chorus g_aux_cho[NUM_AUX];
 static fx::Delay  g_aux_dly[NUM_AUX];
 static fx::GenFx  g_aux_gen[NUM_AUX];
+const fx::GenFx* audio_aux_gen(int k) { return k >= 0 && k < NUM_AUX ? &g_aux_gen[k] : nullptr; }
 static std::vector<float> g_mod_buf[atrk::CHANNELS];       // each Rec channel's sound after its equalizer, before its level: the voice of a vocoder                      // the effects of fx_more.h
 static fx::Eq     g_eq;
 static fx::Eq     g_ch_eq[AUDIO_CHANNELS];                 // the channel equalizers

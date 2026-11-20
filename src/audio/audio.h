@@ -323,6 +323,8 @@ int64_t song_pos_now_locked();                         // caller holds g_mutex; 
 // Load a soundfont and swap it in (also used for the first load). Returns false and keeps the old one on failure.
 // `under_lock` (optional) runs right after the swap with g_mutex still held, so the audio thread never renders a note on the new
 // soundfont before the channels' instruments are set (the slow loading itself happens before the lock).
+// The aux bus's vocoder, for the band display (read only, may be a block old); null when k is out of range.
+const fx::GenFx* audio_aux_gen(int k);
 bool switch_soundfont(const std::string& path, const std::function<void()>& under_lock = {});
 
 // Which keys an instrument can play, and what the soundfont calls the sample on each one.

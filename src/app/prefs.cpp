@@ -173,6 +173,7 @@ void prefs_load() {
         else if (key == "export_speed") g_prefs.export_speed = (int)std::clamp(v, 25.0, 200.0);
         else if (key == "knob_image")  g_prefs.knob_image = v != 0;
         else if (key == "knob_scale")  g_prefs.knob_scale = (int)std::clamp(v, 75.0, 150.0);
+        else if (key == "fx_min")      g_prefs.fx_min = (int)std::clamp(v, 0.0, 31.0);
         else if (key == "tab_style")   g_prefs.tab_style = (int)std::clamp(v, 0.0, 2.0);
         else if (key == "start_tab")   g_prefs.start_tab = (int)std::clamp(v, 0.0, 10.0);
         else if (key == "show_seeker") g_prefs.show_seeker = v != 0;
@@ -256,6 +257,7 @@ void prefs_save(const Synth& s) {
         f << "export_speed " << g_prefs.export_speed << "\n";
         f << "knob_image " << (g_prefs.knob_image ? 1 : 0) << "\n";
         f << "knob_scale " << g_prefs.knob_scale << "\n";
+        f << "fx_min " << g_prefs.fx_min << "\n";
         f << "tab_style " << g_prefs.tab_style << "\n";
         f << "start_tab " << g_prefs.start_tab << "\n";
         f << "show_seeker " << (g_prefs.show_seeker ? 1 : 0) << "\n";

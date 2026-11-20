@@ -274,12 +274,41 @@ static void draw_vocoder_bands() {
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("The bands, low to high (100 Hz to 8 kHz).\nBlue bars: how loud the voice is in each band.\nOrange line: what comes out of the vocoder in that band.\nIf the bars move and the line does not, the carrier has nothing in that band (hold a chord, or use Whisper).");
 }
 
+// The minimize / expand button at the right end of a panel's header: a chevron (up = minimize it, down = expand it). Returns true when it was clicked.
+static bool min_button(const char* id, bool minimized, float right_edge_x) {
+    const float s = ImGui::GetFrameHeight();
+    ImGui::SameLine();
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), right_edge_x - s));
+    const bool clicked = ImGui::InvisibleButton(id, ImVec2(s, s));
+    const bool hov = ImGui::IsItemHovered();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    if (hov) dl->AddRectFilled(a, b, IM_COL32(255, 255, 255, 28), 3.0f);
+    const ImU32 col = ImGui::GetColorU32(hov ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+    const float cx = (a.x + b.x) * 0.5f, cy = (a.y + b.y) * 0.5f, w = s * 0.22f, h = s * 0.12f;
+    const float dy = minimized ? h : -h;                                          // the tip: down (expand) or up (minimize)
+    const ImVec2 pts[3] = { ImVec2(cx - w, cy - dy), ImVec2(cx, cy + dy), ImVec2(cx + w, cy - dy) };
+    dl->AddPolyline(pts, 3, col, 0, 2.0f);
+    if (hov) ImGui::SetTooltip(minimized ? "Expand this panel." : "Minimize this panel to its header row (the effect keeps running).");
+    return clicked;
+}
+
 static void draw_gen_params(int g, float* v, float kd) {
     const fx::GenDesc& d = fx::gen_desc(g);
     bool any_choice = false;
+    // The room for one line: what is left of the panel from the start of the line, and never past what can be seen (the window's clip), so a narrow window can not push a box out of sight.
+    const float line_x0 = ImGui::GetCursorScreenPos().x;
+    const float line_w = std::max(1.0f, std::min(ImGui::GetContentRegionAvail().x, ImGui::GetWindowDrawList()->GetClipRectMax().x - line_x0));
+    float line_used = 0.0f;                                                         // how much of the line the choices drawn so far take
     for (int i = 0; i < d.n; ++i) {
         const fx::GenParam& pr = d.p[i];
         if (!pr.choices) continue;
+        {                                                                           // wrap to the next line when the next choice (label + box) would not fit the panel (a narrow window)
+            const float sp = ImGui::GetStyle().ItemSpacing.x;
+            const float w = ImGui::CalcTextSize(pr.label).x + sp + 96.0f;
+            if (any_choice && line_used + sp + w <= line_w) { ImGui::SameLine();  line_used += sp + w; }
+            else line_used = w;
+        }
         any_choice = true;
         ImGui::PushID(i);
         ImGui::AlignTextToFramePadding();
@@ -297,18 +326,20 @@ static void draw_gen_params(int g, float* v, float kd) {
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", pr.tip);
         ImGui::PopID();
-        ImGui::SameLine();
     }
-    if (any_choice) ImGui::NewLine();
+    if (any_choice) ImGui::Dummy(ImVec2(0.0f, 0.0f));                               // (the knobs below start on a line of their own)
     bool synced = false;                                                            // SYNC on: the speed knob is not used (the note length sets it)
     for (int i = 0; i < d.n; ++i) if (!std::strcmp(d.p[i].key, "sync") && v[i] > 0.5f) synced = true;
     bool first = true;
+    float knob_used = 0.0f;                                                         // how much of the line the knobs drawn so far take
     for (int i = 0; i < d.n; ++i) {
         const fx::GenParam& pr = d.p[i];
         if (pr.choices) continue;
-        if (!first) {                                                               // wrap to the next line when the knob would not fit the panel (an effect with many knobs)
-            const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-            if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + std::max((float)kd, ImGui::CalcTextSize(pr.label).x) <= right) ImGui::SameLine();
+        {                                                                           // wrap to the next line when the knob would not fit the panel (an effect with many knobs)
+            const float sp = ImGui::GetStyle().ItemSpacing.x;
+            const float w = std::max((float)kd, ImGui::CalcTextSize(pr.label).x);
+            if (!first && knob_used + sp + w <= line_w) { ImGui::SameLine();  knob_used += sp + w; }
+            else knob_used = w;
         }
         first = false;
         const bool rate_knob = synced && (!std::strcmp(pr.key, "rate") || !std::strcmp(pr.key, "lforate"));
@@ -363,7 +394,7 @@ void draw_effects_tab(Synth& s) {
         // the four panels go one under the other at the full width. Every panel has the same height, whatever effect it runs.
         const float wpad = gs.WindowPadding.x * 2.0f + 4.0f;
         const float hdr_nat = (ImGui::GetFrameHeight() + gs.ItemInnerSpacing.x + ImGui::CalcTextSize("Aux 4").x) + 112.0f + (ImGui::GetFrameHeight() + gs.ItemInnerSpacing.x + ImGui::CalcTextSize("Mute").x)
-                              + 72.0f + (ImGui::CalcTextSize("EQ").x + gs.FramePadding.x * 2.0f) + 4.0f * gapx + 8.0f;
+                              + 72.0f + (ImGui::CalcTextSize("EQ").x + gs.FramePadding.x * 2.0f) + ImGui::GetFrameHeight() + 5.0f * gapx + 8.0f;
         const float knobs6 = 6.0f * std::max(kd, ImGui::CalcTextSize("FEEDBACK").x) + 5.0f * gapx;
         const float half = std::floor((W - gapx) * 0.5f);
         const bool two_col = half - wpad >= std::max(hdr_nat, knobs6);
@@ -377,7 +408,9 @@ void draw_effects_tab(Synth& s) {
             if (two_col && k % 2 == 1) ImGui::SameLine();
             ImGui::PushID(k);
             char cid[16];  std::snprintf(cid, sizeof cid, "##aux%d", k);
-            if (ImGui::BeginChild(cid, ImVec2(pw, panel_h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+            const bool amin = (g_prefs.fx_min >> k) & 1;                                  // minimized: only the header row
+            const float hdr_h = gs.WindowPadding.y * 2.0f + ImGui::GetFrameHeight();
+            if (ImGui::BeginChild(cid, ImVec2(pw, amin ? hdr_h : panel_h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
                 char tx[16];
                 char nm[16];  std::snprintf(nm, sizeof nm, "Aux %d", k + 1);
                 CheckBox(nm, &a.on);
@@ -410,6 +443,8 @@ void draw_effects_tab(Synth& s) {
                     if (eq_on) ImGui::PopStyleColor();
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Equalizer of this return (lit = on): opens it in the Equalizer section below.\nIt works on the effect's sound only, before the return's mute and balance.");
                 }
+                if (min_button("##min", amin, ImGui::GetWindowContentRegionMax().x)) g_prefs.fx_min ^= 1 << k;
+                if (amin) { ImGui::EndChild();  ImGui::PopID();  continue; }
                 ImGui::BeginDisabled(!a.on || a.type == AUXT_OFF);
                 if (a.type == AUXT_REVERB) {
                     fx::ReverbParams& r = a.rev;
@@ -500,6 +535,7 @@ void draw_effects_tab(Synth& s) {
             a.type = AUXT_GEN0 + fx::GEN_VOCODER;
             ImGui::PushID("vocunit");
             if (ImGui::BeginChild("##vocunit", ImVec2(W, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+                const bool vmin = (g_prefs.fx_min >> 4) & 1;
                 CheckBox("Vocoder", &a.on);
                 if (ImGui::IsItemHovered()) ui_hint("The vocoder is its own unit, not one of the aux buses: the voice of Rec 1 or Rec 2 shapes a carrier (a built-in synth, noise, or the sound of channels). Off = nothing runs");
                 ImGui::SameLine();
@@ -515,9 +551,12 @@ void draw_effects_tab(Synth& s) {
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Balance of the vocoder's output: L = left only, C = centre, R = right only.\nDouble-click to centre. The level is the MIX knob.");
                 ImGui::SameLine();
                 ImGui::TextDisabled("(own unit: voice from Rec 1 / Rec 2)");
+                if (min_button("##vmin", vmin, ImGui::GetWindowContentRegionMax().x)) g_prefs.fx_min ^= 1 << 4;
+                if (!vmin) {
                 ImGui::BeginDisabled(!a.on);
                 draw_gen_params(fx::GEN_VOCODER, a.gen.v[fx::GEN_VOCODER], kd);
                 ImGui::EndDisabled();
+                }
             }
             ImGui::EndChild();
             ImGui::PopID();

@@ -105,7 +105,9 @@ std::string Synth::import_sf2(int c, const std::string& path, int index, int* ke
     k.attack = r.attack;  k.decay = r.decay;  k.sustain = r.sustain;  k.release = r.release;
     k.cutoff = r.cutoff;  k.reso = r.reso;  k.fenv = r.fenv;  k.fdec = r.fdec;  k.penv = r.penv;  k.pdec = r.pdec;
     k.on = true;
+    k.shift = 0;  k.formant = false;                                        // (a soundfont plays its sounds at their own speed: plain Pitch)
     samp_rt[c].clear();
+    {   std::ofstream rf(dir / (stem + " import.txt"));  if (rf) rf << "Imported from " << path << " (instrument " << index << ", " << r.name << ")\n" << r.report; }
     if (r.found > (int)r.zones.size()) spread_sample_zones(c);              // (an even choice of the sounds: they share the keys again)
     apply_sample(c);
     if (kept) *kept = (int)r.zones.size();

@@ -38,6 +38,7 @@ struct Result {
     float attack = 0.005f, decay = 0.3f, sustain = 1.0f, release = 0.25f;
     float cutoff = 20000.0f, reso = 0.0f, fenv = 0.0f, fdec = 0.5f, penv = 0.0f, pdec = 0.1f;
     std::string name;
+    std::string report;                                 // a text for bug reports: what the file said about each sound and what the sampler got
 };
 
 namespace detail {
@@ -158,7 +159,7 @@ inline bool extract(const std::string& path, int index, const std::filesystem::p
     }
     if (sh.size() > 0) sh.pop_back();                                      // EOS
 
-    struct Z { int smp, partner; std::vector<Gen> g;  int lo, hi, vlo, vhi; };
+    struct Z { int smp, partner; std::vector<Gen> g;  int lo, hi, vlo, vhi;  int ptune; };
     std::vector<Z> zs;
     std::vector<Gen> first_global;  bool got_global = false;
     const int pb0 = ph[(size_t)index].bag, pb1 = ph[(size_t)index + 1].bag;
@@ -170,6 +171,7 @@ inline bool extract(const std::string& path, int index, const std::filesystem::p
         if ((size_t)inst + 1 >= ins.size()) continue;
         auto rng = [&](const std::vector<Gen>& g, int op, int& lo, int& hi) { if (has(g, op)) { const int v = uamt(find(g, op, 0));  lo = std::max(lo, v & 255);  hi = std::min(hi, v >> 8); } };
         int plo = 0, phi = 127, pvlo = 0, pvhi = 127;
+        const int ptune = 100 * (has(pg, 51) ? find(pg, 51, 0) : find(pglobal, 51, 0)) + (has(pg, 52) ? find(pg, 52, 0) : find(pglobal, 52, 0));   // the preset's own tuning adds to the instrument's
         rng(pglobal, 43, plo, phi);  rng(pglobal, 44, pvlo, pvhi);  rng(pg, 43, plo, phi);  rng(pg, 44, pvlo, pvhi);
         std::vector<Gen> iglobal;
         const int ib0 = ins[(size_t)inst].bag, ib1 = ins[(size_t)inst + 1].bag;
@@ -181,7 +183,7 @@ inline bool extract(const std::string& path, int index, const std::filesystem::p
             Z z;  z.smp = sid;  z.partner = -1;
             z.g = iglobal;                                                  // the global zone first, the zone's own generators override
             for (const Gen& x : ig) { bool done = false;  for (Gen& y : z.g) if (y.op == x.op) { y = x;  done = true; }  if (!done) z.g.push_back(x); }
-            z.lo = plo;  z.hi = phi;  z.vlo = pvlo;  z.vhi = pvhi;
+            z.lo = plo;  z.hi = phi;  z.vlo = pvlo;  z.vhi = pvhi;  z.ptune = ptune;
             rng(z.g, 43, z.lo, z.hi);  rng(z.g, 44, z.vlo, z.vhi);
             if (z.lo > z.hi || z.vlo > z.vhi) continue;
             zs.push_back(z);
@@ -208,6 +210,29 @@ inline bool extract(const std::string& path, int index, const std::filesystem::p
         keep.swap(k2);
     }
 
+    // the envelope and the filter: the first zone's (the sampler has one for all the sounds)
+    const std::vector<Gen>& g = first_global;
+    int mp_const = 0;                                                       // cents the modulation envelope keeps on the pitch
+    out.attack  = std::clamp(tc_sec(find(g, 34, -12000)), 0.0f, 10.0f);
+    out.decay   = std::clamp(tc_sec(find(g, 36, -12000)), 0.001f, 20.0f);
+    out.sustain = std::clamp((float)std::pow(10.0, -std::clamp(find(g, 37, 0), 0, 1440) / 200.0), 0.0f, 1.0f);
+    out.release = std::clamp(tc_sec(find(g, 38, -12000)), 0.005f, 20.0f);
+    const int fc = find(g, 8, 13500);
+    out.cutoff = fc >= 13400 ? 20000.0f : std::clamp((float)(8.176 * std::exp2(fc / 1200.0)), 20.0f, 20000.0f);
+    const float sus_env = std::clamp(1.0f - find(g, 29, 0) / 1000.0f, 0.0f, 1.0f);    // the modulation envelope's sustain level: what it keeps after its decay
+    out.reso = std::clamp(find(g, 9, 0) / 300.0f, 0.0f, 1.0f);
+    const int mf = find(g, 11, 0), mp = find(g, 7, 0), md = find(g, 28, -12000);
+    // The sampler's envelopes start at their full amount and fall back to nothing; a soundfont's modulation envelope falls to its sustain level and stays there.
+    // So the part that stays goes into the cutoff / the tuning, and only the part that falls is the sampler's envelope.
+    if (mf) {
+        const float oct = mf / 1200.0f;
+        out.cutoff = std::clamp(out.cutoff * (float)std::exp2(oct * sus_env), 20.0f, 20000.0f);
+        out.fenv = std::clamp(oct * (1.0f - sus_env), -8.0f, 8.0f);  out.fdec = std::clamp(tc_sec(md), 0.005f, 20.0f);
+    } else if (mp) {
+        mp_const = (int)std::lround(mp * sus_env);
+        out.penv = std::clamp(mp * (1.0f - sus_env) / 100.0f, -48.0f, 48.0f);  out.pdec = std::clamp(tc_sec(md), 0.005f, 20.0f);
+    }
+
     // the sounds
     std::map<std::pair<int, int>, std::pair<std::string, double>> made;       // (sample, partner) -> file, seconds
     std::vector<int16_t> raw;
@@ -217,7 +242,7 @@ inline bool extract(const std::string& path, int index, const std::filesystem::p
     int fileno = 0;
     for (const Z& z : keep) {
         const Smp& s = sh[(size_t)z.smp];
-        const int rate = (int)std::clamp<uint32_t>(s.rate, 8000, 96000);
+        const int rate = (int)std::clamp<uint32_t>(s.rate, 400, 400000);                  // (the true rate: the pitch depends on it)
         const int64_t off_s = find(z.g, 0, 0) + 32768LL * find(z.g, 4, 0), off_e = find(z.g, 1, 0) + 32768LL * find(z.g, 12, 0);
         const int64_t off_ls = find(z.g, 2, 0) + 32768LL * find(z.g, 45, 0), off_le = find(z.g, 3, 0) + 32768LL * find(z.g, 50, 0);
         const int64_t total = (int64_t)(b.smpl_bytes / 2);
@@ -258,7 +283,7 @@ inline bool extract(const std::string& path, int index, const std::filesystem::p
         o.file = it->second.first;
         // tuning: the sampler's root is a key plus up to +-100 cents
         int root = find(z.g, 58, -1);  if (root < 0 || root > 127) root = (s.key >= 0 && s.key <= 127) ? s.key : 60;
-        const int t = s.corr + find(z.g, 52, 0) + 100 * find(z.g, 51, 0);          // cents the sound is raised at its root key
+        const int t = s.corr + find(z.g, 52, 0) + 100 * find(z.g, 51, 0) + z.ptune + mp_const;          // cents the sound is raised at its root key
         const int ks = (int)std::lround(t / 100.0);
         o.root = std::clamp(root - ks, 0, 127);  o.fine = (float)std::clamp(t - 100 * ks, -100, 100);
         const int mode = find(z.g, 54, 0) & 3;
@@ -270,21 +295,22 @@ inline bool extract(const std::string& path, int index, const std::filesystem::p
         o.gain = std::clamp((float)std::pow(10.0, -att / 200.0), 0.05f, 4.0f);
         o.lo = z.lo;  o.hi = z.hi;  o.vlo = std::max(1, z.vlo);  o.vhi = std::max(o.vlo, z.vhi);
         out.zones.push_back(o);
+        {
+            static const struct { int op; const char* n; } nm[] = { {0,"startOfs"},{1,"endOfs"},{2,"startLoopOfs"},{3,"endLoopOfs"},{5,"modLfoToPitch"},{6,"vibLfoToPitch"},{7,"modEnvToPitch"},{8,"filterFc"},{9,"filterQ"},{11,"modEnvToFc"},{28,"modEnvDecay"},{29,"modEnvSustain"},{34,"volAttack"},{36,"volDecay"},{37,"volSustain"},{38,"volRelease"},{45,"startLoopCoarse"},{46,"keynum"},{47,"velocity"},{48,"attenuation"},{50,"endLoopCoarse"},{51,"coarseTune"},{52,"fineTune"},{54,"sampleModes"},{56,"scaleTuning"},{58,"rootKey"} };
+            char l[400];
+            std::snprintf(l, sizeof l, "zone %d: sample '%s' rate %u, original key %d, correction %d, type %d%s\n   keys %d-%d vel %d-%d; preset tuning %d cents; sampler gets root %d fine %.0f loop %d\n   generators:", (int)out.zones.size(), s.name.c_str(), s.rate, s.key, s.corr, s.type, z.partner >= 0 ? " (+ right side)" : "", z.lo, z.hi, z.vlo, z.vhi, z.ptune, o.root, o.fine, o.loop ? 1 : 0);
+            out.report += l;
+            for (const Gen& x : z.g) {
+                if (x.op == 43 || x.op == 44 || x.op == 53) continue;
+                const char* n = nullptr;  for (const auto& e : nm) if (e.op == x.op) n = e.n;
+                if (n) std::snprintf(l, sizeof l, " %s=%d", n, x.amt);  else std::snprintf(l, sizeof l, " gen%d=%d", x.op, x.amt);
+                out.report += l;
+            }
+            out.report += "\n";
+        }
     }
     if (out.zones.empty()) { err = "None of the sounds could be read";  return false; }
 
-    // the envelope and the filter: the first zone's (the sampler has one for all the sounds)
-    const std::vector<Gen>& g = first_global;
-    out.attack  = std::clamp(tc_sec(find(g, 34, -12000)), 0.0f, 10.0f);
-    out.decay   = std::clamp(tc_sec(find(g, 36, -12000)), 0.001f, 20.0f);
-    out.sustain = std::clamp((float)std::pow(10.0, -std::clamp(find(g, 37, 0), 0, 1440) / 200.0), 0.0f, 1.0f);
-    out.release = std::clamp(tc_sec(find(g, 38, -12000)), 0.005f, 20.0f);
-    const int fc = find(g, 8, 13500);
-    out.cutoff = fc >= 13400 ? 20000.0f : std::clamp((float)(8.176 * std::exp2(fc / 1200.0)), 20.0f, 20000.0f);
-    out.reso = std::clamp(find(g, 9, 0) / 300.0f, 0.0f, 1.0f);
-    const int mf = find(g, 11, 0), mp = find(g, 7, 0), md = find(g, 28, -12000);
-    if (mf) { out.fenv = std::clamp(mf / 1200.0f, -8.0f, 8.0f);  out.fdec = std::clamp(tc_sec(md), 0.005f, 20.0f); }
-    else if (mp) { out.penv = std::clamp(mp / 100.0f, -48.0f, 48.0f);  out.pdec = std::clamp(tc_sec(md), 0.005f, 20.0f); }
     return true;
 }
 

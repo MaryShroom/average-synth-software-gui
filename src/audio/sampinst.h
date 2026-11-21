@@ -38,6 +38,7 @@ struct Zone {
     bool   loop = false;
     double loop_start = 0.0, loop_end = 0.0;        // frames of the data
     float  gain = 1.0f;                             // 0..4
+    float  scale = 100.0f;                          // cents per key away from the root (100 normal, 0 none)
     int    lo = 0, hi = 127;                        // the keys that play it (zones may overlap: they then play together)
     int    vlo = 1, vhi = 127;                      // the velocities that play it (a soft and a hard recording of the same note: velocity layers)
     bool ok() const { return data && data->frames() > 1; }
@@ -366,7 +367,7 @@ public:
                 } else if (pos < st || pos >= en) { l = r = 0.0f; }
                 else read(pcm, n, pos, l, r);
             };
-            double ratio = tune_ratio * std::pow(2.0, ((double)z.fine / 100.0 + (double)(v.key - z.root)) / 12.0);   // the pitch ratio of this key
+            double ratio = tune_ratio * std::pow(2.0, ((double)z.fine / 100.0 + (double)(v.key - z.root) * (double)z.scale / 100.0) / 12.0);   // the pitch ratio of this key
             if (v.glide != 0.0) {                                                                // portamento: a straight slide (in cents) to the key's own pitch
                 ratio *= std::pow(2.0, v.glide / 1200.0);
                 const double d = v.glide_step * frames;

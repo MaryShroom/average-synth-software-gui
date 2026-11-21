@@ -72,7 +72,7 @@ std::shared_ptr<smp::Patch> Synth::build_sample_patch(int c) {
             q.loop = z.loop;
             q.loop_start = std::clamp((double)z.loop_start * r.rate, q.start, q.end - 4.0);
             q.loop_end = z.loop_end > z.loop_start ? std::clamp((double)z.loop_end * r.rate, q.loop_start + 2.0, q.end) : q.end;
-            q.gain = std::clamp(z.gain, 0.0f, 4.0f);
+            q.gain = std::clamp(z.gain, 0.0f, 4.0f);  q.scale = std::clamp(z.scale, 0.0f, 400.0f);
             q.lo = std::clamp(z.lo, 0, 127);  q.hi = std::clamp(z.hi, q.lo, 127);
             q.vlo = std::clamp(z.vlo, 1, 127);  q.vhi = std::clamp(z.vhi, q.vlo, 127);
         }
@@ -97,7 +97,7 @@ std::string Synth::import_sf2(int c, const std::string& path, int index, int* ke
     k.zones.clear();
     for (const sf2r::OutZone& o : r.zones) {
         SampleZoneCfg z;
-        z.file = o.file;  z.root = o.root;  z.fine = o.fine;  z.gain = o.gain;
+        z.file = o.file;  z.root = o.root;  z.fine = o.fine;  z.gain = o.gain;  z.scale = o.scale;
         z.loop = o.loop;  z.loop_start = o.loop_start;  z.loop_end = o.loop_end;
         z.lo = o.lo;  z.hi = o.hi;  z.vlo = o.vlo;  z.vhi = o.vhi;
         k.zones.push_back(z);
@@ -108,7 +108,7 @@ std::string Synth::import_sf2(int c, const std::string& path, int index, int* ke
     k.shift = 0;  k.formant = false;                                        // (a soundfont plays its sounds at their own speed: plain Pitch)
     samp_rt[c].clear();
     {   std::ofstream rf(dir / (stem + " import.txt"));  if (rf) rf << "Imported from " << path << " (instrument " << index << ", " << r.name << ")\n" << r.report; }
-    if (r.found > (int)r.zones.size()) spread_sample_zones(c);              // (an even choice of the sounds: they share the keys again)
+    if (r.gaps) spread_sample_zones(c);                                     // (key ranges were left out: the sounds that are left share the keys again)
     apply_sample(c);
     if (kept) *kept = (int)r.zones.size();
     if (found) *found = r.found;
@@ -127,7 +127,7 @@ std::string Synth::export_sample_sf2(int c, const std::string& path) {
         sf2w::Zone z;
         z.pcm = q.data->pcm.data();  z.frames = q.data->frames();  z.rate = q.data_rate;
         z.start = (size_t)q.start;  z.end = (size_t)q.end;
-        z.root = q.root;  z.fine = q.fine;  z.gain = q.gain;
+        z.root = q.root;  z.fine = q.fine;  z.gain = q.gain;  z.scale = q.scale;
         z.loop = q.loop;  z.loop_start = (size_t)q.loop_start;  z.loop_end = (size_t)q.loop_end;
         z.lo = q.lo;  z.hi = q.hi;  z.vlo = q.vlo;  z.vhi = q.vhi;
         in.zones.push_back(z);
@@ -171,7 +171,7 @@ void Synth::spread_sample_zones(int c) {
 }
 std::string Synth::add_sample_zone(int c, const std::string& file, int* index, bool trim) {
     SampleCfg& k = ch[c].smp;
-    if ((int)k.zones.size() >= MAX_ZONES) return "A channel can have 16 sounds";
+    if ((int)k.zones.size() >= MAX_ZONES) return "A channel can have 128 sounds";
     std::string err;
     auto d = audio_sample_decode_file(sample_path(file), g_sample_rate, &err);
     if (!d) return err.empty() ? "The file could not be read" : err;

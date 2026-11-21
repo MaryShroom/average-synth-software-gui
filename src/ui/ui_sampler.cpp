@@ -19,6 +19,15 @@ std::string g_sf2_in_path;  std::vector<sf2r::Preset> g_sf2_in_list;  char g_sf2
 int g_sf2_channel = 0;                                                      // the channel whose sampler the open "Save as .sf2" browser saves
 int g_zone_sel[16] = {};                                                    // the sound being edited, for each channel          // the sound for the selected channel
 
+// SameLine when an item of width w still fits on this row, otherwise the next item starts a new row (nothing is cut off in a narrow window)
+void flow(float w) {
+    // The right edge is what can be seen of the window (not the content region, which grows when something in the window is wider than the window:
+    // then nothing would wrap any more and the rest of the row would be cut off).
+    const float right = ImGui::GetWindowPos().x + ImGui::GetWindowSize().x - ImGui::GetStyle().WindowPadding.x - (ImGui::GetScrollMaxY() > 0.0f ? ImGui::GetStyle().ScrollbarSize : 0.0f);
+    if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + w <= right) ImGui::SameLine();
+}
+float btn_w(const char* l) { return ImGui::CalcTextSize(l).x + 2.0f * ImGui::GetStyle().FramePadding.x; }
+
 // min / max of the sound (both sides) in `n` columns, for the picture
 struct Pk { const smp::Data* data = nullptr;  int n = 0;  std::vector<float> mn, mx; };
 void make_peaks(Pk& p, const smp::Data& d, int n) {
@@ -60,7 +69,7 @@ static void sf2_import_now(Synth& s, int idx) {
     if (!e.empty()) { ui_toast(e, true);  return; }
     g_zone_sel[g_sf2_in_channel] = 0;
     char t[200];
-    if (found > kept) std::snprintf(t, sizeof t, "Channel %d: %d of the %d sounds imported (the sampler holds 16)", g_sf2_in_channel + 1, kept, found);
+    if (found > kept) std::snprintf(t, sizeof t, "Channel %d: %d of the %d sounds imported (the sampler holds %d)", g_sf2_in_channel + 1, kept, found, Synth::MAX_ZONES);
     else std::snprintf(t, sizeof t, "Channel %d: %d sound%s imported", g_sf2_in_channel + 1, kept, kept == 1 ? "" : "s");
     ui_toast(t, false);
 }
@@ -173,7 +182,7 @@ void draw_sampler_tab(Synth& s) {
         fb_sampler.Open();
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("WAV, FLAC or MP3 up to 120 seconds. The file is copied into the samples folder, so the project keeps its sound.\nAdd one sound for each part of the keyboard (for example a low, a middle and a high note of an instrument): each plays on the keys nearest to its root key, so the pitch never has to stretch far.");
-    ImGui::SameLine();
+    flow(btn_w("Import .sf2..."));
     if (ImGui::Button("Import .sf2...")) {
         g_sf2_in_channel = c;
         fb_sf2_in.SetTitle("Choose a SoundFont (.sf2)");
@@ -184,8 +193,8 @@ void draw_sampler_tab(Synth& s) {
         fb_sf2_in.SetDirectory(g_sample_dir);
         fb_sf2_in.Open();
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes one instrument of a SoundFont (.sf2) as this channel's sampler: its samples (a stereo pair becomes one stereo sound), key and velocity ranges, root keys, loops, volume, envelope and filter. It replaces the sounds of this channel.\nThe samples are copied into the samples folder as .wav files, one instrument at a time (a big SoundFont is not read into memory). A sampler holds 16 sounds: a bigger instrument keeps an even choice of them. .sf3 files are not supported.");
-    ImGui::SameLine();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes one instrument of a SoundFont (.sf2) as this channel's sampler: its samples (a stereo pair becomes one stereo sound), key and velocity ranges, root keys, loops, volume, envelope and filter. It replaces the sounds of this channel.\nThe samples are copied into the samples folder as .wav files, one instrument at a time (a big SoundFont is not read into memory). A sampler holds 128 sounds: a bigger instrument loses its extra velocity layers first. .sf3 files are not supported.");
+    flow(220.0f + 2.0f * ImGui::GetStyle().FramePadding.x);
     {
         int takes_total = 0;
         for (int ch = 0; ch < arec::CHANNELS; ++ch) takes_total += (int)arec::g_chan[ch].takes.size();
@@ -275,22 +284,32 @@ void draw_sampler_tab(Synth& s) {
     // the sounds of the channel: click one to edit it
     ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("Sounds");
-    for (int i = 0; i < (int)k.zones.size(); ++i) {
-        char l[80];
-        std::snprintf(l, sizeof l, "%d: %s", i + 1, pitch_text(k.zones[(size_t)i].root).c_str());   // (TextButton draws the whole label: no "##id" in it, the id comes from PushID)
-        ImGui::SameLine();
-        ImGui::PushID(i);
-        if (TextButton(l, i == sel)) sel = i;
-        ImGui::PopID();
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\nroot %s, keys %s to %s, velocity %d to %d", k.zones[(size_t)i].file.c_str(), pitch_text(k.zones[(size_t)i].root).c_str(), pitch_text(k.zones[(size_t)i].lo).c_str(), pitch_text(k.zones[(size_t)i].hi).c_str(), k.zones[(size_t)i].vlo, k.zones[(size_t)i].vhi);
+    {
+        const int nz = (int)k.zones.size();
+        const bool boxed = nz > 24;                                                       // many sounds: a box of four rows that scrolls
+        if (boxed) { ImGui::SameLine();  {
+            double mb = 0.0;  for (int i = 0; i < nz; ++i) { const Synth::SampleRt* r0 = s.zone_rt(c, i);  if (r0 && r0->data) mb += (double)r0->data->pcm.size() * 4.0 / 1048576.0; }
+            ImGui::TextDisabled("(%d sounds, %.0f MB in memory)", nz, mb);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Every sound is kept in memory as a decoded stereo file while the project is open (about 10 MB per minute at 48 kHz), so a big instrument costs memory.");
+        }  ImGui::BeginChild("##zlist", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 4.4f), true); }
+        for (int i = 0; i < nz; ++i) {
+            char l[80];
+            std::snprintf(l, sizeof l, "%d: %s", i + 1, pitch_text(k.zones[(size_t)i].root).c_str());   // (TextButton draws the whole label: no "##id" in it, the id comes from PushID)
+            if (i > 0 || !boxed) { if (i == 0) ImGui::SameLine();  else flow(ImGui::CalcTextSize(l).x + ImGui::GetStyle().FramePadding.x * 2.0f); }
+            ImGui::PushID(i);
+            if (TextButton(l, i == sel)) sel = i;
+            ImGui::PopID();
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\nroot %s, keys %s to %s, velocity %d to %d", k.zones[(size_t)i].file.c_str(), pitch_text(k.zones[(size_t)i].root).c_str(), pitch_text(k.zones[(size_t)i].lo).c_str(), pitch_text(k.zones[(size_t)i].hi).c_str(), k.zones[(size_t)i].vlo, k.zones[(size_t)i].vhi);
+        }
+        if (boxed) ImGui::EndChild();
     }
-    ImGui::SameLine();
+    flow(btn_w("Remove this sound"));
     if (ImGui::Button("Remove this sound")) { s.remove_sample_zone(c, sel);  sel = std::max(0, sel - 1);  ImGui::PopTextWrapPos();  return; }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes the selected sound out of the channel (the file stays in the samples folder). Without any sound the channel plays its soundfont instrument again.");
     bool moved_away = false;
     for (int mv = 0; mv < 2; ++mv) {                                                   // Copy to ... / Move to ...: the whole sampler of this channel goes to another channel
-        ImGui::SameLine();
         const char* what = mv ? "Move to..." : "Copy to...";
+        flow(btn_w(what));
         if (ImGui::Button(what)) ImGui::OpenPopup(mv ? "##smpmove" : "##smpcopy");
         if (ImGui::IsItemHovered()) ImGui::SetTooltip(mv ? "Moves all the sounds and settings of this channel to another channel; this channel is left without a sampler sound." : "Copies all the sounds and settings of this channel to another channel (the sound files are shared, nothing is read again). A channel that already has sounds gets them replaced.");
         if (ImGui::BeginPopup(mv ? "##smpmove" : "##smpcopy")) {
@@ -311,7 +330,7 @@ void draw_sampler_tab(Synth& s) {
         }
     }
     if (moved_away) { ImGui::PopTextWrapPos();  return; }
-    ImGui::SameLine();
+    flow(btn_w("Save as .sf2..."));
     if (ImGui::Button("Save as .sf2...")) {
         g_sf2_channel = c;
         std::error_code ec;
@@ -322,7 +341,7 @@ void draw_sampler_tab(Synth& s) {
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Writes this channel's sampler as a normal SoundFont (.sf2) that any SoundFont player can load: one instrument with all the sounds (key and velocity ranges, root keys, loops, volume), 16 bit, mono where both sides are the same.\nThe part of each sound that plays is saved, written straight to the file (it needs almost no extra memory).\nThe envelope and the filter go with it. Not in a SoundFont: Shift (fast / smooth) plays as plain Pitch there, and the pitch envelope is left out when the filter envelope is used (a SoundFont has one for both).");                                  // (this channel has no sounds left; the next frame shows the other channel)
     if (k.zones.size() > 1) {
-        ImGui::SameLine();
+        flow(btn_w("Spread the keys"));
         if (ImGui::Button("Spread the keys")) { s.spread_sample_zones(c);  s.apply_sample(c); }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Gives each sound the keys nearest to its root key (the first one down to the lowest key, the last one up to the highest). Done automatically when a sound is added or removed.");
     }
@@ -461,6 +480,10 @@ void draw_sampler_tab(Synth& s) {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(200.0f);
     if (ImGui::SliderFloat("Fine tune", &z.fine, -100.0f, 100.0f, "%.0f cents")) changed = true;
+    flow(200.0f + 90.0f);
+    ImGui::SetNextItemWidth(200.0f);
+    if (ImGui::SliderFloat("Key scale", &z.scale, 0.0f, 200.0f, "%.0f cents/key")) changed = true;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("How far the pitch moves for each key away from the root key. 100 is normal (a semitone per key). 50: half, keys sound closer together. 0: every key plays the same pitch (useful for noise, drums, effects). Ctrl+click to type a value (up to 400).\nThe scale tuning of a SoundFont sound; it is kept when a SoundFont is imported or saved.");
 
     // loop
     if (CheckBox("Loop", &z.loop)) {

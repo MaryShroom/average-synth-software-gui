@@ -29,11 +29,13 @@ struct OutZone {
     int   root = 60;  float fine = 0.0f;                // as the sampler has them
     bool  loop = false;  float loop_start = 0.0f, loop_end = 0.0f;       // seconds in the file
     float gain = 1.0f;
+    float scale = 100.0f;                               // cents per key (scaleTuning)
     int   lo = 0, hi = 127, vlo = 1, vhi = 127;
 };
 
 struct Result {
     std::vector<OutZone> zones;
+    bool  gaps = false;                                 // key ranges had to be left out (the sounds that are left should share the keyboard again)
     int   found = 0;                                    // zones in the preset (more than kept when the sampler's limit cut it)
     float attack = 0.005f, decay = 0.3f, sustain = 1.0f, release = 0.25f;
     float cutoff = 20000.0f, reso = 0.0f, fenv = 0.0f, fdec = 0.5f, penv = 0.0f, pdec = 0.1f;
@@ -203,10 +205,26 @@ inline bool extract(const std::string& path, int index, const std::filesystem::p
     std::vector<Z> keep;
     for (size_t i = 0; i < zs.size(); ++i) if (!drop[i]) keep.push_back(zs[i]);
     out.found = (int)keep.size();
-    if ((int)keep.size() > max_zones) {                                    // too many: an even choice
-        std::stable_sort(keep.begin(), keep.end(), [](const Z& a, const Z& b2) { return a.lo != b2.lo ? a.lo < b2.lo : a.vlo < b2.vlo; });
+    if ((int)keep.size() > max_zones) {
+        // Too many. First the velocity layers go (the sounds of the same keys, the loudest layer of the group with most layers first; the layer next to it takes over its velocities),
+        // so every part of the keyboard keeps a sound. Only when one layer for each key range is still too much, an even choice of the key ranges is kept.
+        std::stable_sort(keep.begin(), keep.end(), [](const Z& a, const Z& b2) { return a.lo != b2.lo ? a.lo < b2.lo : a.hi != b2.hi ? a.hi < b2.hi : a.vlo < b2.vlo; });
+        std::vector<std::vector<Z>> grp;
+        for (const Z& z : keep) { if (grp.empty() || grp.back()[0].lo != z.lo || grp.back()[0].hi != z.hi) grp.emplace_back();  grp.back().push_back(z); }
+        size_t total = keep.size();
+        while ((int)total > max_zones) {
+            size_t bi = 0;  for (size_t i = 1; i < grp.size(); ++i) if (grp[i].size() > grp[bi].size()) bi = i;
+            if (grp[bi].size() < 2) break;
+            std::vector<Z>& g2 = grp[bi];
+            const size_t r = g2.size() - 1;                                  // the loudest layer goes, the one below it takes its velocities
+            g2[r - 1].vhi = std::max(g2[r - 1].vhi, g2[r].vhi);
+            g2.pop_back();  --total;
+        }
         std::vector<Z> k2;
-        for (int i = 0; i < max_zones; ++i) k2.push_back(keep[(size_t)((double)i * keep.size() / max_zones)]);
+        if ((int)total > max_zones) {
+            out.gaps = true;
+            for (int i = 0; i < max_zones; ++i) k2.push_back(grp[(size_t)((double)i * grp.size() / max_zones)][0]);
+        } else for (const auto& g2 : grp) for (const Z& z : g2) k2.push_back(z);
         keep.swap(k2);
     }
 
@@ -284,8 +302,9 @@ inline bool extract(const std::string& path, int index, const std::filesystem::p
         // tuning: the sampler's root is a key plus up to +-100 cents
         int root = find(z.g, 58, -1);  if (root < 0 || root > 127) root = (s.key >= 0 && s.key <= 127) ? s.key : 60;
         const int t = s.corr + find(z.g, 52, 0) + 100 * find(z.g, 51, 0) + z.ptune + mp_const;          // cents the sound is raised at its root key
-        const int ks = (int)std::lround(t / 100.0);
-        o.root = std::clamp(root - ks, 0, 127);  o.fine = (float)std::clamp(t - 100 * ks, -100, 100);
+        const int sc = std::clamp(find(z.g, 56, 100), 0, 400);                       // scaleTuning: cents per key
+        const int ks = sc >= 1 ? (int)std::lround((double)t / sc) : 0;                // whole keys of the tuning go into the root key, so the fine tune stays small
+        o.root = std::clamp(root - ks, 0, 127);  o.fine = (float)std::clamp(t - ks * sc, -100, 100);
         const int mode = find(z.g, 54, 0) & 3;
         if (mode == 1 || mode == 3) {
             const int64_t ls = (int64_t)s.sloop + off_ls - a, le = (int64_t)s.eloop + off_le - a;
@@ -293,12 +312,13 @@ inline bool extract(const std::string& path, int index, const std::filesystem::p
         }
         const int att = std::clamp(find(z.g, 48, 0), 0, 1440);
         o.gain = std::clamp((float)std::pow(10.0, -att / 200.0), 0.05f, 4.0f);
+        o.scale = (float)sc;
         o.lo = z.lo;  o.hi = z.hi;  o.vlo = std::max(1, z.vlo);  o.vhi = std::max(o.vlo, z.vhi);
         out.zones.push_back(o);
         {
             static const struct { int op; const char* n; } nm[] = { {0,"startOfs"},{1,"endOfs"},{2,"startLoopOfs"},{3,"endLoopOfs"},{5,"modLfoToPitch"},{6,"vibLfoToPitch"},{7,"modEnvToPitch"},{8,"filterFc"},{9,"filterQ"},{11,"modEnvToFc"},{28,"modEnvDecay"},{29,"modEnvSustain"},{34,"volAttack"},{36,"volDecay"},{37,"volSustain"},{38,"volRelease"},{45,"startLoopCoarse"},{46,"keynum"},{47,"velocity"},{48,"attenuation"},{50,"endLoopCoarse"},{51,"coarseTune"},{52,"fineTune"},{54,"sampleModes"},{56,"scaleTuning"},{58,"rootKey"} };
             char l[400];
-            std::snprintf(l, sizeof l, "zone %d: sample '%s' rate %u, original key %d, correction %d, type %d%s\n   keys %d-%d vel %d-%d; preset tuning %d cents; sampler gets root %d fine %.0f loop %d\n   generators:", (int)out.zones.size(), s.name.c_str(), s.rate, s.key, s.corr, s.type, z.partner >= 0 ? " (+ right side)" : "", z.lo, z.hi, z.vlo, z.vhi, z.ptune, o.root, o.fine, o.loop ? 1 : 0);
+            std::snprintf(l, sizeof l, "zone %d: sample '%s' rate %u, original key %d, correction %d, type %d%s\n   keys %d-%d vel %d-%d; preset tuning %d cents; sampler gets root %d fine %.0f scale %.0f loop %d\n   generators:", (int)out.zones.size(), s.name.c_str(), s.rate, s.key, s.corr, s.type, z.partner >= 0 ? " (+ right side)" : "", z.lo, z.hi, z.vlo, z.vhi, z.ptune, o.root, o.fine, o.scale, o.loop ? 1 : 0);
             out.report += l;
             for (const Gen& x : z.g) {
                 if (x.op == 43 || x.op == 44 || x.op == 53) continue;

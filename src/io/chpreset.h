@@ -145,7 +145,7 @@ inline std::string to_text(const Preset& p) {
           << " fa=" << k.fenv << " fd=" << k.fdec << " pa=" << k.penv << " pd=" << k.pdec << " fm=" << (k.formant ? 1 : 0) << "\n";
         for (const Synth::SampleZoneCfg& z : k.zones)
             o << "szone root=" << z.root << " fine=" << z.fine << " st=" << z.start << " en=" << z.end << " loop=" << (z.loop ? 1 : 0) << " ls=" << z.loop_start << " le=" << z.loop_end
-              << " gain=" << z.gain << " lo=" << z.lo << " hi=" << z.hi << " vlo=" << z.vlo << " vhi=" << z.vhi << " file=" << z.file << "\n";     // (file last: a name may hold spaces)
+              << " gain=" << z.gain << " scale=" << z.scale << " lo=" << z.lo << " hi=" << z.hi << " vlo=" << z.vlo << " vhi=" << z.vhi << " file=" << z.file << "\n";     // (file last: a name may hold spaces)
     }
     o << "ceq on=" << (p.eq.on ? 1 : 0) << " bands=" << p.eq.bands << "\n";
     for (int i = 0; i < p.eq.bands; ++i) {
@@ -227,7 +227,7 @@ inline bool parse(const std::string& text, Preset& out, std::string& msg) {
             z.file = line.substr(fp + 6);
             z.root = (int)num("root", z.root, 0, 127);  z.fine = (float)num("fine", 0, -100, 100);
             z.start = (float)num("st", 0, 0, 1e5);  z.end = (float)num("en", 0, 0, 1e5);  z.loop = num("loop", 0, 0, 1) != 0;
-            z.loop_start = (float)num("ls", 0, 0, 1e5);  z.loop_end = (float)num("le", 0, 0, 1e5);  z.gain = (float)num("gain", 1, 0, 4);
+            z.loop_start = (float)num("ls", 0, 0, 1e5);  z.loop_end = (float)num("le", 0, 0, 1e5);  z.gain = (float)num("gain", 1, 0, 4);  z.scale = (float)num("scale", 100, 0, 400);
             z.lo = (int)num("lo", 0, 0, 127);  z.hi = (int)num("hi", 127, 0, 127);  z.vlo = (int)num("vlo", 1, 1, 127);  z.vhi = (int)num("vhi", 127, 1, 127);
             if (z.hi < z.lo) z.hi = z.lo;  if (z.vhi < z.vlo) z.vhi = z.vlo;
             if (!z.file.empty()) p.smp.zones.push_back(z);

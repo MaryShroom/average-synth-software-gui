@@ -144,11 +144,12 @@ struct Synth {
         float start = 0.0f, end = 0.0f;      // the part of the sound that plays, seconds; end <= start: to the end of the sound
         bool  loop = false;  float loop_start = 0.0f, loop_end = 0.0f;   // seconds; loop_end <= loop_start: to the end of the played part
         float gain = 1.0f;
+        float scale = 100.0f;                // cents the pitch moves for each key away from the root (100: normal, 0: every key plays the same pitch, 50: half)
         int   lo = 0, hi = 127;              // the keys that play it
         int   vlo = 1, vhi = 127;            // the velocities that play it (velocity layers)
-        bool operator==(const SampleZoneCfg& o) const { return file == o.file && root == o.root && fine == o.fine && start == o.start && end == o.end && loop == o.loop && loop_start == o.loop_start && loop_end == o.loop_end && gain == o.gain && lo == o.lo && hi == o.hi && vlo == o.vlo && vhi == o.vhi; }
+        bool operator==(const SampleZoneCfg& o) const { return file == o.file && root == o.root && fine == o.fine && start == o.start && end == o.end && loop == o.loop && loop_start == o.loop_start && loop_end == o.loop_end && gain == o.gain && scale == o.scale && lo == o.lo && hi == o.hi && vlo == o.vlo && vhi == o.vhi; }
     };
-    static constexpr int MAX_ZONES = 16;
+    static constexpr int MAX_ZONES = 128;
     struct SampleCfg {
         bool  on = false;                    // the channel plays its sounds
         bool  formant = false;               // Shift (smooth): the sound keeps its own colour (formants) when the pitch moves

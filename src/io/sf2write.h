@@ -28,6 +28,7 @@ struct Zone {
     int    root = 60;  float fine = 0.0f;          // key of the unchanged pitch; cents
     bool   loop = false;  size_t loop_start = 0, loop_end = 0;     // frames of pcm
     float  gain = 1.0f;
+    float  scale = 100.0f;                         // cents per key
     int    lo = 0, hi = 127, vlo = 1, vhi = 127;
 };
 
@@ -121,6 +122,7 @@ inline bool write(const Inst& in, const std::filesystem::path& path, std::string
             if (fine) igen.push_back({ 52, fine });
             const double g = std::clamp((double)z.gain, 0.0, 4.0);
             if (g < 0.999) igen.push_back({ 48, cb_atten(g) });
+            if (std::fabs(z.scale - 100.0f) > 0.5f) igen.push_back({ 56, (int)std::lround(std::clamp(z.scale, 0.0f, 1200.0f)) });
             if (z.loop) igen.push_back({ 54, 1 });
             igen.push_back({ 58, std::clamp(z.root, 0, 127) });
             igen.push_back({ 53, (int)shdr.size() });                     // sampleID: always the last

@@ -8,11 +8,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include "sf2read.h"
 
 namespace {
 
 ImGui::FileBrowser fb_sampler(ImGuiFileBrowserFlags_CloseOnEsc);
 ImGui::FileBrowser fb_sf2(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir | ImGuiFileBrowserFlags_CloseOnEsc);
+ImGui::FileBrowser fb_sf2_in(ImGuiFileBrowserFlags_CloseOnEsc);
+std::string g_sf2_in_path;  std::vector<sf2r::Preset> g_sf2_in_list;  char g_sf2_in_filter[64] = "";  int g_sf2_in_channel = 0;  bool g_sf2_in_open = false;
 int g_sf2_channel = 0;                                                      // the channel whose sampler the open "Save as .sf2" browser saves
 int g_zone_sel[16] = {};                                                    // the sound being edited, for each channel          // the sound for the selected channel
 
@@ -51,7 +54,60 @@ std::string bring_into_folder(const fs::path& p, std::string& err) {
 }  // namespace
 
 // Top level, every frame (next to the other file browsers): the browser window and what a chosen file does.
+static void sf2_import_now(Synth& s, int idx) {
+    int kept = 0, found = 0;
+    const std::string e = s.import_sf2(g_sf2_in_channel, g_sf2_in_path, idx, &kept, &found);
+    if (!e.empty()) { ui_toast(e, true);  return; }
+    g_zone_sel[g_sf2_in_channel] = 0;
+    char t[200];
+    if (found > kept) std::snprintf(t, sizeof t, "Channel %d: %d of the %d sounds imported (the sampler holds 16)", g_sf2_in_channel + 1, kept, found);
+    else std::snprintf(t, sizeof t, "Channel %d: %d sound%s imported", g_sf2_in_channel + 1, kept, kept == 1 ? "" : "s");
+    ui_toast(t, false);
+}
+
 void sampler_browser_poll(Synth& s) {
+    fb_sf2_in.Display();
+    if (fb_sf2_in.HasSelected()) {
+        const fs::path p = fb_sf2_in.GetSelected();
+        fb_sf2_in.ClearSelected();
+        g_sample_dir = p.parent_path();
+        std::string err;
+        g_sf2_in_path = p.string();
+        if (!sf2r::list(g_sf2_in_path, g_sf2_in_list, err)) ui_toast(err, true);
+        else if (g_sf2_in_list.size() == 1) sf2_import_now(s, 0);
+        else {
+            std::stable_sort(g_sf2_in_list.begin(), g_sf2_in_list.end(), [](const sf2r::Preset& a, const sf2r::Preset& b) { return a.bank != b.bank ? a.bank < b.bank : a.program < b.program; });   // bank, then program, like the soundfont lists
+            g_sf2_in_filter[0] = 0;  g_sf2_in_open = true;
+        }
+    }
+    if (g_sf2_in_open) { ImGui::OpenPopup("Import a SoundFont instrument");  g_sf2_in_open = false; }
+    {
+        const ImVec2 c = ImGui::GetMainViewport()->GetCenter();
+        ImGui::SetNextWindowPos(c, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+        if (ImGui::BeginPopupModal("Import a SoundFont instrument", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::Text("%s", fs::path(g_sf2_in_path).filename().string().c_str());
+            const float lw = 440.0f * std::max(1.0f, ImGui::GetFontSize() / 16.0f);                 // the list, the text and the search all have this width
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + lw);
+            ImGui::TextDisabled("The instrument you pick replaces the sounds of channel %d. Its samples are copied into the samples folder.", g_sf2_in_channel + 1);
+            ImGui::PopTextWrapPos();
+            ImGui::SetNextItemWidth(lw);
+            ImGui::InputTextWithHint("##sf2f", "Search", g_sf2_in_filter, sizeof g_sf2_in_filter);
+            std::string flt = g_sf2_in_filter;  for (char& ch : flt) ch = (char)std::tolower((unsigned char)ch);
+            ImGui::BeginChild("##sf2l", ImVec2(lw, 300.0f), true);
+            int pick = -1;
+            for (const sf2r::Preset& p : g_sf2_in_list) {
+                std::string lo = p.name;  for (char& ch : lo) ch = (char)std::tolower((unsigned char)ch);
+                if (!flt.empty() && lo.find(flt) == std::string::npos) continue;
+                char t[120];  std::snprintf(t, sizeof t, "%03d:%03d  %s##%d", p.bank, p.program, p.name.c_str(), p.index);
+                if (ImGui::Selectable(t, false, ImGuiSelectableFlags_AllowDoubleClick) && ImGui::IsMouseDoubleClicked(0)) pick = p.index;
+            }
+            ImGui::EndChild();
+            ImGui::TextDisabled("Double-click an instrument.");
+            if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+            if (pick >= 0) { sf2_import_now(s, pick);  ImGui::CloseCurrentPopup(); }
+            ImGui::EndPopup();
+        }
+    }
     fb_sf2.Display();
     if (fb_sf2.HasSelected()) {
         fs::path p = fb_sf2.GetSelected();
@@ -117,6 +173,18 @@ void draw_sampler_tab(Synth& s) {
         fb_sampler.Open();
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("WAV, FLAC or MP3 up to 120 seconds. The file is copied into the samples folder, so the project keeps its sound.\nAdd one sound for each part of the keyboard (for example a low, a middle and a high note of an instrument): each plays on the keys nearest to its root key, so the pitch never has to stretch far.");
+    ImGui::SameLine();
+    if (ImGui::Button("Import .sf2...")) {
+        g_sf2_in_channel = c;
+        fb_sf2_in.SetTitle("Choose a SoundFont (.sf2)");
+        fb_sf2_in.SetWindowSize(520, 330);
+        fb_sf2_in.SetTypeFilters({ ".sf2" });
+        std::error_code ec;
+        if (g_sample_dir.empty() || !fs::is_directory(g_sample_dir, ec)) { const char* home = std::getenv("HOME"); g_sample_dir = home ? fs::path(home) : fs::current_path(ec); }
+        fb_sf2_in.SetDirectory(g_sample_dir);
+        fb_sf2_in.Open();
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes one instrument of a SoundFont (.sf2) as this channel's sampler: its samples (a stereo pair becomes one stereo sound), key and velocity ranges, root keys, loops, volume, envelope and filter. It replaces the sounds of this channel.\nThe samples are copied into the samples folder as .wav files, one instrument at a time (a big SoundFont is not read into memory). A sampler holds 16 sounds: a bigger instrument keeps an even choice of them. .sf3 files are not supported.");
     ImGui::SameLine();
     {
         int takes_total = 0;

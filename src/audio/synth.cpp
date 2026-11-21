@@ -4,6 +4,7 @@
 #include "audiorec.h"
 #include "samplefolder.h"
 #include "sf2write.h"
+#include "sf2read.h"
 
 #include "audio.h"
 
@@ -78,6 +79,38 @@ std::shared_ptr<smp::Patch> Synth::build_sample_patch(int c) {
         p->zones.push_back(q);
     }
     return p;
+}
+std::string Synth::import_sf2(int c, const std::string& path, int index, int* kept, int* found) {
+    std::error_code ec;
+    const std::filesystem::path dir = smpdir::dir();
+    if (dir.empty()) return "There is no samples folder (no home folder)";
+    std::filesystem::create_directories(dir, ec);
+    std::string stem = std::filesystem::path(path).stem().string();
+    sf2r::Result r;  std::string err;
+    {   // the preset name goes into the file names
+        std::vector<sf2r::Preset> ps;
+        if (!sf2r::list(path, ps, err)) return err;
+        if (index >= 0 && index < (int)ps.size()) stem += " " + ps[(size_t)index].name;
+    }
+    if (!sf2r::extract(path, index, dir, stem, r, MAX_ZONES, err)) return err;
+    SampleCfg& k = ch[c].smp;
+    k.zones.clear();
+    for (const sf2r::OutZone& o : r.zones) {
+        SampleZoneCfg z;
+        z.file = o.file;  z.root = o.root;  z.fine = o.fine;  z.gain = o.gain;
+        z.loop = o.loop;  z.loop_start = o.loop_start;  z.loop_end = o.loop_end;
+        z.lo = o.lo;  z.hi = o.hi;  z.vlo = o.vlo;  z.vhi = o.vhi;
+        k.zones.push_back(z);
+    }
+    k.attack = r.attack;  k.decay = r.decay;  k.sustain = r.sustain;  k.release = r.release;
+    k.cutoff = r.cutoff;  k.reso = r.reso;  k.fenv = r.fenv;  k.fdec = r.fdec;  k.penv = r.penv;  k.pdec = r.pdec;
+    k.on = true;
+    samp_rt[c].clear();
+    if (r.found > (int)r.zones.size()) spread_sample_zones(c);              // (an even choice of the sounds: they share the keys again)
+    apply_sample(c);
+    if (kept) *kept = (int)r.zones.size();
+    if (found) *found = r.found;
+    return "";
 }
 std::string Synth::export_sample_sf2(int c, const std::string& path) {
     if (ch[c].smp.zones.empty()) return "This channel has no sampler sound";

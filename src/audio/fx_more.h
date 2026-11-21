@@ -20,7 +20,7 @@
 
 namespace fx {
 
-constexpr int GEN_MAX = 12;
+constexpr int GEN_MAX = 13;
 constexpr int VOC_BANDS = 24;                           // the vocoder: most bands
 constexpr int VOC_VOICES = 12;                          // the vocoder's own synth: how many notes at once
 enum GenFxId { GEN_FLANGER = 0, GEN_PHASER, GEN_TREMOLO, GEN_DRIVE, GEN_FILTER, GEN_COMP, GEN_CRUSH, GEN_RING, GEN_WIDE, GEN_GATE, GEN_TAPE, GEN_PITCH, GEN_WAH, GEN_PING, GEN_TILT, GEN_ENSEMBLE, GEN_STUTTER, GEN_LOFI, GEN_REVSH, GEN_GRAIN, GEN_VOCODER, GEN_COUNT };      // saved by key name, never by number
@@ -198,11 +198,12 @@ inline const GenDesc& gen_desc(int g) {
             { "freeze",  "FREEZE",  0.0f, 1.0f, 0.0f, false, "Off\0" "On\0", "", "On: stops listening and keeps the last moment of sound; the grains go on playing it as a held, shimmering cloud (even after the notes end). Off again to listen to new sound." },
             { "mix",     "MIX",     0.0f, 1.0f, 0.6f, false, nullptr, "%", "How loud the grain cloud is in the output (on top of each channel's send; the original sound goes on playing)." } },
           "Granular: the sound is cut into tiny grains that are played back scattered, stretched or shifted: clouds, textures, glitchy stutters. FREEZE holds a moment of sound as an endless pad. Use a high send; it adds the cloud to the original." },
-        { "vocoder", "Vocoder", "Voc", 12, {
+        { "vocoder", "Vocoder", "Voc", 13, {
             { "src",     "VOICE",   0.0f, 1.0f, 0.0f, false, "Rec 1\0" "Rec 2\0", "", "Which Rec channel's sound is the voice (the modulator): its live input (monitor on) or its takes, after the channel's equalizer. FADER decides if it is taken before or after the channel's level." },
             { "tap",     "FADER",   0.0f, 1.0f, 0.0f, false, "Pre\0" "Post\0", "", "Where the voice (and, with the Channel carrier, the channels' sound) is taken: Pre = before the strip's fader, so the fader does not change the vocoder (you can pull it down and still use it); Post = after the fader, so the fader fades the vocoder too. The Rec channel's equalizer is always before it." },
             { "carrier", "CARRIER", 0.0f, 3.0f, 1.0f, false, "Channel\0" "Saw\0" "Pulse\0" "Whisper\0", "", "The sound the voice is put on. Channel = the real sound of the channel(s) PLAYS picks (a pad, strings...), no send needed. Saw / Pulse = a built-in synth that plays the notes you hold (or the song plays), no send needed. Whisper = noise: a whispering voice, no notes needed." },
-            { "plays",   "PLAYS",   0.0f, 16.0f, 0.0f, false, "All\0" "Ch 1\0" "Ch 2\0" "Ch 3\0" "Ch 4\0" "Ch 5\0" "Ch 6\0" "Ch 7\0" "Ch 8\0" "Ch 9\0" "Ch 10\0" "Ch 11\0" "Ch 12\0" "Ch 13\0" "Ch 14\0" "Ch 15\0" "Ch 16\0", "", "Whose sound the vocoder uses: with Channel, those channels' audio; with Saw / Pulse, whose notes the built-in synth plays. All = every channel, or one channel (then, with DRY SOUND = Mute, you hear only the vocoder)." },
+            { "pitch",   "PITCH",   0.0f, 2.0f, 0.0f, false, "Keys\0" "Voice\0" "Snap\0", "", "What sets the pitch of the Saw / Pulse carrier. Keys = the keys you hold (PLAYS picks the channels). Voice = the pitch you sing or play into the voice, followed live: a robot that sings what you sing (no keys needed; OCTAVE moves it). Snap = the same, but moved to the nearest note of the scale (a hard auto-tune robot). The voice must be one clear pitch at a time (one voice, no chords); in a pause or on a hissy sound the last pitch is held." },
+            { "plays",   "PLAYS",   0.0f, 16.0f, 0.0f, false, "All\0" "Ch 1\0" "Ch 2\0" "Ch 3\0" "Ch 4\0" "Ch 5\0" "Ch 6\0" "Ch 7\0" "Ch 8\0" "Ch 9\0" "Ch 10\0" "Ch 11\0" "Ch 12\0" "Ch 13\0" "Ch 14\0" "Ch 15\0" "Ch 16\0", "", "Whose sound the vocoder uses: with Channel, those channels' audio; with Saw / Pulse (and PITCH = Keys), whose notes the built-in synth plays. All = every channel, or one channel (then, with DRY SOUND = Mute, you hear only the vocoder)." },
             { "bands",   "BANDS",   8.0f, 24.0f, 16.0f, false, nullptr, "", "How many frequency bands the voice is split into: few = a rough, robotic sound, many = clearer words." },
             { "attack",  "ATTACK",  1.0f, 50.0f, 4.0f, true, nullptr, "ms", "How fast a band opens when the voice gets louder: short = crisp consonants, long = smeared." },
             { "release", "RELEASE", 5.0f, 500.0f, 50.0f, true, nullptr, "ms", "How fast a band closes when the voice gets quieter: short = choppy, long = a smooth, sustained robot." },
@@ -280,7 +281,7 @@ public:
         std::memset(fl_buf_, 0, sizeof fl_buf_);  fl_w_ = 0;  fl_fb_[0] = fl_fb_[1] = 0.0f;
         std::memset(ph_z_, 0, sizeof ph_z_);  ph_fb_[0] = ph_fb_[1] = 0.0f;
         std::memset(dr_lp_, 0, sizeof dr_lp_);  std::memset(dr_dc_, 0, sizeof dr_dc_);  std::memset(os_up_, 0, sizeof os_up_);  std::memset(os_dn_, 0, sizeof os_dn_);
-        std::memset(sv_, 0, sizeof sv_);
+        std::memset(sv_, 0, sizeof sv_);  pt_reset();
         cp_env_ = 0.0f;  cp_gain_ = 1.0f;
         cr_ph_ = 1.0f;  cr_hold_[0] = cr_hold_[1] = 0.0f;  cr_lp_[0] = cr_lp_[1] = 0.0f;
         wd_lp_ = 0.0f;  gt_env_ = 0.0f;  gt_gain_ = 0.0f;  gt_hold_ = 0;
@@ -1038,10 +1039,53 @@ public:
     // For the band display (read by the window, a torn read only shows a slightly old bar): the voice's level in each band, and the level that comes out of it
     // (the largest in the last block, after the soft limit). vis_n = bands in use, 0 = the vocoder has not run.
     float vis_in[VC_B] = {};  float vis_out[VC_B] = {};  volatile int vis_n = 0;
+    volatile float vis_f0 = 0.0f;                                            // the voice's pitch in Hz the carrier follows (PITCH = Voice / Snap), 0 = none yet
 private:
     struct VcVoice { int note = -1;  bool on = false;  float g = 0.0f, phl = 0.0f, phr = 0.0f; };
     static constexpr int VC_V = VOC_VOICES;
     VcVoice vc_v_[VC_V];  int vc_notes_[VC_V] = {};  int vc_nn_ = 0;
+    // ---- the voice's pitch (YIN): the voice is averaged down to about 12 kHz, and every PT_HOP input samples the last 512 of those are searched for the lag where
+    //      the signal best repeats itself (70 .. 800 Hz). Three estimates are kept and the middle one used, so one wrong reading does not jump the carrier.
+    static constexpr int PT_N = 512, PT_W = 256, PT_HOP = 512;
+    float pt_buf_[PT_N] = {};  int pt_w_ = 0, pt_dec_ = 1, pt_cnt_ = 0, pt_hop_ = 0;  float pt_acc_ = 0.0f;
+    float pt_hist_[3] = {};  float pt_f_ = 0.0f, pt_t_ = 0.0f, pt_s_ = 0.0f;                  // pt_t_: the pitch the carrier is gliding to (Hz, 0 = none); pt_f_: where it is now
+    float pt_g_ = 0.0f, pt_phl_ = 0.0f, pt_phr_ = 0.0f;  bool pt_loud_ = false;
+    void pt_reset() { std::memset(pt_buf_, 0, sizeof pt_buf_);  pt_w_ = pt_cnt_ = pt_hop_ = 0;  pt_acc_ = 0.0f;  pt_hist_[0] = pt_hist_[1] = pt_hist_[2] = 0.0f;  pt_f_ = pt_t_ = pt_s_ = 0.0f;  pt_g_ = 0.0f;  pt_phl_ = pt_phr_ = 0.0f;  pt_loud_ = false;  vis_f0 = 0.0f; }
+    void pt_estimate() {
+        const float sr = sr_ / (float)pt_dec_;
+        const int tmin = std::max(2, (int)(sr / 800.0f)), tmax = std::min(PT_N - PT_W - 2, (int)(sr / 70.0f));
+        float x[PT_N];  for (int i = 0; i < PT_N; ++i) x[i] = pt_buf_[(pt_w_ + i) % PT_N];     // oldest first
+        float e = 0.0f;  for (int i = PT_N - PT_W; i < PT_N; ++i) e += x[i] * x[i];
+        pt_loud_ = e / (float)PT_W > 1e-5f;                                                      // above about -50 dB
+        if (!pt_loud_ || tmax <= tmin + 2) return;
+        const float* b0 = x + (PT_N - PT_W);
+        float d[PT_N] = {};  float run = 0.0f;
+        for (int t = 1; t <= tmax; ++t) {
+            float sum = 0.0f;
+            for (int j = 0; j < PT_W; ++j) { const float df = b0[j] - b0[j - t]; sum += df * df; }
+            run += sum;  d[t] = sum * (float)t / std::max(run, 1e-12f);                          // the cumulative mean normalized difference
+        }
+        int best = -1;
+        for (int t = tmin; t <= tmax; ++t) if (d[t] < 0.15f) { while (t + 1 <= tmax && d[t + 1] < d[t]) ++t;  best = t;  break; }
+        if (best < 0) { float m = 1e9f;  for (int t = tmin; t <= tmax; ++t) if (d[t] < m) { m = d[t];  best = t; }  if (m > 0.3f) return; }    // no clear pitch: keep the last
+        float tau = (float)best;
+        if (best > 1 && best < tmax) {                                                          // parabolic refinement
+            const float s0 = d[best - 1], s1 = d[best], s2 = d[best + 1], den = s0 - 2.0f * s1 + s2;
+            if (std::fabs(den) > 1e-9f) tau += std::clamp(0.5f * (s0 - s2) / den, -0.5f, 0.5f);
+        }
+        const float f = sr / tau;
+        pt_hist_[0] = pt_hist_[1];  pt_hist_[1] = pt_hist_[2];  pt_hist_[2] = f;
+        float h0 = pt_hist_[0] > 0.0f ? pt_hist_[0] : f, h1 = pt_hist_[1] > 0.0f ? pt_hist_[1] : f;
+        const float med = std::max(std::min(h0, h1), std::min(std::max(h0, h1), f));
+        pt_t_ = med;  vis_f0 = med;
+        pt_s_ = 440.0f * std::exp2(std::round(12.0f * std::log2(med / 440.0f)) / 12.0f);
+    }
+    void pt_push(float m) {                                                                      // one input sample
+        pt_acc_ += m;
+        if (++pt_cnt_ < pt_dec_) return;
+        pt_buf_[pt_w_] = pt_acc_ / (float)pt_dec_;  pt_w_ = (pt_w_ + 1) % PT_N;  pt_cnt_ = 0;  pt_acc_ = 0.0f;
+        if (++pt_hop_ >= PT_HOP / pt_dec_) { pt_hop_ = 0;  pt_estimate(); }
+    }
     static float blep(float t, float dt) { if (t < dt) { t /= dt;  return t + t - t * t - 1.0f; }  if (t > 1.0f - dt) { t = (t - 1.0f) / dt;  return t * t + t + t + 1.0f; }  return 0.0f; }
     static float vc_osc(bool pulse, float ph, float dt) {                    // a saw or a square, with the edges smoothed (PolyBLEP): little aliasing
         if (!pulse) return 2.0f * ph - 1.0f - blep(ph, dt);
@@ -1058,8 +1102,9 @@ private:
         c[0] = 1.0f / (1.0f + g * (g + k));  c[1] = g * c[0];  c[2] = g * c[1];
     }
     void vocoder(const float* p, const float* in, float* out, int n) {
-        const int nb = std::clamp((int)std::lround(p[4]), 8, VC_B), cm = std::clamp((int)std::lround(p[2]), 0, 3), oct = std::clamp((int)std::lround(p[8]), -2, 2);
-        const float form = p[7], mix = p[11], hiss = p[9];
+        const int nb = std::clamp((int)std::lround(p[5]), 8, VC_B), cm = std::clamp((int)std::lround(p[2]), 0, 3), oct = std::clamp((int)std::lround(p[9]), -2, 2);
+        const int pm = cm == 1 || cm == 2 ? std::clamp((int)std::lround(p[3]), 0, 2) : 0;       // the carrier's pitch: 0 = keys, 1 = the voice, 2 = the voice moved to the nearest note
+        const float form = p[8], mix = p[12], hiss = p[10];
         if (nb != vc_nb_ || form != vc_form_) {                                 // the bands: log-spaced 100 Hz .. 8 kHz; the carrier's bands are moved by FORMANT
             vc_nb_ = nb;  vc_form_ = form;
             const double oct = std::log2(80.0) / nb;
@@ -1071,10 +1116,13 @@ private:
                 svf_coef(vc_ca_[b], fc, vc_k_, sr_);  svf_coef(vc_cs_[b], fc * ratio, vc_k_, sr_);
             }
         }
-        const float ca = std::exp(-1.0f / (p[5] * 0.001f * sr_)), cr = std::exp(-1.0f / (p[6] * 0.001f * sr_));
+        const float ca = std::exp(-1.0f / (p[6] * 0.001f * sr_)), cr = std::exp(-1.0f / (p[7] * 0.001f * sr_));
         const float hpa = std::exp(-2.0f * PI * 5000.0f / sr_), hpn = std::exp(-2.0f * PI * 4000.0f / sr_);
         const float GAIN = 50.0f * std::pow((float)nb / 16.0f, 0.77f);                // (about the level of the sent sound for a voice that is as loud as it)
         const bool have = mod_ && mod_n_ >= n;
+        pt_dec_ = std::max(1, (int)std::lround(sr_ / 12000.0f));
+        const float ofac = std::exp2((float)oct), gk = 1.0f - std::exp(-1.0f / ((pm == 2 ? 0.004f : 0.012f) * sr_));
+        if (pm == 0 && (pt_t_ > 0.0f || pt_g_ > 0.0f)) pt_reset();
         for (int i = 0; i < n; ++i) {
             const float dn = (i & 1) ? 1e-15f : -1e-15f;                        // (keeps the filters out of the slow denormal numbers)
             const float m = have ? 0.5f * (mod_[2 * i] + mod_[2 * i + 1]) + dn : dn;
@@ -1095,6 +1143,17 @@ private:
             }
             float cs[2] = { 0.0f, 0.0f };                                            // the built-in carrier (CARRIER is not Send)
             if (cm == 3) { for (int c = 0; c < 2; ++c) { vc_rng_ ^= vc_rng_ << 13;  vc_rng_ ^= vc_rng_ >> 17;  vc_rng_ ^= vc_rng_ << 5;  cs[c] = 0.3f * ((float)(vc_rng_ & 0xFFFFFF) / 8388608.0f - 1.0f); } }
+            else if (cm > 0 && pm > 0) {                                                // the carrier sings what the voice sings
+                pt_push(m);
+                const float tgt = (pm == 2 ? pt_s_ : pt_t_) * ofac;
+                if (tgt > 0.0f) pt_f_ = pt_f_ > 0.0f ? pt_f_ + (tgt - pt_f_) * gk : tgt;
+                pt_g_ += ((pt_loud_ && pt_f_ > 0.0f ? 1.0f : 0.0f) - pt_g_) * 0.004f;
+                if (pt_g_ > 0.0005f && pt_f_ > 0.0f) {
+                    const float il = pt_f_ * 0.9985f / sr_, ir = pt_f_ * 1.0015f / sr_;
+                    pt_phl_ += il;  if (pt_phl_ >= 1.0f) pt_phl_ -= 1.0f;  pt_phr_ += ir;  if (pt_phr_ >= 1.0f) pt_phr_ -= 1.0f;
+                    cs[0] = 0.3f * pt_g_ * vc_osc(cm == 2, pt_phl_, il);  cs[1] = 0.3f * pt_g_ * vc_osc(cm == 2, pt_phr_, ir);
+                }
+            }
             else if (cm > 0) {
                 for (VcVoice& v : vc_v_) {
                     if (v.note < 0) continue;

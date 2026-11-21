@@ -242,8 +242,21 @@ static void eq_presets_button(fx::EqParams& eq, int& sel) {
 
 // The knobs of one of the effects of fx_more.h, from its table: choices (a list) first as drop-downs, then a knob for every number.
 // The vocoder's bands: the voice's level in each band (bars) and what comes out of the same band (the line on top), -60 .. 0 dB, with a quick fall.
-static void draw_vocoder_bands() {
+static void draw_vocoder_bands(const float* v) {
     const fx::GenFx* gf = audio_vocoder();
+    {   // PITCH = Voice / Snap with a Saw / Pulse carrier: the pitch the carrier is following
+        const int cm = (int)(v[2] + 0.5f), pm = (int)(v[3] + 0.5f);
+        if ((cm == 1 || cm == 2) && pm > 0) {
+            const float f0 = gf ? gf->vis_f0 : 0.0f;
+            if (f0 > 20.0f) {
+                static const char* nn[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+                const float semi = 69.0f + 12.0f * std::log2(f0 / 440.0f);
+                const int mn = (int)std::lround(semi);
+                const int cents = (int)std::lround((semi - (float)mn) * 100.0f);
+                ImGui::TextDisabled("Voice pitch: %.0f Hz  =  %s%d %+d cents%s", f0, nn[((mn % 12) + 12) % 12], mn / 12 - 1, cents, pm == 2 ? "   (carrier snapped to the note)" : "");
+            } else ImGui::TextDisabled("Voice pitch: sing or play one clear note into the voice ...");
+        }
+    }
     static float shown_in[fx::VOC_BANDS], shown_out[fx::VOC_BANDS];
     const int nb = gf ? std::clamp((int)gf->vis_n, 0, fx::VOC_BANDS) : 0;
     const float w = ImGui::GetContentRegionAvail().x, h = std::floor(44.0f * std::max(1.0f, g_prefs.knob_scale / 100.0f));
@@ -318,6 +331,8 @@ static void draw_gen_params(int g, float* v, float kd) {
         int cur = std::clamp((int)(v[i] + 0.5f), 0, cnt - 1);
         const char* nm = pr.choices;  const char* curname = nm;
         for (int j = 0; j < cur; ++j) { curname += std::strlen(curname) + 1; }
+        const bool grey = g == fx::GEN_VOCODER && !std::strcmp(pr.key, "plays") && v[3] > 0.5f && (int)(v[2] + 0.5f) >= 1 && (int)(v[2] + 0.5f) <= 2;     // PLAYS is not used while the carrier follows the voice's pitch
+        if (grey) ImGui::BeginDisabled();
         ImGui::SetNextItemWidth(96.0f);
         if (ImGui::BeginCombo("##choice", curname)) {
             const char* it = pr.choices;
@@ -325,6 +340,7 @@ static void draw_gen_params(int g, float* v, float kd) {
             ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", pr.tip);
+        if (grey) ImGui::EndDisabled();
         ImGui::PopID();
     }
     if (any_choice) ImGui::Dummy(ImVec2(0.0f, 0.0f));                               // (the knobs below start on a line of their own)
@@ -365,7 +381,7 @@ static void draw_gen_params(int g, float* v, float kd) {
         if (rate_knob) ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s%s%s\nDouble-click to reset.", pr.tip, *pr.unit && std::strcmp(pr.unit, "%") ? "  (" : "", *pr.unit && std::strcmp(pr.unit, "%") ? (std::string(pr.unit) + ")").c_str() : "");
     }
-    if (g == fx::GEN_VOCODER) draw_vocoder_bands();
+    if (g == fx::GEN_VOCODER) draw_vocoder_bands(v);
 }
 
 static const FxSettings* g_eq_names_fx = nullptr;        // the settings of this frame (the names of the aux returns follow their effect)

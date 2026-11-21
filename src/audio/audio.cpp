@@ -773,10 +773,11 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
     const float* vcp = voc.gen.v[fx::GEN_VOCODER];
     const bool voc_run = voc.active();
     const int voc_src = std::clamp((int)std::lround(vcp[0]), 0, atrk::CHANNELS - 1), voc_tap = vcp[1] >= 0.5f ? 1 : 0;      // the voice, and where it is taken (0 = before the fader, 1 = after)
-    const int voc_carrier = std::clamp((int)std::lround(vcp[2]), 0, 3), voc_plays = std::clamp((int)std::lround(vcp[3]), 0, 16);
-    if (voc_run && !voc.mute && vcp[10] >= 0.5f) {                                 // DRY SOUND = Mute: the voice, and the channels the carrier uses, are not heard on their own
+    const int voc_carrier = std::clamp((int)std::lround(vcp[2]), 0, 3), voc_plays = std::clamp((int)std::lround(vcp[4]), 0, 16);
+    const int voc_pitch = (voc_carrier == 1 || voc_carrier == 2) ? std::clamp((int)std::lround(vcp[3]), 0, 2) : 0;     // 0 = the carrier plays the keys, 1 / 2 = it follows the voice's pitch
+    if (voc_run && !voc.mute && vcp[11] >= 0.5f) {                                 // DRY SOUND = Mute: the voice, and the channels the carrier uses, are not heard on their own
         voc_dry_rec[voc_src] = true;
-        if (voc_carrier <= 2) for (int c = 0; c < AUDIO_CHANNELS; ++c) if (voc_plays == 0 || c == voc_plays - 1) voc_dry_ch[c] = true;
+        if (voc_carrier == 0 || (voc_carrier <= 2 && voc_pitch == 0)) for (int c = 0; c < AUDIO_CHANNELS; ++c) if (voc_plays == 0 || c == voc_plays - 1) voc_dry_ch[c] = true;     // (a carrier that follows the voice does not use the channels)
     }
 
         for (int k = 0; k < NUM_AUX; ++k) std::fill(aux_bus[k].begin(), aux_bus[k].begin() + 2 * (size_t)frameCount, 0.0f);
@@ -1086,11 +1087,11 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             if (!voc_run) { if (voc_tail > 0) { g_voc_gen.clear();  voc_tail = 0; } }
             else {
                 int keys[fx::VOC_VOICES], nk = 0;
-                if (voc_carrier == 1 || voc_carrier == 2) {
+                if ((voc_carrier == 1 || voc_carrier == 2) && voc_pitch == 0) {
                     const uint16_t chmask = voc_plays == 0 ? (uint16_t)0xFFFF : (uint16_t)(1u << (voc_plays - 1));
                     for (int key = 0; key < 128 && nk < fx::VOC_VOICES; ++key) if (g_sounding[key].load(std::memory_order_relaxed) & chmask) keys[nk++] = key;
                     if (nk > 0) voc_fed = true;
-                } else if (voc_carrier == 3 && g_mod_buf[voc_src].size() >= 2 * (size_t)frameCount) {     // whisper: runs while the voice is loud enough to hear
+                } else if ((voc_carrier == 3 || voc_carrier == 1 || voc_carrier == 2) && g_mod_buf[voc_src].size() >= 2 * (size_t)frameCount) {     // whisper, or a carrier that follows the voice: runs while the voice is loud enough to hear
                     for (ma_uint32 i = 0; i < 2 * frameCount; i += 8) if (std::fabs(g_mod_buf[voc_src][i]) > 0.0005f) { voc_fed = true;  break; }
                 }
                 g_voc_gen.set_notes(keys, nk);

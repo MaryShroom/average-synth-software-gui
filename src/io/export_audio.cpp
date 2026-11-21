@@ -264,10 +264,11 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
     const float* vcp = voc.gen.v[fx::GEN_VOCODER];
     const bool voc_run = voc.active();
     const int voc_src = std::clamp((int)std::lround(vcp[0]), 0, 1), voc_tap = vcp[1] >= 0.5f ? 1 : 0;
-    const int voc_carrier = std::clamp((int)std::lround(vcp[2]), 0, 3), voc_plays = std::clamp((int)std::lround(vcp[3]), 0, 16);
-    if (voc_run && !voc.mute && vcp[10] >= 0.5f) {
+    const int voc_carrier = std::clamp((int)std::lround(vcp[2]), 0, 3), voc_plays = std::clamp((int)std::lround(vcp[4]), 0, 16);
+    const int voc_pitch = (voc_carrier == 1 || voc_carrier == 2) ? std::clamp((int)std::lround(vcp[3]), 0, 2) : 0;     // 0 = the carrier plays the keys, 1 / 2 = it follows the voice's pitch
+    if (voc_run && !voc.mute && vcp[11] >= 0.5f) {
         voc_dry_rec[voc_src] = true;
-        if (voc_carrier <= 2) for (int c = 0; c < AUDIO_CHANNELS; ++c) if (voc_plays == 0 || c == voc_plays - 1) voc_dry_ch[c] = true;
+        if (voc_carrier == 0 || (voc_carrier <= 2 && voc_pitch == 0)) for (int c = 0; c < AUDIO_CHANNELS; ++c) if (voc_plays == 0 || c == voc_plays - 1) voc_dry_ch[c] = true;     // (a carrier that follows the voice does not use the channels)
     }
     int voc_tail = 0;
     uint16_t snd_mask[128] = {};                            // per key: the channels holding it (the vocoder's own synth plays these)
@@ -495,11 +496,11 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
         }
         if (voc_run) {                                                            // the vocoder unit: voice = a Rec channel, carrier = channels' sound, a built-in synth or noise
             int keys[fx::VOC_VOICES], nk = 0;
-            if (voc_carrier == 1 || voc_carrier == 2) {
+            if ((voc_carrier == 1 || voc_carrier == 2) && voc_pitch == 0) {
                 const uint16_t chmask = voc_plays == 0 ? (uint16_t)0xFFFF : (uint16_t)(1u << (voc_plays - 1));
                 for (int key = 0; key < 128 && nk < fx::VOC_VOICES; ++key) if (snd_mask[key] & chmask) keys[nk++] = key;
                 if (nk > 0) voc_fed = true;
-            } else if (voc_carrier == 3) {
+            } else if (voc_carrier >= 1) {                                          // whisper, or a carrier that follows the voice
                 for (int i = 0; i < 2 * BLOCK; i += 8) if (std::fabs(rec_mod[voc_src][i]) > 0.0005f) { voc_fed = true;  break; }
             }
             voc_fx.set_notes(keys, nk);

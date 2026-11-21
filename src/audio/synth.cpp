@@ -3,6 +3,7 @@
 #include "prefs.h"
 #include "audiorec.h"
 #include "samplefolder.h"
+#include "sf2write.h"
 
 #include "audio.h"
 
@@ -39,6 +40,11 @@ std::string Synth::sample_label(int c) const {
 void Synth::apply_sample(int c) {
     SampleCfg& k = ch[c].smp;
     if (!k.on || k.zones.empty()) { audio_set_channel_sample(c, nullptr);  return; }
+    auto p = build_sample_patch(c);
+    audio_set_channel_sample(c, p->ok() ? std::shared_ptr<const smp::Patch>(p) : nullptr);
+}
+std::shared_ptr<smp::Patch> Synth::build_sample_patch(int c) {
+    SampleCfg& k = ch[c].smp;
     auto& rt = samp_rt[c];
     rt.resize(k.zones.size());
     auto p = std::make_shared<smp::Patch>();
@@ -71,7 +77,29 @@ void Synth::apply_sample(int c) {
         }
         p->zones.push_back(q);
     }
-    audio_set_channel_sample(c, p->ok() ? std::shared_ptr<const smp::Patch>(p) : nullptr);
+    return p;
+}
+std::string Synth::export_sample_sf2(int c, const std::string& path) {
+    if (ch[c].smp.zones.empty()) return "This channel has no sampler sound";
+    const std::shared_ptr<smp::Patch> p = build_sample_patch(c);
+    if (!p->ok()) return "None of the sounds can be read";
+    sf2w::Inst in;
+    in.name = p->name;
+    in.attack = p->attack;  in.decay = p->decay;  in.sustain = p->sustain;  in.release = p->release;
+    in.cutoff = p->cutoff;  in.reso = p->reso;  in.fenv = p->fenv;  in.fdec = p->fdec;  in.penv = p->penv;  in.pdec = p->pdec;
+    for (const smp::Zone& q : p->zones) {                                  // (a zone whose file can't be read is left out)
+        if (!q.ok()) continue;
+        sf2w::Zone z;
+        z.pcm = q.data->pcm.data();  z.frames = q.data->frames();  z.rate = q.data_rate;
+        z.start = (size_t)q.start;  z.end = (size_t)q.end;
+        z.root = q.root;  z.fine = q.fine;  z.gain = q.gain;
+        z.loop = q.loop;  z.loop_start = (size_t)q.loop_start;  z.loop_end = (size_t)q.loop_end;
+        z.lo = q.lo;  z.hi = q.hi;  z.vlo = q.vlo;  z.vhi = q.vhi;
+        in.zones.push_back(z);
+    }
+    std::string err;
+    sf2w::write(in, path, err);
+    return err;
 }
 void Synth::apply_samples() { for (int c = 0; c < NUM_CHANNELS; ++c) apply_sample(c); }
 void Synth::spread_sample_zones(int c) {

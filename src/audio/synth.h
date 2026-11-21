@@ -299,6 +299,8 @@ struct Synth {
     std::vector<SampleRt> samp_rt[AUDIO_CHANNELS];
     const SampleRt* zone_rt(int c, int i) const { return i >= 0 && i < (int)samp_rt[c].size() ? &samp_rt[c][(size_t)i] : nullptr; }
     double zone_seconds(int c, int i) const { const SampleRt* r = zone_rt(c, i);  return r && r->data && r->rate > 0 ? (double)r->data->frames() / r->rate : 0.0; }
+    std::shared_ptr<smp::Patch> build_sample_patch(int c);   // decodes the files that changed and makes the patch (also while the sampler is off)
+    std::string export_sample_sf2(int c, const std::string& path);   // the sampler of the channel as a SoundFont file (empty: done, else the reason); streams the data, no big copy
     void apply_sample(int c);                  // decodes the files that changed, makes the patch and hands it to the audio (nothing plays it while on is off or no file can be read)
     void apply_samples();                      // all 16
     std::string add_sample_zone(int c, const std::string& file, int* index = nullptr, bool trim = false);   // trim: the silence at both ends of a recording is cut off (start / end points)   // adds the file as a new sound with fitting defaults (volume, pitch guess), spreads the key ranges, turns the sampler on; "" or why not

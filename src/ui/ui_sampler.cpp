@@ -12,6 +12,8 @@
 namespace {
 
 ImGui::FileBrowser fb_sampler(ImGuiFileBrowserFlags_CloseOnEsc);
+ImGui::FileBrowser fb_sf2(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir | ImGuiFileBrowserFlags_CloseOnEsc);
+int g_sf2_channel = 0;                                                      // the channel whose sampler the open "Save as .sf2" browser saves
 int g_zone_sel[16] = {};                                                    // the sound being edited, for each channel          // the sound for the selected channel
 
 // min / max of the sound (both sides) in `n` columns, for the picture
@@ -50,6 +52,16 @@ std::string bring_into_folder(const fs::path& p, std::string& err) {
 
 // Top level, every frame (next to the other file browsers): the browser window and what a chosen file does.
 void sampler_browser_poll(Synth& s) {
+    fb_sf2.Display();
+    if (fb_sf2.HasSelected()) {
+        fs::path p = fb_sf2.GetSelected();
+        fb_sf2.ClearSelected();
+        if (p.extension() != ".sf2") p += ".sf2";
+        g_sample_dir = p.parent_path();
+        const std::string e = s.export_sample_sf2(g_sf2_channel, p.string());
+        if (!e.empty()) ui_toast(e, true);
+        else { std::error_code ec;  const auto sz = fs::file_size(p, ec);  char t[260];  std::snprintf(t, sizeof t, "Saved %s (%.1f MB)", p.filename().string().c_str(), ec ? 0.0 : sz / 1048576.0);  ui_toast(t, false); }
+    }
     fb_sampler.Display();
     if (!fb_sampler.HasSelected()) return;
     const fs::path p = fb_sampler.GetSelected();
@@ -230,7 +242,17 @@ void draw_sampler_tab(Synth& s) {
             ImGui::EndPopup();
         }
     }
-    if (moved_away) { ImGui::PopTextWrapPos();  return; }                                  // (this channel has no sounds left; the next frame shows the other channel)
+    if (moved_away) { ImGui::PopTextWrapPos();  return; }
+    ImGui::SameLine();
+    if (ImGui::Button("Save as .sf2...")) {
+        g_sf2_channel = c;
+        std::error_code ec;
+        if (g_sample_dir.empty() || !fs::is_directory(g_sample_dir, ec)) { const char* home = std::getenv("HOME"); g_sample_dir = home ? fs::path(home) : fs::current_path(ec); }
+        std::string nm = s.sample_label(c);
+        for (char& ch : nm) if (ch == '/' || ch == '\\' || ch == ':') ch = '_';
+        open_browser(fb_sf2, "Save the sampler as a SoundFont", ".sf2", g_sample_dir, (nm.empty() ? std::string("sampler") : nm) + ".sf2");
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Writes this channel's sampler as a normal SoundFont (.sf2) that any SoundFont player can load: one instrument with all the sounds (key and velocity ranges, root keys, loops, volume), 16 bit, mono where both sides are the same.\nThe part of each sound that plays is saved, written straight to the file (it needs almost no extra memory).\nThe envelope and the filter go with it. Not in a SoundFont: Shift (fast / smooth) plays as plain Pitch there, and the pitch envelope is left out when the filter envelope is used (a SoundFont has one for both).");                                  // (this channel has no sounds left; the next frame shows the other channel)
     if (k.zones.size() > 1) {
         ImGui::SameLine();
         if (ImGui::Button("Spread the keys")) { s.spread_sample_zones(c);  s.apply_sample(c); }

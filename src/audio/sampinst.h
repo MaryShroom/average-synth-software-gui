@@ -8,6 +8,7 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -323,6 +324,7 @@ public:
     }
     void all_off() { held_.clear();  for (V& v : v_) if (v.on) { v.held_by_pedal = false;  begin_release(v); } }       // every key up (the sound rings out its release)
     void sounds_off() { held_.clear();  for (V& v : v_) if (v.on) { v.stage = REL;  v.fast = true;  v.held_by_pedal = false; } }   // every voice ends in about 10 ms
+    long deferred_starts() const { return deferred_; }               // (for tests) how many voice starts were pushed to a later block
     int  voices() const { int n = 0;  for (const V& v : v_) n += v.on ? 1 : 0;  return n; }
 
     void render(float* out, int frames) {
@@ -339,6 +341,13 @@ public:
         const float kfe = std::exp(-4.6f / std::max(1.0f, p.fdec * sr)), kpe_blk = std::exp(-4.6f * (float)frames / std::max(1.0f, p.pdec * sr));
         const float fres = std::clamp(p.reso, 0.0f, 0.97f), fk = 2.0f - 2.0f * fres, fmax = 0.45f * sr;
         const double tune_ratio = std::pow(2.0, (double)(tune_ + bend_) / 12.0);
+        // Shift (smooth): a note's first 5 frames (about 2 FFT pairs each) are computed at its start, so a chord would put them all into one block. The first note of a block
+        // starts at once; the next ones start only while the block's start-up work stays under a quarter of the block's time, otherwise they wait for the next block (a
+        // few ms, a strum). A fast CPU starts the whole chord at once; a slow one spreads it instead of missing the deadline.
+        const bool smooth_blk = p.shift == 2;
+        const auto t_blk = smooth_blk ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
+        const double start_budget_us = 0.25e6 * (double)frames / (double)sr;
+        int starts = 0;
         for (V& v : v_) {
             if (!v.on) continue;
             if (v.zone < 0 || v.zone >= (int)p.zones.size()) { v.on = false;  continue; }
@@ -368,6 +377,10 @@ public:
                 else read(pcm, n, pos, l, r);
             };
             double ratio = tune_ratio * std::pow(2.0, ((double)z.fine / 100.0 + (double)(v.key - z.root) * (double)z.scale / 100.0) / 12.0);   // the pitch ratio of this key
+            if (smooth_blk && v.pv && !v.pv_on && std::fabs(ratio - 1.0) >= 1e-6) {               // a voice that has still to start its vocoder
+                if (starts > 0 && std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t_blk).count() > start_budget_us) { ++deferred_;  continue; }
+                ++starts;
+            }
             if (v.glide != 0.0) {                                                                // portamento: a straight slide (in cents) to the key's own pitch
                 ratio *= std::pow(2.0, v.glide / 1200.0);
                 const double d = v.glide_step * frames;
@@ -448,7 +461,7 @@ private:
     int out_rate_ = 44100;
     HeldKeys held_;  bool porta_legato_ = false;  float vol_ = 1.0f, pan_ = 0.5f, tune_ = 0.0f, bend_ = 0.0f, porta_s_ = 0.0f;  int last_key_ = -1;
     bool sustain_ = false;
-    uint64_t age_ = 0;
+    uint64_t age_ = 0;  long deferred_ = 0;
 };
 
 // The pitch of a sound as a MIDI note (a guess from the loudest stretch, by autocorrelation); -1 when it has no clear pitch (noise, drums).

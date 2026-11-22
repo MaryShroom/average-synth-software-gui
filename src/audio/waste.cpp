@@ -195,6 +195,7 @@ struct Chan {
     float panOffset = 0, gainDB = 0, pitchRange = 2, tuning = 0;
     float ctl[WCTL_COUNT] = { 0, 0, 0, 0, 0 };            // brightness, resonance, release, attack: -1..+1; pressure 0..1
     float portaTime = 0;                                   // portamento: the glide time in seconds (0 = off)
+    int   nextFrom = -1;  float nextFromSec = 0.0f;        // MIDI CC 84: the next note glides from this key (once), in this time when portamento is off
     bool  portaLegato = false;                             // portamento only between overlapping keys, and then the same note slides (no new attack)
     int   lastKey = -1;                                    // the last key played on this channel: the next note glides from it
     smp::HeldKeys held;                                    // the keys that are down (legato portamento: the note slides back to the one before when the newest is let go)
@@ -228,6 +229,7 @@ public:
         c_[ch].panOffset = pan - 0.5f;
     }
     void set_porta(int ch, float seconds) { c_[ch].portaTime = seconds; }
+    void set_next_from(int ch, int key, float seconds) { c_[ch].nextFrom = key;  c_[ch].nextFromSec = seconds; }
     void set_porta_legato(int ch, bool on) { c_[ch].portaLegato = on; }
     void set_ctl(int ch, int k, float v) {
         if (k < 0 || k >= WCTL_COUNT) return;
@@ -251,19 +253,23 @@ public:
         if (pi < 0 || pi >= t_->presetNum) return;
         velocity = std::min(velocity, 127);
         c_[ch].held.push(key);
-        const int prevKey = c_[ch].lastKey;  c_[ch].lastKey = key;                   // (portamento glides from it)
+        int prevKey = c_[ch].lastKey;  c_[ch].lastKey = key;                         // (portamento glides from it)
+        float pTime = pTime;
+        if (c_[ch].nextFrom >= 0) {                                                  // CC 84: this note glides from the key it named, once
+            prevKey = c_[ch].nextFrom;  if (pTime <= 0.0f) pTime = c_[ch].nextFromSec;  c_[ch].nextFrom = -1;
+        }
         const bool legacy = g_waste_legacy.load(std::memory_order_relaxed);
         const float legacyGain = legacy ? vel_to_gain(velocity) : 1.0f;      // what TinySoundFont would be given
         const short midiVel = legacy ? (short)(legacyGain * 127) : (short)velocity;
         const float velDB = legacy ? tsf_gainToDecibels(1.0f / legacyGain) : velocity_attenuation_db(velocity);
         const float velFc = legacy ? 0.0f : -2400.0f * (127 - velocity) / 127.0f;
-        if (!legacy && c_[ch].portaLegato && c_[ch].portaTime > 0.0f && prevKey >= 0 && prevKey != key) {      // legato portamento: the last key is still down, so its note (all its layers) slides to this key, with no new attack
+        if (!legacy && c_[ch].portaLegato && pTime > 0.0f && prevKey >= 0 && prevKey != key) {      // legato portamento: the last key is still down, so its note (all its layers) slides to this key, with no new attack
             int moved = 0;
             for (auto& x : v_) {
                 if (x.preset != pi || x.channel != ch || x.key != prevKey || x.ampenv.segment >= TSF_SEGMENT_RELEASE || x.heldSustain) continue;
                 x.glideCents += (double)(prevKey - key) * 100.0;                  // (the pitch it has now, as an offset from the new key)
                 x.key = key;  calc_pitch(x, shift(c_[ch]));
-                x.glideStep = std::fabs(x.glideCents) / ((double)c_[ch].portaTime * rate());
+                x.glideStep = std::fabs(x.glideCents) / ((double)pTime * rate());
                 ++moved;
             }
             if (moved) return;
@@ -314,9 +320,9 @@ public:
             v.fcCents = (float)r->initialFilterFc + velFc * fcK;
             calc_pitch(v, shift(c_[ch]));
             v.glideCents = 0.0;  v.glideStep = 0.0;
-            if (!legacy && c_[ch].portaTime > 0.0f && prevKey >= 0 && prevKey != key) {     // portamento: the note starts at the last key's pitch and slides to its own in the glide time
+            if (!legacy && pTime > 0.0f && prevKey >= 0 && prevKey != key) {     // portamento: the note starts at the last key's pitch and slides to its own in the glide time
                 v.glideCents = (prevKey - key) * 100.0;
-                v.glideStep = std::fabs(v.glideCents) / ((double)c_[ch].portaTime * rate());
+                v.glideStep = std::fabs(v.glideCents) / ((double)pTime * rate());
             }
             pan_factors(v, r->pan + c_[ch].panOffset);
             v.pos = r->offset;
@@ -757,6 +763,7 @@ void  sf_channel_set_volume(SfInst* f, int c, float v)    { tsf_channel_set_volu
 void  sf_channel_set_pan(SfInst* f, int c, float p)       { tsf_channel_set_pan(f->t, c, p);         f->own->set_pan(c, p);  f->samp->set_pan(p); }
 void  sf_channel_set_ctl(SfInst* f, int c, int k, float v) { f->own->set_ctl(c, k, v); }
 void  sf_channel_set_porta(SfInst* f, int c, float seconds) { f->own->set_porta(c, seconds);  f->samp->set_porta(seconds); }
+void  sf_channel_set_porta_from(SfInst* f, int c, int key, float seconds) { f->own->set_next_from(c, key, seconds);  f->samp->set_next_from(key, seconds); }
 void  sf_channel_set_porta_legato(SfInst* f, int c, bool on) { f->own->set_porta_legato(c, on);  f->samp->set_porta_legato(on); }
 void  sf_channel_set_sustain(SfInst* f, int c, int on)    { tsf_channel_set_sustain(f->t, c, on);    f->own->set_sustain(c, on != 0);  f->samp->set_sustain(on != 0); }
 
@@ -764,6 +771,7 @@ std::atomic<uint16_t> g_sounding[128];
 static void sounding_clear(int c) { if (c < 0 || c > 15) return;  for (auto& m : g_sounding) m.fetch_and((uint16_t)~(1u << c), std::memory_order_relaxed); }
 void sf_channel_note_on(SfInst* f, int c, int key, int velocity) {
     if (key >= 0 && key < 128 && c >= 0 && c < 16) g_sounding[key].fetch_or((uint16_t)(1u << c), std::memory_order_relaxed);
+    struct Clear { SfInst* f; int c; ~Clear() { f->own->set_next_from(c, -1, 0.0f);  f->samp->set_next_from(-1, 0.0f); } } clear_from{ f, c };    // CC 84 is for one note: whichever engine played it, it is used up
     if (f->samp->active()) { f->samp->note_on(key, velocity);  return; }
     // TinySoundFont is handed the loudness the "Velocity response" setting makes of the velocity; WASTE takes the MIDI velocity itself
     if (engine(f) == SF_ENGINE_OWN) f->own->note_on(c, key, velocity); else tsf_channel_note_on(f->t, c, key, vel_to_gain(velocity));

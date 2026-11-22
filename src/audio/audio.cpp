@@ -83,6 +83,7 @@ static bool decode_sample(const std::string& path, std::shared_ptr<smp::Data>& o
 std::shared_ptr<const smp::Data> audio_sample_decode(const std::string& path, int rate) {        // for the export: the sample at the export engine's rate
     std::shared_ptr<smp::Data> d;  std::string err;  double sec = 0.0;
     if (path.empty() || !decode_sample(path, d, err, sec, rate)) return nullptr;
+    d->make_mono();                                                                          // (only the pads use this: a mono sound stays mono in memory)
     return d;
 }
 
@@ -94,6 +95,11 @@ std::shared_ptr<const smp::Data> audio_sample_decode_file(const std::string& pat
 }
 
 static std::shared_ptr<const smp::Patch> g_ch_patch[AUDIO_CHANNELS];            // guarded by g_mutex
+void audio_set_porta_from(int ch, int key) {
+    if (ch < 0 || ch >= AUDIO_CHANNELS || key < 0 || key > 127) return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_sf[ch]) sf_channel_set_porta_from(g_sf[ch], ch, key, porta_seconds_f((float)g_ch_portatime[ch].load() + (float)g_ch_portafine[ch].load() / 128.0f));
+}
 void audio_set_channel_sample(int ch, std::shared_ptr<const smp::Patch> p) {
     if (ch < 0 || ch >= AUDIO_CHANNELS) return;
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -117,6 +123,7 @@ int audio_sample_ensure(int slot, const std::string& path, std::string* msg, dou
                     const size_t k = std::min((size_t)SAMPLE_PEAKS - 1, i * SAMPLE_PEAKS / n);
                     si.peaks[k] = std::max(si.peaks[k], std::max(std::fabs(d->pcm[2 * i]), std::fabs(d->pcm[2 * i + 1])));
                 }
+                d->make_mono();                                                               // a mono sound (or two identical sides) is kept as one side: half the memory
             }
             else { si.status = 2;  si.msg = err; }
         }
@@ -462,6 +469,7 @@ static const bool g_breath_init = [] { for (auto& e : g_ch_breath) e = 1.0f; ret
 std::atomic<bool>  g_ch_porta[AUDIO_CHANNELS];
 std::atomic<bool>  g_ch_porta_legato[AUDIO_CHANNELS];
 std::atomic<int>   g_ch_portatime[AUDIO_CHANNELS];
+std::atomic<int>   g_ch_portafine[AUDIO_CHANNELS];
 static const bool g_porta_init = [] { for (auto& e : g_ch_portatime) e = 64; return true; }();
 std::atomic<float> g_ch_expr[AUDIO_CHANNELS];
 static const bool g_expr_init = [] { for (auto& e : g_ch_expr) e = 1.0f; return true; }();   // atomics start at 0: expression starts at full
@@ -497,7 +505,7 @@ void apply_controller_locked(int c, int type, int value) {
         case CTL_EXPRESSION: g_ch_expr[c] = vol_from_value(value);  audio_apply_volume(c);                           break;
         case CTL_BREATH:     g_ch_breath[c] = vol_from_value(value);  audio_apply_volume(c);                         break;
         case CTL_PORTA:      g_ch_porta[c] = value >= 64;                                                              break;
-        case CTL_PORTATIME:  g_ch_portatime[c] = std::clamp(value, 0, 127);                                          break;
+        case CTL_PORTATIME:  g_ch_portatime[c] = std::clamp(value, 0, 127);  g_ch_portafine[c] = 0;                                       break;
         case CTL_LEGATO:     g_ch_porta_legato[c] = value >= 64;                                                       break;
         case CTL_CUSTOM0: case CTL_CUSTOM1: case CTL_CUSTOM2: case CTL_CUSTOM3: {
             const int t = g_ch_custom_target[c][type - CTL_CUSTOM0].load();
@@ -813,7 +821,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             sf_channel_set_pitchwheel(g_sf[c], c, wheel);       // does nothing when the value did not change
             for (int k = 0; k < SND_COUNT; ++k) sf_channel_set_ctl(g_sf[c], c, k, g_ch_snd[c][k].load(std::memory_order_relaxed));   // WASTE only
             sf_channel_set_porta_legato(g_sf[c], c, g_ch_porta_legato[c].load(std::memory_order_relaxed));
-            sf_channel_set_porta(g_sf[c], c, g_ch_porta[c].load(std::memory_order_relaxed) ? porta_seconds(g_ch_portatime[c].load(std::memory_order_relaxed)) : 0.0f);   // the glide (WASTE and the Sampler)
+            sf_channel_set_porta(g_sf[c], c, g_ch_porta[c].load(std::memory_order_relaxed) ? porta_seconds_f((float)g_ch_portatime[c].load(std::memory_order_relaxed) + (float)g_ch_portafine[c].load(std::memory_order_relaxed) / 128.0f) : 0.0f);   // the glide (WASTE and the Sampler)
         }
 
         for (ma_uint32 done = 0; done < frameCount; ) {

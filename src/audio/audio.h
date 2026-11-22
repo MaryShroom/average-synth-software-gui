@@ -324,7 +324,10 @@ extern std::atomic<float> g_ch_breath[AUDIO_CHANNELS];      // breath controller
 extern std::atomic<bool>  g_ch_porta_legato[AUDIO_CHANNELS];      // portamento only between overlapping keys (the held note slides, no new attack)
 extern std::atomic<bool>  g_ch_porta[AUDIO_CHANNELS];       // portamento on (MIDI CC 65)
 extern std::atomic<int>   g_ch_portatime[AUDIO_CHANNELS];   // the glide time as a MIDI value 0..127 (MIDI CC 5): 10 ms .. 3 s, see porta_seconds
-inline float porta_seconds(int v) { return 0.01f * std::pow(300.0f, std::clamp(v, 0, 127) / 127.0f); }
+inline float porta_seconds_f(float v) { return 0.01f * std::pow(300.0f, std::clamp(v, 0.0f, 127.0f) / 127.0f); }
+inline float porta_seconds(int v) { return porta_seconds_f((float)v); }
+extern std::atomic<int>   g_ch_portafine[AUDIO_CHANNELS];     // MIDI CC 37: the fine part (1/128 step) of the glide time, live only; a new coarse value (CC 5, the lane, the knob) clears it
+void audio_set_porta_from(int ch, int key);                   // MIDI CC 84: the next note of the channel glides from this key (once; WASTE and the Sampler)
 extern std::atomic<float> g_ch_expr[AUDIO_CHANNELS];        // expression: a second volume (MIDI CC 11), 0..1, multiplied with the channel volume
 enum { SND_BRIGHT = WCTL_BRIGHT, SND_RES = WCTL_RES, SND_RELEASE = WCTL_RELEASE, SND_ATTACK = WCTL_ATTACK, SND_PRESSURE = WCTL_PRESSURE, SND_COUNT = WCTL_COUNT };
 extern std::atomic<float> g_ch_sfsend[AUDIO_CHANNELS];   // trim of the soundfont's own reverb / chorus sends of a channel (WASTE): -1..+1, 0 = as the soundfont says, the sends are multiplied by 1 + this

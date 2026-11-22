@@ -61,6 +61,7 @@ void  sf_channel_set_pan(SfInst* f, int ch, float pan);
 void  sf_channel_set_sustain(SfInst* f, int ch, int on);
 void  sf_channel_set_ctl(SfInst* f, int ch, int which, float v);        // WasteCtl; TinySoundFont ignores them
 void  sf_channel_set_porta_legato(SfInst* f, int ch, bool on);          // portamento only between overlapping keys: the held note itself slides (WASTE and the Sampler)
+void  sf_channel_set_porta_from(SfInst* f, int ch, int key, float seconds);   // MIDI CC 84: the next note of the channel glides from this key (once), in `seconds` when portamento is off
 void  sf_channel_set_porta(SfInst* f, int ch, float seconds);           // portamento: the glide time in seconds, 0 = off (WASTE and the Sampler; TinySoundFont ignores it)
 
 void  sf_channel_note_on(SfInst* f, int ch, int key, int velocity);   // MIDI velocity 1..127: TinySoundFont gets it through vel_to_gain, WASTE uses it as it is

@@ -24,8 +24,19 @@ enum Mode  { ONE_SHOT = 0, HOLD = 1, LOOP = 2 };
 enum State { IDLE = 0, ARMED = 1, PLAYING = 2 };
 
 struct Data {
-    std::vector<float> pcm;                         // interleaved stereo
-    size_t frames() const { return pcm.size() / 2; }
+    std::vector<float> pcm;                         // interleaved stereo (or one value per frame when `mono`: only the pads keep sounds that way, see make_mono())
+    bool   mono = false;
+    size_t frames() const { return mono ? pcm.size() : pcm.size() / 2; }
+    void frame(size_t i, float& l, float& r) const { if (mono) l = r = pcm[i]; else { l = pcm[2 * i];  r = pcm[2 * i + 1]; } }
+    // A sound whose two sides are identical (a mono file, decoded as stereo) is kept as one side: half the memory. Returns true when it was converted.
+    bool make_mono() {
+        if (mono || pcm.empty()) return false;
+        for (size_t i = 0; i + 1 < pcm.size(); i += 2) if (pcm[i] != pcm[i + 1]) return false;
+        const size_t n = pcm.size() / 2;
+        for (size_t i = 0; i < n; ++i) pcm[i] = pcm[2 * i];
+        pcm.resize(n);  pcm.shrink_to_fit();  mono = true;
+        return true;
+    }
 };
 
 class Sampler {
@@ -79,8 +90,8 @@ public:
                 begin(v, s);
             }
             if (v.state != PLAYING) continue;
-            const float* pcm = v.data->pcm.data();
-            const size_t n = v.data->frames();
+            const Data& dd = *v.data;
+            const size_t n = dd.frames();
             float sg[AUX_N];  bool any_send = false;
             for (int k = 0; k < AUX_N; ++k) { sg[k] = bus && bus[k] ? send_[s][k] : 0.0f;  any_send = any_send || sg[k] > 0.0f; }
             for (int i = first; i < frames; ++i) {
@@ -94,7 +105,7 @@ public:
                     if (v.out_gain <= 0.0f) { v.state = IDLE;  v.stopping = false;  break; }
                     g *= v.out_gain;
                 }
-                const float l = pcm[2 * v.pos] * g, r = pcm[2 * v.pos + 1] * g;
+                float l, r;  dd.frame(v.pos, l, r);  l *= g;  r *= g;
                 out[2 * i] += l;  out[2 * i + 1] += r;
                 pl = std::max(pl, std::fabs(l));  pr = std::max(pr, std::fabs(r));
                 if (any_send)

@@ -257,6 +257,7 @@ public:
     void set_tuning(float semis) { tune_ = semis; }
     void set_bend(float semis) { bend_ = semis; }
     void set_porta(float seconds) { porta_s_ = seconds; }
+    void set_next_from(int key, float seconds) { next_from_ = key;  next_from_s_ = seconds; }          // MIDI CC 84: the next note glides from this key, once
     void set_porta_legato(bool on) { porta_legato_ = on; }           // portamento only between overlapping keys: the held note slides, no new attack           // portamento: a new note glides from the last key in this time (0 = off)
     void set_sustain(bool on) {
         sustain_ = on;
@@ -266,13 +267,15 @@ public:
     // velocity 1..127
     void note_on(int key, int velocity) {
         if (!active()) return;
-        const int prev_key = last_key_;  last_key_ = key;
+        int prev_key = last_key_;  last_key_ = key;
+        float pt = porta_s_;
+        if (next_from_ >= 0) { prev_key = next_from_;  if (pt <= 0.0f) pt = next_from_s_;  next_from_ = -1; }
         held_.push(key);
-        if (porta_legato_ && porta_s_ > 0.0f && prev_key >= 0 && prev_key != key) {      // legato: the last key is still down, so its note slides to this key (no new attack)
+        if (porta_legato_ && pt > 0.0f && prev_key >= 0 && prev_key != key) {      // legato: the last key is still down, so its note slides to this key (no new attack)
             int moved = 0;
             for (V& v : v_) if (v.on && v.key == prev_key && v.stage != REL && !v.held_by_pedal) {
                 v.glide += (double)(v.key - key) * 100.0;  v.key = key;
-                v.glide_step = std::fabs(v.glide) / ((double)porta_s_ * out_rate_);
+                v.glide_step = std::fabs(v.glide) / ((double)pt * out_rate_);
                 ++moved;
             }
             if (moved) return;
@@ -284,12 +287,12 @@ public:
             const Zone& z = patch_->zones[zi];
             if (!z.ok() || key < z.lo || key > z.hi) continue;
             if (vel_in < z.vlo || vel_in > z.vhi) { const int dd = vel_in < z.vlo ? z.vlo - vel_in : vel_in - z.vhi;  if (dd < fb_dist) { fb_dist = dd;  fallback = zi; }  continue; }
-            ++started;  start_zone(zi, key, velocity, prev_key);
+            ++started;  start_zone(zi, key, velocity, prev_key, pt);
         }
-        if (!started && fallback >= 0) start_zone(fallback, key, velocity, prev_key);
+        if (!started && fallback >= 0) start_zone(fallback, key, velocity, prev_key, pt);
     }
 private:
-    void start_zone(int zi, int key, int velocity, int prev_key) {
+    void start_zone(int zi, int key, int velocity, int prev_key, float pt) {
         {
             const Zone& z = patch_->zones[zi];
             V* t = nullptr;
@@ -301,7 +304,7 @@ private:
             V& v = *t;
             v.on = true;  v.key = key;  v.zone = zi;  v.pos = z.start > 0.0 ? std::min(z.start, (double)z.data->frames() - 2.0) : 0.0;  v.ph = 0.0;  v.stage = ATT;  v.level = 0.0f;  v.held_by_pedal = false;  v.pv_on = false;  v.age = ++age_;
             v.glide = 0.0;  v.glide_step = 0.0;  v.fe = v.pe = 1.0f;  v.ic1[0] = v.ic1[1] = v.ic2[0] = v.ic2[1] = 0.0f;
-            if (porta_s_ > 0.0f && prev_key >= 0 && prev_key != key) { v.glide = (prev_key - key) * 100.0;  v.glide_step = std::fabs(v.glide) / ((double)porta_s_ * out_rate_); }
+            if (pt > 0.0f && prev_key >= 0 && prev_key != key) { v.glide = (prev_key - key) * 100.0;  v.glide_step = std::fabs(v.glide) / ((double)pt * out_rate_); }
             v.vel = std::pow(std::clamp(velocity, 1, 127) / 127.0f, 1.6f);
             v.fade_in = 32;
         }
@@ -459,7 +462,7 @@ private:
     std::shared_ptr<const Patch> patch_;
     V v_[VOICES];
     int out_rate_ = 44100;
-    HeldKeys held_;  bool porta_legato_ = false;  float vol_ = 1.0f, pan_ = 0.5f, tune_ = 0.0f, bend_ = 0.0f, porta_s_ = 0.0f;  int last_key_ = -1;
+    HeldKeys held_;  bool porta_legato_ = false;  float vol_ = 1.0f, pan_ = 0.5f, tune_ = 0.0f, bend_ = 0.0f, porta_s_ = 0.0f;  int last_key_ = -1, next_from_ = -1;  float next_from_s_ = 0.0f;
     bool sustain_ = false;
     uint64_t age_ = 0;  long deferred_ = 0;
 };

@@ -298,7 +298,8 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
         const bool fine = a >= 33 && a < 64 && a != 38 && g_msb_seen[a - 32] && !bound_to(a) && g_learn < 0;      // (CC 32 is the bank LSB, CC 38 the RPN data LSB: not fine halves)
         if (fine) {                                                              // the fine half of a 14-bit controller: the same control as its coarse half, with the finer value
             const int cc = a - 32, v14 = (g_msb[cc] << 7) | b;
-            if (cc == 2) s.set_breath(s.channel, v14 / 16383.0f);                // breath is hard-wired; the others go to what CC cc is bound to
+            if (cc == 5) g_ch_portafine[s.channel] = b;                          // glide time: the fine part (1/128 of a step)
+            else if (cc == 2) s.set_breath(s.channel, v14 / 16383.0f);                // breath is hard-wired; the others go to what CC cc is bound to
             else { src = cc;  val = v14 / 16383.0f; }
             std::snprintf(t, sizeof t, "CC %d = %d (fine half of CC %d: 14 bit value %d of 16383)", a, b, cc, v14);
         } else if (a == 120 || a == 123) {                                             // all sound / all notes off: let go of every key held through MIDI
@@ -309,6 +310,9 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
         } else if (a == 121) {                                                  // reset all controllers (the selected channel): bend centre, mod 0, expression full, pedal up, pressure 0
             s.set_bend(s.channel, 0.0f);  s.set_mod(s.channel, 0.0f);  s.set_expression(s.channel, 1.0f);  s.set_sustain(s.channel, false);  s.set_snd(s.channel, SND_PRESSURE, 0.0f);
             std::snprintf(t, sizeof t, "CC 121 = %d (reset all controllers of channel %d)", b, s.channel + 1);
+        } else if (a == 84 && g_learn < 0 && !bound_to(a)) {                    // portamento control: the next note glides from this key (once)
+            audio_set_porta_from(s.channel, b);
+            std::snprintf(t, sizeof t, "CC 84 = %d (the next note on channel %d glides from %s)", b, s.channel + 1, notenames::name(b));
         } else if ((a == 2 || a == 65 || a == 5 || a == 68) && g_learn < 0 && !bound_to(a)) {          // breath, portamento on / off, glide time and the legato footswitch (of the selected channel)
             if (a == 2) { s.set_breath(s.channel, b / 127.0f);  std::snprintf(t, sizeof t, "CC 2 = %d (breath of channel %d)", b, s.channel + 1); }
             else if (a == 68) { s.set_portalegato(s.channel, b >= 64);  std::snprintf(t, sizeof t, "CC 68 = %d (legato portamento %s on channel %d)", b, b >= 64 ? "on" : "off", s.channel + 1); }

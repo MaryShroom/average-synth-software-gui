@@ -460,7 +460,7 @@ void Synth::set_portatime(int c, int v) {
     if (c < 0 || c >= NUM_CHANNELS) return;
     ch[c].portatime = std::clamp(v, 0, 127);
     std::lock_guard<std::mutex> lock(g_mutex);
-    g_ch_portatime[c] = ch[c].portatime;
+    g_ch_portatime[c] = ch[c].portatime;  g_ch_portafine[c] = 0;
     record_ctl_locked(c, CTL_PORTATIME, ch[c].portatime);
 }
 

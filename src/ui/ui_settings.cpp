@@ -330,11 +330,11 @@ static void draw_settings_sections(Synth& s, const int grp) {
         ImGui::AlignTextToFramePadding();
         ImGui::Text("Tabs show:");
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(160.0f);
+        ImGui::SetNextItemWidth(220.0f);
         {
-            static const char* TS[] = { "Names", "Icons", "Icons and names" };
-            if (ImGui::BeginCombo("##tabstyle", TS[std::clamp(g_prefs.tab_style, 0, 2)])) {
-                for (int i = 0; i < 3; ++i) if (ImGui::Selectable(TS[i], i == g_prefs.tab_style)) g_prefs.tab_style = i;
+            static const char* TS[] = { "Names", "Icons", "Icons and names", "Icons, name on the open tab" };
+            if (ImGui::BeginCombo("##tabstyle", TS[std::clamp(g_prefs.tab_style, 0, 3)])) {
+                for (int i = 0; i < 4; ++i) if (ImGui::Selectable(TS[i], i == g_prefs.tab_style)) g_prefs.tab_style = i;
                 ImGui::EndCombo();
             }
         }

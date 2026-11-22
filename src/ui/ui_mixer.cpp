@@ -487,8 +487,9 @@ void draw_mixer_tab(Synth& s) {
                     cellpos(SND_COUNT + 2, "PORTA");                                                    // (always this label: the cell must not move when the mode changes; Legato has its own icon)
                     const ImVec2 bp = ImGui::GetCursorScreenPos();
                     ImGui::SetCursorScreenPos(ImVec2(bp.x, bp.y + 0.5f * (kd - fh) + 2.0f));
-                    if (icon_available(IC_PORTA)) {                                                        // the icon (a note sliding up to another; with a slur over it in Legato mode); text if the icon file is missing
-                        if (IconSized("##po", po && leg && icon_available(IC_LEGATO) ? IC_LEGATO : IC_PORTA, ImVec2(kd, fh), po, TC(MIX_RANGE))) porta_cycle();
+                    const Icon po_ic = po && leg ? IC_LEGATO : IC_PORTA;                                   // the icon of the mode shown (a note sliding up to another; with a slur over it in Legato mode)
+                    if (icon_available(po_ic)) {                                                           // text ("Porta", "Legato") when the icon file of that mode is missing
+                        if (IconSized("##po", po_ic, ImVec2(kd, fh), po, TC(MIX_RANGE))) porta_cycle();
                     } else {
                         if (po) { push_btn(TC(MIX_RANGE)); }
                         if (ImGui::Button(po && leg ? "Legato##po" : "Porta##po", ImVec2(std::max(kd, ImGui::CalcTextSize("Legato").x + 8.0f), fh))) porta_cycle();

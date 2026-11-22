@@ -73,7 +73,7 @@ struct Prefs {
     bool  knob_image = true;     // Settings > Interface: knobs are the image icons/knob.svg (one quad, cheap) instead of the ring with live arcs
     int   knob_scale = 100;      // Settings > Interface: size of the knobs in the Mixer and Effects tabs, % (75..150)
     int   fx_min = 0;            // Effects tab: which panels are minimized (bit 0..3 = Aux 1..4, bit 4 = the Vocoder)
-    int   tab_style  = 1;        // Settings > Interface: what the tabs show: 0 = names, 1 = icons (the name is in the tooltip), 2 = icons and names
+    int   tab_style  = 1;        // Settings > Interface: what the tabs show: 0 = names, 1 = icons (the name is in the tooltip), 2 = icons and names, 3 = icons with the name on the open tab only
     int   start_tab  = 0;        // the tab shown at start (index in the tab bar: Channels, Mixer, Effects, Rack, Piano Roll, Control, Notes, Pads, Project, Settings, Audio: the Audio tab sits after Control in the bar)
     bool  scale_shade = true;    // piano roll: shade the rows of the song key's scale (only when the song has a key)
     bool  show_seeker = true;    // the song position bar under the time readout

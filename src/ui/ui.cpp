@@ -816,7 +816,9 @@ void draw_ui(Synth& s, const Stats& st) {
         auto start_flag = [&](int i) { return first_tabs && g_prefs.start_tab == i ? ImGuiTabItemFlags_SetSelected : 0; };
         // a tab: its icon (Settings > Interface > Tabs: names, icons with the name in the tooltip, or both). The ID is the name, so the choice never changes which tab is open.
         auto tab_item = [&](const char* name, Icon ic, ImGuiTabItemFlags fl) -> bool {
-            const int st = icon_available(ic) ? g_prefs.tab_style : 0;
+            static std::string active_tab;                              // style 3: the tab that was open last frame carries its name, the others are icons only
+            int st = icon_available(ic) ? g_prefs.tab_style : 0;
+            if (st == 3) st = active_tab == name || active_tab.empty() ? 2 : 1;
             const float isz = std::floor(ImGui::GetFontSize() * 1.2f);
             std::string lab;
             if (st != 0) {
@@ -833,6 +835,7 @@ void draw_ui(Synth& s, const Stats& st) {
                 ImGui::GetWindowDrawList()->AddImage(g_icon_tex, ImVec2(c.x - isz * 0.5f, c.y - isz * 0.5f), ImVec2(c.x + isz * 0.5f, c.y + isz * 0.5f), uv0, uv1,
                                                      ImGui::GetColorU32(ImGuiCol_Text, open || hov ? 1.0f : 0.72f));
             }
+            if (open && g_prefs.tab_style == 3) active_tab = name;
             if (st == 1 && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", name);
             return open;
         };

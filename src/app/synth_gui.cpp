@@ -497,7 +497,7 @@ int main(int argc, char* argv[]) {
     Uint32 last_raise_check = 0;
     // One whole frame: state, UI, draw, present. Also called from the event watch below while the window is being resized.
     bool in_frame = false;
-    double pf_ui = 0, pf_rend = 0, pf_pres = 0;  int pf_n = 0;     // ASS_DEBUG_BUSY: milliseconds spent per phase, summed over the frames of one second
+    double pf_ui = 0, pf_rend = 0, pf_pres = 0, pf_clear = 0;  int pf_n = 0;     // ASS_DEBUG_BUSY: milliseconds spent per phase, summed over the frames of one second
     const double pf_ms = 1000.0 / (double)SDL_GetPerformanceFrequency();
     auto draw_frame = [&]() {
         if (in_frame) return;
@@ -533,6 +533,7 @@ int main(int argc, char* argv[]) {
         SDL_RenderSetScale(renderer, ui_scale, ui_scale);   // some drivers drop the scale when the window is resized: set it every frame
         SDL_SetRenderDrawColor(renderer, 20, 20, 24, 255);
         SDL_RenderClear(renderer);
+        pf_clear += (double)(SDL_GetPerformanceCounter() - pf1) * pf_ms;
         ui_render_draw_data(ImGui::GetDrawData(), renderer);
         const Uint64 pf2 = SDL_GetPerformanceCounter();
         SDL_RenderPresent(renderer);          // paced by FRAME_MS (while the window is resized: by vsync)
@@ -577,6 +578,8 @@ int main(int argc, char* argv[]) {
                 std::fprintf(stderr, "busy: active %d mouse %d piano %d meters %d arec %d peakhold %d nopowersave %d mute %d export/toast %d pad %d transport %d | loops %d frames %d\n",
                              busy_count[0], busy_count[1], busy_count[2], busy_count[3], busy_count[4], busy_count[5], busy_count[6], busy_count[7], busy_count[8], busy_count[9], busy_count[10], busy_loops, busy_frames);
                 if (pf_n) std::fprintf(stderr, "frame ms (average of %d): UI %.2f  draw %.2f  present %.2f  | process CPU %.0f ms in the last second\n", pf_n, pf_ui / pf_n, pf_rend / pf_n, pf_pres / pf_n, 1000.0 * (double)(std::clock() - clock_last) / CLOCKS_PER_SEC);
+                if (pf_n) std::fprintf(stderr, "draw split (ms per frame, %d commands per frame): setup %.2f  clip %.2f  scan %.2f  geometry %.2f  | clear+scale %.2f\n", g_render_split.cmds / pf_n, g_render_split.setup / pf_n, g_render_split.clip / pf_n, g_render_split.scan / pf_n, g_render_split.geom / pf_n, pf_clear / pf_n);
+                g_render_split = RenderSplit();  pf_clear = 0;
                 pf_ui = pf_rend = pf_pres = 0;  pf_n = 0;  clock_last = std::clock();
                 for (int& c : busy_count) c = 0;
                 busy_loops = busy_frames = 0;  busy_t0 = SDL_GetTicks();

@@ -71,9 +71,19 @@ static bool import_midi_add(Synth& s, const fs::path& path, MidiImport& in, cons
                 bool pushed = false;
                 for (int t = 0; t < CTL_COUNT; ++t) {
                     if (ic.ctl[t].empty()) continue;
-                    if (!s.tracks[d].ctl[t].empty()) { ++skipped_ctl; continue; }
+                    int dt = t;                                                          // the lane it goes to (a custom lane goes to the one with its CC number, or a free one)
+                    if (t >= CTL_CUSTOM0 && t < CTL_CUSTOM0 + NUM_CUSTOM) {
+                        const int cc = ic.custom_cc[t - CTL_CUSTOM0];
+                        int slot = s.custom_lane_of_cc(d, cc);
+                        for (int i = 0; i < NUM_CUSTOM && slot < 0; ++i) if (s.ch[d].custom_cc[i] < 0 && s.tracks[d].ctl[CTL_CUSTOM0 + i].empty()) slot = i;
+                        if (slot < 0) { ++skipped_ctl; continue; }
+                        if (s.ch[d].custom_cc[slot] != cc && s.tracks[d].ctl[CTL_CUSTOM0 + slot].empty()) s.set_custom_assign(d, slot, cc, s.ch[d].custom_target[slot]);
+                        else if (s.ch[d].custom_cc[slot] != cc) { ++skipped_ctl; continue; }
+                        dt = CTL_CUSTOM0 + slot;
+                    }
+                    if (!s.tracks[d].ctl[dt].empty()) { ++skipped_ctl; continue; }
                     if (!pushed) { s.push_ctl_undo(d);  pushed = true; }
-                    for (CtlEvent e : ic.ctl[t]) { e.tick += shift;  s.tracks[d].ctl[t].push_back(e); }
+                    for (CtlEvent e : ic.ctl[t]) { e.tick += shift;  s.tracks[d].ctl[dt].push_back(e); }
                 }
             }
         }
@@ -167,6 +177,7 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg, const MidiImp
         }
         s.tracks[c].notes = std::move(ic.notes);
         for (int t = 0; t < CTL_COUNT; ++t) s.tracks[c].ctl[t] = std::move(ic.ctl[t]);
+        for (int i = 0; i < NUM_CUSTOM; ++i) { s.ch[c].custom_cc[i] = ic.custom_cc[i];  s.ch[c].custom_target[i] = 0;  g_ch_custom_target[c][i] = 0; }      // (a song's custom lanes start as plain data)
     }
     {
         std::lock_guard<std::mutex> lock(g_mutex);

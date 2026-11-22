@@ -114,16 +114,17 @@ inline float g_view_req_x  = -1.0f;        // the view bar asks the roll / Contr
 
 // ---------------------------------------------------------------- velocity lane (under the piano roll)
 
-constexpr float VEL_LANE_H = 128.0f;       // height of the strip under the roll (eight lane names), border included
+constexpr float VEL_LANE_H = 142.0f;       // height of the strip under the roll (nine lane names), border included
 
 // The strip under the roll shows one lane at a time: the velocity of the notes, or a controller lane of the channel (the Control tab's data).
 // Its names sit in a column on the left (strip_labels, drawn by whichever lane is on show); a click picks the lane.
 constexpr int STRIP_VEL  = -1;             // g_strip_lane: the velocity of the notes (otherwise a CtlType: CTL_BEND ...)
 constexpr int STRIP_AUDIO = -2;           // g_strip_lane: the waveforms of the audio takes (Rec 1 / Rec 2)
-constexpr int STRIP_ROWS = CTL_STRIP_N + 3;  // Velocity, the controller lanes, Tempo (lane index CTL_COUNT, as in the Control tab), then Audio
+constexpr int STRIP_MORE = -3;            // a row of the name column (not a lane): opens a list of the other controller lanes (Legato, the custom lanes ...)
+constexpr int STRIP_ROWS = CTL_STRIP_N + 4;  // Velocity, the controller lanes, Tempo (lane index CTL_COUNT, as in the Control tab), More, then Audio
 inline int  g_strip_lane  = STRIP_VEL;
-// the lane of a row of the strip's name column: Velocity, the first CTL_STRIP_N controller lanes, Tempo (index CTL_COUNT), Audio
-inline int strip_row_lane(int r) { return r == 0 ? STRIP_VEL : r == STRIP_ROWS - 1 ? STRIP_AUDIO : r - 1 < CTL_STRIP_N ? r - 1 : CTL_COUNT; }
+// the lane of a row of the strip's name column: Velocity, the first CTL_STRIP_N controller lanes, Tempo (index CTL_COUNT), More (STRIP_MORE), Audio
+inline int strip_row_lane(int r) { return r == 0 ? STRIP_VEL : r == STRIP_ROWS - 1 ? STRIP_AUDIO : r - 1 < CTL_STRIP_N ? r - 1 : r == CTL_STRIP_N + 1 ? CTL_COUNT : STRIP_MORE; }
 inline bool g_strip_hover = false;         // the mouse is over a controller lane of the strip (last frame): Ctrl+Z then undoes controller edits
 inline bool g_strip_drag  = false;         // a controller lane of the strip is being drawn on (last frame)
 

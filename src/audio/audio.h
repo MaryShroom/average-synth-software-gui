@@ -248,7 +248,27 @@ enum CtlType { CTL_BEND, CTL_MOD, CTL_SUSTAIN, CTL_VOLUME, CTL_PAN,
                CTL_BREATH,                                                           // CC 2: breath controller, 0..127: multiplies the volume (127 = open, the default)
                CTL_PORTA,                                                            // CC 65: portamento (glide) on / off: 0..63 off, 64..127 on
                CTL_PORTATIME,                                                        // CC 5: the glide time, 0..127 (see porta_seconds)
+               CTL_LEGATO,                                                           // CC 68: legato portamento (the glide only between overlapping keys) on / off: 0..63 off, 64..127 on
+               CTL_CUSTOM0, CTL_CUSTOM1, CTL_CUSTOM2, CTL_CUSTOM3,                   // the custom lanes: each channel gives each one a CC number and a target (see CustomTarget)
                CTL_COUNT };
+constexpr int NUM_CUSTOM = 4;                    // custom lanes per channel (CTL_CUSTOM0 + i)
+// What a custom lane moves. Its CC number (0..127, or -1 = not used) is a setting of the channel; the number is what the lane is called in a MIDI file.
+enum CustomTarget { CT_NONE = 0,                 // nothing: the lane only keeps the data (imported / exported as its CC)
+                    CT_SEND1,                    // CT_SEND1 + k: how much of the channel's send to aux k+1 goes through: 127 = the send knob as it is, 0 = nothing (it can only turn a send down)
+                    CT_COUNT = CT_SEND1 + 4 };   // (4 = NUM_AUX)
+inline int  custom_initial(int target) { return target >= CT_SEND1 && target < CT_COUNT ? 127 : 0; }      // what a custom lane holds before its first event
+// CC numbers a custom lane cannot take: the ones the synth (or the MIDI import) already handles, the fine halves of 14 bit controllers (32..63) and the channel mode messages (120..)
+inline bool custom_cc_reserved(int cc) {
+    switch (cc) { case 0: case 1: case 2: case 5: case 6: case 7: case 10: case 11: case 64: case 65: case 66: case 67: case 68: case 71: case 72: case 73: case 74:
+                  case 76: case 77: case 78: case 91: case 93: case 98: case 99: case 100: case 101: return true; }
+    return cc >= 32 && cc <= 63 ? true : cc >= 120;
+}
+inline const char* custom_target_name(int t) {
+    static const char* N[CT_COUNT] = { "Nothing", "Aux 1 send", "Aux 2 send", "Aux 3 send", "Aux 4 send" };
+    return t >= 0 && t < CT_COUNT ? N[t] : N[0];
+}
+extern std::atomic<int>   g_ch_custom_target[AUDIO_CHANNELS][NUM_CUSTOM];   // the target of each custom lane (CustomTarget)
+extern std::atomic<float> g_ch_send_mul[AUDIO_CHANNELS][4];                 // what the custom lanes do to the sends (1 = the knobs as set)
 constexpr int CTL_STRIP_N = 5;                   // the lanes the strip under the piano roll offers (the others are in the Control tab only)
 constexpr int BEND_CENTER = 8192;                // pitch bend 0..16383 (MIDI pitch wheel), 8192 = no bend
 constexpr int BEND_MAX    = 16383;               // modulation is 0..127 (CC1); sustain is 0 or 127 (CC64)

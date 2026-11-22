@@ -219,6 +219,8 @@ void Synth::apply_channels_locked() {
         sf_channel_set_presetindex(g_sf[c], c, ch[c].preset);
         g_ch_vol[c] = ch[c].volume;
         g_ch_expr[c] = ch[c].expression;  g_ch_breath[c] = ch[c].breath;  g_ch_porta[c] = ch[c].porta;  g_ch_porta_legato[c] = ch[c].portalegato;  g_ch_portatime[c] = ch[c].portatime;
+        for (int i = 0; i < NUM_CUSTOM; ++i) g_ch_custom_target[c][i] = ch[c].custom_target[i];
+        for (int k = 0; k < 4; ++k) g_ch_send_mul[c][k] = 1.0f;
         g_ch_gain[c] = gain_from_db(ch[c].gain_db);
         audio_apply_volume(c);
         apply_pan_locked(c);
@@ -430,7 +432,29 @@ void Synth::set_porta(int c, bool on) {
 void Synth::set_portalegato(int c, bool on) {
     if (c < 0 || c >= NUM_CHANNELS) return;
     ch[c].portalegato = on;
+    std::lock_guard<std::mutex> lock(g_mutex);
     g_ch_porta_legato[c] = on;
+    record_ctl_locked(c, CTL_LEGATO, on ? 127 : 0);                         // recorded like the Porta switch
+}
+void Synth::set_custom_assign(int c, int i, int cc, int target) {
+    if (c < 0 || c >= NUM_CHANNELS || i < 0 || i >= NUM_CUSTOM) return;
+    cc = std::clamp(cc, -1, 127);  target = std::clamp(target, 0, (int)CT_COUNT - 1);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (target != ch[c].custom_target[i] && ch[c].custom_target[i] >= CT_SEND1) g_ch_send_mul[c][ch[c].custom_target[i] - CT_SEND1] = 1.0f;   // the old target is as its knob says again
+    ch[c].custom_cc[i] = cc;  ch[c].custom_target[i] = target;
+    g_ch_custom_target[c][i] = target;
+}
+void Synth::set_custom(int c, int i, int value) {
+    if (c < 0 || c >= NUM_CHANNELS || i < 0 || i >= NUM_CUSTOM) return;
+    value = std::clamp(value, 0, 127);
+    std::lock_guard<std::mutex> lock(g_mutex);
+    apply_controller_locked(c, CTL_CUSTOM0 + i, value);
+    record_ctl_locked(c, CTL_CUSTOM0 + i, value);
+}
+int Synth::custom_lane_of_cc(int c, int cc) const {
+    if (c < 0 || c >= NUM_CHANNELS) return -1;
+    for (int i = 0; i < NUM_CUSTOM; ++i) if (ch[c].custom_cc[i] == cc && cc >= 0) return i;
+    return -1;
 }
 void Synth::set_portatime(int c, int v) {
     if (c < 0 || c >= NUM_CHANNELS) return;
@@ -1548,6 +1572,7 @@ void Synth::restore_controllers_locked() {
         g_play_sustain[c] = false;
         apply_sustain_locked(c);
         g_ch_vol[c] = ch[c].volume;  g_ch_expr[c] = ch[c].expression;  g_ch_breath[c] = ch[c].breath;  g_ch_porta[c] = ch[c].porta;  g_ch_porta_legato[c] = ch[c].portalegato;  g_ch_portatime[c] = ch[c].portatime;  audio_apply_volume(c);
+        for (int k = 0; k < 4; ++k) g_ch_send_mul[c][k] = 1.0f;                // the custom lanes let go of the sends
         apply_pan_locked(c);
     }
 }

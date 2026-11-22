@@ -30,6 +30,7 @@ struct MidiImport {
         float send_rev = 0.0f, send_cho = 0.0f;   // CC91 / CC93 (0..1), the value at the channel's first note
         int   tune = 0;                           // RPN 1 fine tune in cents (-100..100), at the first note
         int   transpose = 0;                      // RPN 2 coarse tune in semitones (-24..24), at the first note
+        int   custom_cc[NUM_CUSTOM] = { -1, -1, -1, -1 };   // the CC number of each custom lane (the controllers the file has that no other lane takes; -1 = free)
         std::string name;                         // the name of the track that holds only this channel's notes ("" = none)
     } ch[Synth::NUM_CHANNELS];
     std::vector<SongMarker> markers;       // text markers (not loopStart / loopEnd), sorted
@@ -191,6 +192,8 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
     bool noted[16] = {};
     int send_changes = 0, tune_changes = 0;
     std::map<int, int> ignored_cc;
+    int custom_cc_[16][NUM_CUSTOM];  for (auto& r : custom_cc_) for (int& v : r) v = -1;      // per MIDI channel: the controllers that went to the custom lanes
+    std::map<int, int> custom_over;                                                           // controllers that found no free custom lane (CC -> messages)
     for (int i = 0; i < 16; ++i) { cc91[i] = cc93[i] = rev_first[i] = cho_first[i] = rev_at[i] = cho_at[i] = -1;  fine_at[i] = 8192;  coarse_at[i] = 64; }
     // Expression (CC11) per MIDI channel. A CC11 that never changes (one value, from the start) is the Expression knob only. One that moves goes into the
     // Expression lane; the knob then holds the value at tick 0 (127, the MIDI default, when the first CC11 comes later). Volume (CC7) is its own lane.
@@ -262,6 +265,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                     case 2:   add_lane(mc, CTL_BREATH, e.tick, e.b);  break;                           // breath, portamento (on / off, time): lanes (the channel's own settings hold what they have before their first point)
                     case 65:  add_lane(mc, CTL_PORTA, e.tick, e.b >= 64 ? 127 : 0);  break;
                     case 5:   add_lane(mc, CTL_PORTATIME, e.tick, e.b);  break;
+                    case 68:  add_lane(mc, CTL_LEGATO, e.tick, e.b >= 64 ? 127 : 0);  break;
                     case 101: s.rpn_m = e.b;  break;
                     case 100: s.rpn_l = e.b;  break;
                     case 6:
@@ -279,7 +283,16 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                               break;
                     case 66: case 67: case 76: case 77: case 78: ++ignored_cc[e.a];  break;
                     case 98: case 99: ++ignored_cc[99];  break;                                        // NRPN (manufacturer-specific sound edits)
-                    default: break;
+                    default:                                                                           // any other controller: a custom lane of the channel (the first four different ones)
+                        if ((e.a >= 33 && e.a <= 63) || e.a >= 120) break;                              // (the fine halves of 14 bit controllers, and the channel mode messages)
+                        {
+                            int slot = -1;
+                            for (int i = 0; i < NUM_CUSTOM; ++i) if (custom_cc_[mc][i] == e.a) slot = i;
+                            for (int i = 0; i < NUM_CUSTOM && slot < 0; ++i) if (custom_cc_[mc][i] < 0) { custom_cc_[mc][i] = e.a;  slot = i; }
+                            if (slot >= 0) add_lane(mc, CTL_CUSTOM0 + slot, e.tick, e.b);
+                            else ++custom_over[e.a];
+                        }
+                        break;
                 }
                 break;
             }
@@ -347,6 +360,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
         ++out.channels_used;
         const int mc = origin[c] >= 0 ? origin[c] : c;
         for (int t = 0; t < CTL_COUNT; ++t) oc.ctl[t] = lane[mc][t];
+        for (int i = 0; i < NUM_CUSTOM; ++i) oc.custom_cc[i] = custom_cc_[mc][i];
         if (cc11_seen[mc]) oc.expression = (cc11_lane[mc] && cc11_first_tick[mc] > 0 ? 127 : cc11_first[mc]) / 127.0f;
         if (!lane[mc][CTL_VOLUME].empty()) oc.volume = (float)lane[mc][CTL_VOLUME].front().value / 127.0f;
         if (!lane[mc][CTL_PAN].empty()) { const int v = lane[mc][CTL_PAN].front().value;  oc.pan = v <= 64 ? (float)(v - 64) / 64.0f : (float)(v - 64) / 63.0f; }
@@ -390,6 +404,16 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
     if (out.ts_moved) out.warnings += ", " + std::to_string(out.ts_moved) + " time signature change" + (out.ts_moved > 1 ? "s" : "") + " moved to a bar line";
     if (clamped_tempo) out.warnings += ", tempo limited to 10-400 BPM";
     if (smpte) out.warnings += ", SMPTE timing laid out at 120 BPM";
+    {   // the controllers that went to custom lanes, and the ones that found no lane
+        std::string used, over;
+        for (int m = 0; m < 16; ++m) for (int i = 0; i < NUM_CUSTOM; ++i) if (custom_cc_[m][i] >= 0 && !lane[m][CTL_CUSTOM0 + i].empty()) {
+            const std::string n = "CC " + std::to_string(custom_cc_[m][i]);
+            if (used.find(n + ",") == std::string::npos && used.find(n + ".") == std::string::npos) { if (!used.empty()) used += ", ";  used += n; }
+        }
+        for (const auto& kv : custom_over) { if (!over.empty()) over += ", ";  over += "CC " + std::to_string(kv.first); }
+        if (!used.empty()) out.warnings += ", " + used + " in custom lanes";
+        if (!over.empty()) out.warnings += ", " + over + " not used (a channel has four custom lanes)";
+    }
     if (send_changes) out.warnings += ", reverb / chorus send changes inside the song are not followed (the value at the first note is used)";
     if (tune_changes) out.warnings += ", tuning changes inside the song are not followed (the value at the first note is used)";
     {

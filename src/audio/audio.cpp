@@ -186,6 +186,9 @@ float audio_sample_progress(int slot) { return slot >= 0 && slot < smp::SLOTS ? 
 
 // ---------------------------------------------------------------- sound effects
 std::atomic<float> g_ch_send[AUDIO_CHANNELS][NUM_AUX];
+std::atomic<int>   g_ch_custom_target[AUDIO_CHANNELS][NUM_CUSTOM];
+std::atomic<float> g_ch_send_mul[AUDIO_CHANNELS][4];
+static const bool g_send_mul_init = [] { for (auto& r : g_ch_send_mul) for (auto& v : r) v = 1.0f;  return true; }();
 std::atomic<bool>  g_ch_send_pre[AUDIO_CHANNELS][NUM_AUX];
 std::atomic<float> g_rec_send[2][NUM_AUX];
 std::atomic<bool>  g_rec_send_pre[2][NUM_AUX];
@@ -495,6 +498,11 @@ void apply_controller_locked(int c, int type, int value) {
         case CTL_BREATH:     g_ch_breath[c] = vol_from_value(value);  audio_apply_volume(c);                         break;
         case CTL_PORTA:      g_ch_porta[c] = value >= 64;                                                              break;
         case CTL_PORTATIME:  g_ch_portatime[c] = std::clamp(value, 0, 127);                                          break;
+        case CTL_LEGATO:     g_ch_porta_legato[c] = value >= 64;                                                       break;
+        case CTL_CUSTOM0: case CTL_CUSTOM1: case CTL_CUSTOM2: case CTL_CUSTOM3: {
+            const int t = g_ch_custom_target[c][type - CTL_CUSTOM0].load();
+            if (t >= CT_SEND1 && t < CT_COUNT) g_ch_send_mul[c][t - CT_SEND1] = (float)std::clamp(value, 0, 127) / 127.0f;
+            break; }
         case CTL_BRIGHT: case CTL_RESONANCE: case CTL_RELEASE: case CTL_ATTACK: case CTL_PRESSURE:
             g_ch_snd[c][type - CTL_BRIGHT] = snd_from_value(type - CTL_BRIGHT, value);                                  break;
         default: break;
@@ -905,7 +913,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 }
                 if (g_ch_eq[c].active()) { g_ch_eq[c].process(scratch, (int)n);  g_ch_eq_dirty[c] = true; }     // the channel's equalizer
                 bool have_pre = false;                                      // a pre-fader send is on: keep the sound as it is before the fader
-                for (int k = 0; k < NUM_AUX && !have_pre; ++k) have_pre = fxc.aux[k].active() && g_ch_send_pre[c][k].load(std::memory_order_relaxed) && g_ch_send[c][k].load(std::memory_order_relaxed) > 0.0f;
+                for (int k = 0; k < NUM_AUX && !have_pre; ++k) have_pre = fxc.aux[k].active() && g_ch_send_pre[c][k].load(std::memory_order_relaxed) && g_ch_send[c][k].load(std::memory_order_relaxed) * g_ch_send_mul[c][k].load(std::memory_order_relaxed) > 0.0f;
                 const bool vcar = voc_run && voc_carrier == 0 && (voc_plays == 0 || c == voc_plays - 1);     // this channel's sound is the vocoder's carrier
                 if (vcar && voc_tap == 0) have_pre = true;
                 if (have_pre) std::copy(scratch, scratch + 2 * (size_t)n, pre_buf.begin());
@@ -949,7 +957,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 }
                 for (int k = 0; k < NUM_AUX; ++k) {                          // the channel's own sends: after the fader, or before it (pre)
                     if (!fxc.aux[k].active()) continue;
-                    const float s = g_ch_send[c][k].load(std::memory_order_relaxed);
+                    const float s = g_ch_send[c][k].load(std::memory_order_relaxed) * g_ch_send_mul[c][k].load(std::memory_order_relaxed);
                     if (s <= 0.0f) continue;
                     const float* src = (have_pre && g_ch_send_pre[c][k].load(std::memory_order_relaxed)) ? pre_buf.data() : scratch;
                     aux_fed[k] = true;

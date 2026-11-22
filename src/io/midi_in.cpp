@@ -320,6 +320,10 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
             const float x = std::clamp((b - 64) / 63.0f, -1.0f, 1.0f);
             s.set_snd(s.channel, KIND[a - 71], std::fabs(x) < 0.02f ? 0.0f : x);
             std::snprintf(t, sizeof t, "CC %d = %d (%s of channel %d, WASTE)", a, b, NAME[a - 71], s.channel + 1);
+        } else if (g_learn < 0 && !bound_to(a) && s.custom_lane_of_cc(s.channel, a) >= 0) {       // a custom lane of the selected channel has this number
+            const int li = s.custom_lane_of_cc(s.channel, a);
+            s.set_custom(s.channel, li, b);
+            std::snprintf(t, sizeof t, "CC %d = %d (custom lane %d of channel %d: %s)", a, b, li + 1, s.channel + 1, custom_target_name(s.ch[s.channel].custom_target[li]));
         } else {
             src = a;  val = b / 127.0f;
             std::snprintf(t, sizeof t, "CC %d = %d", a, b);

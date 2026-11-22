@@ -83,7 +83,7 @@ static bool decode_sample(const std::string& path, std::shared_ptr<smp::Data>& o
 std::shared_ptr<const smp::Data> audio_sample_decode(const std::string& path, int rate) {        // for the export: the sample at the export engine's rate
     std::shared_ptr<smp::Data> d;  std::string err;  double sec = 0.0;
     if (path.empty() || !decode_sample(path, d, err, sec, rate)) return nullptr;
-    d->make_mono();                                                                          // (only the pads use this: a mono sound stays mono in memory)
+    d->compact();                                                                            // (only the pads use this: one side if both are equal, 16 bit)
     return d;
 }
 
@@ -123,7 +123,7 @@ int audio_sample_ensure(int slot, const std::string& path, std::string* msg, dou
                     const size_t k = std::min((size_t)SAMPLE_PEAKS - 1, i * SAMPLE_PEAKS / n);
                     si.peaks[k] = std::max(si.peaks[k], std::max(std::fabs(d->pcm[2 * i]), std::fabs(d->pcm[2 * i + 1])));
                 }
-                d->make_mono();                                                               // a mono sound (or two identical sides) is kept as one side: half the memory
+                d->compact();                                                                 // one side when both are equal, and 16 bit: a quarter of the memory for a mono sound, half for a stereo one
             }
             else { si.status = 2;  si.msg = err; }
         }

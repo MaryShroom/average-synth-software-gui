@@ -5,6 +5,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 ### Added
+- **Pads: samples are stored in 16 bit.** After loading, a pad sample takes half the memory again (together with mono as one side: a minute of a mono sound is 2.5 MB instead of 10 MB, a stereo one 5 MB). The rounding noise is at -96 dB (like a CD); the sound is otherwise the same, also in the export. A file that goes over full scale is clipped at full scale.
 - **Pads: mono sounds stay mono in memory.** A pad sample whose two sides are identical (a mono file, or a stereo file with the same sound on both sides) is kept as one side after loading, so it takes half the memory (a minute of audio: 5 MB instead of 10). It sounds exactly the same, also in the export. Stereo sounds are as before.
 - **MIDI CC 37: the fine part of the glide time.** With CC 5 (coarse) the glide time now has 128 steps in between, for a smooth glide-time knob on a 14-bit controller. A new CC 5, the knob or the lane clears it. Live only (not recorded, not saved).
 - **MIDI CC 84: portamento control.** The next note of the channel glides from the key the CC names (value = key number), once, even if the Porta button is off (then in the glide time of CC 5). The sound that plays it (WASTE or the Sampler) slides from that key's pitch to its own; TinySoundFont ignores it, like portamento. Shown in Settings > MIDI's monitor.

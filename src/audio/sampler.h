@@ -24,18 +24,34 @@ enum Mode  { ONE_SHOT = 0, HOLD = 1, LOOP = 2 };
 enum State { IDLE = 0, ARMED = 1, PLAYING = 2 };
 
 struct Data {
-    std::vector<float> pcm;                         // interleaved stereo (or one value per frame when `mono`: only the pads keep sounds that way, see make_mono())
-    bool   mono = false;
-    size_t frames() const { return mono ? pcm.size() : pcm.size() / 2; }
-    void frame(size_t i, float& l, float& r) const { if (mono) l = r = pcm[i]; else { l = pcm[2 * i];  r = pcm[2 * i + 1]; } }
+    std::vector<float>   pcm;                       // interleaved stereo float (or, when `mono`, one value per frame)
+    std::vector<int16_t> pcm16;                     // the same in 16 bit when `s16` (pcm is empty then): only the pads keep sounds that way, see compact()
+    bool mono = false, s16 = false;
+    size_t frames() const { const size_t n = s16 ? pcm16.size() : pcm.size();  return mono ? n : n / 2; }
+    void frame(size_t i, float& l, float& r) const {
+        if (s16) {
+            constexpr float K = 1.0f / 32768.0f;
+            if (mono) l = r = (float)pcm16[i] * K; else { l = (float)pcm16[2 * i] * K;  r = (float)pcm16[2 * i + 1] * K; }
+        } else if (mono) l = r = pcm[i];
+        else { l = pcm[2 * i];  r = pcm[2 * i + 1]; }
+    }
     // A sound whose two sides are identical (a mono file, decoded as stereo) is kept as one side: half the memory. Returns true when it was converted.
     bool make_mono() {
-        if (mono || pcm.empty()) return false;
+        if (mono || s16 || pcm.empty()) return false;
         for (size_t i = 0; i + 1 < pcm.size(); i += 2) if (pcm[i] != pcm[i + 1]) return false;
         const size_t n = pcm.size() / 2;
         for (size_t i = 0; i < n; ++i) pcm[i] = pcm[2 * i];
         pcm.resize(n);  pcm.shrink_to_fit();  mono = true;
         return true;
+    }
+    // The pads' storage: one side when both are equal, and 16 bit instead of 32 bit float (a quarter of the memory for a mono sound, half for a stereo one; the
+    // rounding noise is at -96 dB, like a CD). Values over full scale are clipped. Not for sounds that anything else reads through `pcm`.
+    void compact() {
+        make_mono();
+        if (s16 || pcm.empty()) return;
+        pcm16.resize(pcm.size());
+        for (size_t i = 0; i < pcm.size(); ++i) pcm16[i] = (int16_t)std::lrintf(std::clamp(pcm[i] * 32768.0f, -32768.0f, 32767.0f));
+        std::vector<float>().swap(pcm);  pcm16.shrink_to_fit();  s16 = true;
     }
 };
 

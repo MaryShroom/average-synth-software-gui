@@ -20,7 +20,7 @@
 
 namespace fx {
 
-constexpr int GEN_MAX = 17;
+constexpr int GEN_MAX = 18;
 constexpr int VOC_BANDS = 24;                           // the vocoder: most bands
 constexpr int VOC_VOICES = 12;                          // the vocoder's own synth: how many notes at once
 enum GenFxId { GEN_FLANGER = 0, GEN_PHASER, GEN_TREMOLO, GEN_DRIVE, GEN_FILTER, GEN_COMP, GEN_CRUSH, GEN_RING, GEN_WIDE, GEN_GATE, GEN_TAPE, GEN_PITCH, GEN_WAH, GEN_PING, GEN_TILT, GEN_ENSEMBLE, GEN_STUTTER, GEN_LOFI, GEN_REVSH, GEN_GRAIN, GEN_VOCODER, GEN_COUNT };      // saved by key name, never by number
@@ -198,7 +198,7 @@ inline const GenDesc& gen_desc(int g) {
             { "freeze",  "FREEZE",  0.0f, 1.0f, 0.0f, false, "Off\0" "On\0", "", "On: stops listening and keeps the last moment of sound; the grains go on playing it as a held, shimmering cloud (even after the notes end). Off again to listen to new sound." },
             { "mix",     "MIX",     0.0f, 1.0f, 0.6f, false, nullptr, "%", "How loud the grain cloud is in the output (on top of each channel's send; the original sound goes on playing)." } },
           "Granular: the sound is cut into tiny grains that are played back scattered, stretched or shifted: clouds, textures, glitchy stutters. FREEZE holds a moment of sound as an endless pad. Use a high send; it adds the cloud to the original." },
-        { "vocoder", "Vocoder", "Voc", 17, {
+        { "vocoder", "Vocoder", "Voc", 18, {
             { "src",     "VOICE",   0.0f, 1.0f, 0.0f, false, "Rec 1\0" "Rec 2\0", "", "Which Rec channel's sound is the voice (the modulator): its live input (monitor on) or its takes, after the channel's equalizer. FADER decides if it is taken before or after the channel's level." },
             { "tap",     "FADER",   0.0f, 1.0f, 0.0f, false, "Pre\0" "Post\0", "", "Where the voice (and, with the Channel carrier, the channels' sound) is taken: Pre = before the strip's fader, so the fader does not change the vocoder (you can pull it down and still use it); Post = after the fader, so the fader fades the vocoder too. The Rec channel's equalizer is always before it." },
             { "carrier", "CARRIER", 0.0f, 3.0f, 1.0f, false, "Channel\0" "Saw\0" "Pulse\0" "Whisper\0", "", "The sound the voice is put on. Channel = the real sound of the channel(s) PLAYS picks (a pad, strings...), no send needed. Saw / Pulse = a built-in synth that plays the notes you hold (or the song plays), no send needed. Whisper = noise: a whispering voice, no notes needed." },
@@ -215,8 +215,9 @@ inline const GenDesc& gen_desc(int g) {
             { "glide",   "GLIDE",   0.0f, 500.0f, 0.0f, false, nullptr, "ms", "How long the carrier takes to slide most of the way from one pitch to the next (a time constant: about 3 times this to arrive). 0 = no glide (a quick step). Saw / Pulse with PITCH = Keys: a key pressed while another one sounds slides from it (like the Porta button); PITCH = Voice / Snap: how fast the carrier follows the voice's pitch (0 = fast, 12 ms; Snap 4 ms)." },
             { "scale",   "SCALE",   0.0f, 8.0f, 0.0f, false, "Chromatic\0" "Major\0" "Minor\0" "Major pent.\0" "Minor pent.\0" "Blues\0" "Harm. minor\0" "Dorian\0" "Whole tone\0", "", "PITCH = Snap: the notes the carrier may be moved to. Chromatic = every note; the others only the notes of the scale in the KEY below, so a speaking voice is tuned to a song's key." },
             { "key",     "KEY",     0.0f, 11.0f, 0.0f, false, "C\0" "C#\0" "D\0" "D#\0" "E\0" "F\0" "F#\0" "G\0" "G#\0" "A\0" "A#\0" "B\0", "", "The root note of the SCALE for Snap (not used with Chromatic)." },
+            { "level",   "CAR LEVEL", -24.0f, 12.0f, 0.0f, false, nullptr, "dB", "How loud the carrier (the sound that is shaped by the voice) is going into the bands, for every CARRIER: below 0 dB the vocoded voice is softer and cleaner, above it is louder and more pushed (the output is soft-limited, so a very hot carrier gets denser, not louder without end). MIX is the level of the whole output." },
             { "mix",     "MIX",     0.0f, 1.0f, 1.0f, false, nullptr, "%", "How loud the vocoded voice is in the output (on top of each channel's send; the original sound goes on playing, so lower that send's dry level if you want only the robot)." } },
-          "Vocoder: the shape of a voice (Rec 1 or Rec 2) is put on another sound: a talking synth. CARRIER Saw or Pulse is a built-in synth that plays the notes you hold: switch the Rec channel's monitor on, hold a chord and talk or sing into the microphone. CARRIER Channel uses the real sound of a channel instead (a pad or strings, held chords). The vocoder is its own unit, not one of Aux 1-4: it takes the voice from Rec 1 / Rec 2 and the carrier from the channels directly, so it needs no sends. GLIDE slides the carrier between notes; with PITCH = Snap, SCALE and KEY keep the carrier in a song's key; PULSE W shapes the Pulse carrier." },
+          "Vocoder: the shape of a voice (Rec 1 or Rec 2) is put on another sound: a talking synth. CARRIER Saw or Pulse is a built-in synth that plays the notes you hold: switch the Rec channel's monitor on, hold a chord and talk or sing into the microphone. CARRIER Channel uses the real sound of a channel instead (a pad or strings, held chords). The vocoder is its own unit, not one of Aux 1-4: it takes the voice from Rec 1 / Rec 2 and the carrier from the channels directly, so it needs no sends. GLIDE slides the carrier between notes; with PITCH = Snap, SCALE and KEY keep the carrier in a song's key; PULSE W shapes the Pulse carrier, CAR LEVEL sets how hard the carrier drives the bands." },
     };
     return d[g < 0 || g >= GEN_COUNT ? 0 : g];
 }
@@ -1127,7 +1128,7 @@ private:
     void vocoder(const float* p, const float* in, float* out, int n) {
         const int nb = std::clamp((int)std::lround(p[5]), 8, VC_B), cm = std::clamp((int)std::lround(p[2]), 0, 3), oct = std::clamp((int)std::lround(p[9]), -2, 2);
         const int pm = cm == 1 || cm == 2 ? std::clamp((int)std::lround(p[3]), 0, 2) : 0;       // the carrier's pitch: 0 = keys, 1 = the voice, 2 = the voice moved to the nearest note
-        const float form = p[8], mix = p[16], hiss = p[10], pw = std::clamp(p[12], 0.05f, 0.95f), glide_ms = std::clamp(p[13], 0.0f, 500.0f);
+        const float form = p[8], mix = p[17], hiss = p[10], pw = std::clamp(p[12], 0.05f, 0.95f), glide_ms = std::clamp(p[13], 0.0f, 500.0f), clv = std::pow(10.0f, std::clamp(p[16], -24.0f, 12.0f) / 20.0f);
         snap_scale_ = std::clamp((int)std::lround(p[14]), 0, 8);  snap_key_ = std::clamp((int)std::lround(p[15]), 0, 11);
         if (nb != vc_nb_ || form != vc_form_) {                                 // the bands: log-spaced 100 Hz .. 8 kHz; the carrier's bands are moved by FORMANT
             vc_nb_ = nb;  vc_form_ = form;
@@ -1192,7 +1193,7 @@ private:
                 }
             }
             for (int c = 0; c < 2; ++c) {
-                const float x = (cm == 0 ? in[2 * i + c] : cs[c]) + dn;
+                const float x = (cm == 0 ? in[2 * i + c] : cs[c]) * clv + dn;
                 float acc = 0.0f;
                 for (int b = 0; b < nb; ++b) {
                     const float yb = svf_bp(vc_s_[c][b][1], vc_cs_[b], vc_k_, svf_bp(vc_s_[c][b][0], vc_cs_[b], vc_k_, x)) * vc_env_[b];

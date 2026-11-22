@@ -20,7 +20,7 @@
 
 namespace fx {
 
-constexpr int GEN_MAX = 13;
+constexpr int GEN_MAX = 17;
 constexpr int VOC_BANDS = 24;                           // the vocoder: most bands
 constexpr int VOC_VOICES = 12;                          // the vocoder's own synth: how many notes at once
 enum GenFxId { GEN_FLANGER = 0, GEN_PHASER, GEN_TREMOLO, GEN_DRIVE, GEN_FILTER, GEN_COMP, GEN_CRUSH, GEN_RING, GEN_WIDE, GEN_GATE, GEN_TAPE, GEN_PITCH, GEN_WAH, GEN_PING, GEN_TILT, GEN_ENSEMBLE, GEN_STUTTER, GEN_LOFI, GEN_REVSH, GEN_GRAIN, GEN_VOCODER, GEN_COUNT };      // saved by key name, never by number
@@ -198,7 +198,7 @@ inline const GenDesc& gen_desc(int g) {
             { "freeze",  "FREEZE",  0.0f, 1.0f, 0.0f, false, "Off\0" "On\0", "", "On: stops listening and keeps the last moment of sound; the grains go on playing it as a held, shimmering cloud (even after the notes end). Off again to listen to new sound." },
             { "mix",     "MIX",     0.0f, 1.0f, 0.6f, false, nullptr, "%", "How loud the grain cloud is in the output (on top of each channel's send; the original sound goes on playing)." } },
           "Granular: the sound is cut into tiny grains that are played back scattered, stretched or shifted: clouds, textures, glitchy stutters. FREEZE holds a moment of sound as an endless pad. Use a high send; it adds the cloud to the original." },
-        { "vocoder", "Vocoder", "Voc", 13, {
+        { "vocoder", "Vocoder", "Voc", 17, {
             { "src",     "VOICE",   0.0f, 1.0f, 0.0f, false, "Rec 1\0" "Rec 2\0", "", "Which Rec channel's sound is the voice (the modulator): its live input (monitor on) or its takes, after the channel's equalizer. FADER decides if it is taken before or after the channel's level." },
             { "tap",     "FADER",   0.0f, 1.0f, 0.0f, false, "Pre\0" "Post\0", "", "Where the voice (and, with the Channel carrier, the channels' sound) is taken: Pre = before the strip's fader, so the fader does not change the vocoder (you can pull it down and still use it); Post = after the fader, so the fader fades the vocoder too. The Rec channel's equalizer is always before it." },
             { "carrier", "CARRIER", 0.0f, 3.0f, 1.0f, false, "Channel\0" "Saw\0" "Pulse\0" "Whisper\0", "", "The sound the voice is put on. Channel = the real sound of the channel(s) PLAYS picks (a pad, strings...), no send needed. Saw / Pulse = a built-in synth that plays the notes you hold (or the song plays), no send needed. Whisper = noise: a whispering voice, no notes needed." },
@@ -211,8 +211,12 @@ inline const GenDesc& gen_desc(int g) {
             { "octave",  "OCTAVE",  -2.0f, 2.0f, 0.0f, false, nullptr, "", "Saw / Pulse: moves the built-in synth's notes up or down in octaves (whole steps)." },
             { "hiss",    "HISS",    0.0f, 1.0f, 0.4f, false, nullptr, "%", "Adds noise that follows the voice's high 's' and 't' sounds, so words stay understandable even when the carrier has little treble." },
             { "dry",     "DRY SOUND", 0.0f, 1.0f, 1.0f, false, "Keep\0" "Mute\0", "", "Mute: while this vocoder is on, the voice (the Rec channel) and, with Channel / Saw / Pulse, the channels PLAYS picks are not heard on their own, only through the vocoder (their sends to effects stay). Keep: they play as usual, with the vocoder added on top." },
+            { "pw",      "PULSE W", 0.05f, 0.95f, 0.5f, false, nullptr, "%", "Pulse carrier: how wide the high part of each wave is (50% = a square wave, hollow; a narrow pulse is thin and nasal). Not used by Saw." },
+            { "glide",   "GLIDE",   0.0f, 500.0f, 0.0f, false, nullptr, "ms", "How long the carrier takes to slide most of the way from one pitch to the next (a time constant: about 3 times this to arrive). 0 = no glide (a quick step). Saw / Pulse with PITCH = Keys: a key pressed while another one sounds slides from it (like the Porta button); PITCH = Voice / Snap: how fast the carrier follows the voice's pitch (0 = fast, 12 ms; Snap 4 ms)." },
+            { "scale",   "SCALE",   0.0f, 8.0f, 0.0f, false, "Chromatic\0" "Major\0" "Minor\0" "Major pent.\0" "Minor pent.\0" "Blues\0" "Harm. minor\0" "Dorian\0" "Whole tone\0", "", "PITCH = Snap: the notes the carrier may be moved to. Chromatic = every note; the others only the notes of the scale in the KEY below, so a speaking voice is tuned to a song's key." },
+            { "key",     "KEY",     0.0f, 11.0f, 0.0f, false, "C\0" "C#\0" "D\0" "D#\0" "E\0" "F\0" "F#\0" "G\0" "G#\0" "A\0" "A#\0" "B\0", "", "The root note of the SCALE for Snap (not used with Chromatic)." },
             { "mix",     "MIX",     0.0f, 1.0f, 1.0f, false, nullptr, "%", "How loud the vocoded voice is in the output (on top of each channel's send; the original sound goes on playing, so lower that send's dry level if you want only the robot)." } },
-          "Vocoder: the shape of a voice (Rec 1 or Rec 2) is put on another sound: a talking synth. CARRIER Saw or Pulse is a built-in synth that plays the notes you hold: switch the Rec channel's monitor on, hold a chord and talk or sing into the microphone. CARRIER Channel uses the real sound of a channel instead (a pad or strings, held chords). The vocoder is its own unit, not one of Aux 1-4: it takes the voice from Rec 1 / Rec 2 and the carrier from the channels directly, so it needs no sends." },
+          "Vocoder: the shape of a voice (Rec 1 or Rec 2) is put on another sound: a talking synth. CARRIER Saw or Pulse is a built-in synth that plays the notes you hold: switch the Rec channel's monitor on, hold a chord and talk or sing into the microphone. CARRIER Channel uses the real sound of a channel instead (a pad or strings, held chords). The vocoder is its own unit, not one of Aux 1-4: it takes the voice from Rec 1 / Rec 2 and the carrier from the channels directly, so it needs no sends. GLIDE slides the carrier between notes; with PITCH = Snap, SCALE and KEY keep the carrier in a song's key; PULSE W shapes the Pulse carrier." },
     };
     return d[g < 0 || g >= GEN_COUNT ? 0 : g];
 }
@@ -272,7 +276,10 @@ public:
             if (have) continue;
             VcVoice* t = nullptr;  for (VcVoice& v : vc_v_) if (v.note < 0) { t = &v;  break; }
             if (!t) { t = &vc_v_[0];  for (VcVoice& v : vc_v_) if (!v.on && v.g < t->g) t = &v; }
+            bool other = false;  for (const VcVoice& v : vc_v_) other = other || (&v != t && v.note >= 0 && (v.on || v.g > 0.02f));
             t->note = vc_notes_[i];  t->on = true;  t->g = 0.0f;  t->phl = t->phr = 0.0f;
+            t->nc = other && vc_last_note_ >= 0 ? (float)vc_last_note_ : (float)t->note;                 // (GLIDE: a key pressed while another sounds slides from the last one)
+            vc_last_note_ = t->note;
         }
     }
     void set_rate(float sr) { sr_ = std::clamp(sr, 8000.0f, 96000.0f); }
@@ -1041,9 +1048,10 @@ public:
     float vis_in[VC_B] = {};  float vis_out[VC_B] = {};  volatile int vis_n = 0;
     volatile float vis_f0 = 0.0f;                                            // the voice's pitch in Hz the carrier follows (PITCH = Voice / Snap), 0 = none yet
 private:
-    struct VcVoice { int note = -1;  bool on = false;  float g = 0.0f, phl = 0.0f, phr = 0.0f; };
+    struct VcVoice { int note = -1;  bool on = false;  float g = 0.0f, phl = 0.0f, phr = 0.0f, nc = 0.0f; };       // nc: the pitch now (MIDI note, fractional) while it glides to `note`
     static constexpr int VC_V = VOC_VOICES;
-    VcVoice vc_v_[VC_V];  int vc_notes_[VC_V] = {};  int vc_nn_ = 0;
+    VcVoice vc_v_[VC_V];  int vc_notes_[VC_V] = {};  int vc_nn_ = 0;  int vc_last_note_ = -1;
+    int snap_scale_ = 0, snap_key_ = 0;                                         // SCALE and KEY for Snap (set by vocoder() each block)
     // ---- the voice's pitch (YIN): the voice is averaged down to about 12 kHz, and every PT_HOP input samples the last 512 of those are searched for the lag where
     //      the signal best repeats itself (70 .. 800 Hz). Three estimates are kept and the middle one used, so one wrong reading does not jump the carrier.
     static constexpr int PT_N = 512, PT_W = 256, PT_HOP = 512;
@@ -1078,7 +1086,22 @@ private:
         float h0 = pt_hist_[0] > 0.0f ? pt_hist_[0] : f, h1 = pt_hist_[1] > 0.0f ? pt_hist_[1] : f;
         const float med = std::max(std::min(h0, h1), std::min(std::max(h0, h1), f));
         pt_t_ = med;  vis_f0 = med;
-        pt_s_ = 440.0f * std::exp2(std::round(12.0f * std::log2(med / 440.0f)) / 12.0f);
+        pt_s_ = snap_hz(med);
+    }
+    // The note of the SCALE (in the KEY) that is nearest to f (Hz), in Hz.
+    float snap_hz(float f) const {
+        static const unsigned MASK[9] = { 0xFFFu, 0xAB5u, 0x5ADu, 0x295u, 0x4A9u, 0x4E9u, 0x9ADu, 0x6ADu, 0x555u };      // bit n = the note n semitones above the root (see below)
+        const float m = 69.0f + 12.0f * std::log2(f / 440.0f);
+        const unsigned mk = MASK[std::clamp(snap_scale_, 0, 8)];
+        const int r = (int)std::lround(m);
+        int best = r;  float bd = 1e9f;
+        for (int n = r - 6; n <= r + 6; ++n) {
+            const int deg = (((n - snap_key_) % 12) + 12) % 12;
+            if (!(mk >> deg & 1u)) continue;
+            const float d = std::fabs((float)n - m);
+            if (d < bd) { bd = d;  best = n; }
+        }
+        return 440.0f * std::exp2((float)(best - 69) / 12.0f);
     }
     void pt_push(float m) {                                                                      // one input sample
         pt_acc_ += m;
@@ -1087,10 +1110,10 @@ private:
         if (++pt_hop_ >= PT_HOP / pt_dec_) { pt_hop_ = 0;  pt_estimate(); }
     }
     static float blep(float t, float dt) { if (t < dt) { t /= dt;  return t + t - t * t - 1.0f; }  if (t > 1.0f - dt) { t = (t - 1.0f) / dt;  return t * t + t + t + 1.0f; }  return 0.0f; }
-    static float vc_osc(bool pulse, float ph, float dt) {                    // a saw or a square, with the edges smoothed (PolyBLEP): little aliasing
+    static float vc_osc(bool pulse, float ph, float dt, float w = 0.5f) {    // a saw or a pulse (width w), with the edges smoothed (PolyBLEP): little aliasing
         if (!pulse) return 2.0f * ph - 1.0f - blep(ph, dt);
-        const float p2 = ph + 0.5f - (ph >= 0.5f ? 1.0f : 0.0f);
-        return (ph < 0.5f ? 1.0f : -1.0f) + blep(ph, dt) - blep(p2, dt);
+        const float p2 = ph + 1.0f - w - (ph >= w ? 1.0f : 0.0f);               // (the falling edge is at w, the rising one at 0)
+        return (ph < w ? 1.0f : -1.0f) + blep(ph, dt) - blep(p2 >= 1.0f ? p2 - 1.0f : p2, dt) - (2.0f * w - 1.0f);    // (minus the DC a narrow pulse has)
     }
     static float svf_bp(Svf& s, const float (&c)[3], float k, float x) {
         const float v3 = x - s.ic2, v1 = c[0] * s.ic1 + c[1] * v3, v2 = s.ic2 + c[1] * s.ic1 + c[2] * v3;
@@ -1104,7 +1127,8 @@ private:
     void vocoder(const float* p, const float* in, float* out, int n) {
         const int nb = std::clamp((int)std::lround(p[5]), 8, VC_B), cm = std::clamp((int)std::lround(p[2]), 0, 3), oct = std::clamp((int)std::lround(p[9]), -2, 2);
         const int pm = cm == 1 || cm == 2 ? std::clamp((int)std::lround(p[3]), 0, 2) : 0;       // the carrier's pitch: 0 = keys, 1 = the voice, 2 = the voice moved to the nearest note
-        const float form = p[8], mix = p[12], hiss = p[10];
+        const float form = p[8], mix = p[16], hiss = p[10], pw = std::clamp(p[12], 0.05f, 0.95f), glide_ms = std::clamp(p[13], 0.0f, 500.0f);
+        snap_scale_ = std::clamp((int)std::lround(p[14]), 0, 8);  snap_key_ = std::clamp((int)std::lround(p[15]), 0, 11);
         if (nb != vc_nb_ || form != vc_form_) {                                 // the bands: log-spaced 100 Hz .. 8 kHz; the carrier's bands are moved by FORMANT
             vc_nb_ = nb;  vc_form_ = form;
             const double oct = std::log2(80.0) / nb;
@@ -1121,7 +1145,8 @@ private:
         const float GAIN = 50.0f * std::pow((float)nb / 16.0f, 0.77f);                // (about the level of the sent sound for a voice that is as loud as it)
         const bool have = mod_ && mod_n_ >= n;
         pt_dec_ = std::max(1, (int)std::lround(sr_ / 12000.0f));
-        const float ofac = std::exp2((float)oct), gk = 1.0f - std::exp(-1.0f / ((pm == 2 ? 0.004f : 0.012f) * sr_));
+        const float ofac = std::exp2((float)oct), gk = 1.0f - std::exp(-1.0f / ((glide_ms > 0.0f ? glide_ms * 0.001f : pm == 2 ? 0.004f : 0.012f) * sr_)),
+                    gg = glide_ms > 0.0f ? 1.0f - std::exp(-1.0f / (glide_ms * 0.001f * sr_)) : 1.0f;
         if (pm == 0 && (pt_t_ > 0.0f || pt_g_ > 0.0f)) pt_reset();
         for (int i = 0; i < n; ++i) {
             const float dn = (i & 1) ? 1e-15f : -1e-15f;                        // (keeps the filters out of the slow denormal numbers)
@@ -1151,7 +1176,7 @@ private:
                 if (pt_g_ > 0.0005f && pt_f_ > 0.0f) {
                     const float il = pt_f_ * 0.9985f / sr_, ir = pt_f_ * 1.0015f / sr_;
                     pt_phl_ += il;  if (pt_phl_ >= 1.0f) pt_phl_ -= 1.0f;  pt_phr_ += ir;  if (pt_phr_ >= 1.0f) pt_phr_ -= 1.0f;
-                    cs[0] = 0.3f * pt_g_ * vc_osc(cm == 2, pt_phl_, il);  cs[1] = 0.3f * pt_g_ * vc_osc(cm == 2, pt_phr_, ir);
+                    cs[0] = 0.3f * pt_g_ * vc_osc(cm == 2, pt_phl_, il, pw);  cs[1] = 0.3f * pt_g_ * vc_osc(cm == 2, pt_phr_, ir, pw);
                 }
             }
             else if (cm > 0) {
@@ -1159,10 +1184,11 @@ private:
                     if (v.note < 0) continue;
                     v.g += ((v.on ? 1.0f : 0.0f) - v.g) * 0.004f;
                     if (!v.on && v.g < 0.0005f) { v.note = -1;  continue; }
-                    const float f = 440.0f * std::pow(2.0f, (float)(v.note + 12 * oct - 69) / 12.0f);
+                    v.nc += ((float)v.note - v.nc) * gg;                                                       // (GLIDE: the pitch moves to the key)
+                    const float f = 440.0f * std::exp2((v.nc + (float)(12 * oct - 69)) / 12.0f);
                     const float il = f * 0.9985f / sr_, ir = f * 1.0015f / sr_;             // a hair apart left / right: a wider sound
                     v.phl += il;  if (v.phl >= 1.0f) v.phl -= 1.0f;  v.phr += ir;  if (v.phr >= 1.0f) v.phr -= 1.0f;
-                    cs[0] += 0.3f * v.g * vc_osc(cm == 2, v.phl, il);  cs[1] += 0.3f * v.g * vc_osc(cm == 2, v.phr, ir);
+                    cs[0] += 0.3f * v.g * vc_osc(cm == 2, v.phl, il, pw);  cs[1] += 0.3f * v.g * vc_osc(cm == 2, v.phr, ir, pw);
                 }
             }
             for (int c = 0; c < 2; ++c) {

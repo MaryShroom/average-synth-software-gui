@@ -332,7 +332,8 @@ static void draw_gen_params(int g, float* v, float kd) {
         const char* nm = pr.choices;  const char* curname = nm;
         for (int j = 0; j < cur; ++j) { curname += std::strlen(curname) + 1; }
         const bool grey = g == fx::GEN_VOCODER && !std::strcmp(pr.key, "plays") && v[3] > 0.5f && (int)(v[2] + 0.5f) >= 1 && (int)(v[2] + 0.5f) <= 2;     // PLAYS is not used while the carrier follows the voice's pitch
-        if (grey) ImGui::BeginDisabled();
+        const bool snap_off = g == fx::GEN_VOCODER && (!std::strcmp(pr.key, "scale") || !std::strcmp(pr.key, "key")) && ((int)(v[3] + 0.5f) != 2 || (!std::strcmp(pr.key, "key") && (int)(v[14] + 0.5f) == 0));     // SCALE / KEY: only for PITCH = Snap (and KEY: not for Chromatic)
+        if (grey || snap_off) ImGui::BeginDisabled();
         ImGui::SetNextItemWidth(96.0f);
         if (ImGui::BeginCombo("##choice", curname)) {
             const char* it = pr.choices;
@@ -340,7 +341,7 @@ static void draw_gen_params(int g, float* v, float kd) {
             ImGui::EndCombo();
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", pr.tip);
-        if (grey) ImGui::EndDisabled();
+        if (grey || snap_off) ImGui::EndDisabled();
         ImGui::PopID();
     }
     if (any_choice) ImGui::Dummy(ImVec2(0.0f, 0.0f));                               // (the knobs below start on a line of their own)
@@ -358,7 +359,8 @@ static void draw_gen_params(int g, float* v, float kd) {
             else knob_used = w;
         }
         first = false;
-        const bool rate_knob = synced && (!std::strcmp(pr.key, "rate") || !std::strcmp(pr.key, "lforate"));
+        const bool rate_knob = (synced && (!std::strcmp(pr.key, "rate") || !std::strcmp(pr.key, "lforate")))
+                            || (g == fx::GEN_VOCODER && !std::strcmp(pr.key, "pw") && (int)(v[2] + 0.5f) != 2);     // PULSE W: only for CARRIER = Pulse
         if (rate_knob) ImGui::BeginDisabled();
         char id[16], tx[24];
         std::snprintf(id, sizeof id, "##gk%d", i);

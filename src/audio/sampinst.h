@@ -327,6 +327,7 @@ public:
     }
     void all_off() { held_.clear();  for (V& v : v_) if (v.on) { v.held_by_pedal = false;  begin_release(v); } }       // every key up (the sound rings out its release)
     void sounds_off() { held_.clear();  for (V& v : v_) if (v.on) { v.stage = REL;  v.fast = true;  v.held_by_pedal = false; } }   // every voice ends in about 10 ms
+    void set_offline(bool on) { offline_ = on; }                       // an export renders faster or slower than real time: no start-up budget (the result must not depend on the clock)
     long deferred_starts() const { return deferred_; }               // (for tests) how many voice starts were pushed to a later block
     int  voices() const { int n = 0;  for (const V& v : v_) n += v.on ? 1 : 0;  return n; }
 
@@ -347,7 +348,7 @@ public:
         // Shift (smooth): a note's first 5 frames (about 2 FFT pairs each) are computed at its start, so a chord would put them all into one block. The first note of a block
         // starts at once; the next ones start only while the block's start-up work stays under a quarter of the block's time, otherwise they wait for the next block (a
         // few ms, a strum). A fast CPU starts the whole chord at once; a slow one spreads it instead of missing the deadline.
-        const bool smooth_blk = p.shift == 2;
+        const bool smooth_blk = p.shift == 2 && !offline_;
         const auto t_blk = smooth_blk ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
         const double start_budget_us = 0.25e6 * (double)frames / (double)sr;
         int starts = 0;
@@ -355,7 +356,7 @@ public:
             if (!v.on) continue;
             if (v.zone < 0 || v.zone >= (int)p.zones.size()) { v.on = false;  continue; }
             const Zone& z = p.zones[v.zone];
-            const float* pcm = z.data->pcm.data();
+            const Data& pcm = *z.data;
             const double n = (double)z.data->frames();
             const double st = std::clamp(z.start, 0.0, n - 2.0);
             const double en = z.end > st + 2.0 ? std::min(z.end, n) : n;
@@ -445,14 +446,14 @@ public:
 private:
     enum Stage { ATT, DEC, REL };
     struct V { float fe = 1.0f, pe = 1.0f, ic1[2] = {0, 0}, ic2[2] = {0, 0};  double glide = 0.0, glide_step = 0.0;  std::unique_ptr<Pv> pv;  bool pv_on = false;  bool on = false, held_by_pedal = false, fast = false;  int key = 0, zone = 0, fade_in = 0;  uint64_t age = 0;  double pos = 0.0, ph = 0.0;  Stage stage = ATT;  float level = 0.0f, vel = 1.0f; };
-    static void read(const float* pcm, double n, double pos, float& l, float& r) {     // 4-point Hermite between the frames
+    static void read(const Data& pcm, double n, double pos, float& l, float& r) {     // 4-point Hermite between the frames
         if (pos < 0.0) pos = 0.0;
         const long i = (long)pos;
         const float f = (float)(pos - (double)i);
         const long last = (long)n - 1;
         const long i0 = std::max(0L, i - 1), i1 = std::min(i, last), i2 = std::min(i + 1, last), i3 = std::min(i + 2, last);
         for (int c = 0; c < 2; ++c) {
-            const float y0 = pcm[2 * i0 + c], y1 = pcm[2 * i1 + c], y2 = pcm[2 * i2 + c], y3 = pcm[2 * i3 + c];
+            const float y0 = pcm.tap((size_t)i0, c), y1 = pcm.tap((size_t)i1, c), y2 = pcm.tap((size_t)i2, c), y3 = pcm.tap((size_t)i3, c);
             const float c1 = 0.5f * (y2 - y0), c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3, c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
             const float y = ((c3 * f + c2) * f + c1) * f + y1;
             (c ? r : l) = y;
@@ -464,7 +465,7 @@ private:
     int out_rate_ = 44100;
     HeldKeys held_;  bool porta_legato_ = false;  float vol_ = 1.0f, pan_ = 0.5f, tune_ = 0.0f, bend_ = 0.0f, porta_s_ = 0.0f;  int last_key_ = -1, next_from_ = -1;  float next_from_s_ = 0.0f;
     bool sustain_ = false;
-    uint64_t age_ = 0;  long deferred_ = 0;
+    uint64_t age_ = 0;  long deferred_ = 0;  bool offline_ = false;
 };
 
 // The pitch of a sound as a MIDI note (a guess from the loudest stretch, by autocorrelation); -1 when it has no clear pitch (noise, drums).
@@ -475,12 +476,12 @@ inline int detect_root(const Data& d, int rate) {
     size_t best = 0;  double be = -1.0;                                   // the loudest window (8 candidates)
     for (int k = 0; k < 8; ++k) {
         const size_t a = (n - W - LMAX) * k / 7;
-        double e = 0.0;  for (int i = 0; i < W; ++i) { const float x = d.pcm[2 * (a + i)] + d.pcm[2 * (a + i) + 1];  e += (double)x * x; }
+        double e = 0.0;  for (int i = 0; i < W; ++i) { const float x = d.tap(a + i, 0) + d.tap(a + i, 1);  e += (double)x * x; }
         if (e > be) { be = e;  best = a; }
     }
     if (be < 1e-6) return -1;
     std::vector<float> x(W + LMAX);
-    for (int i = 0; i < W + LMAX; ++i) x[i] = 0.5f * (d.pcm[2 * (best + i)] + d.pcm[2 * (best + i) + 1]);
+    for (int i = 0; i < W + LMAX; ++i) x[i] = 0.5f * (d.tap(best + i, 0) + d.tap(best + i, 1));
     double e0 = 0.0;  for (int i = 0; i < W; ++i) e0 += (double)x[i] * x[i];
     std::vector<double> r(LMAX + 2, 0.0);
     for (int L = LMIN; L <= LMAX; ++L) {
@@ -505,13 +506,12 @@ inline int detect_root(const Data& d, int rate) {
 inline bool trim_silence(const Data& d, int rate, double& start_s, double& end_s) {
     const size_t n = d.frames();
     if (n < 16 || rate <= 0) return false;
-    float pk = 0.0f;
-    for (size_t i = 0; i < n; ++i) pk = std::max(pk, std::max(std::fabs(d.pcm[2 * i]), std::fabs(d.pcm[2 * i + 1])));
+    const float pk = d.peak();
     if (pk < 1e-4f) return false;
     const float t0 = std::max(0.004f, 0.03f * pk), t1 = std::max(0.002f, 0.005f * pk);
     size_t i0 = 0, i1 = n - 1;
-    while (i0 < n && std::max(std::fabs(d.pcm[2 * i0]), std::fabs(d.pcm[2 * i0 + 1])) < t0) ++i0;
-    while (i1 > i0 && std::max(std::fabs(d.pcm[2 * i1]), std::fabs(d.pcm[2 * i1 + 1])) < t1) --i1;
+    while (i0 < n && std::max(std::fabs(d.tap(i0, 0)), std::fabs(d.tap(i0, 1))) < t0) ++i0;
+    while (i1 > i0 && std::max(std::fabs(d.tap(i1, 0)), std::fabs(d.tap(i1, 1))) < t1) --i1;
     if (i0 >= n) return false;
     start_s = std::max(0.0, (double)i0 / rate - 0.010);
     end_s = std::min((double)n / rate, (double)i1 / rate + 0.030);

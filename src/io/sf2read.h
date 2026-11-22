@@ -6,15 +6,21 @@
 //        the soundfont has a left / right pair) and fills `out` with what the sampler needs: the zones and the envelope.
 //
 // Memory: the headers (a few MB at most) are read, the sample data is read one sample at a time (at most 120 s of it), never the whole file.
-// Not supported: .sf3 (compressed), ROM samples, modulators, preset level generators other than the key and velocity ranges.
+// .sf3 (Ogg Vorbis compressed samples) is read too: each compressed sample is decoded when a sound needs it (stb_vorbis).
+// Not supported: ROM samples, modulators, preset level generators other than the key and velocity ranges.
 #pragma once
 
 #include "samplefolder.h"
+
+#define STB_VORBIS_HEADER_ONLY                          // (declarations only: the decoder is built as its own library)
+#include "stb_vorbis.c"
+#undef STB_VORBIS_HEADER_ONLY
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <string>
@@ -95,7 +101,6 @@ inline bool read_bank(const std::string& path, Bank& b, std::string& err) {
         }
         pos = next;
     }
-    if (b.major >= 3) { err = "SoundFont 3 (.sf3, compressed) files can't be imported yet";  return false; }
     if (b.smpl_off < 0 || b.phdr.size() < 76 || b.shdr.size() < 92) { err = "The SoundFont has no samples or no instruments";  return false; }
     return true;
 }
@@ -258,22 +263,51 @@ inline bool extract(const std::string& path, int index, const std::filesystem::p
     if (!f) { err = "Could not open the file";  return false; }
     struct Close { FILE* f; ~Close() { std::fclose(f); } } closer{ f };
     int fileno = 0;
+    std::map<int, std::vector<int16_t>> decoded;                                         // sample index -> its decoded sound (compressed files), kept while the preset is read
+    auto decode_of = [&](int si) -> const std::vector<int16_t>* {
+        auto it = decoded.find(si);
+        if (it != decoded.end()) return it->second.empty() ? nullptr : &it->second;
+        std::vector<int16_t>& out = decoded[si];
+        const Smp& sm = sh[(size_t)si];
+        if (sm.end <= sm.start || (int64_t)sm.end > (int64_t)b.smpl_bytes || sm.end - sm.start > 64u * 1024 * 1024) return nullptr;
+        std::vector<uint8_t> raw_ogg(sm.end - sm.start);
+        if (fseeko(f, b.smpl_off + (long long)sm.start, SEEK_SET) || std::fread(raw_ogg.data(), 1, raw_ogg.size(), f) != raw_ogg.size()) return nullptr;
+        int ch = 0, sr2 = 0;  short* pcm = nullptr;
+        const int got = stb_vorbis_decode_memory(raw_ogg.data(), (int)raw_ogg.size(), &ch, &sr2, &pcm);
+        if (got <= 0 || !pcm || ch < 1) { if (pcm) std::free(pcm);  return nullptr; }
+        out.resize((size_t)got);
+        for (int i = 0; i < got; ++i) out[(size_t)i] = ch == 1 ? pcm[i] : (int16_t)(((int)pcm[(size_t)i * (size_t)ch] + (int)pcm[(size_t)i * (size_t)ch + 1]) / 2);      // (the files hold mono samples; a stereo one is mixed down)
+        std::free(pcm);
+        return &out;
+    };
     for (const Z& z : keep) {
         const Smp& s = sh[(size_t)z.smp];
         const int rate = (int)std::clamp<uint32_t>(s.rate, 400, 400000);                  // (the true rate: the pitch depends on it)
         const int64_t off_s = find(z.g, 0, 0) + 32768LL * find(z.g, 4, 0), off_e = find(z.g, 1, 0) + 32768LL * find(z.g, 12, 0);
         const int64_t off_ls = find(z.g, 2, 0) + 32768LL * find(z.g, 45, 0), off_le = find(z.g, 3, 0) + 32768LL * find(z.g, 50, 0);
-        const int64_t total = (int64_t)(b.smpl_bytes / 2);
-        int64_t a = std::clamp<int64_t>((int64_t)s.start + off_s, 0, total), e2 = std::clamp<int64_t>((int64_t)s.end + off_e, a, total);
+        // a compressed sample (.sf3: Ogg Vorbis, its start / end are byte positions) is decoded; then it is a sample of its own that starts at 0, and its loop points count from 0
+        const std::vector<int16_t>* dm = (s.type & 0x30) ? decode_of(z.smp) : nullptr;
+        if ((s.type & 0x30) && !dm) continue;                                              // (a sample that can't be decoded is left out)
+        const int64_t total = dm ? (int64_t)dm->size() : (int64_t)(b.smpl_bytes / 2);
+        const int64_t sbase = dm ? 0 : (int64_t)s.start, send = dm ? (int64_t)dm->size() : (int64_t)s.end;
+        int64_t a = std::clamp<int64_t>(sbase + off_s, 0, total), e2 = std::clamp<int64_t>(send + off_e, a, total);
         e2 = std::min<int64_t>(e2, a + 120LL * rate);
         if (e2 - a < 4) continue;
         const int64_t n = e2 - a;
         int64_t b2 = -1;
-        if (z.partner >= 0) { const Smp& r = sh[(size_t)z.partner];  b2 = std::clamp<int64_t>((int64_t)r.start + off_s, 0, total); }
-        auto fetch = [&](int64_t from, std::vector<int16_t>& dst) -> bool {
+        const std::vector<int16_t>* pm = nullptr;                                          // the partner's decoded sound (compressed files)
+        int64_t ptotal = total;
+        if (z.partner >= 0) {
+            const Smp& r = sh[(size_t)z.partner];
+            pm = (r.type & 0x30) ? decode_of(z.partner) : nullptr;
+            if ((r.type & 0x30) && !pm) b2 = -1;
+            else { ptotal = pm ? (int64_t)pm->size() : (int64_t)(b.smpl_bytes / 2);  b2 = std::clamp<int64_t>((pm ? 0 : (int64_t)r.start) + off_s, 0, ptotal); }
+        }
+        auto fetch = [&](int64_t from, std::vector<int16_t>& dst, const std::vector<int16_t>* mem, int64_t tot) -> bool {
             dst.assign((size_t)n, 0);
+            const int64_t can = std::min<int64_t>(n, tot - from);
+            if (mem) { if (can > 0) std::copy(mem->begin() + from, mem->begin() + from + can, dst.begin());  return true; }
             if (fseeko(f, b.smpl_off + from * 2, SEEK_SET)) return false;
-            const int64_t can = std::min<int64_t>(n, total - from);
             return can <= 0 || std::fread(dst.data(), 2, (size_t)can, f) == (size_t)can;
         };
         OutZone o;
@@ -282,7 +316,7 @@ inline bool extract(const std::string& path, int index, const std::filesystem::p
         auto it = made.find(key);
         if (it == made.end()) {
             std::vector<int16_t> L, R;
-            if (!fetch(a, L)) { err = "The file is cut short";  return false; }
+            if (!fetch(a, L, dm, total)) { err = "The file is cut short";  return false; }
             std::string fn;
             {
                 std::string nm = stem;  for (char& c : nm) if (c == '/' || c == '\\' || c == ':') c = '_';
@@ -290,7 +324,7 @@ inline bool extract(const std::string& path, int index, const std::filesystem::p
                 fn = smpdir::free_name(dir, nm + t);
             }
             bool ok;
-            if (b2 >= 0 && fetch(b2, R)) {
+            if (b2 >= 0 && fetch(b2, R, pm, ptotal)) {
                 raw.resize((size_t)n * 2);
                 for (int64_t i = 0; i < n; ++i) { raw[(size_t)(2 * i)] = L[(size_t)i];  raw[(size_t)(2 * i + 1)] = R[(size_t)i]; }
                 ok = write_wav((dir / fn).string(), raw, 2, rate);

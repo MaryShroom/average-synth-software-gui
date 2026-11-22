@@ -39,6 +39,7 @@ struct SfInst {
 enum WasteCtl { WCTL_BRIGHT = 0, WCTL_RES, WCTL_RELEASE, WCTL_ATTACK, WCTL_PRESSURE, WCTL_COUNT };
 
 SfInst* sf_load(const char* path);
+void    sf_set_offline(SfInst* f, bool on);           // an export: the Sampler starts all its notes at once (no real time budget)
 SfInst* sf_copy(SfInst* f);                           // shares the sample data
 void    sf_close(SfInst* f);
 bool    sf_is_mapped(const SfInst* f);                // the samples are memory-mapped (low memory mode)

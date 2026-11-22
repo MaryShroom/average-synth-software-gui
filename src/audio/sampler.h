@@ -28,6 +28,22 @@ struct Data {
     std::vector<int16_t> pcm16;                     // the same in 16 bit when `s16` (pcm is empty then): only the pads keep sounds that way, see compact()
     bool mono = false, s16 = false;
     size_t frames() const { const size_t n = s16 ? pcm16.size() : pcm.size();  return mono ? n : n / 2; }
+    float tap(size_t i, int c) const {                                       // one side (c = 0 / 1) of frame i, whatever the storage
+        const size_t k = mono ? i : 2 * i + (size_t)c;
+        return s16 ? (float)pcm16[k] * (1.0f / 32768.0f) : pcm[k];
+    }
+    float peak() const {                                                      // the largest value on either side
+        float pk = 0.0f;
+        if (s16) { for (int16_t x : pcm16) pk = std::max(pk, std::fabs((float)x)); return pk * (1.0f / 32768.0f); }
+        for (float x : pcm) pk = std::max(pk, std::fabs(x));
+        return pk;
+    }
+    double bytes() const { return (double)pcm.size() * 4.0 + (double)pcm16.size() * 2.0; }
+    std::vector<float> to_stereo_float() const {                              // interleaved stereo float copy (for writing the sound out)
+        std::vector<float> o(frames() * 2);
+        for (size_t i = 0; i < frames(); ++i) { float l, r;  frame(i, l, r);  o[2 * i] = l;  o[2 * i + 1] = r; }
+        return o;
+    }
     void frame(size_t i, float& l, float& r) const {
         if (s16) {
             constexpr float K = 1.0f / 32768.0f;

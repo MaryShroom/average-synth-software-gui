@@ -122,10 +122,12 @@ std::string Synth::export_sample_sf2(int c, const std::string& path) {
     in.name = p->name;
     in.attack = p->attack;  in.decay = p->decay;  in.sustain = p->sustain;  in.release = p->release;
     in.cutoff = p->cutoff;  in.reso = p->reso;  in.fenv = p->fenv;  in.fdec = p->fdec;  in.penv = p->penv;  in.pdec = p->pdec;
+    std::vector<std::vector<float>> tmp;                                    // float copies of the sounds that are stored compact (the writer takes interleaved float)
+    tmp.reserve(p->zones.size());
     for (const smp::Zone& q : p->zones) {                                  // (a zone whose file can't be read is left out)
         if (!q.ok()) continue;
         sf2w::Zone z;
-        z.pcm = q.data->pcm.data();  z.frames = q.data->frames();  z.rate = q.data_rate;
+        if (q.data->mono || q.data->s16) { tmp.push_back(q.data->to_stereo_float());  z.pcm = tmp.back().data(); } else z.pcm = q.data->pcm.data();  z.frames = q.data->frames();  z.rate = q.data_rate;
         z.start = (size_t)q.start;  z.end = (size_t)q.end;
         z.root = q.root;  z.fine = q.fine;  z.gain = q.gain;  z.scale = q.scale;
         z.loop = q.loop;  z.loop_start = (size_t)q.loop_start;  z.loop_end = (size_t)q.loop_end;
@@ -137,6 +139,10 @@ std::string Synth::export_sample_sf2(int c, const std::string& path) {
     return err;
 }
 void Synth::apply_samples() { for (int c = 0; c < NUM_CHANNELS; ++c) apply_sample(c); }
+void Synth::reload_sample_data() {
+    for (int c = 0; c < NUM_CHANNELS; ++c) for (SampleRt& r : samp_rt[c]) { r.data.reset();  r.loaded.clear(); }
+    apply_samples();
+}
 void Synth::spread_sample_zones(int c) {
     auto& z = ch[c].smp.zones;
     std::vector<int> o(z.size());
@@ -177,7 +183,7 @@ std::string Synth::add_sample_zone(int c, const std::string& file, int* index, b
     if (!d) return err.empty() ? "The file could not be read" : err;
     SampleZoneCfg z;
     z.file = file;
-    float pk = 0.0f;  for (float x : d->pcm) pk = std::max(pk, std::fabs(x));
+    const float pk = d->peak();
     z.gain = pk > 1e-4f ? std::clamp(0.9f / pk, 0.1f, 4.0f) : 1.0f;
     const int r = smp::detect_root(*d, g_sample_rate);
     if (r >= 0) z.root = r;

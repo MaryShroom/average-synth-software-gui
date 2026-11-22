@@ -38,7 +38,7 @@ void make_peaks(Pk& p, const smp::Data& d, int n) {
         const size_t a = fr * (size_t)i / (size_t)n, b = std::max(a + 1, fr * (size_t)(i + 1) / (size_t)n);
         float lo = 0.0f, hi = 0.0f;
         const size_t step = std::max<size_t>(1, (b - a) / 64);                // (a long column is sampled, not read to the last frame)
-        for (size_t j = a; j < b && j < fr; j += step) { const float v = 0.5f * (d.pcm[2 * j] + d.pcm[2 * j + 1]);  lo = std::min(lo, v);  hi = std::max(hi, v); }
+        for (size_t j = a; j < b && j < fr; j += step) { const float v = 0.5f * (d.tap(j, 0) + d.tap(j, 1));  lo = std::min(lo, v);  hi = std::max(hi, v); }
         p.mn[(size_t)i] = lo;  p.mx[(size_t)i] = hi;
     }
 }
@@ -182,18 +182,18 @@ void draw_sampler_tab(Synth& s) {
         fb_sampler.Open();
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("WAV, FLAC or MP3 up to 120 seconds. The file is copied into the samples folder, so the project keeps its sound.\nAdd one sound for each part of the keyboard (for example a low, a middle and a high note of an instrument): each plays on the keys nearest to its root key, so the pitch never has to stretch far.");
-    flow(btn_w("Import .sf2..."));
-    if (ImGui::Button("Import .sf2...")) {
+    flow(btn_w("Import SoundFont..."));
+    if (ImGui::Button("Import SoundFont...")) {
         g_sf2_in_channel = c;
-        fb_sf2_in.SetTitle("Choose a SoundFont (.sf2)");
+        fb_sf2_in.SetTitle("Choose a SoundFont (.sf2, .sf3)");
         fb_sf2_in.SetWindowSize(520, 330);
-        fb_sf2_in.SetTypeFilters({ ".sf2" });
+        fb_sf2_in.SetTypeFilters({ ".sf2", ".sf3" });
         std::error_code ec;
         if (g_sample_dir.empty() || !fs::is_directory(g_sample_dir, ec)) { const char* home = std::getenv("HOME"); g_sample_dir = home ? fs::path(home) : fs::current_path(ec); }
         fb_sf2_in.SetDirectory(g_sample_dir);
         fb_sf2_in.Open();
     }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes one instrument of a SoundFont (.sf2) as this channel's sampler: its samples (a stereo pair becomes one stereo sound), key and velocity ranges, root keys, loops, volume, envelope and filter. It replaces the sounds of this channel.\nThe samples are copied into the samples folder as .wav files, one instrument at a time (a big SoundFont is not read into memory). A sampler holds 128 sounds: a bigger instrument loses its extra velocity layers first. .sf3 files are not supported.");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Takes one instrument of a SoundFont (.sf2, or a compressed .sf3) as this channel's sampler: its samples (a stereo pair becomes one stereo sound), key and velocity ranges, root keys, loops, volume, envelope and filter. It replaces the sounds of this channel.\nThe samples are copied into the samples folder as .wav files, one instrument at a time (a big SoundFont is not read into memory). A sampler holds 128 sounds: a bigger instrument loses its extra velocity layers first. .sf3 files are not supported.");
     flow(220.0f + 2.0f * ImGui::GetStyle().FramePadding.x);
     {
         int takes_total = 0;
@@ -288,9 +288,9 @@ void draw_sampler_tab(Synth& s) {
         const int nz = (int)k.zones.size();
         const bool boxed = nz > 24;                                                       // many sounds: a box of four rows that scrolls
         if (boxed) { ImGui::SameLine();  {
-            double mb = 0.0;  for (int i = 0; i < nz; ++i) { const Synth::SampleRt* r0 = s.zone_rt(c, i);  if (r0 && r0->data) mb += (double)r0->data->pcm.size() * 4.0 / 1048576.0; }
+            double mb = 0.0;  for (int i = 0; i < nz; ++i) { const Synth::SampleRt* r0 = s.zone_rt(c, i);  if (r0 && r0->data) mb += r0->data->bytes() / 1048576.0; }
             ImGui::TextDisabled("(%d sounds, %.0f MB in memory)", nz, mb);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Every sound is kept in memory as a decoded stereo file while the project is open (about 10 MB per minute at 48 kHz), so a big instrument costs memory.");
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Every sound is kept in memory, decoded, while the project is open (Settings > Interface: compact storage is 16 bit and one side when both are equal, about 2.5 MB per minute of a mono sound at 44.1 kHz; the full storage is stereo float, about 10 MB), so a big instrument costs memory.");
         }  ImGui::BeginChild("##zlist", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 4.4f), true); }
         for (int i = 0; i < nz; ++i) {
             char l[80];
@@ -546,7 +546,7 @@ void draw_sampler_tab(Synth& s) {
     if (ImGui::SliderFloat("Volume", &z.gain, 0.0f, 4.0f, "%.2f")) changed = true;
     ImGui::SameLine(x0 + half);
     if (ImGui::Button("Normalize")) {
-        float pkv = 0.0f;  for (float x : data->pcm) pkv = std::max(pkv, std::fabs(x));
+        const float pkv = data->peak();
         if (pkv > 1e-4f) { z.gain = std::clamp(0.9f / pkv, 0.1f, 4.0f);  changed = true; }
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Makes the loudest point of the sound 90 %% of full scale (at a velocity of 127).");

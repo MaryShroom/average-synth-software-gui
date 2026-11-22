@@ -307,6 +307,7 @@ struct Synth {
     std::string export_sample_sf2(int c, const std::string& path);   // the sampler of the channel as a SoundFont file (empty: done, else the reason); streams the data, no big copy
     void apply_sample(int c);                  // decodes the files that changed, makes the patch and hands it to the audio (nothing plays it while on is off or no file can be read)
     void apply_samples();                      // all 16
+    void reload_sample_data();                 // forget the decoded sounds and read them again (the storage setting changed)
     std::string add_sample_zone(int c, const std::string& file, int* index = nullptr, bool trim = false);   // trim: the silence at both ends of a recording is cut off (start / end points)   // adds the file as a new sound with fitting defaults (volume, pitch guess), spreads the key ranges, turns the sampler on; "" or why not
     void remove_sample_zone(int c, int i);
     void copy_sampler(int from, int to, bool move);   // the whole sampler of a channel (all sounds and settings) goes to another channel, replacing what that had; move: the first channel is left without one. The decoded sounds are shared, nothing is read again.

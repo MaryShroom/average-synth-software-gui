@@ -942,6 +942,11 @@ static void draw_settings_sections(Synth& s, const int grp) {
                       "playing. Compressed .sf3 files are always held in memory. While a soundfont is loaded in this mode, don't overwrite, shorten or move the file, and don't "
                       "unplug the drive it is on: the program can stop. An instrument picked by a program change in the middle of a song is read ahead the moment it is "
                       "selected; if the disk is slow, its first notes can be late.");
+        ImGui::Spacing();
+        if (CheckBox("Compact Sampler sounds", &g_prefs.compact_samples)) { g_compact_samples.store(g_prefs.compact_samples);  s.reload_sample_data(); }
+        settings_note("On (the default): the sounds of the Sampler are kept in memory as 16 bit, and as one side when both sides are the same (a mono file), so a minute of "
+                      "a mono sound takes 2.5 MB and a stereo one 5 MB. The rounding noise is at -96 dB (like a CD); the sound is otherwise the same. Off: every sound is "
+                      "kept as stereo 32 bit float (10 MB a minute), the most exact. Sounds already loaded are read again when this is changed.");
     }
     }
 

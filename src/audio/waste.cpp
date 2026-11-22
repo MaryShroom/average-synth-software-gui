@@ -716,6 +716,7 @@ static SfInst* make_inst(tsf* t) {
     return f;
 }
 SfInst* sf_load(const char* path) { return make_inst(g_sf_lowmem.load() ? tsf_load_filename_mmap(path) : tsf_load_filename(path)); }
+void sf_set_offline(SfInst* f, bool on) { f->samp->set_offline(on); }
 SfInst* sf_copy(SfInst* f) {
     if (!f || !f->t) return nullptr;
     SfInst* c = make_inst(tsf_copy(f->t));

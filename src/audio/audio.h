@@ -207,6 +207,7 @@ void stereo_get(float* left, float* right, int n, int source = -1);
 // ---- sample instruments (see sampinst.h): a channel plays one sound on its keys instead of a soundfont instrument ----
 // audio_set_channel_sample gives the channel a patch (nullptr = the soundfont plays again). The patch is kept across soundfont switches.
 void audio_set_channel_sample(int ch, std::shared_ptr<const smp::Patch> p);
+extern std::atomic<bool> g_compact_samples;      // Sampler sounds are kept 16 bit, and as one side when both are equal (Settings); takes effect for sounds loaded after it is changed
 std::shared_ptr<const smp::Data> audio_sample_decode_file(const std::string& path, int rate, std::string* err = nullptr, double* seconds = nullptr);   // any WAV / FLAC / MP3 / OGG at the rate (up to 120 s); null (with err) when it cannot be read
 // ---- sample pads (see sampler.h) ----
 // A slot is bank * 9 + pad. All of these are called from the GUI thread.

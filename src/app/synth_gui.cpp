@@ -432,6 +432,7 @@ int main(int argc, char* argv[]) {
     splash_last = "Loading " + fs::path(sf_path).filename().string() + " ...";
     splash(splash_last);
     g_sf_lowmem.store(g_prefs.sf_lowmem);
+    g_compact_samples.store(g_prefs.compact_samples);
     if (!switch_soundfont(sf_path))
         return fail("Could not load SoundFont (or it has no presets):\n" + sf_path);
 

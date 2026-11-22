@@ -767,6 +767,7 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
         for (int p = 0; p < snap->passes; ++p)
             for (int c = 0; c < AUDIO_CHANNELS; ++c) {
                 snap->sf[p][c] = g_sf[c] ? sf_copy(g_sf[c]) : nullptr;
+                if (snap->sf[p][c]) sf_set_offline(snap->sf[p][c], true);
                 if (!snap->sf[p][c]) {
                     for (auto& set : snap->sf) for (auto& f : set) { if (f) sf_close(f); f = nullptr; }
                     msg = "No soundfont loaded";

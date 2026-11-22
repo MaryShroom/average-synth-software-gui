@@ -87,10 +87,12 @@ std::shared_ptr<const smp::Data> audio_sample_decode(const std::string& path, in
     return d;
 }
 
+std::atomic<bool> g_compact_samples{true};
 std::shared_ptr<const smp::Data> audio_sample_decode_file(const std::string& path, int rate, std::string* err, double* seconds) {
     std::shared_ptr<smp::Data> d;  std::string e;  double sec = 0.0;
     if (path.empty() || !decode_sample(path, d, e, sec, rate)) { if (err) *err = e.empty() ? "no file" : e;  return nullptr; }
     if (seconds) *seconds = sec;
+    if (g_compact_samples.load()) d->compact();                                              // the Sampler's sounds: 16 bit, one side when both are equal
     return d;
 }
 

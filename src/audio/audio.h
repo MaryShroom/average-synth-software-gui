@@ -260,8 +260,11 @@ enum CustomTarget { CT_NONE = 0,                 // nothing: the lane only keeps
                     CT_SFSEND = CT_SND0 + 4,     // the soundfont's own reverb / chorus send trim (the SF SEND knob): 0 .. 127 = -100% .. +100%
                     CT_GAIN,                     // the channel's gain (the GAIN knob): 0 .. 127 = -12 .. +24 dB
                     CT_TUNE,                     // the channel's fine tune (the TUNE knob): 0 .. 127 = -100 .. +100 cents, 64 = in tune
-                    CT_COUNT };
+                    CT_LVL1,                     // CT_LVL1 + k: the channel's send to aux k+1 as a level, 0 .. 127 = 0 .. 100%, whatever the send knob says (the other way to move a send: it can also turn it up)
+                    CT_COUNT = CT_LVL1 + 4 };
 inline bool custom_is_send(int t) { return t >= CT_SEND1 && t < CT_SND0; }
+inline bool custom_is_lvl(int t)  { return t >= CT_LVL1 && t < CT_LVL1 + 4; }
+inline float send_eff(float knob, float mul, float lvl) { return lvl >= 0.0f ? lvl : knob * mul; }   // what goes to an aux: the knob scaled by a send lane, or a level lane's value (lvl < 0 = no level lane)
 inline int  custom_initial(int target) { return custom_is_send(target) ? 127 : 0; }      // what a custom lane holds before its first event (the sends; the other targets: the channel's own setting, see the Control tab)
 // CC numbers a custom lane cannot take: the ones the synth (or the MIDI import) already handles, the fine halves of 14 bit controllers (32..63) and the channel mode messages (120..)
 inline bool custom_cc_reserved(int cc) {
@@ -270,10 +273,11 @@ inline bool custom_cc_reserved(int cc) {
     return cc >= 32 && cc <= 63 ? true : cc >= 120;
 }
 inline const char* custom_target_name(int t) {
-    static const char* N[CT_COUNT] = { "Nothing", "Aux 1 send", "Aux 2 send", "Aux 3 send", "Aux 4 send", "Bright (filter)", "Resonance", "Release", "Attack", "SF send", "Gain", "Tune" };
+    static const char* N[CT_COUNT] = { "Nothing", "Aux 1 send", "Aux 2 send", "Aux 3 send", "Aux 4 send", "Bright (filter)", "Resonance", "Release", "Attack", "SF send", "Gain", "Tune", "Aux 1 level", "Aux 2 level", "Aux 3 level", "Aux 4 level" };
     return t >= 0 && t < CT_COUNT ? N[t] : N[0];
 }
 extern std::atomic<int>   g_ch_custom_target[AUDIO_CHANNELS][NUM_CUSTOM];   // the target of each custom lane (CustomTarget)
+extern std::atomic<float> g_ch_send_lvl[AUDIO_CHANNELS][4];                 // what the custom level lanes say the sends are (< 0 = no level lane: the knobs rule)
 extern std::atomic<float> g_ch_send_mul[AUDIO_CHANNELS][4];                 // what the custom lanes do to the sends (1 = the knobs as set)
 constexpr int CTL_STRIP_N = 5;                   // the lanes the strip under the piano roll offers (the others are in the Control tab only)
 constexpr int BEND_CENTER = 8192;                // pitch bend 0..16383 (MIDI pitch wheel), 8192 = no bend

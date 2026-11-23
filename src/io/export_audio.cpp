@@ -200,6 +200,8 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
     float sfs[AUDIO_CHANNELS], gainl[AUDIO_CHANNELS];           // the SF send trim and the gain now (the custom lanes can move them)
     float send_mul[AUDIO_CHANNELS][4];                          // what the custom lanes do to the sends (1 = the knobs as set)
     for (auto& r : send_mul) for (float& v : r) v = 1.0f;
+    float send_lvl[AUDIO_CHANNELS][4];                          // what the custom level lanes say the sends are (< 0 = none)
+    for (auto& r : send_lvl) for (float& v : r) v = -1.0f;
     float vol[AUDIO_CHANNELS], expr[AUDIO_CHANNELS], pan[AUDIO_CHANNELS], bend[AUDIO_CHANNELS], mod[AUDIO_CHANNELS];
     float snd[AUDIO_CHANNELS][SND_COUNT];                       // the WASTE sound controllers
     bool play_sustain[AUDIO_CHANNELS];
@@ -260,6 +262,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
         if (!S.fx.aux[k].active()) continue;
         for (int a = 0; a < 2; ++a) aux_used[k] = aux_used[k] || S.rec_send[a][k] > 0.0f;
         for (int c = 0; c < AUDIO_CHANNELS; ++c) aux_used[k] = aux_used[k] || S.send[c][k] > 0.0f;
+        for (int c = 0; c < AUDIO_CHANNELS; ++c) for (int i = 0; i < NUM_CUSTOM; ++i) aux_used[k] = aux_used[k] || S.ch[c].custom_target[i] == CT_LVL1 + k;   // a level lane may bring the send in from nothing
     }
     if (sf_wet) { if (ex_rev >= 0) aux_used[ex_rev] = true;  if (ex_cho >= 0) aux_used[ex_cho] = true; }
     bool voc_dry_ch[AUDIO_CHANNELS] = {}, voc_dry_rec[2] = {};      // the vocoder unit (as in the live engine): DRY SOUND = Mute takes the voice and the channels its carrier uses out of the mix
@@ -366,6 +369,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                         case CTL_CUSTOM0: case CTL_CUSTOM1: case CTL_CUSTOM2: case CTL_CUSTOM3: case CTL_CUSTOM4: case CTL_CUSTOM5: case CTL_CUSTOM6: case CTL_CUSTOM7: {
                             const int t = S.ch[c].custom_target[e.ctl - CTL_CUSTOM0];
                             if (custom_is_send(t)) send_mul[c][t - CT_SEND1] = (float)std::clamp(e.note, 0, 127) / 127.0f;
+                            else if (custom_is_lvl(t)) send_lvl[c][t - CT_LVL1] = (float)std::clamp(e.note, 0, 127) / 127.0f;
                             else if (t >= CT_SND0 && t < CT_SFSEND) snd[c][t - CT_SND0] = snd_from_value(t - CT_SND0, e.note);
                             else if (t == CT_SFSEND) sfs[c] = snd_from_value(SND_BRIGHT, e.note);
                             else if (t == CT_GAIN)  { gainl[c] = gain_from_db(custom_gain_db(e.note));  apply_volume(c); }
@@ -415,7 +419,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                 }
                 if (ch_eq[c].active()) { ch_eq[c].process(scratch, n);  ch_eq_dirty[c] = true; }
                 bool have_pre = false;                                       // a pre-fader send: keep the sound before the fader
-                for (int k = 0; k < NUM_AUX && !have_pre; ++k) have_pre = S.fx.aux[k].active() && S.send_pre[c][k] && S.send[c][k] * send_mul[c][k] > 0.0f;
+                for (int k = 0; k < NUM_AUX && !have_pre; ++k) have_pre = S.fx.aux[k].active() && S.send_pre[c][k] && send_eff(S.send[c][k], send_mul[c][k], send_lvl[c][k]) > 0.0f;
                 const bool vcar = voc_run && voc_carrier == 0 && (voc_plays == 0 || c == voc_plays - 1);
                 if (vcar && voc_tap == 0) have_pre = true;
                 if (have_pre) std::copy(scratch, scratch + 2 * (size_t)n, pre_blk);
@@ -448,7 +452,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                 if (dry_g[c] == 1.0f && !voc_dry_ch[c]) { for (int i = 0; i < n; ++i) { dst[2 * i] += scratch[2 * i];  dst[2 * i + 1] += scratch[2 * i + 1]; } }
                 else { const float dt = voc_dry_ch[c] ? 0.0f : 1.0f;  for (int i = 0; i < n; ++i) { dry_g[c] += std::clamp(dt - dry_g[c], -MUTE_STEP, MUTE_STEP);  dst[2 * i] += scratch[2 * i] * dry_g[c];  dst[2 * i + 1] += scratch[2 * i + 1] * dry_g[c]; } }
                 for (int k = 0; k < NUM_AUX; ++k) {                           // the channel's own sends: after the fader, or before it (pre)
-                    const float s = S.fx.aux[k].active() ? S.send[c][k] * send_mul[c][k] : 0.0f;
+                    const float s = S.fx.aux[k].active() ? send_eff(S.send[c][k], send_mul[c][k], send_lvl[c][k]) : 0.0f;
                     if (s <= 0.0f) continue;
                     const float* src = (have_pre && S.send_pre[c][k]) ? pre_blk : scratch;
                     for (int i = 0; i < 2 * n; ++i) aux_bus[k][2 * (size_t)done + i] += src[i] * s;

@@ -250,9 +250,9 @@ enum CtlType { CTL_BEND, CTL_MOD, CTL_SUSTAIN, CTL_VOLUME, CTL_PAN,
                CTL_PORTA,                                                            // CC 65: portamento (glide) on / off: 0..63 off, 64..127 on
                CTL_PORTATIME,                                                        // CC 5: the glide time, 0..127 (see porta_seconds)
                CTL_LEGATO,                                                           // CC 68: legato portamento (the glide only between overlapping keys) on / off: 0..63 off, 64..127 on
-               CTL_CUSTOM0, CTL_CUSTOM1, CTL_CUSTOM2, CTL_CUSTOM3,                   // the custom lanes: each channel gives each one a CC number and a target (see CustomTarget)
+               CTL_CUSTOM0, CTL_CUSTOM1, CTL_CUSTOM2, CTL_CUSTOM3, CTL_CUSTOM4, CTL_CUSTOM5, CTL_CUSTOM6, CTL_CUSTOM7,                   // the custom lanes: each channel gives each one a CC number and a target (see CustomTarget)
                CTL_COUNT };
-constexpr int NUM_CUSTOM = 4;                    // custom lanes per channel (CTL_CUSTOM0 + i)
+constexpr int NUM_CUSTOM = 8;                    // custom lanes per channel (CTL_CUSTOM0 + i)
 // What a custom lane moves. Its CC number (0..127, or -1 = not used) is a setting of the channel; the number is what the lane is called in a MIDI file.
 enum CustomTarget { CT_NONE = 0,                 // nothing: the lane only keeps the data (imported / exported as its CC)
                     CT_SEND1,                    // CT_SEND1 + k: how much of the channel's send to aux k+1 goes through: 127 = the send knob as it is, 0 = nothing (it can only turn a send down)

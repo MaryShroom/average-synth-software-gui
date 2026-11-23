@@ -509,7 +509,7 @@ void apply_controller_locked(int c, int type, int value) {
         case CTL_PORTA:      g_ch_porta[c] = value >= 64;                                                              break;
         case CTL_PORTATIME:  g_ch_portatime[c] = std::clamp(value, 0, 127);  g_ch_portafine[c] = 0;                                       break;
         case CTL_LEGATO:     g_ch_porta_legato[c] = value >= 64;                                                       break;
-        case CTL_CUSTOM0: case CTL_CUSTOM1: case CTL_CUSTOM2: case CTL_CUSTOM3: {
+        case CTL_CUSTOM0: case CTL_CUSTOM1: case CTL_CUSTOM2: case CTL_CUSTOM3: case CTL_CUSTOM4: case CTL_CUSTOM5: case CTL_CUSTOM6: case CTL_CUSTOM7: {
             const int t = g_ch_custom_target[c][type - CTL_CUSTOM0].load();
             if (custom_is_send(t)) g_ch_send_mul[c][t - CT_SEND1] = (float)std::clamp(value, 0, 127) / 127.0f;
             else if (t >= CT_SND0 && t < CT_SFSEND) g_ch_snd[c][t - CT_SND0] = snd_from_value(t - CT_SND0, value);        // (the same as the lane of that controller)

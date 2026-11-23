@@ -363,7 +363,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                         case CTL_BREATH:     breath[c] = vol_from_value(e.note);  apply_volume(c);                                break;
                         case CTL_PORTA:      porta[c] = e.note >= 64;  sf_channel_set_porta(sf[c], c, porta[c] ? porta_seconds(portatime[c]) : 0.0f);   break;
                         case CTL_LEGATO:     sf_channel_set_porta_legato(sf[c], c, e.note >= 64);                              break;
-                        case CTL_CUSTOM0: case CTL_CUSTOM1: case CTL_CUSTOM2: case CTL_CUSTOM3: {
+                        case CTL_CUSTOM0: case CTL_CUSTOM1: case CTL_CUSTOM2: case CTL_CUSTOM3: case CTL_CUSTOM4: case CTL_CUSTOM5: case CTL_CUSTOM6: case CTL_CUSTOM7: {
                             const int t = S.ch[c].custom_target[e.ctl - CTL_CUSTOM0];
                             if (custom_is_send(t)) send_mul[c][t - CT_SEND1] = (float)std::clamp(e.note, 0, 127) / 127.0f;
                             else if (t >= CT_SND0 && t < CT_SFSEND) snd[c][t - CT_SND0] = snd_from_value(t - CT_SND0, e.note);

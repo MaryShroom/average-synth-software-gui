@@ -30,7 +30,7 @@ struct MidiImport {
         float send_rev = 0.0f, send_cho = 0.0f;   // CC91 / CC93 (0..1), the value at the channel's first note
         int   tune = 0;                           // RPN 1 fine tune in cents (-100..100), at the first note
         int   transpose = 0;                      // RPN 2 coarse tune in semitones (-24..24), at the first note
-        int   custom_cc[NUM_CUSTOM] = { -1, -1, -1, -1 };   // the CC number of each custom lane (the controllers the file has that no other lane takes; -1 = free)
+        int   custom_cc[NUM_CUSTOM] = { -1, -1, -1, -1, -1, -1, -1, -1 };   // the CC number of each custom lane (the controllers the file has that no other lane takes; -1 = free)
         std::string name;                         // the name of the track that holds only this channel's notes ("" = none)
     } ch[Synth::NUM_CHANNELS];
     std::vector<SongMarker> markers;       // text markers (not loopStart / loopEnd), sorted
@@ -412,7 +412,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
         }
         for (const auto& kv : custom_over) { if (!over.empty()) over += ", ";  over += "CC " + std::to_string(kv.first); }
         if (!used.empty()) out.warnings += ", " + used + " in custom lanes";
-        if (!over.empty()) out.warnings += ", " + over + " not used (a channel has four custom lanes)";
+        if (!over.empty()) out.warnings += ", " + over + " not used (a channel has eight custom lanes)";
     }
     if (send_changes) out.warnings += ", reverb / chorus send changes inside the song are not followed (the value at the first note is used)";
     if (tune_changes) out.warnings += ", tuning changes inside the song are not followed (the value at the first note is used)";

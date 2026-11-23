@@ -25,6 +25,10 @@ static const CtlLaneInfo CTL_LANES[CTL_COUNT] = {
     { "Custom 2", 127,     -1,          theme::CTL_CUSTOM },
     { "Custom 3", 127,     -1,          theme::CTL_CUSTOM },
     { "Custom 4", 127,     -1,          theme::CTL_CUSTOM },
+    { "Custom 5", 127,     -1,          theme::CTL_CUSTOM },
+    { "Custom 6", 127,     -1,          theme::CTL_CUSTOM },
+    { "Custom 7", 127,     -1,          theme::CTL_CUSTOM },
+    { "Custom 8", 127,     -1,          theme::CTL_CUSTOM },
 };
 static_assert(sizeof(CTL_LANES) / sizeof(CTL_LANES[0]) == CTL_COUNT, "a lane entry is missing");
 static bool onoff_lane(int l) { return l == CTL_SUSTAIN || l == CTL_LEGATO; }    // lanes drawn as On bars
@@ -128,7 +132,7 @@ static int ctl_initial(const Synth& s, int c, int type) {
         case CTL_PORTA:      return k.porta ? 127 : 0;
         case CTL_PORTATIME:  return k.portatime;
         case CTL_LEGATO:     return k.portalegato ? 127 : 0;
-        case CTL_CUSTOM0: case CTL_CUSTOM1: case CTL_CUSTOM2: case CTL_CUSTOM3: {
+        case CTL_CUSTOM0: case CTL_CUSTOM1: case CTL_CUSTOM2: case CTL_CUSTOM3: case CTL_CUSTOM4: case CTL_CUSTOM5: case CTL_CUSTOM6: case CTL_CUSTOM7: {
             const int tg = k.custom_target[type - CTL_CUSTOM0];
             if (tg >= CT_SND0 && tg < CT_SFSEND) return snd_to_value(tg - CT_SND0, k.snd[tg - CT_SND0]);     // a knob as the channel has it
             if (tg == CT_SFSEND) return snd_to_value(SND_BRIGHT, k.sfsend);
@@ -466,7 +470,7 @@ void draw_control_tab(Synth& s) {
     // ---- toolbar ----
     auto tip = [](const char* text) { if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", text); };
     const TbWrap tb;                                       // the toolbar wraps (see TbWrap)
-    static const int ORDER[] = { LANE_VEL, CTL_BEND, CTL_MOD, CTL_SUSTAIN, CTL_VOLUME, CTL_EXPRESSION, CTL_BREATH, CTL_PAN, CTL_PORTA, CTL_PORTATIME, CTL_LEGATO, CTL_CUSTOM0, CTL_CUSTOM1, CTL_CUSTOM2, CTL_CUSTOM3, CTL_BRIGHT, CTL_RESONANCE, CTL_RELEASE, CTL_ATTACK, CTL_PRESSURE, LANE_TEMPO };
+    static const int ORDER[] = { LANE_VEL, CTL_BEND, CTL_MOD, CTL_SUSTAIN, CTL_VOLUME, CTL_EXPRESSION, CTL_BREATH, CTL_PAN, CTL_PORTA, CTL_PORTATIME, CTL_LEGATO, CTL_CUSTOM0, CTL_CUSTOM1, CTL_CUSTOM2, CTL_CUSTOM3, CTL_CUSTOM4, CTL_CUSTOM5, CTL_CUSTOM6, CTL_CUSTOM7, CTL_BRIGHT, CTL_RESONANCE, CTL_RELEASE, CTL_ATTACK, CTL_PRESSURE, LANE_TEMPO };
     for (int k = 0; k < (int)(sizeof ORDER / sizeof ORDER[0]); ++k) {            // Velocity first, then the controller lanes (Expression next to Volume) and Tempo
         const int i = ORDER[k];
         if (k) tb.next(TbWrap::btn(lane_info(i).name));

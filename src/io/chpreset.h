@@ -56,8 +56,8 @@ struct Preset {
     // the custom CC lanes of the channel (the CC number and the target of each; the lane data is the song's and is not part of a preset). A preset file from before these existed
     // has none: has_cust is false and loading it leaves the lanes alone.
     bool  has_cust = false;
-    int   custom_cc[NUM_CUSTOM] = { -1, -1, -1, -1 };
-    int   custom_target[NUM_CUSTOM] = { 0, 0, 0, 0 };
+    int   custom_cc[NUM_CUSTOM] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+    int   custom_target[NUM_CUSTOM] = { 0, 0, 0, 0, 0, 0, 0, 0 };
     float snd[4] = { 0, 0, 0, 0 };                 // brightness, resonance, release, attack
     float send[NUM_AUX] = {};                      // the sends to aux 1..4 (aux 1 / 2 are the reverb / chorus of a default setup)
     int   send_pre = 0;                            // bit k: the send to aux k is taken before the fader

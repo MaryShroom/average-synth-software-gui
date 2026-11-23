@@ -206,7 +206,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
         total += d.notes[c].size();
     }
     // controller changes, one per line: "cc <channel> <bend|mod|sustain|volume|pan|bright|resonance|release|attack|pressure|expression|breath|porta|portatime> <tick> <value>"
-    static const char* CTL_NAME[CTL_COUNT] = { "bend", "mod", "sustain", "volume", "pan", "bright", "resonance", "release", "attack", "pressure", "expression", "breath", "porta", "portatime", "legato", "custom0", "custom1", "custom2", "custom3" };
+    static const char* CTL_NAME[CTL_COUNT] = { "bend", "mod", "sustain", "volume", "pan", "bright", "resonance", "release", "attack", "pressure", "expression", "breath", "porta", "portatime", "legato", "custom0", "custom1", "custom2", "custom3", "custom4", "custom5", "custom6", "custom7" };
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
         for (int t = 0; t < CTL_COUNT; ++t)
             for (const CtlEvent& e : d.ctl[c][t]) f << "cc " << c << ' ' << CTL_NAME[t] << ' ' << e.tick << ' ' << e.value << "\n";
@@ -417,7 +417,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
 
     // Parse everything first, so a bad file never leaves the synth half-loaded.
     struct Cfg { int preset = 0; float volume = 1.0f, pan = 0.0f; int velocity = 102; bool mono = false; int transpose = 0; int tune = 0; bool muted = false;
-                int bend_range = Synth::ChannelCfg{}.bend_range; float mod = Synth::ChannelCfg{}.mod; bool sustain = false; float expression = 1.0f; float gain_db = 0.0f; float breath = 1.0f; bool porta = false; int portatime = 64; bool portalegato = false; int custom_cc[NUM_CUSTOM] = { -1, -1, -1, -1 }, custom_target[NUM_CUSTOM] = { 0, 0, 0, 0 };
+                int bend_range = Synth::ChannelCfg{}.bend_range; float mod = Synth::ChannelCfg{}.mod; bool sustain = false; float expression = 1.0f; float gain_db = 0.0f; float breath = 1.0f; bool porta = false; int portatime = 64; bool portalegato = false; int custom_cc[NUM_CUSTOM] = { -1, -1, -1, -1, -1, -1, -1, -1 }, custom_target[NUM_CUSTOM] = { 0, 0, 0, 0, 0, 0, 0, 0 };
                  int want_bank = -1, want_prog = -1; float send_rev = 0.0f, send_cho = 0.0f, send_x[2] = { 0.0f, 0.0f }; int send_pre = 0; float snd[4] = { 0, 0, 0, 0 }; float sfsend = 0.0f; };
     double bpm = 120.0;
     int ts_num = 4, ts_den = 4;
@@ -617,7 +617,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         } else if (key == "cc") {
             int c = -1;  std::string name;  CtlEvent e{};
             if (!(in >> c >> name >> e.tick >> e.value) || c < 0 || c >= Synth::NUM_CHANNELS || e.tick < 0 || e.tick > MAX_TICK) continue;
-            static const char* NAMES[CTL_COUNT] = { "bend", "mod", "sustain", "volume", "pan", "bright", "resonance", "release", "attack", "pressure", "expression", "breath", "porta", "portatime", "legato", "custom0", "custom1", "custom2", "custom3" };
+            static const char* NAMES[CTL_COUNT] = { "bend", "mod", "sustain", "volume", "pan", "bright", "resonance", "release", "attack", "pressure", "expression", "breath", "porta", "portatime", "legato", "custom0", "custom1", "custom2", "custom3", "custom4", "custom5", "custom6", "custom7" };
             int t = -1;
             for (int k = 0; k < CTL_COUNT; ++k) if (name == NAMES[k]) t = k;
             if (t < 0) continue;                                      // a controller this version does not know: skipped

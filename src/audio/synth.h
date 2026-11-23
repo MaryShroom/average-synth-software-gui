@@ -181,8 +181,8 @@ struct Synth {
         float expression = 1.0f;   // 0..1: a second volume that multiplies the channel volume (MIDI CC 11); recorded while recording (the Expression lane), saved in projects
         float breath = 1.0f;       // 0..1: breath controller (MIDI CC 2), multiplies the volume; 1 = open (the default); recorded while recording (the Breath lane), saved in projects
         bool  porta = false;       // portamento (MIDI CC 65): a new note glides from the channel's last note (WASTE and the Sampler); recorded (the Portamento lane), saved in projects
-        int   custom_cc[NUM_CUSTOM]     = { -1, -1, -1, -1 };   // the custom lanes (CTL_CUSTOM0 + i): the MIDI CC number of each (-1 = free) ...
-        int   custom_target[NUM_CUSTOM] = { 0, 0, 0, 0 };       // ... and what it moves (CustomTarget); saved in projects
+        int   custom_cc[NUM_CUSTOM]     = { -1, -1, -1, -1, -1, -1, -1, -1 };   // the custom lanes (CTL_CUSTOM0 + i): the MIDI CC number of each (-1 = free) ...
+        int   custom_target[NUM_CUSTOM] = { 0, 0, 0, 0, 0, 0, 0, 0 };       // ... and what it moves (CustomTarget); saved in projects
         bool  portalegato = false; // portamento only between overlapping keys: the held note itself slides (no new attack); saved in projects and presets, no lane
         int   portatime = 64;      // the glide time as a MIDI value 0..127 (MIDI CC 5): 10 ms .. 3 s (porta_seconds); recorded (the Porta time lane), saved in projects
         int   bend_range = 2;      // pitch bend range in semitones, 1..12 (saved in projects)

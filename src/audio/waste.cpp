@@ -378,6 +378,33 @@ public:
             if (c_[ch].sustain) x.heldSustain = 1; else end(x);
         }
     }
+    // ---- TinySoundFont: portamento. TinySoundFont plays the notes; this keeps what WASTE keeps for them (the keys that are down, the last key) ----
+    void clear_held(int ch) { c_[ch].held.clear(); }
+    void clear_held_all()   { for (auto& c : c_) c.held.clear(); }
+    // a key goes down: `cents` = how far from its own pitch the new note starts (0 = no glide), over `secs`; `legatoFrom` >= 0: the sounding note of that key should slide to this key instead
+    void tsf_porta_on(int ch, int key, double& cents, double& secs, int& legatoFrom) {
+        Chan& C = c_[ch];
+        const bool wasHeld = C.held.n > 0;
+        C.held.push(key);
+        int prevKey = C.lastKey;  C.lastKey = key;
+        float pTime = C.portaTime;
+        if (C.nextFrom >= 0) { prevKey = C.nextFrom;  if (pTime <= 0.0f) pTime = C.nextFromSec;  C.nextFrom = -1; }
+        cents = 0.0;  secs = pTime;  legatoFrom = -1;
+        if (pTime <= 0.0f || prevKey < 0 || prevKey == key) return;
+        if (C.portaLegato) { if (wasHeld) legatoFrom = prevKey;  return; }          // (a legato note with no key down before it does not glide)
+        cents = (double)(prevKey - key) * 100.0;
+    }
+    // a key goes up: what to do with the notes. 0 = end that key as usual; 1 = (legato) the sounding note slides back from `from` to `to`; 2 = (legato) the last key is up: end `endKey`; 3 = nothing
+    int tsf_porta_off(int ch, int key, int& from, int& to, double& secs, int& endKey) {
+        Chan& C = c_[ch];
+        C.held.remove(key);
+        if (!C.portaLegato || C.portaTime <= 0.0f) return 0;
+        if (C.held.n > 0) {
+            if (key != C.lastKey) return 3;
+            from = key;  to = C.held.top();  secs = C.portaTime;  C.lastKey = to;  return 1;
+        }
+        endKey = C.lastKey;  return 2;
+    }
     void off_all(int ch)    { c_[ch].held.clear();  for (auto& x : v_) if (x.preset != -1 && x.channel == ch && x.ampenv.segment < TSF_SEGMENT_RELEASE) end(x); }
     void off_all()          { for (auto& c : c_) c.held.clear();  for (auto& x : v_) if (x.preset != -1 && x.ampenv.segment < TSF_SEGMENT_RELEASE) end(x); }
     void sounds_off(int ch) { c_[ch].held.clear();  for (auto& x : v_) if (x.preset != -1 && x.channel == ch && (x.ampenv.segment < TSF_SEGMENT_RELEASE || x.ampenv.parameters.release)) end_quick(x); }
@@ -640,7 +667,7 @@ static void kill_tsf_voices(tsf* t) { for (int i = 0; i < t->voiceNum; ++i) t->v
 static int engine(SfInst* f) {
     const int e = g_sf_engine.load(std::memory_order_relaxed);
     if (e != f->cur) {
-        if (f->cur == SF_ENGINE_TSF) kill_tsf_voices(f->t); else if (f->own) f->own->kill_all();
+        if (f->cur == SF_ENGINE_TSF) { kill_tsf_voices(f->t);  if (f->own) f->own->clear_held_all(); } else if (f->own) f->own->kill_all();
         f->cur = e;
     }
     return e;
@@ -782,27 +809,40 @@ void sf_channel_note_on(SfInst* f, int c, int key, int velocity) {
     struct Clear { SfInst* f; int c; ~Clear() { f->own->set_next_from(c, -1, 0.0f);  f->samp->set_next_from(-1, 0.0f); } } clear_from{ f, c };    // CC 84 is for one note: whichever engine played it, it is used up
     if (f->samp->active()) { f->samp->note_on(key, velocity);  return; }
     // TinySoundFont is handed the loudness the "Velocity response" setting makes of the velocity; WASTE takes the MIDI velocity itself
-    if (engine(f) == SF_ENGINE_OWN) f->own->note_on(c, key, velocity); else tsf_channel_note_on(f->t, c, key, vel_to_gain(velocity));
+    if (engine(f) == SF_ENGINE_OWN) { f->own->note_on(c, key, velocity);  return; }
+    double cents = 0.0, secs = 0.0;  int from = -1;                                 // TinySoundFont: portamento is done here (the glide is a pitch offset of the voice that tsf.h slides to zero)
+    f->own->tsf_porta_on(c, key, cents, secs, from);
+    if (from >= 0 && tsf_channel_glide_move(f->t, c, from, key, secs) > 0) return;   // legato: the note that sounds slides to this key, no new attack
+    if (cents != 0.0 && secs > 0.0) tsf_set_next_glide(f->t, cents, std::fabs(cents) / (secs * (double)f->t->outSampleRate));
+    tsf_channel_note_on(f->t, c, key, vel_to_gain(velocity));
+    tsf_set_next_glide(f->t, 0.0, 0.0);
 }
 void sf_channel_note_off(SfInst* f, int c, int key) {
     if (key >= 0 && key < 128 && c >= 0 && c < 16) g_sounding[key].fetch_and((uint16_t)~(1u << c), std::memory_order_relaxed);
     f->samp->note_off(key);                                   // (a note that started before the sample instrument was chosen still ends)
-    if (engine(f) == SF_ENGINE_OWN) f->own->note_off(c, key); else tsf_channel_note_off(f->t, c, key);
+    if (engine(f) == SF_ENGINE_OWN) { f->own->note_off(c, key);  return; }
+    int from = -1, to = -1, endKey = -1;  double secs = 0.0;
+    switch (f->own->tsf_porta_off(c, key, from, to, secs, endKey)) {
+        case 1:  if (tsf_channel_glide_move(f->t, c, from, to, secs) == 0) tsf_channel_note_off(f->t, c, key);  break;     // (nothing slid: end the key as usual)
+        case 2:  tsf_channel_note_off(f->t, c, endKey);  if (endKey != key) tsf_channel_note_off(f->t, c, key);  break;  // the last key is up: whatever sounds on the key the note slid to ends
+        case 3:  tsf_channel_note_off(f->t, c, key);  break;
+        default: tsf_channel_note_off(f->t, c, key);  break;
+    }
 }
 void sf_channel_note_off_all(SfInst* f, int c) {
     sounding_clear(c);
     f->samp->all_off();
-    if (engine(f) == SF_ENGINE_OWN) f->own->off_all(c); else tsf_channel_note_off_all(f->t, c);
+    if (engine(f) == SF_ENGINE_OWN) f->own->off_all(c); else { f->own->clear_held(c);  tsf_channel_note_off_all(f->t, c); }
 }
 void sf_channel_sounds_off_all(SfInst* f, int c) {
     sounding_clear(c);
     f->samp->sounds_off();
-    if (engine(f) == SF_ENGINE_OWN) f->own->sounds_off(c); else tsf_channel_sounds_off_all(f->t, c);
+    if (engine(f) == SF_ENGINE_OWN) f->own->sounds_off(c); else { f->own->clear_held(c);  tsf_channel_sounds_off_all(f->t, c); }
 }
 void sf_note_off_all(SfInst* f) {
     for (int c = 0; c < 16; ++c) sounding_clear(c);
     f->samp->all_off();
-    if (engine(f) == SF_ENGINE_OWN) f->own->off_all(); else tsf_note_off_all(f->t);
+    if (engine(f) == SF_ENGINE_OWN) f->own->off_all(); else { f->own->clear_held_all();  tsf_note_off_all(f->t); }
 }
 int sf_active_voice_count(SfInst* f) {
     return f->samp->voices() + (engine(f) == SF_ENGINE_OWN ? f->own->active() : tsf_active_voice_count(f->t));

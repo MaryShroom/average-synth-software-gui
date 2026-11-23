@@ -502,7 +502,7 @@ void draw_mixer_tab(Synth& s) {
                         if (ImGui::Button(po && leg ? "Legato##po" : "Porta##po", ImVec2(std::max(kd, ImGui::CalcTextSize("Legato").x + 8.0f), fh))) porta_cycle();
                         if (po) ImGui::PopStyleColor(2);
                     }
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Portamento (CC 65): a new note slides from the last note of this channel instead of jumping (WASTE engine and the Sampler).\nClick: off > Porta (every note slides in, with its own attack) > Legato (slur icon, MIDI CC 68) > off.\nLegato: only a key pressed while the last one is still held slides: the same note, no new attack. Let the newest key go while an older one is still down and the note slides back to it.");
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Portamento (CC 65): a new note slides from the last note of this channel instead of jumping (both soundfont engines and the Sampler).\nClick: off > Porta (every note slides in, with its own attack) > Legato (slur icon, MIDI CC 68) > off.\nLegato: only a key pressed while the last one is still held slides: the same note, no new attack. Let the newest key go while an older one is still down and the note slides back to it.");
                     cellpos(SND_COUNT + 3, "GLIDE");
                     int pt = g_ch_portatime[c].load();
                     float ptf = (float)pt;

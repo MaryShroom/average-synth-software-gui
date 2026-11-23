@@ -237,6 +237,12 @@ TSFDEF int tsf_channel_set_sustain(tsf* f, int channel, int flag_sustain);
 //   vel: velocity as a float between 0.0 (equal to note off) and 1.0 (full)
 //   (tsf_channel_note_on returns 0 on allocation failure of new voice, otherwise 1)
 TSFDEF int tsf_channel_note_on(tsf* f, int channel, int key, float vel);
+
+// ASS PATCH: portamento. tsf_set_next_glide: the voices of the next note-on start `cents` away from their pitch and slide to it, losing `stepPerSample` cents per
+// sample (0, 0 = no glide; the caller sets it back after the note). tsf_channel_glide_move: the sounding (not released) voices of the channel on fromKey
+// become the note toKey, sliding there over `seconds` from the pitch they have now (no new attack); returns how many voices moved.
+TSFDEF void tsf_set_next_glide(tsf* f, double cents, double stepPerSample);
+TSFDEF int  tsf_channel_glide_move(tsf* f, int channel, int fromKey, int toKey, double seconds);
 TSFDEF void tsf_channel_note_off(tsf* f, int channel, int key);
 TSFDEF void tsf_channel_note_off_all(tsf* f, int channel); //end with sustain and release
 TSFDEF void tsf_channel_sounds_off_all(tsf* f, int channel); //end immediately
@@ -377,6 +383,7 @@ struct tsf
 	int voiceNum;
 	int maxVoiceNum;
 	unsigned int voicePlayIndex;
+	double nextGlideCents, nextGlideStep;   // ASS PATCH: what the next note-on's voices start with (tsf_set_next_glide)
 
 	enum TSFOutputMode outputmode;
 	float outSampleRate;
@@ -508,6 +515,7 @@ struct tsf_voice
 	int playingPreset, playingKey, playingChannel, heldSustain;
 	struct tsf_region* region;
 	double pitchInputTimecents, pitchOutputFactor;
+	double glideCents, glideStep;   // ASS PATCH: portamento: how far (cents) the note still is from its pitch, and how much of it it loses per sample (0 = none)
 	double sourceSamplePosition;
 	float  noteGainDB, panFactorLeft, panFactorRight;
 	unsigned int playIndex, loopStart, loopEnd;
@@ -1321,7 +1329,7 @@ static void tsf_voice_render(tsf* f, struct tsf_voice* v, float* outputBuffer, i
 	TSF_BOOL dynamicLowpass = (region->modLfoToFilterFc || region->modEnvToFilterFc);
 	float tmpSampleRate = f->outSampleRate, tmpInitialFilterFc, tmpModLfoToFilterFc, tmpModEnvToFilterFc;
 
-	TSF_BOOL dynamicPitchRatio = (region->modLfoToPitch || region->modEnvToPitch || region->vibLfoToPitch);
+	TSF_BOOL dynamicPitchRatio = (region->modLfoToPitch || region->modEnvToPitch || region->vibLfoToPitch || v->glideCents != 0.0);   // ASS PATCH: (a glide)
 	double pitchRatio;
 	float tmpModLfoToPitch, tmpVibLfoToPitch, tmpModEnvToPitch;
 
@@ -1352,7 +1360,14 @@ static void tsf_voice_render(tsf* f, struct tsf_voice* v, float* outputBuffer, i
 		}
 
 		if (dynamicPitchRatio)
-			pitchRatio = tsf_timecents2Secsd(v->pitchInputTimecents + (v->modlfo.level * tmpModLfoToPitch + v->viblfo.level * tmpVibLfoToPitch + v->modenv.level * tmpModEnvToPitch)) * v->pitchOutputFactor;
+		{
+			pitchRatio = tsf_timecents2Secsd(v->pitchInputTimecents + v->glideCents + (v->modlfo.level * tmpModLfoToPitch + v->viblfo.level * tmpVibLfoToPitch + v->modenv.level * tmpModEnvToPitch)) * v->pitchOutputFactor;
+			if (v->glideCents != 0.0)   // ASS PATCH: a straight slide in cents to the note's own pitch
+			{
+				const double d = v->glideStep * (double)blockSamples;
+				v->glideCents = (v->glideCents < 0.0 ? -v->glideCents : v->glideCents) <= d ? 0.0 : (v->glideCents > 0.0 ? v->glideCents - d : v->glideCents + d);
+			}
+		}
 
 		if (dynamicGain)
 			noteGain = tsf_decibelsToGain(v->noteGainDB + (v->modlfo.level * tmpModLfoToVolume));
@@ -1755,6 +1770,7 @@ TSFDEF int tsf_note_on(tsf* f, int preset_index, int key, float vel)
 		voice->playingKey = key;
 		voice->playIndex = voicePlayIndex;
 		voice->heldSustain = 0;
+		voice->glideCents = f->nextGlideCents;  voice->glideStep = f->nextGlideStep;   // ASS PATCH
 		voice->noteGainDB = f->globalGainDB - region->attenuation - tsf_gainToDecibels(1.0f / vel);
 
 		if (f->channels)
@@ -2065,6 +2081,28 @@ TSFDEF int tsf_channel_set_sustain(tsf* f, int channel, int flag_sustain)
 		if (v->playingPreset != -1 && v->playingChannel == channel && v->ampenv.segment < TSF_SEGMENT_RELEASE && v->heldSustain)
 			tsf_voice_end(f, v);
 	return 1;
+}
+
+TSFDEF void tsf_set_next_glide(tsf* f, double cents, double stepPerSample) { f->nextGlideCents = cents; f->nextGlideStep = stepPerSample; }
+
+TSFDEF int tsf_channel_glide_move(tsf* f, int channel, int fromKey, int toKey, double seconds)
+{
+	struct tsf_voice *v, *vEnd;  int moved = 0;
+	if (!f->channels || channel < 0 || channel >= f->channels->channelNum || seconds <= 0.0) return 0;
+	{
+		struct tsf_channel* c = &f->channels->channels[channel];
+		const float pitchShift = (c->pitchWheel == 8192 ? c->tuning : ((c->pitchWheel / 16383.0f * c->pitchRange * 2.0f) - c->pitchRange + c->tuning));
+		for (v = f->voices, vEnd = v + f->voiceNum; v != vEnd; v++)
+		{
+			if (v->playingPreset == -1 || v->playingChannel != channel || v->playingKey != fromKey || v->heldSustain || v->ampenv.segment >= TSF_SEGMENT_RELEASE) continue;
+			v->glideCents += (double)(fromKey - toKey) * 100.0;
+			v->playingKey = toKey;
+			tsf_voice_calcpitchratio(v, pitchShift, f->outSampleRate);
+			v->glideStep = (v->glideCents < 0.0 ? -v->glideCents : v->glideCents) / (seconds * (double)f->outSampleRate);
+			++moved;
+		}
+	}
+	return moved;
 }
 
 TSFDEF int tsf_channel_note_on(tsf* f, int channel, int key, float vel)

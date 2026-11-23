@@ -484,7 +484,7 @@ void draw_control_tab(Synth& s) {
             ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(a.x - 3.0f, ImGui::GetItemRectMin().y + 6.0f), 2.5f, lane_col(lane_info(i)));
         }
     }
-    tb.sep(icon_btn_w(IC_UNDO, "Undo"));
+    // (the tools start a row of their own below the lane names, however wide the window is: Undo ... Zoom ... points)
     ImGui::BeginDisabled(!can_edit || (is_tempo ? s.tempo_undo_stack.empty() : is_vel ? s.undo_stack.empty() : s.ctl_undo_stack.empty()));
     if (IconButton("undo", IC_UNDO, "Undo")) pending = 1;
     ImGui::EndDisabled();

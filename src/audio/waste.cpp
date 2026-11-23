@@ -254,7 +254,7 @@ public:
         velocity = std::min(velocity, 127);
         c_[ch].held.push(key);
         int prevKey = c_[ch].lastKey;  c_[ch].lastKey = key;                         // (portamento glides from it)
-        float pTime = pTime;
+        float pTime = c_[ch].portaTime;
         if (c_[ch].nextFrom >= 0) {                                                  // CC 84: this note glides from the key it named, once
             prevKey = c_[ch].nextFrom;  if (pTime <= 0.0f) pTime = c_[ch].nextFromSec;  c_[ch].nextFrom = -1;
         }
@@ -349,7 +349,10 @@ public:
         c_[ch].held.remove(key);
         if (c_[ch].portaLegato && c_[ch].portaTime > 0.0f && c_[ch].held.n > 0 && !g_waste_legacy.load(std::memory_order_relaxed)) {      // legato: another key is still down, so the note slides back to it instead of ending
             const int top = c_[ch].held.top();  int moved = 0;
+            bool topSounds = false;                                                  // the newest key has a note of its own (it did not slide): then this key's note just ends, nothing is left doubled
+            for (auto& x : v_) if (x.preset != -1 && x.channel == ch && x.key == top && x.ampenv.segment < TSF_SEGMENT_RELEASE && !x.heldSustain) { topSounds = true;  break; }
             for (auto& x : v_) {
+                if (topSounds) break;
                 if (x.preset == -1 || x.channel != ch || x.key != key || x.ampenv.segment >= TSF_SEGMENT_RELEASE || x.heldSustain) continue;
                 x.glideCents += (double)(key - top) * 100.0;
                 x.key = top;  calc_pitch(x, shift(c_[ch]));
@@ -357,6 +360,10 @@ public:
                 ++moved;
             }
             if (moved) { c_[ch].lastKey = top;  return; }
+        }
+        if (c_[ch].portaLegato && c_[ch].held.n == 0) {                          // legato: the last key is up, nothing is to be left sounding on its key (whatever slid there)
+            for (auto& x : v_) if (x.preset != -1 && x.channel == ch && x.key == key && x.ampenv.segment < TSF_SEGMENT_RELEASE && !x.heldSustain) { if (c_[ch].sustain) x.heldSustain = 1; else end(x); }
+            return;
         }
         // ends the oldest sounding note of that key (all its layers); with sustain on it is only marked as held
         Voice* first = nullptr;

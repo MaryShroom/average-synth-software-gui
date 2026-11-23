@@ -305,7 +305,7 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
         } else if (a == 120 || a == 123) {                                             // all sound / all notes off: let go of every key held through MIDI
             std::vector<int> ids;
             for (const auto& kv : s.held) if (kv.first >= MIDI_NOTE_ID) ids.push_back(kv.first);
-            for (int id : ids) s.note_off(id);
+            s.set_sostenuto(false);  for (int id : ids) s.note_off(id);
             std::snprintf(t, sizeof t, "CC %d = %d (all notes off)", a, b);
         } else if (a == 121) {                                                  // reset all controllers (the selected channel): bend centre, mod 0, expression full, pedal up, pressure 0
             s.set_bend(s.channel, 0.0f);  s.set_mod(s.channel, 0.0f);  s.set_expression(s.channel, 1.0f);  s.set_sustain(s.channel, false);  s.set_snd(s.channel, SND_PRESSURE, 0.0f);
@@ -318,6 +318,17 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
             else if (a == 68) { s.set_portalegato(s.channel, b >= 64);  std::snprintf(t, sizeof t, "CC 68 = %d (legato portamento %s on channel %d)", b, b >= 64 ? "on" : "off", s.channel + 1); }
             else if (a == 65) { s.set_porta(s.channel, b >= 64);  std::snprintf(t, sizeof t, "CC 65 = %d (portamento %s on channel %d)", b, b >= 64 ? "on" : "off", s.channel + 1); }
             else { s.set_portatime(s.channel, b);  std::snprintf(t, sizeof t, "CC 5 = %d (glide time %.0f ms on channel %d)", b, porta_seconds(b) * 1000.0f, s.channel + 1); }
+        } else if ((a == 8 || a == 66 || a == 67) && g_learn < 0 && !bound_to(a)) {                 // balance (= the pan of the selected channel), sostenuto and soft pedal
+            if (a == 8) { const float x = (b - 64) / 63.0f;  s.set_channel_pan(std::fabs(x) < 0.02f ? 0.0f : std::clamp(x, -1.0f, 1.0f));  std::snprintf(t, sizeof t, "CC 8 = %d (balance / pan of channel %d)", b, s.channel + 1); }
+            else if (a == 66) { s.set_sostenuto(b >= 64);  std::snprintf(t, sizeof t, "CC 66 = %d (sostenuto %s on channel %d)", b, b >= 64 ? "down" : "up", s.channel + 1); }
+            else { s.set_soft(b >= 64);  std::snprintf(t, sizeof t, "CC 67 = %d (soft pedal %s: new notes softer)", b, b >= 64 ? "down" : "up"); }
+        } else if ((a == 91 || (a >= 92 && a <= 95)) && g_learn < 0 && !bound_to(a)) {              // effect depths as the channel's send to the aux bus of that kind
+            const int want = a == 91 ? AUXT_REVERB : a == 93 ? AUXT_CHORUS : a == 92 ? AUXT_GEN0 + fx::GEN_TREMOLO : a == 94 ? AUXT_GEN0 + fx::GEN_FLANGER : AUXT_GEN0 + fx::GEN_PHASER;
+            static const char* KIND[5] = { "Reverb", "Tremolo", "Chorus", "Celeste (Flanger)", "Phaser" };
+            FxSettings fxs;  fx_get(fxs);
+            int k = -1;  for (int j = 0; j < NUM_AUX && k < 0; ++j) if (fxs.aux[j].active() && fxs.aux[j].type == want) k = j;
+            if (k >= 0) { g_ch_send[s.channel][k] = b / 127.0f;  std::snprintf(t, sizeof t, "CC %d = %d (%s send of channel %d: aux %d)", a, b, KIND[a - 91], s.channel + 1, k + 1); }
+            else std::snprintf(t, sizeof t, "CC %d = %d (no %s aux bus on: not used)", a, b, KIND[a - 91]);
         } else if (a >= 71 && a <= 74 && g_learn < 0 && !bound_to(a)) {                    // sound controllers (WASTE): resonance, release, attack, brightness
             static const int KIND[4] = { SND_RES, SND_RELEASE, SND_ATTACK, SND_BRIGHT };
             static const char* NAME[4] = { "resonance", "release time", "attack time", "brightness" };

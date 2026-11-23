@@ -96,6 +96,9 @@ struct Synth {
     int font_index = -1;
     int preset_count = 0;
     int octave_shift = 0;                      // in octaves
+    bool sostenuto_down = false;               // MIDI CC 66: the keys that were down when it went down keep sounding until it goes up (live only, not recorded)
+    bool soft_down = false;                    // MIDI CC 67: new notes are softer (velocity x 0.75; the recorded velocity is the softer one)
+    std::vector<std::pair<int, int>> sost_keys;   // (channel, sound key) held by the sostenuto pedal
     bool pedal_down = false;                   // the Space key (sustain pedal) is held ...
     int  pedal_ch   = 0;                       // ... for the channel that was selected when it went down
     PadSet pads;                               // performance pads (Numpad); kept in the preferences
@@ -364,6 +367,8 @@ struct Synth {
     void set_transpose(int c, int semitones);
     void set_mono(int c, bool m);
     void set_channel_muted(bool m);              // selected channel
+    void set_sostenuto(bool down);               // MIDI CC 66, for the selected channel
+    void set_soft(bool down)  { soft_down = down; }   // MIDI CC 67
     void pedal(bool down);                       // Space: sustain pedal for the selected channel (released with the key)
     void set_channel_sustain(bool on);           // selected channel: latch sustain on / off with the button
     bool sustain_active(int c) const { return ch[c].sustain || (pedal_down && pedal_ch == c); }

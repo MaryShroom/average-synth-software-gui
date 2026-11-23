@@ -786,7 +786,8 @@ static int64_t record_pos_frames() {
 void Synth::start_note(int id, int note, int vel, int ch_to) {
     if (note < 0 || note > 127) return;
     const int channel = ch_to >= 0 && ch_to < NUM_CHANNELS ? ch_to : this->channel;   // -1: the selected channel
-    const int v = std::clamp(vel > 0 ? vel : ch[channel].velocity, 1, 127);          // -1 means "use the slider"
+    int v = std::clamp(vel > 0 ? vel : ch[channel].velocity, 1, 127);          // -1 means "use the slider"
+    if (soft_down) v = std::max(1, (int)std::lround(v * 0.75f));               // the soft pedal (CC 67)
     std::lock_guard<std::mutex> lock(g_mutex);
 
     auto old = held.find(id);                                     // same id still holding a note? release it first
@@ -817,9 +818,28 @@ void Synth::note_off(int scancode) {
     std::lock_guard<std::mutex> lock(g_mutex);
     auto h = held.find(scancode);
     if (h == held.end()) return;               // release the same note we started
-    if (h->second.key >= 0) sf_channel_note_off(g_sf[h->second.channel], h->second.channel, h->second.key);
+    const std::pair<int, int> ck(h->second.channel, h->second.key);
+    const bool kept = sostenuto_down && std::find(sost_keys.begin(), sost_keys.end(), ck) != sost_keys.end();      // the sostenuto pedal keeps this key sounding
+    if (h->second.key >= 0 && !kept) sf_channel_note_off(g_sf[h->second.channel], h->second.channel, h->second.key);
     close_note(h->second);
     held.erase(h);
+}
+// Sostenuto (CC 66): when it goes down, the keys held at that moment on the selected channel are remembered; their release is held back until it goes up.
+void Synth::set_sostenuto(bool down) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (down == sostenuto_down) return;
+    if (down) {
+        sost_keys.clear();
+        for (const auto& kv : held) if (kv.second.channel == channel && kv.second.key >= 0) sost_keys.emplace_back(kv.second.channel, kv.second.key);
+    } else {
+        for (const auto& k : sost_keys) {
+            bool still = false;                                                    // a key still pressed keeps its note: its own release ends it
+            for (const auto& kv : held) if (kv.second.channel == k.first && kv.second.key == k.second) { still = true; break; }
+            if (!still) sf_channel_note_off(g_sf[k.first], k.first, k.second);
+        }
+        sost_keys.clear();
+    }
+    sostenuto_down = down;
 }
 
 // The window lost the keyboard focus, so the key-up events will never arrive for the keys that are down. Let go of every

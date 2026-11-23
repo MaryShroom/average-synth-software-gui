@@ -196,6 +196,7 @@ float audio_sample_progress(int slot) { return slot >= 0 && slot < smp::SLOTS ? 
 // ---------------------------------------------------------------- sound effects
 std::atomic<float> g_ch_send[AUDIO_CHANNELS][NUM_AUX];
 std::atomic<int>   g_ch_custom_target[AUDIO_CHANNELS][NUM_CUSTOM];
+std::atomic<bool>  g_ch_custom_wide[AUDIO_CHANNELS][NUM_CUSTOM];
 std::atomic<float> g_ch_send_lvl[AUDIO_CHANNELS][4];
 std::atomic<float> g_ch_send_mul[AUDIO_CHANNELS][4];
 static const bool g_send_mul_init = [] { for (auto& r : g_ch_send_lvl) for (auto& v : r) v = -1.0f;  for (auto& r : g_ch_send_mul) for (auto& v : r) v = 1.0f;  return true; }();
@@ -513,12 +514,13 @@ void apply_controller_locked(int c, int type, int value) {
         case CTL_LEGATO:     g_ch_porta_legato[c] = value >= 64;                                                       break;
         case CTL_CUSTOM0: case CTL_CUSTOM1: case CTL_CUSTOM2: case CTL_CUSTOM3: case CTL_CUSTOM4: case CTL_CUSTOM5: case CTL_CUSTOM6: case CTL_CUSTOM7: {
             const int t = g_ch_custom_target[c][type - CTL_CUSTOM0].load();
-            if (custom_is_send(t)) g_ch_send_mul[c][t - CT_SEND1] = (float)std::clamp(value, 0, 127) / 127.0f;
-            else if (custom_is_lvl(t)) g_ch_send_lvl[c][t - CT_LVL1] = (float)std::clamp(value, 0, 127) / 127.0f;
-            else if (t >= CT_SND0 && t < CT_SFSEND) g_ch_snd[c][t - CT_SND0] = snd_from_value(t - CT_SND0, value);        // (the same as the lane of that controller)
-            else if (t == CT_SFSEND) g_ch_sfsend[c] = snd_from_value(SND_BRIGHT, value);
-            else if (t == CT_GAIN)  { g_ch_gain[c] = gain_from_db(custom_gain_db(value));  audio_apply_volume(c); }
-            else if (t == CT_TUNE)  { if (g_sf[c]) sf_channel_set_tuning(g_sf[c], c, (float)custom_tune_cents(value) / 100.0f); }
+            const float v = custom_norm(value, g_ch_custom_wide[c][type - CTL_CUSTOM0].load());      // 0..127 (a 14 bit lane: in between the steps)
+            if (custom_is_send(t)) g_ch_send_mul[c][t - CT_SEND1] = v / 127.0f;
+            else if (custom_is_lvl(t)) g_ch_send_lvl[c][t - CT_LVL1] = v / 127.0f;
+            else if (t >= CT_SND0 && t < CT_SFSEND) g_ch_snd[c][t - CT_SND0] = snd_from_value(t - CT_SND0, v);        // (the same as the lane of that controller)
+            else if (t == CT_SFSEND) g_ch_sfsend[c] = snd_from_value(SND_BRIGHT, v);
+            else if (t == CT_GAIN)  { g_ch_gain[c] = gain_from_db(custom_gain_db(v));  audio_apply_volume(c); }
+            else if (t == CT_TUNE)  { if (g_sf[c]) sf_channel_set_tuning(g_sf[c], c, custom_tune_centsf(v) / 100.0f); }
             break; }
         case CTL_BRIGHT: case CTL_RESONANCE: case CTL_RELEASE: case CTL_ATTACK: case CTL_PRESSURE:
             g_ch_snd[c][type - CTL_BRIGHT] = snd_from_value(type - CTL_BRIGHT, value);                                  break;

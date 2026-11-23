@@ -262,6 +262,11 @@ enum CustomTarget { CT_NONE = 0,                 // nothing: the lane only keeps
                     CT_TUNE,                     // the channel's fine tune (the TUNE knob): 0 .. 127 = -100 .. +100 cents, 64 = in tune
                     CT_LVL1,                     // CT_LVL1 + k: the channel's send to aux k+1 as a level, 0 .. 127 = 0 .. 100%, whatever the send knob says (the other way to move a send: it can also turn it up)
                     CT_COUNT = CT_LVL1 + 4 };
+constexpr int CUSTOM_WIDE_MAX = 16383;
+inline int   custom_vmax(bool wide)   { return wide ? CUSTOM_WIDE_MAX : 127; }                                  // the top value of a custom lane
+inline float custom_norm(int value, bool wide) { return wide ? (float)std::clamp(value, 0, CUSTOM_WIDE_MAX) * 127.0f / (float)CUSTOM_WIDE_MAX : (float)std::clamp(value, 0, 127); }   // a lane value on the 0..127 scale the targets use
+inline int   custom_to_wide(int v7)   { return (int)std::lround(std::clamp(v7, 0, 127) * (double)CUSTOM_WIDE_MAX / 127.0); }
+inline int   custom_to_narrow(int v14) { return (int)std::lround(std::clamp(v14, 0, CUSTOM_WIDE_MAX) * 127.0 / (double)CUSTOM_WIDE_MAX); }
 inline bool custom_is_send(int t) { return t >= CT_SEND1 && t < CT_SND0; }
 inline bool custom_is_lvl(int t)  { return t >= CT_LVL1 && t < CT_LVL1 + 4; }
 inline float send_eff(float knob, float mul, float lvl) { return lvl >= 0.0f ? lvl : knob * mul; }   // what goes to an aux: the knob scaled by a send lane, or a level lane's value (lvl < 0 = no level lane)
@@ -272,10 +277,12 @@ inline bool custom_cc_reserved(int cc) {
                   case 76: case 77: case 78: case 91: case 93: case 98: case 99: case 100: case 101: return true; }
     return cc >= 32 && cc <= 63 ? true : cc >= 120;
 }
+inline bool  custom_wide_ok(int cc)   { return cc >= 0 && cc < 32 && !custom_cc_reserved(cc); }                  // a 14 bit lane needs the MSB number 0..31 (its LSB is cc + 32)
 inline const char* custom_target_name(int t) {
     static const char* N[CT_COUNT] = { "Nothing", "Aux 1 send", "Aux 2 send", "Aux 3 send", "Aux 4 send", "Bright (filter)", "Resonance", "Release", "Attack", "SF send", "Gain", "Tune", "Aux 1 level", "Aux 2 level", "Aux 3 level", "Aux 4 level" };
     return t >= 0 && t < CT_COUNT ? N[t] : N[0];
 }
+extern std::atomic<bool>  g_ch_custom_wide[AUDIO_CHANNELS][NUM_CUSTOM];     // a 14 bit custom lane: its values are 0..16383 (MSB = the lane's CC, LSB = CC + 32)
 extern std::atomic<int>   g_ch_custom_target[AUDIO_CHANNELS][NUM_CUSTOM];   // the target of each custom lane (CustomTarget)
 extern std::atomic<float> g_ch_send_lvl[AUDIO_CHANNELS][4];                 // what the custom level lanes say the sends are (< 0 = no level lane: the knobs rule)
 extern std::atomic<float> g_ch_send_mul[AUDIO_CHANNELS][4];                 // what the custom lanes do to the sends (1 = the knobs as set)
@@ -346,11 +353,12 @@ extern std::atomic<float> g_ch_sfsend[AUDIO_CHANNELS];   // trim of the soundfon
 extern std::atomic<float> g_ch_snd[AUDIO_CHANNELS][SND_COUNT];   // live sound controllers (WASTE): brightness, resonance, release, attack -1..+1 (0 = unchanged), pressure 0..1
 // a sound controller as a lane value (0..127, 64 = unchanged for brightness, resonance, release and attack; pressure 0..127) and back
 inline int   snd_to_value(int k, float x)  { return k == SND_PRESSURE ? std::clamp((int)std::lround(x * 127.0f), 0, 127) : std::clamp(64 + (int)std::lround(x * 63.0f), 1, 127); }
-inline float custom_gain_db(int v)     { return GAIN_DB_MIN + (GAIN_DB_MAX - GAIN_DB_MIN) * (float)std::clamp(v, 0, 127) / 127.0f; }                  // CT_GAIN: the lane's value as dB ...
+inline float custom_gain_db(float v)   { return GAIN_DB_MIN + (GAIN_DB_MAX - GAIN_DB_MIN) * std::clamp(v, 0.0f, 127.0f) / 127.0f; }                  // CT_GAIN: the lane's value as dB ...
 inline int   custom_gain_value(float db) { return std::clamp((int)std::lround((db - GAIN_DB_MIN) / (GAIN_DB_MAX - GAIN_DB_MIN) * 127.0f), 0, 127); }  // ... and back
+inline float custom_tune_centsf(float v) { return std::clamp((std::clamp(v, 0.0f, 127.0f) - 64.0f) * 100.0f / 63.0f, -100.0f, 100.0f); }     // the same, without rounding (a 14 bit lane)
 inline int   custom_tune_cents(int v)  { return std::clamp((int)std::lround((std::clamp(v, 0, 127) - 64) * 100.0f / 63.0f), -100, 100); }                // CT_TUNE: the lane's value as cents ...
 inline int   custom_tune_value(int cents) { return std::clamp(64 + (int)std::lround(cents * 63.0f / 100.0f), 0, 127); }                                  // ... and back
-inline float snd_from_value(int k, int v)  { if (k == SND_PRESSURE) return std::clamp(v, 0, 127) / 127.0f; const float x = std::clamp((v - 64) / 63.0f, -1.0f, 1.0f); return std::fabs(x) < 0.02f ? 0.0f : x; }
+inline float snd_from_value(int k, float v)  { if (k == SND_PRESSURE) return std::clamp(v, 0.0f, 127.0f) / 127.0f; const float x = std::clamp((v - 64.0f) / 63.0f, -1.0f, 1.0f); return std::fabs(x) < 0.02f ? 0.0f : x; }
 inline const char* snd_name(int k)         { static const char* n[SND_COUNT] = { "Brightness", "Resonance", "Release", "Attack", "Pressure" }; return n[k]; }
 constexpr int SND_CC[4] = { 74, 71, 72, 73 };    // brightness, resonance, release, attack
 extern std::atomic<float> g_ch_mod[AUDIO_CHANNELS];         // modulation (vibrato depth), 0..1

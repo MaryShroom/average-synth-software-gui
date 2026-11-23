@@ -46,6 +46,7 @@ struct ProjectData {
     float send[Synth::NUM_CHANNELS][NUM_AUX] = {};     // each channel's amount for each aux bus
     int   send_pre[Synth::NUM_CHANNELS] = {};          // bit k: the send to aux k is taken before the channel's fader
     float breath_bright[Synth::NUM_CHANNELS] = {};   // how much a closed breath darkens the brightness
+    bool  custom_wide[Synth::NUM_CHANNELS][NUM_CUSTOM] = {};   // 14 bit lanes
     int   custom_cc[Synth::NUM_CHANNELS][NUM_CUSTOM] = {}, custom_target[Synth::NUM_CHANNELS][NUM_CUSTOM] = {};   // the custom lanes: CC number (-1 = free) and target
     float sfsend[Synth::NUM_CHANNELS] = {};            // trim of the soundfont's own reverb / chorus sends (-1..+1)
     float snd[Synth::NUM_CHANNELS][4] = {};            // WASTE sound controllers: brightness, resonance, release, attack (-1..+1)
@@ -86,7 +87,7 @@ static ProjectData take_snapshot(const Synth& s) {
         for (const NoteEvent& n : s.tracks[c].notes) if (n.length > 0) d.notes[c].push_back(n);
         for (int t = 0; t < CTL_COUNT; ++t) d.ctl[c][t] = s.tracks[c].ctl[t];
         d.breath_bright[c] = s.ch[c].breath_bright;
-        for (int i = 0; i < NUM_CUSTOM; ++i) { d.custom_cc[c][i] = s.ch[c].custom_cc[i];  d.custom_target[c][i] = s.ch[c].custom_target[i]; }
+        for (int i = 0; i < NUM_CUSTOM; ++i) { d.custom_cc[c][i] = s.ch[c].custom_cc[i];  d.custom_target[c][i] = s.ch[c].custom_target[i];  d.custom_wide[c][i] = s.ch[c].custom_wide[i]; }
     }
     fx_get(d.fx);
     d.delay_start = g_export_delay_start.load();  d.delay_end = g_export_delay_end.load();
@@ -165,7 +166,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
           << " reverb=" << d.send[c][FX_REVERB] << " chorus=" << d.send[c][FX_CHORUS] << " send3=" << d.send[c][2] << " send4=" << d.send[c][3] << " sendpre=" << d.send_pre[c]
           << " bright=" << d.snd[c][SND_BRIGHT] << " resonance=" << d.snd[c][SND_RES] << " release=" << d.snd[c][SND_RELEASE] << " attack=" << d.snd[c][SND_ATTACK] << " sfsend=" << d.sfsend[c];
         if (d.breath_bright[c] > 0.0f) f << " breathbright=" << d.breath_bright[c];
-        for (int i = 0; i < NUM_CUSTOM; ++i) if (d.custom_cc[c][i] >= 0 || d.custom_target[c][i] != 0) f << " cust" << i << "=" << d.custom_cc[c][i] << " cust" << i << "t=" << d.custom_target[c][i];     // the custom lanes (only the ones in use)
+        for (int i = 0; i < NUM_CUSTOM; ++i) if (d.custom_cc[c][i] >= 0 || d.custom_target[c][i] != 0) f << " cust" << i << "=" << d.custom_cc[c][i] << " cust" << i << "t=" << d.custom_target[c][i] << (d.custom_wide[c][i] ? " cust" + std::to_string(i) + "w=1" : std::string());     // the custom lanes (only the ones in use)
         f << "\n";     // the wanted instrument (-1: none); older versions skip the keys
     }
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c)
@@ -249,7 +250,7 @@ uint64_t project_fingerprint(const Synth& s) {
             mix(0x200000000ull + ((uint64_t)t << 32) + s.tracks[c].ctl[t].size());
             for (const CtlEvent& e : s.tracks[c].ctl[t]) { mix((uint64_t)e.tick);  mix((uint64_t)(uint32_t)e.value); }
         }
-        for (int i = 0; i < NUM_CUSTOM; ++i) mix(0xC00000000ull + ((uint64_t)(uint32_t)(s.ch[c].custom_cc[i] + 1) << 8) + (uint64_t)s.ch[c].custom_target[i]);
+        for (int i = 0; i < NUM_CUSTOM; ++i) mix(0xC00000000ull + ((uint64_t)(uint32_t)(s.ch[c].custom_cc[i] + 1) << 8) + (uint64_t)s.ch[c].custom_target[i] + (s.ch[c].custom_wide[i] ? 0x10000ull : 0ull));
         mix((uint64_t)(int64_t)s.ch[c].transpose);
         mix((uint64_t)(int64_t)s.ch[c].bend_range);  mix(bits(s.ch[c].mod));  mix(s.ch[c].sustain ? 1 : 0);  mix(bits(s.ch[c].expression));  mix(bits(s.ch[c].gain_db));  mix(bits(s.ch[c].breath));  mix(bits(s.ch[c].breath_bright));  mix(s.ch[c].porta ? 1 : 0);  mix((uint64_t)s.ch[c].portatime);  mix(s.ch[c].portalegato ? 1 : 0);
         for (int k = 0; k < 4; ++k) mix(bits(s.ch[c].snd[k]));
@@ -420,7 +421,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
 
     // Parse everything first, so a bad file never leaves the synth half-loaded.
     struct Cfg { int preset = 0; float volume = 1.0f, pan = 0.0f; int velocity = 102; bool mono = false; int transpose = 0; int tune = 0; bool muted = false;
-                int bend_range = Synth::ChannelCfg{}.bend_range; float mod = Synth::ChannelCfg{}.mod; bool sustain = false; float expression = 1.0f; float gain_db = 0.0f; float breath = 1.0f; bool porta = false; int portatime = 64; bool portalegato = false; float breath_bright = 0.0f; int custom_cc[NUM_CUSTOM] = { -1, -1, -1, -1, -1, -1, -1, -1 }, custom_target[NUM_CUSTOM] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+                int bend_range = Synth::ChannelCfg{}.bend_range; float mod = Synth::ChannelCfg{}.mod; bool sustain = false; float expression = 1.0f; float gain_db = 0.0f; float breath = 1.0f; bool porta = false; int portatime = 64; bool portalegato = false; float breath_bright = 0.0f; bool custom_wide[NUM_CUSTOM] = {}; int custom_cc[NUM_CUSTOM] = { -1, -1, -1, -1, -1, -1, -1, -1 }, custom_target[NUM_CUSTOM] = { 0, 0, 0, 0, 0, 0, 0, 0 };
                  int want_bank = -1, want_prog = -1; float send_rev = 0.0f, send_cho = 0.0f, send_x[2] = { 0.0f, 0.0f }; int send_pre = 0; float snd[4] = { 0, 0, 0, 0 }; float sfsend = 0.0f; };
     double bpm = 120.0;
     int ts_num = 4, ts_den = 4;
@@ -520,6 +521,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 for (int i = 0; i < NUM_CUSTOM; ++i) {
                     v.custom_cc[i]     = (int)num(("cust" + std::to_string(i)).c_str(),       v.custom_cc[i],     -1, 127);
                     v.custom_target[i] = (int)num(("cust" + std::to_string(i) + "t").c_str(), v.custom_target[i], 0, CT_COUNT - 1);
+                    v.custom_wide[i]   = num(("cust" + std::to_string(i) + "w").c_str(), 0, 0, 1) != 0 && custom_wide_ok(v.custom_cc[i]);
                 }
                 v.gain_db    = (float)num("gain",       v.gain_db,    GAIN_DB_MIN, GAIN_DB_MAX);
                 v.send_rev   = (float)num("reverb",   v.send_rev, 0, 1);
@@ -625,7 +627,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
             int t = -1;
             for (int k = 0; k < CTL_COUNT; ++k) if (name == NAMES[k]) t = k;
             if (t < 0) continue;                                      // a controller this version does not know: skipped
-            e.value = t == CTL_BEND ? std::clamp(e.value, 0, BEND_MAX) : (t == CTL_SUSTAIN || t == CTL_LEGATO) ? (e.value >= 64 ? 127 : 0) : std::clamp(e.value, 0, 127);
+            e.value = t == CTL_BEND ? std::clamp(e.value, 0, BEND_MAX) : (t == CTL_SUSTAIN || t == CTL_LEGATO) ? (e.value >= 64 ? 127 : 0) : (t >= CTL_CUSTOM0 && t < CTL_CUSTOM0 + NUM_CUSTOM) ? std::clamp(e.value, 0, CUSTOM_WIDE_MAX) : std::clamp(e.value, 0, 127);   // (a custom lane may be 14 bit: cut to 127 below when it is not)
             ctl[c][t].push_back(e);
         } else if (key == "padch") {
             double lv = 1.0;  int m = 0;
@@ -754,7 +756,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         s.ch[c].porta      = cfg[c].porta;
         s.ch[c].portatime  = std::clamp(cfg[c].portatime, 0, 127);
         s.ch[c].portalegato = cfg[c].portalegato != 0;
-        for (int i = 0; i < NUM_CUSTOM; ++i) { s.ch[c].custom_cc[i] = cfg[c].custom_cc[i];  s.ch[c].custom_target[i] = cfg[c].custom_target[i]; }
+        for (int i = 0; i < NUM_CUSTOM; ++i) { s.ch[c].custom_cc[i] = cfg[c].custom_cc[i];  s.ch[c].custom_target[i] = cfg[c].custom_target[i];  s.ch[c].custom_wide[i] = cfg[c].custom_wide[i]; }
         s.ch[c].gain_db    = std::clamp(cfg[c].gain_db, GAIN_DB_MIN, GAIN_DB_MAX);
         s.ch[c].name       = names[c];
         s.ch[c].smp        = samples[c];
@@ -780,6 +782,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         for (int t = 0; t < CTL_COUNT; ++t) {
             s.tracks[c].ctl[t] = std::move(ctl[c][t]);
+            if (t >= CTL_CUSTOM0 && t < CTL_CUSTOM0 + NUM_CUSTOM && !s.ch[c].custom_wide[t - CTL_CUSTOM0]) for (CtlEvent& e : s.tracks[c].ctl[t]) e.value = std::min(e.value, 127);
             std::stable_sort(s.tracks[c].ctl[t].begin(), s.tracks[c].ctl[t].end(),
                              [](const CtlEvent& a, const CtlEvent& b) { return a.tick < b.tick; });
         }
@@ -1204,7 +1207,10 @@ bool export_midi(Synth& s, const fs::path& path_in, std::string& msg, bool copy_
             for (const CtlEvent& e : tr.ctl[CTL_LEGATO]) cc(e.tick, 68, e.value >= 64 ? 127 : 0);
             // the custom lanes, as the CC number each one has (a lane without a number is not written)
             for (int i = 0; i < NUM_CUSTOM; ++i)
-                if (chn.custom_cc[i] >= 0) for (const CtlEvent& e : tr.ctl[CTL_CUSTOM0 + i]) cc(e.tick, chn.custom_cc[i], e.value);
+                if (chn.custom_cc[i] >= 0) for (const CtlEvent& e : tr.ctl[CTL_CUSTOM0 + i]) {
+                    if (chn.custom_wide[i] && custom_wide_ok(chn.custom_cc[i])) { cc(e.tick, chn.custom_cc[i], e.value >> 7);  cc(e.tick, chn.custom_cc[i] + 32, e.value & 127); }     // a 14 bit lane: MSB, then LSB
+                    else cc(e.tick, chn.custom_cc[i], e.value);
+                }
             if (first_tick(CTL_VOLUME) != 0) cc(0, 7, vol_to_value(chn.volume));
             for (const CtlEvent& e : tr.ctl[CTL_VOLUME]) cc(e.tick, 7, e.value);
             if (g_ch_mono[cc0].load()) {                                                       // mono ignores pan here, so the file does too

@@ -264,6 +264,10 @@ static constexpr int MIDI_NOTE_ID = 0x10000;
 
 static bool bound_to(int src) { for (int tg = 0; tg < MT_COUNT; ++tg) if (g_bind[tg] == src) return true; return false; }
 
+// 14 bit custom lanes: the last MSB (CC n) and LSB (CC n + 32) a controller sent for each lane of each channel (-1 = none yet)
+static struct WideState { int msb[AUDIO_CHANNELS * NUM_CUSTOM], lsb[AUDIO_CHANNELS * NUM_CUSTOM]; WideState() { for (int& v : msb) v = -1;  for (int& v : lsb) v = -1; } } g_wide;
+#define wide_msb g_wide.msb
+#define wide_lsb g_wide.lsb
 void midi_handle(Synth& s, const uint8_t* m, int n) {
     if (n < 1 || !(m[0] & 0x80)) return;
     const int cmd = m[0] & 0xF0;
@@ -295,7 +299,9 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
         std::snprintf(t, sizeof t, "Pitch bend %+.2f", (val - 0.5f) * 2.0f);
     } else if (cmd == 0xB0 && n >= 3) {
         if (a < 32) { g_msb[a] = (uint8_t)b;  g_msb_seen[a] = true; }
-        const bool fine = a >= 33 && a < 64 && a != 38 && g_msb_seen[a - 32] && !bound_to(a) && g_learn < 0;      // (CC 32 is the bank LSB, CC 38 the RPN data LSB: not fine halves)
+        const int wl = (a >= 33 && a < 64 && g_learn < 0) ? s.custom_lane_of_cc(s.channel, a - 32) : -1;          // the LSB of a 14 bit custom lane is not a fine half for the bindings: the lane takes it
+        const bool is_wlsb = wl >= 0 && s.ch[s.channel].custom_wide[wl] && !bound_to(a);
+        const bool fine = a >= 33 && a < 64 && a != 38 && g_msb_seen[a - 32] && !bound_to(a) && g_learn < 0 && !is_wlsb;      // (CC 32 is the bank LSB, CC 38 the RPN data LSB: not fine halves)
         if (fine) {                                                              // the fine half of a 14-bit controller: the same control as its coarse half, with the finer value
             const int cc = a - 32, v14 = (g_msb[cc] << 7) | b;
             if (cc == 5) g_ch_portafine[s.channel] = b;                          // glide time: the fine part (1/128 of a step)
@@ -335,9 +341,19 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
             const float x = std::clamp((b - 64) / 63.0f, -1.0f, 1.0f);
             s.set_snd(s.channel, KIND[a - 71], std::fabs(x) < 0.02f ? 0.0f : x);
             std::snprintf(t, sizeof t, "CC %d = %d (%s of channel %d, WASTE)", a, b, NAME[a - 71], s.channel + 1);
+        } else if (g_learn < 0 && a >= 32 && a < 64 && !bound_to(a) && s.custom_lane_of_cc(s.channel, a - 32) >= 0 && s.ch[s.channel].custom_wide[s.custom_lane_of_cc(s.channel, a - 32)]) {   // the LSB of a 14 bit custom lane
+            const int li = s.custom_lane_of_cc(s.channel, a - 32);
+            const int ci = s.channel * NUM_CUSTOM + li;
+            wide_lsb[ci] = b;
+            if (wide_msb[ci] >= 0) s.set_custom(s.channel, li, (wide_msb[ci] << 7) | b);                  // (the MSB comes first: until it has, the LSB has nothing to refine)
+            std::snprintf(t, sizeof t, "CC %d = %d (LSB of 14 bit lane %d of channel %d)", a, b, li + 1, s.channel + 1);
         } else if (g_learn < 0 && !bound_to(a) && s.custom_lane_of_cc(s.channel, a) >= 0) {       // a custom lane of the selected channel has this number
             const int li = s.custom_lane_of_cc(s.channel, a);
-            s.set_custom(s.channel, li, b);
+            if (s.ch[s.channel].custom_wide[li]) {                                                    // 14 bit: this is the MSB, with the last LSB the controller sent
+                const int ci = s.channel * NUM_CUSTOM + li;
+                wide_msb[ci] = b;
+                s.set_custom(s.channel, li, (b << 7) | std::max(wide_lsb[ci], 0));
+            } else s.set_custom(s.channel, li, b);
             std::snprintf(t, sizeof t, "CC %d = %d (custom lane %d of channel %d: %s)", a, b, li + 1, s.channel + 1, custom_target_name(s.ch[s.channel].custom_target[li]));
         } else {
             src = a;  val = b / 127.0f;

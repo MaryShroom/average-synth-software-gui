@@ -42,6 +42,8 @@ static const CtlLaneInfo TEMPO_LANE = { "Tempo", TEMPO_VMAX, -1, theme::CTL_TEMP
 constexpr int LANE_VEL = CTL_COUNT + 1;
 static const CtlLaneInfo VEL_LANE = { "Velocity", 127, -1, theme::CTL_VELOCITY };
 static const CtlLaneInfo& lane_info(int l) { return l == LANE_TEMPO ? TEMPO_LANE : l == LANE_VEL ? VEL_LANE : CTL_LANES[l]; }
+// the lane as the selected channel has it: a 14 bit custom lane goes up to 16383
+static CtlLaneInfo lane_info_s(const Synth& s, int l) { CtlLaneInfo i = lane_info(l);  if (l >= CTL_CUSTOM0 && l < CTL_CUSTOM0 + NUM_CUSTOM && s.ch[s.channel].custom_wide[l - CTL_CUSTOM0]) i.vmax = CUSTOM_WIDE_MAX;  return i; }
 static ImU32 lane_col(const CtlLaneInfo& i) { return theme::col((theme::Id)i.color_id); }
 static int tempo_to_val(double bpm) { return std::clamp((int)std::lround((bpm - BPM_MIN) * 2.0), 0, TEMPO_VMAX); }
 static std::vector<CtlEvent> tempo_to_lane(const std::vector<TempoPoint>& pts) {
@@ -77,8 +79,19 @@ void vol_db_text(float vol01, char* b, size_t n, int decimals) {
     std::snprintf(b, n, "%.*f", decimals, db);
 }
 
-static int lane_tg(const Synth& s, int lane) { return lane >= CTL_CUSTOM0 && lane < CTL_CUSTOM0 + NUM_CUSTOM ? s.ch[s.channel].custom_target[lane - CTL_CUSTOM0] : 0; }   // the target of a custom lane
+static int lane_tg(const Synth& s, int lane) { return lane >= CTL_CUSTOM0 && lane < CTL_CUSTOM0 + NUM_CUSTOM ? (s.ch[s.channel].custom_target[lane - CTL_CUSTOM0] | (s.ch[s.channel].custom_wide[lane - CTL_CUSTOM0] ? 0x100 : 0)) : 0; }   // (+ 0x100 when the lane is 14 bit)
+static CtlLaneInfo lane_info_s(const Synth& s, int l);   // the target of a custom lane
 static void ctl_format(int type, int v, int bend_range, char* b, size_t n, bool axis = false, int tg = 0) {   // axis: shorter, for the scale on the left; tg: the target of a custom lane
+    const bool wide = (tg & 0x100) != 0;  tg &= 0xFF;
+    if (wide && type >= CTL_CUSTOM0 && type < CTL_CUSTOM0 + NUM_CUSTOM) {                // a 14 bit lane: the same units with the finer steps
+        const float v7 = custom_norm(v, true);
+        if (tg == CT_NONE) { std::snprintf(b, n, "%d", v);  return; }
+        if (custom_is_send(tg) || custom_is_lvl(tg)) { std::snprintf(b, n, axis ? "%.0f" : "%.2f%%", v7 * 100.0f / 127.0f);  return; }
+        if (tg == CT_GAIN) { std::snprintf(b, n, axis ? "%+.0f" : "%+.2f dB", custom_gain_db(v7));  return; }
+        if (tg == CT_TUNE) { std::snprintf(b, n, axis ? "%+.0f" : "%+.1f ct", custom_tune_centsf(v7));  return; }
+        const float x = (tg == CT_SFSEND ? snd_from_value(SND_BRIGHT, v7) : snd_from_value(tg - CT_SND0, v7)) * 100.0f;
+        std::snprintf(b, n, axis ? "%+.0f" : "%+.1f%%", x);  return;
+    }
     if (type >= CTL_CUSTOM0 && type < CTL_CUSTOM0 + NUM_CUSTOM && custom_is_lvl(tg)) { std::snprintf(b, n, axis ? "%d" : "%d%%", (int)std::lround(std::clamp(v, 0, 127) * 100.0f / 127.0f));  return; }   // a send level: 0 .. 100%
     if (type >= CTL_CUSTOM0 && type < CTL_CUSTOM0 + NUM_CUSTOM && tg >= CT_SND0) {      // a custom lane that moves a knob: shown like that knob
         if (tg == CT_GAIN) { const float db = custom_gain_db(v);  std::snprintf(b, n, axis ? "%+.0f" : "%+.1f dB", db);  return; }
@@ -134,13 +147,15 @@ static int ctl_initial(const Synth& s, int c, int type) {
         case CTL_PORTATIME:  return k.portatime;
         case CTL_LEGATO:     return k.portalegato ? 127 : 0;
         case CTL_CUSTOM0: case CTL_CUSTOM1: case CTL_CUSTOM2: case CTL_CUSTOM3: case CTL_CUSTOM4: case CTL_CUSTOM5: case CTL_CUSTOM6: case CTL_CUSTOM7: {
+            const bool wide = k.custom_wide[type - CTL_CUSTOM0];
+            const auto W = [&](int v7) { return wide ? custom_to_wide(v7) : v7; };   // (a 14 bit lane's scale)
             const int tg = k.custom_target[type - CTL_CUSTOM0];
-            if (tg >= CT_SND0 && tg < CT_SFSEND) return snd_to_value(tg - CT_SND0, k.snd[tg - CT_SND0]);     // a knob as the channel has it
-            if (tg == CT_SFSEND) return snd_to_value(SND_BRIGHT, k.sfsend);
-            if (tg == CT_GAIN)   return custom_gain_value(k.gain_db);
-            if (tg == CT_TUNE)   return custom_tune_value(k.tune);
-            if (custom_is_lvl(tg)) return (int)std::lround(std::clamp(g_ch_send[c][tg - CT_LVL1].load(), 0.0f, 1.0f) * 127.0f);   // the send knob as it is
-            return custom_initial(tg); }
+            if (tg >= CT_SND0 && tg < CT_SFSEND) return W(snd_to_value(tg - CT_SND0, k.snd[tg - CT_SND0]));     // a knob as the channel has it
+            if (tg == CT_SFSEND) return W(snd_to_value(SND_BRIGHT, k.sfsend));
+            if (tg == CT_GAIN)   return W(custom_gain_value(k.gain_db));
+            if (tg == CT_TUNE)   return W(custom_tune_value(k.tune));
+            if (custom_is_lvl(tg)) return W((int)std::lround(std::clamp(g_ch_send[c][tg - CT_LVL1].load(), 0.0f, 1.0f) * 127.0f));   // the send knob as it is
+            return W(custom_initial(tg)); }
         default:          return pan_to_value(k.pan);
     }
 }
@@ -236,7 +251,7 @@ void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, float ti
     const bool in_plot  = hovered && mp.x > x_l;
     const bool in_label = hovered && mp.x <= x_l;
     const bool is_tempo = lane == CTL_COUNT;                              // the tempo map, shown as a lane (same as the Control tab's Tempo lane)
-    const CtlLaneInfo& info = lane_info(lane);
+    const CtlLaneInfo info = lane_info_s(s, lane);
     static std::vector<CtlEvent> tempo_L;
     if (is_tempo) tempo_L = tempo_to_lane(g_tempo);
     std::vector<CtlEvent>& lane_data = is_tempo ? tempo_L : t.ctl[lane];
@@ -464,7 +479,7 @@ void draw_control_tab(Synth& s) {
     if (is_tempo) tempo_L = tempo_to_lane(g_tempo);
     no_L.clear();
     std::vector<CtlEvent>& L = is_tempo ? tempo_L : is_vel ? no_L : t.ctl[lane];
-    const CtlLaneInfo& info = lane_info(lane);
+    const CtlLaneInfo info = lane_info_s(s, lane);
     int& snap_idx = g_prefs.snap_idx;
     float& ppb = g_prefs.zoom;
     const int cstep = ctl_draw_step(SNAP_TICKS[snap_idx], ppb / PPQ);       // drawn points sit on this grid (1/32 at the finest; Snap Off: a point per pixel)
@@ -546,6 +561,7 @@ void draw_control_tab(Synth& s) {
             cc = std::clamp(cc, -1, 127);
             bool bad = cc >= 0 && custom_cc_reserved(cc);
             for (int i = 0; i < NUM_CUSTOM; ++i) if (i != ci && cc >= 0 && k.custom_cc[i] == cc) bad = true;
+            if (cc >= 0 && k.custom_wide[ci] && !L.empty() && !custom_wide_ok(cc)) bad = true;      // (a 14 bit lane with data keeps a CC that has an LSB)
             if (bad) cc = k.custom_cc[ci];                              // refused: it stays as it was
             chg = cc != k.custom_cc[ci];
         }
@@ -562,6 +578,19 @@ void draw_control_tab(Synth& s) {
         tip("What the lane moves. Aux n send: how much of the channel's send to aux n goes through (127 = the send knob as set, 0 = none; it can only turn the send down).\nAux n level: the send to aux n as a level (0..100%), whatever the send knob says, so it can also bring an effect in from nothing.\nBright (filter), Resonance, Release, Attack: the Sound sliders of the channel (64 = the middle), so any CC number can move them.\nSF send: the soundfont's own reverb / chorus trim (-100..+100%). Gain: the GAIN knob (-12..+24 dB). Tune: the TUNE knob (-100..+100 cents, 64 = in tune).\nWhen the song stops or jumps, the knob is as the channel has it again.\nNothing: the lane only keeps the data.");
         ImGui::EndDisabled();
         if (chg) s.set_custom_assign(s.channel, ci, cc, tg);
+        {   // 14 bit: the lane takes the MSB (its CC, 0..31) and the LSB (CC + 32) of a controller: 16384 steps
+            const bool wide = k.custom_wide[ci];
+            const bool can = custom_wide_ok(k.custom_cc[ci]);
+            const bool empty = L.empty();
+            tb.next(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize("14 bit").x + ImGui::GetStyle().ItemSpacing.x);
+            ImGui::BeginDisabled(!can_edit || (!wide && !can) || !empty);
+            bool w = wide;
+            if (ImGui::Checkbox("14 bit", &w)) s.set_custom_wide(s.channel, ci, w);
+            ImGui::EndDisabled();
+            tip(!can && !wide ? "14 bit needs a CC number from 0 to 31 that the synth does not use itself (the finer half comes on CC + 32)."
+              : !empty ? "A 14 bit lane has values from 0 to 16383 instead of 0 to 127, so this can only change while the lane is empty (clear it first)."
+              : "14 bit: the lane takes the CC (the coarse half, MSB) and the CC + 32 (the fine half, LSB) a controller sends, for 16384 steps instead of 128: no stepping in slow sweeps of a gain, a tune or a send.\nThe MIDI file export writes the pair too. Needs a CC number 0..31.");
+        }
     }
 
     // second row: the drawing tools

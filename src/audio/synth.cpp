@@ -225,7 +225,7 @@ void Synth::apply_channels_locked() {
         sf_channel_set_presetindex(g_sf[c], c, ch[c].preset);
         g_ch_vol[c] = ch[c].volume;
         g_ch_expr[c] = ch[c].expression;  g_ch_breath[c] = ch[c].breath;  g_ch_porta[c] = ch[c].porta;  g_ch_porta_legato[c] = ch[c].portalegato;  g_ch_portatime[c] = ch[c].portatime;
-        for (int i = 0; i < NUM_CUSTOM; ++i) g_ch_custom_target[c][i] = ch[c].custom_target[i];
+        for (int i = 0; i < NUM_CUSTOM; ++i) { g_ch_custom_target[c][i] = ch[c].custom_target[i];  g_ch_custom_wide[c][i] = ch[c].custom_wide[i]; }
         for (int k = 0; k < 4; ++k) { g_ch_send_mul[c][k] = 1.0f;  g_ch_send_lvl[c][k] = -1.0f; }
         g_ch_gain[c] = gain_from_db(ch[c].gain_db);
         audio_apply_volume(c);
@@ -464,10 +464,20 @@ void Synth::set_custom_assign(int c, int i, int cc, int target) {
     if (target != ch[c].custom_target[i] && ch[c].custom_target[i] != CT_NONE) restore_custom_target_locked(c, ch[c].custom_target[i]);   // the old target is as its knob says again
     ch[c].custom_cc[i] = cc;  ch[c].custom_target[i] = target;
     g_ch_custom_target[c][i] = target;
+    if (ch[c].custom_wide[i] && !custom_wide_ok(cc)) { ch[c].custom_wide[i] = false;  g_ch_custom_wide[c][i] = false; }      // a lane whose CC has no LSB is not 14 bit any more
+}
+bool Synth::set_custom_wide(int c, int i, bool wide) {
+    if (c < 0 || c >= NUM_CHANNELS || i < 0 || i >= NUM_CUSTOM) return false;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (ch[c].custom_wide[i] == wide) return true;
+    if (wide && !custom_wide_ok(ch[c].custom_cc[i])) return false;
+    if (!tracks[c].ctl[CTL_CUSTOM0 + i].empty()) return false;      // the recorded values would change their meaning
+    ch[c].custom_wide[i] = wide;  g_ch_custom_wide[c][i] = wide;
+    return true;
 }
 void Synth::set_custom(int c, int i, int value) {
     if (c < 0 || c >= NUM_CHANNELS || i < 0 || i >= NUM_CUSTOM) return;
-    value = std::clamp(value, 0, 127);
+    value = std::clamp(value, 0, custom_vmax(ch[c].custom_wide[i]));
     std::lock_guard<std::mutex> lock(g_mutex);
     apply_controller_locked(c, CTL_CUSTOM0 + i, value);
     record_ctl_locked(c, CTL_CUSTOM0 + i, value);

@@ -83,7 +83,15 @@ static bool import_midi_add(Synth& s, const fs::path& path, MidiImport& in, cons
                     }
                     if (!s.tracks[d].ctl[dt].empty()) { ++skipped_ctl; continue; }
                     if (!pushed) { s.push_ctl_undo(d);  pushed = true; }
-                    for (CtlEvent e : ic.ctl[t]) { e.tick += shift;  s.tracks[d].ctl[dt].push_back(e); }
+                    const bool src_wide = t >= CTL_CUSTOM0 && t < CTL_CUSTOM0 + NUM_CUSTOM && ic.custom_wide[t - CTL_CUSTOM0];
+                    if (dt >= CTL_CUSTOM0 && dt < CTL_CUSTOM0 + NUM_CUSTOM && src_wide && s.ch[d].custom_wide[dt - CTL_CUSTOM0] == false) s.set_custom_wide(d, dt - CTL_CUSTOM0, true);   // (the lane is empty here: it can become 14 bit)
+                    const bool dst_wide = dt >= CTL_CUSTOM0 && dt < CTL_CUSTOM0 + NUM_CUSTOM && s.ch[d].custom_wide[dt - CTL_CUSTOM0];
+                    for (CtlEvent e : ic.ctl[t]) {
+                        e.tick += shift;
+                        if (src_wide && !dst_wide) e.value = custom_to_narrow(e.value);        // (a lane that could not become 14 bit: 7 bit values)
+                        else if (!src_wide && dst_wide) e.value = custom_to_wide(e.value);
+                        s.tracks[d].ctl[dt].push_back(e);
+                    }
                 }
             }
         }
@@ -177,7 +185,7 @@ bool import_midi(Synth& s, const fs::path& path, std::string& msg, const MidiImp
         }
         s.tracks[c].notes = std::move(ic.notes);
         for (int t = 0; t < CTL_COUNT; ++t) s.tracks[c].ctl[t] = std::move(ic.ctl[t]);
-        for (int i = 0; i < NUM_CUSTOM; ++i) { s.ch[c].custom_cc[i] = ic.custom_cc[i];  s.ch[c].custom_target[i] = 0;  g_ch_custom_target[c][i] = 0; }      // (a song's custom lanes start as plain data)
+        for (int i = 0; i < NUM_CUSTOM; ++i) { s.ch[c].custom_cc[i] = ic.custom_cc[i];  s.ch[c].custom_target[i] = 0;  g_ch_custom_target[c][i] = 0;  s.ch[c].custom_wide[i] = ic.custom_wide[i] && custom_wide_ok(ic.custom_cc[i]);  g_ch_custom_wide[c][i] = s.ch[c].custom_wide[i]; }      // (a song's custom lanes start as plain data)
     }
     {
         std::lock_guard<std::mutex> lock(g_mutex);

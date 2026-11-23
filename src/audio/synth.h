@@ -183,7 +183,8 @@ struct Synth {
         float breath = 1.0f;       // 0..1: breath controller (MIDI CC 2), multiplies the volume; 1 = open (the default); recorded while recording (the Breath lane), saved in projects
         bool  porta = false;       // portamento (MIDI CC 65): a new note glides from the channel's last note (WASTE and the Sampler); recorded (the Portamento lane), saved in projects
         int   custom_cc[NUM_CUSTOM]     = { -1, -1, -1, -1, -1, -1, -1, -1 };   // the custom lanes (CTL_CUSTOM0 + i): the MIDI CC number of each (-1 = free) ...
-        int   custom_target[NUM_CUSTOM] = { 0, 0, 0, 0, 0, 0, 0, 0 };       // ... and what it moves (CustomTarget); saved in projects
+        int   custom_target[NUM_CUSTOM] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+        bool  custom_wide[NUM_CUSTOM]   = { false, false, false, false, false, false, false, false };   // a 14 bit lane (CC 0..31 + the LSB on CC + 32): its values are 0..16383, not 0..127       // ... and what it moves (CustomTarget); saved in projects
         bool  portalegato = false; // portamento only between overlapping keys: the held note itself slides (no new attack); saved in projects and presets, no lane
         int   portatime = 64;      // the glide time as a MIDI value 0..127 (MIDI CC 5): 10 ms .. 3 s (porta_seconds); recorded (the Porta time lane), saved in projects
         int   bend_range = 2;      // pitch bend range in semitones, 1..12 (saved in projects)
@@ -354,6 +355,7 @@ struct Synth {
     void set_porta(int c, bool on);            // any channel: portamento on / off (CC 65)
     void set_custom_assign(int c, int i, int cc, int target);   // custom lane i of a channel: its CC number (-1 = free) and target; a changed target puts the old one back to normal
     void restore_custom_target_locked(int c, int t);   // a custom lane's target is as the channel's own knob says again (g_mutex held)
+    bool set_custom_wide(int c, int i, bool wide);   // a lane 14 bit or not: only while the lane has no data (its values would change meaning) and its CC is 0..31 (false = refused)
     void set_custom(int c, int i, int value);   // custom lane i: a value 0..127 now (a MIDI controller): applied, and recorded while recording
     int  custom_lane_of_cc(int c, int cc) const;   // the custom lane of the channel that has this CC number, -1 = none
     void set_portalegato(int c, bool on);      // any channel: legato portamento on / off

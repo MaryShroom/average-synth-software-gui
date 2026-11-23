@@ -467,6 +467,7 @@ std::atomic<float> g_ch_mod[AUDIO_CHANNELS];
 std::atomic<float> g_ch_snd[AUDIO_CHANNELS][SND_COUNT];
 std::atomic<float> g_ch_sfsend[AUDIO_CHANNELS];
 std::atomic<float> g_ch_breath[AUDIO_CHANNELS];
+std::atomic<float> g_ch_breath_bright[AUDIO_CHANNELS];
 static const bool g_breath_init = [] { for (auto& e : g_ch_breath) e = 1.0f; return true; }();      // breath starts open: a song without CC 2 is not touched
 std::atomic<bool>  g_ch_porta[AUDIO_CHANNELS];
 std::atomic<bool>  g_ch_porta_legato[AUDIO_CHANNELS];
@@ -825,7 +826,11 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 wheel = std::clamp(8192 + (int)std::lround(semis / range * 8192.0f), 0, 16383);
             }
             sf_channel_set_pitchwheel(g_sf[c], c, wheel);       // does nothing when the value did not change
-            for (int k = 0; k < SND_COUNT; ++k) sf_channel_set_ctl(g_sf[c], c, k, g_ch_snd[c][k].load(std::memory_order_relaxed));   // WASTE only
+            for (int k = 0; k < SND_COUNT; ++k) {   // WASTE only
+                float v = g_ch_snd[c][k].load(std::memory_order_relaxed);
+                if (k == SND_BRIGHT) v = breath_dark(v, g_ch_breath[c].load(std::memory_order_relaxed), g_ch_breath_bright[c].load(std::memory_order_relaxed));
+                sf_channel_set_ctl(g_sf[c], c, k, v);
+            }
             sf_channel_set_porta_legato(g_sf[c], c, g_ch_porta_legato[c].load(std::memory_order_relaxed));
             sf_channel_set_porta(g_sf[c], c, g_ch_porta[c].load(std::memory_order_relaxed) ? porta_seconds_f((float)g_ch_portatime[c].load(std::memory_order_relaxed) + (float)g_ch_portafine[c].load(std::memory_order_relaxed) / 128.0f) : 0.0f);   // the glide (WASTE and the Sampler)
         }

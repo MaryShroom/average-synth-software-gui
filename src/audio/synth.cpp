@@ -418,6 +418,12 @@ void Synth::set_expression(int c, float e) {
     record_ctl_locked(c, CTL_EXPRESSION, vol_to_value(ch[c].expression));      // recorded like the volume
 }
 
+void Synth::set_breath_bright(int c, float a) {
+    if (c < 0 || c >= NUM_CHANNELS) return;
+    ch[c].breath_bright = std::clamp(a, 0.0f, 1.0f);
+    g_ch_breath_bright[c] = ch[c].breath_bright;
+}
+
 void Synth::set_breath(int c, float b) {
     if (c < 0 || c >= NUM_CHANNELS) return;
     ch[c].breath = std::clamp(b, 0.0f, 1.0f);

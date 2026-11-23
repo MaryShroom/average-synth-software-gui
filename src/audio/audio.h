@@ -326,6 +326,8 @@ void audio_apply_pan(int c);                                // same for g_ch_pan
 constexpr float GAIN_DB_MIN = -12.0f, GAIN_DB_MAX = 24.0f;              // the GAIN knob of a channel
 inline float gain_from_db(float db) { return std::pow(10.0f, db / 20.0f); }
 extern std::atomic<float> g_ch_gain[AUDIO_CHANNELS];        // the channel's gain trim as a factor (1 = 0 dB), applied with the volume
+extern std::atomic<float> g_ch_breath_bright[AUDIO_CHANNELS];  // how much a closed breath (CC 2) darkens the brightness: 0 = not at all (the default), 1 = fully dark at breath 0
+inline float breath_dark(float snd, float breath, float amt) { return std::clamp(snd - (1.0f - breath) * amt, -1.0f, 1.0f); }   // the brightness the filter gets
 extern std::atomic<float> g_ch_breath[AUDIO_CHANNELS];      // breath controller (MIDI CC 2), 0..1, multiplied with the volume and the expression (1 = open)
 extern std::atomic<bool>  g_ch_porta_legato[AUDIO_CHANNELS];      // portamento only between overlapping keys (the held note slides, no new attack)
 extern std::atomic<bool>  g_ch_porta[AUDIO_CHANNELS];       // portamento on (MIDI CC 65)

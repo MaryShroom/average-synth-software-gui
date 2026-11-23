@@ -254,7 +254,7 @@ void draw_mixer_tab(Synth& s) {
     // the panels' geometry (the right column: the two panels above the strips; the master stays at the left, over the whole height)
     const float pkd = std::floor(34.0f * g_prefs.knob_scale / 100.0f), pkcell = pkd + lh + 3.0f;
     const float cell = std::max(pkd + 8.0f, ImGui::CalcTextSize("RELEASE").x + 12.0f);          // a knob's column: as wide as the longest label
-    const int   NSND = 9;                                                                          // brightness, resonance, release, attack, pressure, soundfont sends, breath, portamento, glide time
+    const int   NSND = 10;                                                                          // brightness, resonance, release, attack, pressure, soundfont sends, breath, portamento, glide time
     const float availw = chans_w, padx2 = 2.0f * gs.WindowPadding.x;
     int R = 3;                                                                                     // rows: the fewest in which both panels fit side by side
     for (int r = 1; r <= 3; ++r) if (((6 + r - 1) / r + (NSND + r - 1) / r) * cell + 2.0f * padx2 + gs.ItemSpacing.x <= availw) { R = r;  break; }
@@ -434,7 +434,7 @@ void draw_mixer_tab(Synth& s) {
             if (begin_fixed_child("##mixsnd", ImVec2(soundw, ph), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
                 ImGui::TextDisabled("Sound: %s", ch_text(s, c).c_str());
                 ImGui::SameLine();
-                if (ImGui::SmallButton("Reset##snd")) { for (int k = 0; k < SND_COUNT; ++k) s.set_snd(c, k, 0.0f);  s.set_sfsend(c, 0.0f);  s.set_breath(c, 1.0f);  s.set_porta(c, false);  s.set_portalegato(c, false);  s.set_portatime(c, 64); }
+                if (ImGui::SmallButton("Reset##snd")) { for (int k = 0; k < SND_COUNT; ++k) s.set_snd(c, k, 0.0f);  s.set_sfsend(c, 0.0f);  s.set_breath(c, 1.0f);  s.set_breath_bright(c, 0.0f);  s.set_porta(c, false);  s.set_portalegato(c, false);  s.set_portatime(c, 64); }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Puts all these controls of channel %d back to their middle / default (a double-click on a knob resets that knob).", c + 1);
                 if (g_sf_engine.load() != SF_ENGINE_OWN) {
                     ImGui::SameLine();
@@ -475,6 +475,13 @@ void draw_mixer_tab(Synth& s) {
                     std::snprintf(txt, sizeof txt, "%.0f", br);
                     if (Knob("##br", "BREATH", &br, 0.0f, 127.0f, 127.0f, txt, kd, false, 1.0f)) s.set_breath(c, br / 127.0f);
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Breath controller (CC 2): multiplies the channel volume (127 = open, the default). A wind controller or breath sensor sends it.\nDouble-click to reset.");
+                }
+                {   // how much a closed breath darkens the brightness
+                    cellpos(SND_COUNT + 4, "BR TONE");
+                    float bb = std::round(g_ch_breath_bright[c].load() * 100.0f);
+                    if (bb == 0.0f) std::snprintf(txt, sizeof txt, "off"); else std::snprintf(txt, sizeof txt, "%.0f", bb);
+                    if (Knob("##brt", "BR TONE", &bb, 0.0f, 100.0f, 0.0f, txt, kd, false, 1.0f)) s.set_breath_bright(c, bb / 100.0f);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Breath to tone: how much a closed breath controller (CC 2) also makes the sound darker (WASTE engine; the BRIGHT knob moves down as the breath closes). 0 = the breath only changes the volume, as before.\nDouble-click to reset.");
                 }
                 {   // portamento (CC 65) on / off, then its glide time (CC 5)
                     const bool po = g_ch_porta[c].load();

@@ -36,7 +36,7 @@ struct Snapshot {
     std::vector<PlayEvent> events;                          // the whole song, sorted by frame, as playback would fire them
     struct Ch {
         int preset = 0;  float vol = 1.0f, pan = 0.0f;  bool mono = false;  int transpose = 0;  bool pitchfx = true;
-        int tune = 0;  int bend_range = 2;  float mod = 0.0f;  float snd[4] = { 0, 0, 0, 0 };  float sfsend = 0.0f;  float expr = 1.0f;  float breath = 1.0f;  bool porta = false;  bool portalegato = false;  int custom_target[NUM_CUSTOM] = { 0, 0, 0, 0 };  int portatime = 64;  float gain = 1.0f;  bool latch = false;  bool muted = false;  bool solo = false;
+        int tune = 0;  int bend_range = 2;  float mod = 0.0f;  float snd[4] = { 0, 0, 0, 0 };  float sfsend = 0.0f;  float expr = 1.0f;  float breath = 1.0f;  float bbr = 0.0f;  bool porta = false;  bool portalegato = false;  int custom_target[NUM_CUSTOM] = { 0, 0, 0, 0 };  int portatime = 64;  float gain = 1.0f;  bool latch = false;  bool muted = false;  bool solo = false;
     } ch[AUDIO_CHANNELS];
     // The recorded audio takes (Rec 1, Rec 2). They are copied when the export starts (the data is shared, not copied) and resampled to the export
     // engine's rate by the worker (prep); they are added to the mix after the instruments, so they get the effects' equalizer, the master gain and the limiter.
@@ -196,7 +196,7 @@ void mix_takes(const Snapshot& S, int64_t pos0, float* const* chblock) {       /
 
 // Renders the whole song with the working copies in `sf`. Returns false when cancelled or when the sink failed.
 bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& cancel, std::atomic<float>& progress, float p0, float p1) {
-    float breath[AUDIO_CHANNELS];  bool porta[AUDIO_CHANNELS];  int portatime[AUDIO_CHANNELS];
+    float breath[AUDIO_CHANNELS], bbr[AUDIO_CHANNELS];  bool porta[AUDIO_CHANNELS];  int portatime[AUDIO_CHANNELS];
     float sfs[AUDIO_CHANNELS], gainl[AUDIO_CHANNELS];           // the SF send trim and the gain now (the custom lanes can move them)
     float send_mul[AUDIO_CHANNELS][4];                          // what the custom lanes do to the sends (1 = the knobs as set)
     for (auto& r : send_mul) for (float& v : r) v = 1.0f;
@@ -218,7 +218,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
         sf_set_output(sf[c], EXPORT_ENGINE_RATE);
         if (!sf_set_max_voices(sf[c], S.max_voices)) return false;
         sf_channel_set_presetindex(sf[c], c, k.preset);
-        vol[c] = k.vol;  expr[c] = k.expr;  breath[c] = k.breath;  porta[c] = k.porta;  portatime[c] = k.portatime;  pan[c] = k.pan;  bend[c] = 0.0f;  mod[c] = k.mod;  play_sustain[c] = false;      // as a stopped song has them
+        vol[c] = k.vol;  expr[c] = k.expr;  breath[c] = k.breath;  bbr[c] = k.bbr;  porta[c] = k.porta;  portatime[c] = k.portatime;  pan[c] = k.pan;  bend[c] = 0.0f;  mod[c] = k.mod;  play_sustain[c] = false;      // as a stopped song has them
         for (int j = 0; j < 4; ++j) snd[c][j] = k.snd[j];
         sfs[c] = k.sfsend;  gainl[c] = k.gain;
         snd[c][SND_PRESSURE] = 0.0f;
@@ -329,7 +329,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                 wheel = std::clamp(8192 + (int)std::lround(semis / range * 8192.0f), 0, 16383);
             }
             sf_channel_set_pitchwheel(sf[c], c, wheel);
-            for (int j = 0; j < SND_COUNT; ++j) sf_channel_set_ctl(sf[c], c, j, snd[c][j]);
+            for (int j = 0; j < SND_COUNT; ++j) sf_channel_set_ctl(sf[c], c, j, j == SND_BRIGHT ? breath_dark(snd[c][j], breath[c], bbr[c]) : snd[c][j]);
         }
 
         std::fill(block, block + 2 * BLOCK, 0.0f);
@@ -765,7 +765,7 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
         const Synth::ChannelCfg& cfg = s.ch[c];
         k.preset = cfg.preset;  k.vol = cfg.volume;  k.pan = cfg.pan;  k.mono = g_ch_mono[c].load();
         k.transpose = g_ch_transpose[c].load();  k.pitchfx = g_ch_pitchfx[c].load();
-        k.tune = cfg.tune;  k.bend_range = cfg.bend_range;  k.mod = cfg.mod;  for (int j = 0; j < 4; ++j) k.snd[j] = cfg.snd[j];  k.sfsend = cfg.sfsend;  k.expr = cfg.expression;  k.breath = cfg.breath;  k.porta = cfg.porta;  k.portalegato = cfg.portalegato;  for (int j = 0; j < NUM_CUSTOM; ++j) k.custom_target[j] = cfg.custom_target[j];  k.portatime = cfg.portatime;  k.gain = gain_from_db(cfg.gain_db);  k.latch = cfg.sustain;
+        k.tune = cfg.tune;  k.bend_range = cfg.bend_range;  k.mod = cfg.mod;  for (int j = 0; j < 4; ++j) k.snd[j] = cfg.snd[j];  k.sfsend = cfg.sfsend;  k.expr = cfg.expression;  k.breath = cfg.breath;  k.bbr = cfg.breath_bright;  k.porta = cfg.porta;  k.portalegato = cfg.portalegato;  for (int j = 0; j < NUM_CUSTOM; ++j) k.custom_target[j] = cfg.custom_target[j];  k.portatime = cfg.portatime;  k.gain = gain_from_db(cfg.gain_db);  k.latch = cfg.sustain;
         k.muted = g_ch_muted[c].load();  k.solo = g_ch_solo[c].load();
     }
     {

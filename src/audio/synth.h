@@ -179,6 +179,7 @@ struct Synth {
         float sfsend = 0.0f;       // trim of the soundfont's own reverb / chorus sends: -1..+1, 0 = as the soundfont says (x0 .. x2); saved in projects and presets
         float gain_db = 0.0f;      // -12..+24 dB trim of the whole channel, before its volume (the GAIN knob): for a soundfont that is recorded quiet; saved in projects
         float expression = 1.0f;   // 0..1: a second volume that multiplies the channel volume (MIDI CC 11); recorded while recording (the Expression lane), saved in projects
+        float breath_bright = 0.0f;   // 0..1: how much a closed breath controller darkens the brightness (WASTE); 0 = not at all; saved in projects and channel presets
         float breath = 1.0f;       // 0..1: breath controller (MIDI CC 2), multiplies the volume; 1 = open (the default); recorded while recording (the Breath lane), saved in projects
         bool  porta = false;       // portamento (MIDI CC 65): a new note glides from the channel's last note (WASTE and the Sampler); recorded (the Portamento lane), saved in projects
         int   custom_cc[NUM_CUSTOM]     = { -1, -1, -1, -1, -1, -1, -1, -1 };   // the custom lanes (CTL_CUSTOM0 + i): the MIDI CC number of each (-1 = free) ...
@@ -348,6 +349,7 @@ struct Synth {
     void set_volume(int c, float v);           // any channel (the Mixer): same as set_channel_volume, but for channel c
     void set_pan(int c, float p);
     void set_expression(int c, float e);       // any channel, 0..1
+    void set_breath_bright(int c, float a);    // 0..1
     void set_breath(int c, float b);           // any channel, 0..1 (CC 2)
     void set_porta(int c, bool on);            // any channel: portamento on / off (CC 65)
     void set_custom_assign(int c, int i, int cc, int target);   // custom lane i of a channel: its CC number (-1 = free) and target; a changed target puts the old one back to normal

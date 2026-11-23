@@ -45,6 +45,7 @@ struct ProjectData {
     struct Ch { int preset; float volume, pan; int velocity; int mono; int transpose; int tune; int muted; int bend_range; float mod; int sustain; int want_bank, want_prog; float expression; float gain_db; float breath; int porta; int portatime; int portalegato; } ch[Synth::NUM_CHANNELS];
     float send[Synth::NUM_CHANNELS][NUM_AUX] = {};     // each channel's amount for each aux bus
     int   send_pre[Synth::NUM_CHANNELS] = {};          // bit k: the send to aux k is taken before the channel's fader
+    float breath_bright[Synth::NUM_CHANNELS] = {};   // how much a closed breath darkens the brightness
     int   custom_cc[Synth::NUM_CHANNELS][NUM_CUSTOM] = {}, custom_target[Synth::NUM_CHANNELS][NUM_CUSTOM] = {};   // the custom lanes: CC number (-1 = free) and target
     float sfsend[Synth::NUM_CHANNELS] = {};            // trim of the soundfont's own reverb / chorus sends (-1..+1)
     float snd[Synth::NUM_CHANNELS][4] = {};            // WASTE sound controllers: brightness, resonance, release, attack (-1..+1)
@@ -84,6 +85,7 @@ static ProjectData take_snapshot(const Synth& s) {
         }
         for (const NoteEvent& n : s.tracks[c].notes) if (n.length > 0) d.notes[c].push_back(n);
         for (int t = 0; t < CTL_COUNT; ++t) d.ctl[c][t] = s.tracks[c].ctl[t];
+        d.breath_bright[c] = s.ch[c].breath_bright;
         for (int i = 0; i < NUM_CUSTOM; ++i) { d.custom_cc[c][i] = s.ch[c].custom_cc[i];  d.custom_target[c][i] = s.ch[c].custom_target[i]; }
     }
     fx_get(d.fx);
@@ -162,6 +164,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
           << " bank=" << d.ch[c].want_bank << " program=" << d.ch[c].want_prog << " expression=" << d.ch[c].expression << " gain=" << d.ch[c].gain_db << " breath=" << d.ch[c].breath << " porta=" << d.ch[c].porta << " portatime=" << d.ch[c].portatime << " legato=" << d.ch[c].portalegato
           << " reverb=" << d.send[c][FX_REVERB] << " chorus=" << d.send[c][FX_CHORUS] << " send3=" << d.send[c][2] << " send4=" << d.send[c][3] << " sendpre=" << d.send_pre[c]
           << " bright=" << d.snd[c][SND_BRIGHT] << " resonance=" << d.snd[c][SND_RES] << " release=" << d.snd[c][SND_RELEASE] << " attack=" << d.snd[c][SND_ATTACK] << " sfsend=" << d.sfsend[c];
+        if (d.breath_bright[c] > 0.0f) f << " breathbright=" << d.breath_bright[c];
         for (int i = 0; i < NUM_CUSTOM; ++i) if (d.custom_cc[c][i] >= 0 || d.custom_target[c][i] != 0) f << " cust" << i << "=" << d.custom_cc[c][i] << " cust" << i << "t=" << d.custom_target[c][i];     // the custom lanes (only the ones in use)
         f << "\n";     // the wanted instrument (-1: none); older versions skip the keys
     }
@@ -248,7 +251,7 @@ uint64_t project_fingerprint(const Synth& s) {
         }
         for (int i = 0; i < NUM_CUSTOM; ++i) mix(0xC00000000ull + ((uint64_t)(uint32_t)(s.ch[c].custom_cc[i] + 1) << 8) + (uint64_t)s.ch[c].custom_target[i]);
         mix((uint64_t)(int64_t)s.ch[c].transpose);
-        mix((uint64_t)(int64_t)s.ch[c].bend_range);  mix(bits(s.ch[c].mod));  mix(s.ch[c].sustain ? 1 : 0);  mix(bits(s.ch[c].expression));  mix(bits(s.ch[c].gain_db));  mix(bits(s.ch[c].breath));  mix(s.ch[c].porta ? 1 : 0);  mix((uint64_t)s.ch[c].portatime);  mix(s.ch[c].portalegato ? 1 : 0);
+        mix((uint64_t)(int64_t)s.ch[c].bend_range);  mix(bits(s.ch[c].mod));  mix(s.ch[c].sustain ? 1 : 0);  mix(bits(s.ch[c].expression));  mix(bits(s.ch[c].gain_db));  mix(bits(s.ch[c].breath));  mix(bits(s.ch[c].breath_bright));  mix(s.ch[c].porta ? 1 : 0);  mix((uint64_t)s.ch[c].portatime);  mix(s.ch[c].portalegato ? 1 : 0);
         for (int k = 0; k < 4; ++k) mix(bits(s.ch[c].snd[k]));
         mix(bits(s.ch[c].sfsend));
         for (int k = 0; k < NUM_AUX; ++k) { mix(bits(g_ch_send[c][k].load()));  mix(g_ch_send_pre[c][k].load() ? 1 : 0); }
@@ -417,7 +420,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
 
     // Parse everything first, so a bad file never leaves the synth half-loaded.
     struct Cfg { int preset = 0; float volume = 1.0f, pan = 0.0f; int velocity = 102; bool mono = false; int transpose = 0; int tune = 0; bool muted = false;
-                int bend_range = Synth::ChannelCfg{}.bend_range; float mod = Synth::ChannelCfg{}.mod; bool sustain = false; float expression = 1.0f; float gain_db = 0.0f; float breath = 1.0f; bool porta = false; int portatime = 64; bool portalegato = false; int custom_cc[NUM_CUSTOM] = { -1, -1, -1, -1, -1, -1, -1, -1 }, custom_target[NUM_CUSTOM] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+                int bend_range = Synth::ChannelCfg{}.bend_range; float mod = Synth::ChannelCfg{}.mod; bool sustain = false; float expression = 1.0f; float gain_db = 0.0f; float breath = 1.0f; bool porta = false; int portatime = 64; bool portalegato = false; float breath_bright = 0.0f; int custom_cc[NUM_CUSTOM] = { -1, -1, -1, -1, -1, -1, -1, -1 }, custom_target[NUM_CUSTOM] = { 0, 0, 0, 0, 0, 0, 0, 0 };
                  int want_bank = -1, want_prog = -1; float send_rev = 0.0f, send_cho = 0.0f, send_x[2] = { 0.0f, 0.0f }; int send_pre = 0; float snd[4] = { 0, 0, 0, 0 }; float sfsend = 0.0f; };
     double bpm = 120.0;
     int ts_num = 4, ts_den = 4;
@@ -510,6 +513,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 v.sustain    = num("sustain",         v.sustain,    0, 1) != 0;
                 v.expression = (float)num("expression", v.expression, 0, 1);
                 v.breath     = (float)num("breath",     v.breath,     0, 1);
+                v.breath_bright = (float)num("breathbright", v.breath_bright, 0, 1);
                 v.porta      = num("porta",             v.porta,      0, 1) != 0;
                 v.portatime  = (int)num("portatime",    v.portatime,  0, 127);
                 v.portalegato = num("legato",          v.portalegato, 0, 1) != 0;
@@ -746,6 +750,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         s.ch[c].sustain    = cfg[c].sustain;
         s.ch[c].expression = std::clamp(cfg[c].expression, 0.0f, 1.0f);
         s.ch[c].breath     = std::clamp(cfg[c].breath, 0.0f, 1.0f);
+        s.ch[c].breath_bright = std::clamp(cfg[c].breath_bright, 0.0f, 1.0f);
         s.ch[c].porta      = cfg[c].porta;
         s.ch[c].portatime  = std::clamp(cfg[c].portatime, 0, 127);
         s.ch[c].portalegato = cfg[c].portalegato != 0;

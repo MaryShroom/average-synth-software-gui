@@ -197,6 +197,7 @@ void mix_takes(const Snapshot& S, int64_t pos0, float* const* chblock) {       /
 // Renders the whole song with the working copies in `sf`. Returns false when cancelled or when the sink failed.
 bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& cancel, std::atomic<float>& progress, float p0, float p1) {
     float breath[AUDIO_CHANNELS];  bool porta[AUDIO_CHANNELS];  int portatime[AUDIO_CHANNELS];
+    float sfs[AUDIO_CHANNELS], gainl[AUDIO_CHANNELS];           // the SF send trim and the gain now (the custom lanes can move them)
     float send_mul[AUDIO_CHANNELS][4];                          // what the custom lanes do to the sends (1 = the knobs as set)
     for (auto& r : send_mul) for (float& v : r) v = 1.0f;
     float vol[AUDIO_CHANNELS], expr[AUDIO_CHANNELS], pan[AUDIO_CHANNELS], bend[AUDIO_CHANNELS], mod[AUDIO_CHANNELS];
@@ -208,7 +209,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
     bool any_solo = false;
 
     float fader_gain[AUDIO_CHANNELS];                           // the fader (volume x expression, squared) is applied here, after the engine, like the live engine: a pre-fader send is taken before it
-    auto apply_volume = [&](int c) { sf_channel_set_volume(sf[c], c, S.ch[c].gain); };
+    auto apply_volume = [&](int c) { sf_channel_set_volume(sf[c], c, gainl[c]); };
     auto apply_pan    = [&](int c) { sf_channel_set_pan(sf[c], c, S.ch[c].mono ? 0.5f : 0.5f + 0.5f * pan[c]); };
     auto apply_sustain = [&](int c) { sf_channel_set_sustain(sf[c], c, (play_sustain[c] || S.ch[c].latch) ? 1 : 0); };
 
@@ -219,6 +220,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
         sf_channel_set_presetindex(sf[c], c, k.preset);
         vol[c] = k.vol;  expr[c] = k.expr;  breath[c] = k.breath;  porta[c] = k.porta;  portatime[c] = k.portatime;  pan[c] = k.pan;  bend[c] = 0.0f;  mod[c] = k.mod;  play_sustain[c] = false;      // as a stopped song has them
         for (int j = 0; j < 4; ++j) snd[c][j] = k.snd[j];
+        sfs[c] = k.sfsend;  gainl[c] = k.gain;
         snd[c][SND_PRESSURE] = 0.0f;
         apply_volume(c);  apply_pan(c);  fader_gain[c] = vol[c] * expr[c] * breath[c] * vol[c] * expr[c] * breath[c];
         sf_channel_set_tuning(sf[c], c, k.tune / 100.0f);
@@ -363,7 +365,11 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                         case CTL_LEGATO:     sf_channel_set_porta_legato(sf[c], c, e.note >= 64);                              break;
                         case CTL_CUSTOM0: case CTL_CUSTOM1: case CTL_CUSTOM2: case CTL_CUSTOM3: {
                             const int t = S.ch[c].custom_target[e.ctl - CTL_CUSTOM0];
-                            if (t >= CT_SEND1 && t < CT_COUNT) send_mul[c][t - CT_SEND1] = (float)std::clamp(e.note, 0, 127) / 127.0f;
+                            if (custom_is_send(t)) send_mul[c][t - CT_SEND1] = (float)std::clamp(e.note, 0, 127) / 127.0f;
+                            else if (t >= CT_SND0 && t < CT_SFSEND) snd[c][t - CT_SND0] = snd_from_value(t - CT_SND0, e.note);
+                            else if (t == CT_SFSEND) sfs[c] = snd_from_value(SND_BRIGHT, e.note);
+                            else if (t == CT_GAIN)  { gainl[c] = gain_from_db(custom_gain_db(e.note));  apply_volume(c); }
+                            else if (t == CT_TUNE)  sf_channel_set_tuning(sf[c], c, (float)custom_tune_cents(e.note) / 100.0f);
                             break; }
                         case CTL_PORTATIME:  portatime[c] = std::clamp(e.note, 0, 127);  sf_channel_set_porta(sf[c], c, porta[c] ? porta_seconds(portatime[c]) : 0.0f);   break;
                         case CTL_PAN:     pan[c] = pan_from_value(e.note);  apply_pan(c);                                         break;
@@ -403,7 +409,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                     }
                 }
                 if (wet) {                                                  // the soundfont's own sends: the channel's trim, then its equalizer, like live
-                    const float tw = std::clamp(1.0f + S.ch[c].sfsend, 0.0f, 2.0f);
+                    const float tw = std::clamp(1.0f + sfs[c], 0.0f, 2.0f);
                     if (tw != 1.0f) for (int i = 0; i < 2 * n; ++i) { wet_r[i] *= tw;  wet_c[i] *= tw; }
                     if (ch_eq[c].active()) { ch_eq_wr[c].process(wet_r, n);  ch_eq_wc[c].process(wet_c, n);  ch_eq_dirty[c] = true; }
                 }

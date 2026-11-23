@@ -256,8 +256,13 @@ constexpr int NUM_CUSTOM = 4;                    // custom lanes per channel (CT
 // What a custom lane moves. Its CC number (0..127, or -1 = not used) is a setting of the channel; the number is what the lane is called in a MIDI file.
 enum CustomTarget { CT_NONE = 0,                 // nothing: the lane only keeps the data (imported / exported as its CC)
                     CT_SEND1,                    // CT_SEND1 + k: how much of the channel's send to aux k+1 goes through: 127 = the send knob as it is, 0 = nothing (it can only turn a send down)
-                    CT_COUNT = CT_SEND1 + 4 };   // (4 = NUM_AUX)
-inline int  custom_initial(int target) { return target >= CT_SEND1 && target < CT_COUNT ? 127 : 0; }      // what a custom lane holds before its first event
+                    CT_SND0 = CT_SEND1 + 4,      // CT_SND0 + k (k = SND_BRIGHT .. SND_ATTACK): the sound controller k of the channel, as its slider in the Mixer: 64 = the middle (filter, resonance, release, attack)
+                    CT_SFSEND = CT_SND0 + 4,     // the soundfont's own reverb / chorus send trim (the SF SEND knob): 0 .. 127 = -100% .. +100%
+                    CT_GAIN,                     // the channel's gain (the GAIN knob): 0 .. 127 = -12 .. +24 dB
+                    CT_TUNE,                     // the channel's fine tune (the TUNE knob): 0 .. 127 = -100 .. +100 cents, 64 = in tune
+                    CT_COUNT };
+inline bool custom_is_send(int t) { return t >= CT_SEND1 && t < CT_SND0; }
+inline int  custom_initial(int target) { return custom_is_send(target) ? 127 : 0; }      // what a custom lane holds before its first event (the sends; the other targets: the channel's own setting, see the Control tab)
 // CC numbers a custom lane cannot take: the ones the synth (or the MIDI import) already handles, the fine halves of 14 bit controllers (32..63) and the channel mode messages (120..)
 inline bool custom_cc_reserved(int cc) {
     switch (cc) { case 0: case 1: case 2: case 5: case 6: case 7: case 10: case 11: case 64: case 65: case 66: case 67: case 68: case 71: case 72: case 73: case 74:
@@ -265,7 +270,7 @@ inline bool custom_cc_reserved(int cc) {
     return cc >= 32 && cc <= 63 ? true : cc >= 120;
 }
 inline const char* custom_target_name(int t) {
-    static const char* N[CT_COUNT] = { "Nothing", "Aux 1 send", "Aux 2 send", "Aux 3 send", "Aux 4 send" };
+    static const char* N[CT_COUNT] = { "Nothing", "Aux 1 send", "Aux 2 send", "Aux 3 send", "Aux 4 send", "Bright (filter)", "Resonance", "Release", "Attack", "SF send", "Gain", "Tune" };
     return t >= 0 && t < CT_COUNT ? N[t] : N[0];
 }
 extern std::atomic<int>   g_ch_custom_target[AUDIO_CHANNELS][NUM_CUSTOM];   // the target of each custom lane (CustomTarget)
@@ -335,6 +340,10 @@ extern std::atomic<float> g_ch_sfsend[AUDIO_CHANNELS];   // trim of the soundfon
 extern std::atomic<float> g_ch_snd[AUDIO_CHANNELS][SND_COUNT];   // live sound controllers (WASTE): brightness, resonance, release, attack -1..+1 (0 = unchanged), pressure 0..1
 // a sound controller as a lane value (0..127, 64 = unchanged for brightness, resonance, release and attack; pressure 0..127) and back
 inline int   snd_to_value(int k, float x)  { return k == SND_PRESSURE ? std::clamp((int)std::lround(x * 127.0f), 0, 127) : std::clamp(64 + (int)std::lround(x * 63.0f), 1, 127); }
+inline float custom_gain_db(int v)     { return GAIN_DB_MIN + (GAIN_DB_MAX - GAIN_DB_MIN) * (float)std::clamp(v, 0, 127) / 127.0f; }                  // CT_GAIN: the lane's value as dB ...
+inline int   custom_gain_value(float db) { return std::clamp((int)std::lround((db - GAIN_DB_MIN) / (GAIN_DB_MAX - GAIN_DB_MIN) * 127.0f), 0, 127); }  // ... and back
+inline int   custom_tune_cents(int v)  { return std::clamp((int)std::lround((std::clamp(v, 0, 127) - 64) * 100.0f / 63.0f), -100, 100); }                // CT_TUNE: the lane's value as cents ...
+inline int   custom_tune_value(int cents) { return std::clamp(64 + (int)std::lround(cents * 63.0f / 100.0f), 0, 127); }                                  // ... and back
 inline float snd_from_value(int k, int v)  { if (k == SND_PRESSURE) return std::clamp(v, 0, 127) / 127.0f; const float x = std::clamp((v - 64) / 63.0f, -1.0f, 1.0f); return std::fabs(x) < 0.02f ? 0.0f : x; }
 inline const char* snd_name(int k)         { static const char* n[SND_COUNT] = { "Brightness", "Resonance", "Release", "Attack", "Pressure" }; return n[k]; }
 constexpr int SND_CC[4] = { 74, 71, 72, 73 };    // brightness, resonance, release, attack

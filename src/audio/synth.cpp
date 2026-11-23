@@ -442,11 +442,19 @@ void Synth::set_portalegato(int c, bool on) {
     g_ch_porta_legato[c] = on;
     record_ctl_locked(c, CTL_LEGATO, on ? 127 : 0);                         // recorded like the Porta switch
 }
+// A target of a custom lane goes back to what the channel's own knob says (the lane let go, or the song stopped / jumped).
+void Synth::restore_custom_target_locked(int c, int t) {
+    if (custom_is_send(t)) g_ch_send_mul[c][t - CT_SEND1] = 1.0f;
+    else if (t >= CT_SND0 && t < CT_SFSEND) g_ch_snd[c][t - CT_SND0] = ch[c].snd[t - CT_SND0];
+    else if (t == CT_SFSEND) g_ch_sfsend[c] = ch[c].sfsend;
+    else if (t == CT_GAIN)  { g_ch_gain[c] = gain_from_db(ch[c].gain_db);  audio_apply_volume(c); }
+    else if (t == CT_TUNE)  sf_channel_set_tuning(g_sf[c], c, ch[c].tune / 100.0f);
+}
 void Synth::set_custom_assign(int c, int i, int cc, int target) {
     if (c < 0 || c >= NUM_CHANNELS || i < 0 || i >= NUM_CUSTOM) return;
     cc = std::clamp(cc, -1, 127);  target = std::clamp(target, 0, (int)CT_COUNT - 1);
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (target != ch[c].custom_target[i] && ch[c].custom_target[i] >= CT_SEND1) g_ch_send_mul[c][ch[c].custom_target[i] - CT_SEND1] = 1.0f;   // the old target is as its knob says again
+    if (target != ch[c].custom_target[i] && ch[c].custom_target[i] != CT_NONE) restore_custom_target_locked(c, ch[c].custom_target[i]);   // the old target is as its knob says again
     ch[c].custom_cc[i] = cc;  ch[c].custom_target[i] = target;
     g_ch_custom_target[c][i] = target;
 }
@@ -1578,7 +1586,9 @@ void Synth::restore_controllers_locked() {
         g_play_sustain[c] = false;
         apply_sustain_locked(c);
         g_ch_vol[c] = ch[c].volume;  g_ch_expr[c] = ch[c].expression;  g_ch_breath[c] = ch[c].breath;  g_ch_porta[c] = ch[c].porta;  g_ch_porta_legato[c] = ch[c].portalegato;  g_ch_portatime[c] = ch[c].portatime;  audio_apply_volume(c);
-        for (int k = 0; k < 4; ++k) g_ch_send_mul[c][k] = 1.0f;                // the custom lanes let go of the sends
+        for (int k = 0; k < 4; ++k) g_ch_send_mul[c][k] = 1.0f;                // the custom lanes let go of the sends ...
+        g_ch_sfsend[c] = ch[c].sfsend;  g_ch_gain[c] = gain_from_db(ch[c].gain_db);  audio_apply_volume(c);          // ... and of the SF send, the gain
+        sf_channel_set_tuning(g_sf[c], c, ch[c].tune / 100.0f);                                                     // ... and the tune
         apply_pan_locked(c);
     }
 }

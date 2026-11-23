@@ -511,7 +511,11 @@ void apply_controller_locked(int c, int type, int value) {
         case CTL_LEGATO:     g_ch_porta_legato[c] = value >= 64;                                                       break;
         case CTL_CUSTOM0: case CTL_CUSTOM1: case CTL_CUSTOM2: case CTL_CUSTOM3: {
             const int t = g_ch_custom_target[c][type - CTL_CUSTOM0].load();
-            if (t >= CT_SEND1 && t < CT_COUNT) g_ch_send_mul[c][t - CT_SEND1] = (float)std::clamp(value, 0, 127) / 127.0f;
+            if (custom_is_send(t)) g_ch_send_mul[c][t - CT_SEND1] = (float)std::clamp(value, 0, 127) / 127.0f;
+            else if (t >= CT_SND0 && t < CT_SFSEND) g_ch_snd[c][t - CT_SND0] = snd_from_value(t - CT_SND0, value);        // (the same as the lane of that controller)
+            else if (t == CT_SFSEND) g_ch_sfsend[c] = snd_from_value(SND_BRIGHT, value);
+            else if (t == CT_GAIN)  { g_ch_gain[c] = gain_from_db(custom_gain_db(value));  audio_apply_volume(c); }
+            else if (t == CT_TUNE)  { if (g_sf[c]) sf_channel_set_tuning(g_sf[c], c, (float)custom_tune_cents(value) / 100.0f); }
             break; }
         case CTL_BRIGHT: case CTL_RESONANCE: case CTL_RELEASE: case CTL_ATTACK: case CTL_PRESSURE:
             g_ch_snd[c][type - CTL_BRIGHT] = snd_from_value(type - CTL_BRIGHT, value);                                  break;

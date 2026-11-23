@@ -73,7 +73,15 @@ void vol_db_text(float vol01, char* b, size_t n, int decimals) {
     std::snprintf(b, n, "%.*f", decimals, db);
 }
 
-static void ctl_format(int type, int v, int bend_range, char* b, size_t n, bool axis = false) {   // axis: shorter, for the scale on the left
+static int lane_tg(const Synth& s, int lane) { return lane >= CTL_CUSTOM0 && lane < CTL_CUSTOM0 + NUM_CUSTOM ? s.ch[s.channel].custom_target[lane - CTL_CUSTOM0] : 0; }   // the target of a custom lane
+static void ctl_format(int type, int v, int bend_range, char* b, size_t n, bool axis = false, int tg = 0) {   // axis: shorter, for the scale on the left; tg: the target of a custom lane
+    if (type >= CTL_CUSTOM0 && type < CTL_CUSTOM0 + NUM_CUSTOM && tg >= CT_SND0) {      // a custom lane that moves a knob: shown like that knob
+        if (tg == CT_GAIN) { const float db = custom_gain_db(v);  std::snprintf(b, n, axis ? "%+.0f" : "%+.1f dB", db);  return; }
+        if (tg == CT_TUNE) { const int ct = custom_tune_cents(v);  if (ct == 0) std::snprintf(b, n, "0"); else std::snprintf(b, n, axis ? "%+d" : "%+d ct", ct);  return; }
+        const int pc = (int)std::lround((tg == CT_SFSEND ? snd_from_value(SND_BRIGHT, v) : snd_from_value(tg - CT_SND0, v)) * 100.0f);   // -100% .. +100%
+        if (pc == 0) std::snprintf(b, n, "0"); else std::snprintf(b, n, "%+d%%", pc);
+        return;
+    }
     switch (type) {
         case CTL_BEND: {
             const float f = v >= BEND_CENTER ? (float)(v - BEND_CENTER) / (float)(BEND_MAX - BEND_CENTER) : (float)(v - BEND_CENTER) / (float)BEND_CENTER;
@@ -120,7 +128,13 @@ static int ctl_initial(const Synth& s, int c, int type) {
         case CTL_PORTA:      return k.porta ? 127 : 0;
         case CTL_PORTATIME:  return k.portatime;
         case CTL_LEGATO:     return k.portalegato ? 127 : 0;
-        case CTL_CUSTOM0: case CTL_CUSTOM1: case CTL_CUSTOM2: case CTL_CUSTOM3: return custom_initial(k.custom_target[type - CTL_CUSTOM0]);
+        case CTL_CUSTOM0: case CTL_CUSTOM1: case CTL_CUSTOM2: case CTL_CUSTOM3: {
+            const int tg = k.custom_target[type - CTL_CUSTOM0];
+            if (tg >= CT_SND0 && tg < CT_SFSEND) return snd_to_value(tg - CT_SND0, k.snd[tg - CT_SND0]);     // a knob as the channel has it
+            if (tg == CT_SFSEND) return snd_to_value(SND_BRIGHT, k.sfsend);
+            if (tg == CT_GAIN)   return custom_gain_value(k.gain_db);
+            if (tg == CT_TUNE)   return custom_tune_value(k.tune);
+            return custom_initial(tg); }
         default:          return pan_to_value(k.pan);
     }
 }
@@ -353,13 +367,13 @@ void draw_control_strip(Synth& s, Track& t, bool can_edit, float key_w, float ti
     if (can_edit && in_plot && drag == 0) {                                // tooltip: where, and what is there
         char vb[24], bb[64];
         const int shown = onoff_lane(lane) ? ctl_value_at(L, m_tick, init) : m_val;
-        ctl_format(lane, shown, s.cur().bend_range, vb, sizeof vb);
+        ctl_format(lane, shown, s.cur().bend_range, vb, sizeof vb, false, lane_tg(s, lane));
         const int64_t tk = std::max<int64_t>(0, m_tick);
         std::snprintf(bb, sizeof bb, "%s  bar %s", vb, ts_pos_name(tk).c_str());
         ImGui::SetTooltip("%s", bb);
     } else if (drag == 1 && !onoff_lane(lane)) {
         char vb[24];
-        ctl_format(lane, m_val, s.cur().bend_range, vb, sizeof vb);
+        ctl_format(lane, m_val, s.cur().bend_range, vb, sizeof vb, false, lane_tg(s, lane));
         ImGui::SetTooltip("%s", vb);
     }
     ImGui::EndChild();
@@ -530,16 +544,16 @@ void draw_control_tab(Synth& s) {
             chg = cc != k.custom_cc[ci];
         }
         tip("The MIDI CC number of this lane (0..127, -1 = free). A MIDI controller sending it moves the lane live (and records), and an imported or exported MIDI file uses it.\nNumbers the synth already uses (0, 1, 7, 10, 11, 64...) are refused.");
-        tb.next(ImGui::CalcTextSize("Target:").x + ImGui::GetStyle().ItemSpacing.x + 110.0f);
+        tb.next(ImGui::CalcTextSize("Target:").x + ImGui::GetStyle().ItemSpacing.x + 130.0f);
         ImGui::TextUnformatted("Target:");
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(110.0f);
+        ImGui::SetNextItemWidth(130.0f);
         if (ImGui::BeginCombo("##custtg", custom_target_name(tg))) {
             for (int i = 0; i < CT_COUNT; ++i)
                 if (ImGui::Selectable(custom_target_name(i), i == tg)) { tg = i; chg = true; }
             ImGui::EndCombo();
         }
-        tip("What the lane moves. Aux n send: how much of the channel's send to aux n goes through (127 = the send knob as set, 0 = none; it can only turn the send down).\nNothing: the lane only keeps the data.");
+        tip("What the lane moves. Aux n send: how much of the channel's send to aux n goes through (127 = the send knob as set, 0 = none; it can only turn the send down).\nBright (filter), Resonance, Release, Attack: the Sound sliders of the channel (64 = the middle), so any CC number can move them.\nSF send: the soundfont's own reverb / chorus trim (-100..+100%). Gain: the GAIN knob (-12..+24 dB). Tune: the TUNE knob (-100..+100 cents, 64 = in tune).\nWhen the song stops or jumps, the knob is as the channel has it again.\nNothing: the lane only keeps the data.");
         ImGui::EndDisabled();
         if (chg) s.set_custom_assign(s.channel, ci, cc, tg);
     }
@@ -979,7 +993,7 @@ void draw_control_tab(Synth& s) {
         char vb[24], bb[64];
         const int shown = is_vel ? (vhit >= 0 ? t.notes[vhit].velocity : std::max(1, m_val))
                         : hit >= 0 ? L[hit].value : onoff_lane(lane) ? ctl_value_at(L, m_tick, ctl_initial(s, s.channel, lane)) : m_val;
-        ctl_format(lane, shown, s.cur().bend_range, vb, sizeof vb);
+        ctl_format(lane, shown, s.cur().bend_range, vb, sizeof vb, false, lane_tg(s, lane));
         const int64_t tk = std::max<int64_t>(0, is_vel ? (vhit >= 0 ? t.notes[vhit].start : m_tick) : hit >= 0 ? L[hit].tick : m_tick);
         std::snprintf(bb, sizeof bb, "%s  bar %s", vb, ts_pos_name(tk).c_str());
         ImGui::SetTooltip("%s", bb);
@@ -1024,7 +1038,7 @@ void draw_control_tab(Synth& s) {
     {
         const int bend_range = s.cur().bend_range;
         auto label = [&](int v, float y) {
-            char b[24];  ctl_format(lane, v, bend_range, b, sizeof b, true);
+            char b[24];  ctl_format(lane, v, bend_range, b, sizeof b, true, lane_tg(s, lane));
             const float w = ImGui::CalcTextSize(b).x;
             dl->AddText(ImVec2(x_l - 6.0f - w, std::clamp(y - ImGui::GetTextLineHeight() * 0.5f, gy0 - 6.0f, gy1 - ImGui::GetTextLineHeight() + 6.0f)), TC(CTL_SCALE_TEXT), b);
         };

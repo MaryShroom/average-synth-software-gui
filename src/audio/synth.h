@@ -348,6 +348,7 @@ struct Synth {
     void set_breath(int c, float b);           // any channel, 0..1 (CC 2)
     void set_porta(int c, bool on);            // any channel: portamento on / off (CC 65)
     void set_custom_assign(int c, int i, int cc, int target);   // custom lane i of a channel: its CC number (-1 = free) and target; a changed target puts the old one back to normal
+    void restore_custom_target_locked(int c, int t);   // a custom lane's target is as the channel's own knob says again (g_mutex held)
     void set_custom(int c, int i, int value);   // custom lane i: a value 0..127 now (a MIDI controller): applied, and recorded while recording
     int  custom_lane_of_cc(int c, int cc) const;   // the custom lane of the channel that has this CC number, -1 = none
     void set_portalegato(int c, bool on);      // any channel: legato portamento on / off

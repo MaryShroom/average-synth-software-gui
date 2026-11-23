@@ -53,6 +53,11 @@ struct Preset {
     int   portatime = 64;
     bool  portalegato = false;                     // portamento only between overlapping keys (the held note slides, no new attack)
     float sfsend = 0.0f;                           // trim of the soundfont's own reverb / chorus sends, -1..+1
+    // the custom CC lanes of the channel (the CC number and the target of each; the lane data is the song's and is not part of a preset). A preset file from before these existed
+    // has none: has_cust is false and loading it leaves the lanes alone.
+    bool  has_cust = false;
+    int   custom_cc[NUM_CUSTOM] = { -1, -1, -1, -1 };
+    int   custom_target[NUM_CUSTOM] = { 0, 0, 0, 0 };
     float snd[4] = { 0, 0, 0, 0 };                 // brightness, resonance, release, attack
     float send[NUM_AUX] = {};                      // the sends to aux 1..4 (aux 1 / 2 are the reverb / chorus of a default setup)
     int   send_pre = 0;                            // bit k: the send to aux k is taken before the fader
@@ -83,6 +88,7 @@ inline Preset capture(Synth& s, int c) {
     for (int k = 0; k < 4; ++k) p.snd[k] = s.ch[c].snd[k];
     p.sfsend = s.ch[c].sfsend;
     p.breath = s.ch[c].breath;  p.porta = s.ch[c].porta;  p.portatime = s.ch[c].portatime;  p.portalegato = s.ch[c].portalegato;
+    p.has_cust = true;  for (int i = 0; i < NUM_CUSTOM; ++i) { p.custom_cc[i] = s.ch[c].custom_cc[i];  p.custom_target[i] = s.ch[c].custom_target[i]; }
     for (int k = 0; k < NUM_AUX; ++k) { p.send[k] = g_ch_send[c][k].load();  if (g_ch_send_pre[c][k].load()) p.send_pre |= 1 << k; }
     FxSettings f;  fx_get(f);
     p.eq = f.ch_eq[c];
@@ -120,6 +126,7 @@ inline std::string apply(Synth& s, int c, const Preset& p, bool apply_instrument
     for (int k = 0; k < 4; ++k) s.set_snd(c, k, p.snd[k]);
     s.set_sfsend(c, p.sfsend);
     if (p.has_perf) { s.set_breath(c, p.breath);  s.set_porta(c, p.porta);  s.set_portatime(c, p.portatime);  s.set_portalegato(c, p.portalegato); }
+    if (p.has_cust) for (int i = 0; i < NUM_CUSTOM; ++i) s.set_custom_assign(c, i, p.custom_cc[i], p.custom_target[i]);       // (after the knobs: a target that lets go goes back to its knob)
     if (!keep_effects) {
         for (int k = 0; k < NUM_AUX; ++k) { g_ch_send[c][k] = std::clamp(p.send[k], 0.0f, 1.0f);  g_ch_send_pre[c][k] = (p.send_pre >> k & 1) != 0; }
         FxSettings f;  fx_get(f);
@@ -138,6 +145,7 @@ inline std::string to_text(const Preset& p) {
       << " attack=" << p.snd[SND_ATTACK] << " sfsend=" << p.sfsend << " reverb=" << p.send[0] << " chorus=" << p.send[1]
       << " send3=" << p.send[2] << " send4=" << p.send[3] << " sendpre=" << p.send_pre;
     if (p.has_perf) o << " breath=" << p.breath << " porta=" << (p.porta ? 1 : 0) << " glide=" << p.portatime << " legato=" << (p.portalegato ? 1 : 0);
+    if (p.has_cust) { o << " custom=1";  for (int i = 0; i < NUM_CUSTOM; ++i) if (p.custom_cc[i] >= 0 || p.custom_target[i] != 0) o << " cust" << i << "=" << p.custom_cc[i] << " cust" << i << "t=" << p.custom_target[i]; }
     o << "\n";
     if (p.has_smp) {
         const Synth::SampleCfg& k = p.smp;
@@ -205,6 +213,13 @@ inline bool parse(const std::string& text, Preset& out, std::string& msg) {
             if (kv.count("breath") || kv.count("porta") || kv.count("glide") || kv.count("legato")) {
                 p.has_perf = true;
                 p.breath = (float)num("breath", 1, 0, 1);  p.porta = num("porta", 0, 0, 1) != 0;  p.portatime = (int)num("glide", 64, 0, 127);  p.portalegato = num("legato", 0, 0, 1) != 0;
+            }
+            if (kv.count("custom")) {
+                p.has_cust = true;
+                for (int i = 0; i < NUM_CUSTOM; ++i) {
+                    p.custom_cc[i] = (int)num(("cust" + std::to_string(i)).c_str(), -1, -1, 127);
+                    p.custom_target[i] = (int)num(("cust" + std::to_string(i) + "t").c_str(), 0, 0, CT_COUNT - 1);
+                }
             }
             have_channel = true;
         } else if (key == "sampler") {

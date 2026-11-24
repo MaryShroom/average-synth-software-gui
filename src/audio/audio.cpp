@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "samplefolder.h"
 #include "limiter.h"
 #include "underrun.h"
 #include <time.h>
@@ -52,8 +53,9 @@ struct SampleSlotInfo { std::string path; int status = 0; std::string msg; doubl
 static SampleSlotInfo g_sinfo[smp::SLOTS];              // GUI thread only
 constexpr int SAMPLE_MAX_SECONDS = 120;                 // longer files are cut here (a minute of stereo float audio is about 21 MB)
 
-static bool decode_sample(const std::string& path, std::shared_ptr<smp::Data>& out, std::string& err, double& seconds, int rate = 0) {
+static bool decode_sample(const std::string& given, std::shared_ptr<smp::Data>& out, std::string& err, double& seconds, int rate = 0) {
     if (rate <= 0) rate = g_sample_rate;
+    const std::string path = (given.find('/') != std::string::npos || given.find('\\') != std::string::npos) ? given : (smpdir::dir() / given).string();   // a bare name is a file in the samples folder (projects keep it that way)
     ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 2, rate);          // any format and rate comes out as stereo float at ours
     ma_decoder dec;
     if (ma_decoder_init_file(path.c_str(), &cfg, &dec) != MA_SUCCESS) { err = "Could not open this file (WAV, FLAC and MP3 work)"; return false; }

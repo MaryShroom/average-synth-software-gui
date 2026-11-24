@@ -551,10 +551,19 @@ void draw_ui(Synth& s, const Stats& st) {
         if (g_tempo.size() > 1) {                                      // the song changes tempo: show the one at the playhead (the box is the start)
             ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
             ImGui::AlignTextToFramePadding();
-            ImGui::TextDisabled("now");
-            ImGui::SameLine();  ImGui::SetCursorPosY(row_cy);
-            ImGui::Text("%.1f", tempo_at(frames_to_ticks(g_song_pos.load())));
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Tempo at the playhead (BPM). The box on the left is the starting tempo.");
+            // What must still fit after this: the speed box and the icon group at its smallest (60%). In a small window the word "now", then the whole number, make room for it.
+            const float h1n = ImGui::GetFrameHeight(), icn = h1n * 1.25f, isn = std::min((float)ICON_LOGICAL_PX, h1n - 2.0f);
+            const float group_min = (5.0f * icn + (gs.FramePadding.x * 2.0f + isn) + 6.0f * std::floor(gs.ItemSpacing.x * 0.5f)) * 0.5f + ImGui::CalcTextSize("4/4").x + 4.0f + 36.0f;
+            const float speed_w = ImGui::CalcTextSize("000%").x + gs.FramePadding.x * 2 + h1n + 4.0f;
+            const float left = ImGui::GetContentRegionAvail().x;   // room from here to the window's right edge
+            const float after = speed_w + group_min + gs.ItemSpacing.x * 8.0f;
+            const float num_w = ImGui::CalcTextSize("000.0").x, now_w = ImGui::CalcTextSize("now").x + gs.ItemSpacing.x;
+            const bool show_num = left - after >= num_w + gs.ItemSpacing.x, show_word = left - after >= num_w + now_w + gs.ItemSpacing.x;
+            if (show_word) { ImGui::TextDisabled("now");  ImGui::SameLine();  ImGui::SetCursorPosY(row_cy); }
+            if (show_num) {
+                ImGui::Text("%.1f", tempo_at(frames_to_ticks(g_song_pos.load())));
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Tempo at the playhead (BPM). The box on the left is the starting tempo.");
+            }                                           // (no room: nothing is drawn; the tempo at the playhead is in Control > Tempo)
         }
 
         {   // practice speed: slower / faster playback; the tempo in the file stays, nothing is exported or saved with it
@@ -581,7 +590,7 @@ void draw_ui(Synth& s, const Stats& st) {
                                   "Can be changed while playing; locked while recording.");
         }
 
-        // Metronome ... Mark loop is one group at the end of the row. When it does not fit the window, its icon buttons and gaps shrink (down to 60%).
+        // Metronome ... Mark loop is one group at the end of the row. When it does not fit the window, its icon buttons and gaps shrink (down to 50%).
         float grp_k = 1.0f;
         {
             const bool all_icons = icon_available(IC_METRONOME) && icon_available(IC_ARM1) && icon_available(IC_ARM2) && icon_available(IC_TIME_SIG)
@@ -593,7 +602,7 @@ void draw_ui(Synth& s, const Stats& st) {
                 const float ts_txt = ImGui::CalcTextSize(tsb).x + 4.0f;                       // the part of the time signature button that does not shrink
                 const float w_scal = 5.0f * ic_w + (gs.FramePadding.x * 2.0f + is1) + 6.0f * sp1;   // 5 icon buttons, the time signature button's padding and icon, 6 gaps
                 const float avail = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x - ImGui::GetItemRectMax().x;
-                grp_k = std::clamp((avail - ts_txt) / w_scal, 0.6f, 1.0f);
+                grp_k = std::clamp((avail - ts_txt - 36.0f) / w_scal, 0.5f, 1.0f);   // (36 px: the Mark loop button and the gaps are a little wider than counted)
             }
         }
         g_icon_btn_scale = grp_k;

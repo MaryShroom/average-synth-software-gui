@@ -33,6 +33,7 @@ inline fs::path dir() {
 inline bool inside(const fs::path& p) {
     const fs::path d = dir();
     if (d.empty()) return false;
+    if (!p.has_parent_path()) return !p.empty();                    // a bare name is a file of the samples folder
     std::error_code ec;
     const fs::path a = fs::weakly_canonical(p.parent_path(), ec);
     if (ec) return false;

@@ -4,6 +4,12 @@ All notable changes to this project are listed here. Newest version first.
 The format follows https://keepachangelog.com and the version numbers follow https://semver.org.
 
 ## [Unreleased]
+
+## [0.8.0] - 2026-11-24
+Known issues in this version:
+- Some USB MIDI keyboards sometimes send no note-off (also seen on a browser MIDI test page), so a note can stay on. It looks like a keyboard or driver problem; the panic button (or Esc) stops stuck notes.
+- On a slow computer an audio block can come late once or twice a minute. Settings > Audio > "Keep CPU awake" helps.
+- The Vulkan renderer can be slow on some graphics drivers; OpenGL is recommended there.
 ### Added
 - **14 bit custom lanes.** New "14 bit" tick box next to a custom lane's Target (needs a CC number from 0 to 31 that the synth does not use itself; the lane then also takes that CC + 32). The lane takes the coarse half (MSB) and the fine half (LSB) from a controller: 16384 steps instead of 128, so slow sweeps of a Gain, Tune, send level or Bright knob no longer step. Recorded, played back and rendered by the audio export with the finer values (the lane's axis and values show the finer steps), saved in projects and channel presets (old files load as 7 bit), written by the MIDI file export as the MSB + LSB pair and read back from a file that has both (a file with only the coarse CC stays a plain lane). The box can only change while the lane is empty (the recorded values would change meaning); changing the CC of a 14 bit lane that has data to one without an LSB is refused.
 - **Custom lane targets "Aux 1..4 level".** A custom CC lane can now set an aux send as a level (0-100%) whatever the channel's send knob says, so a CC knob can bring a reverb or delay in from nothing (the older "Aux n send" targets only scale the knob down, so with the knob at 0 they do nothing). The lane starts at the knob's value, the knob rules again when the lane is freed, changed or the song stops, and the audio export renders it (an aux only a level lane feeds is still run). Saved in projects and channel presets like the other targets (old files are unchanged).

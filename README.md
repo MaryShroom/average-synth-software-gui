@@ -1,8 +1,10 @@
 # Average Synth Software (GUI)
 
-A small Linux synthesizer and note recorder. Play it with the computer keyboard, the mouse or the on-screen piano, record what you play into 16 channels, edit the notes in a piano roll or drum grid, shape pitch bend, modulation, sustain, volume and pan on a Control graph, and save the result as a project or a `.mid` file.
+A Linux synthesizer, sampler and note recorder. Play it with the computer keyboard, the mouse, the on-screen piano or a MIDI keyboard, record what you play into 16 channels (plus two audio channels), edit the notes in a piano roll or drum grid, shape pitch bend, modulation, sustain, volume, pan, breath and more on a Control graph, play SoundFonts or your own samples, add effects, and save the result as a project, a `.mid` file or an audio file.
 
-Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (SoundFont rendering) and miniaudio (audio output).
+Current version: **0.8.0** (see [CHANGELOG.md](CHANGELOG.md)).
+
+Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont and our own WASTE player (SoundFont rendering), RtMidi (MIDI keyboards) and miniaudio (audio output).
 
 **Want to try it?** Download the latest build or source from the [Releases page](https://github.com/MaryShroom/average-synth-software-gui/releases/latest). Build steps are below.
 
@@ -10,28 +12,34 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont (Sound
 
 **Playing and recording**
 - Play with the computer keyboard (press and release), the mouse, the on-screen piano, a MIDI keyboard (with MIDI learn) or the Numpad performance pads (drum notes, actions, or your own WAV / FLAC / MP3 samples with one-shot, hold and loop modes).
-- 16 channels, each with its own instrument, volume, pan, velocity, transpose, tune, expression, mute, solo, sustain and mono/stereo.
+- 16 channels, each with its own instrument, volume, pan, velocity, transpose, tune, expression, breath, mute, solo, sustain, mono, and portamento / legato glide (both sound engines). Channel presets and mixer presets (with factory presets) save and load a whole channel or the whole mixer.
+- MIDI keyboards and controllers: notes, pitch bend, mod wheel, sustain and sostenuto pedals, 14-bit controllers (coarse + fine CC), balance, breath, portamento (CC 5 / 37 / 65 / 84), legato (CC 68), reset all controllers (CC 121), and MIDI learn for the program's own controls.
 - Record the sound of one other program (browser, player ...) into a Rec channel: pick it in the Rec input list (PipeWire: needs `pw-dump`, `pw-record`, `pw-link` plus `pactl`; PulseAudio: `pactl` and `parec`; packages `pipewire-bin` and `pulseaudio-utils` on Debian / Ubuntu).
-- Record notes and controllers (pitch bend, modulation, sustain, volume, pan) with a metronome, tempo changes, time signatures, a loop region with overdub, and latency compensation.
+- Record notes and controllers (pitch bend, modulation, sustain, volume, pan, breath, portamento and more) with a metronome, tempo changes, several time signatures in one song, a loop region with overdub, tap tempo with a live tempo suggestion, and latency compensation.
+- **Audio channels Rec 1 / Rec 2** record a microphone, a line-in or one program's sound together with the notes; the takes play with the song and are saved with the project.
 
 **Editing**
 - **Piano roll** and **drum grid**: snap, select, copy / cut / paste, repeat, quantize, ghost notes, undo / redo, and a control strip with a tempo lane under the roll.
 - **Rack**: an FL Studio style step grid for all 16 channels, with a fold-out row per drum.
-- **Control tab**: draw controller lanes (bend, mod, sustain, volume, expression, pan, the sound controllers) and the song's tempo as graphs, with Line, Sine, Triangle, Saw, Ramp, Square and Random shapes.
+- **Control tab**: draw controller lanes (bend, mod, sustain, volume, expression, pan, the sound controllers, breath, portamento and glide time, legato) and the song's tempo as graphs, with Line, Sine, Triangle, Saw, Ramp, Square and Random shapes. Eight **custom CC lanes** per channel can be given any free CC number (optionally 14 bit) and a target: an aux send or level, a sound knob (Bright, Resonance, Release, Attack), SF send, Gain or Tune.
 - **Channels** previews, a **Mixer** with 16 strips and a master strip, and a **view bar** to scroll and zoom the whole song. Playhead follow: Page, Smooth or Off.
 
 **Sound**
-- SoundFont playback with a searchable instrument list; each channel remembers its instrument across soundfonts.
+- SoundFont (`.sf2`, `.sf3`) playback with a searchable instrument list; each channel remembers its instrument across soundfonts. A Sound panel per channel (Bright, Resonance, Release, Attack, BR TONE: breath darkens the sound) and a choice of two engines (WASTE or TinySoundFont).
+- **Sampler tab**: a channel can play sounds of your own instead of a soundfont: up to 128 sounds per channel with key ranges, velocity layers, root key, fine tune, key scale, loop points, envelope, filter and pitch envelope, Pitch / Shift (smooth) modes with formant keeping, recording a sound from Rec 1 / Rec 2, and import of a SoundFont instrument (or export as `.sf2`).
+- **Performance pads** (Numpad, three banks): drum notes, actions, or your own samples (one-shot, hold, loop, beat / bar sync, sends to the aux buses). Pad hits are recorded in the Pads channel and play with the song. A sample can be named by file name only: it is then looked for in `~/AverageSynthSoftware/samples`.
 - **Effects** tab: four aux buses, each a reverb, chorus, delay, flanger, phaser, tremolo, drive, filter, compressor, bitcrusher, ring modulator, stereo widener, gate, tape saturator, pitch shifter, auto-wah, multi-tap delay, tilt filter, stereo ensemble, beat repeat, lo-fi / vinyl or reverse / shimmer (an amount per channel, set on its Mixer strip, pre or post fader), and a parametric equalizer with a draggable curve, for the master output or for one channel on its own (both with a live spectrum) (off until switched on; the Mixer strip has an EQ bar that lights while it is on). Presets work for both.
+- **Vocoder** unit under the four aux buses: a voice (a Rec channel) shapes a carrier (a channel, a saw, a pulse, whisper noise or its own synth) with a band display; pitch Keys / Voice / Snap, glide, level.
+- Granular aux effect, and a **Visual** tab: spectrum, oscilloscope, waveform history, spectrogram, loudness history (BS.1770 / EBU R128) and phase meter.
 - Master volume in dB with a safety limiter, level meters, and a GM or linear velocity response.
 
 **Files**
-- Projects (`.asproj`, optionally with the soundfont copied beside it), MIDI import / export, and `.wav` / `.flac` / `.mp3` / `.ogg` export (16 / 24-bit, or 32-bit float for .wav, optional normalize, 44.1 / 48 / 88.2 / 96 kHz, silence before and after the song).
+- Projects (`.asproj`, optionally with the soundfont copied beside it; older files still open), packages (project, soundfont and samples in one zip), MIDI import / export (14-bit controller pairs included), and `.wav` / `.flac` / `.mp3` / `.ogg` export (16 / 24-bit, or 32-bit float for .wav, optional normalize, 44.1 / 48 / 88.2 / 96 kHz, silence before and after the song).
 - Unsaved-changes warnings and crash recovery from a hidden autosave.
 
 **Interface**
 - SVG icons, smooth system font (a font per theme, your own .ttf files allowed, a text size per theme), UI scale 75% to 200%, render driver choice, its own title bar (the window manager's frame can be switched on), a one-line hint bar, and the `F1` help window with every key and mouse gesture.
-- Low CPU use (redraws on input only), single-instance guard.
+- Low CPU use (redraws on input only; Power save and Keep CPU awake settings), single-instance guard.
 
 Details of each feature are in the tooltips and the `F1` help window; every change is listed in [CHANGELOG.md](CHANGELOG.md).
 
@@ -39,7 +47,7 @@ Details of each feature are in the tooltips and the `F1` help window; every chan
 
 These come from the machines the program was tested on (the playing test was Megalovania: 16 channels, 14 FluidR3 instruments, all four aux buses at full send):
 
-| | Office PC (the slowest tested) | Home PC |
+| | PC B (the slowest tested) | PC A |
 |---|---|---|
 | CPU | Intel Core i5-2320 (4 cores, 3.0 - 3.3 GHz, 2011) | Ryzen 7 5700X3D |
 | RAM | 6 GB DDR3 | 32 GB |
@@ -52,12 +60,12 @@ These come from the machines the program was tested on (the playing test was Meg
 - **RAM:** about 250 MB with FluidR3_GM.sf2, about 145 MB with Low memory mode (Settings). The 6 GB machine had plenty to spare.
 - **Graphics:** any OpenGL-capable GPU with the Mesa or a vendor driver; the old Radeon HD 5450 is enough. A frame-rate limit (V-Sync 60) keeps the CPU use of the window low.
 - **Sound:** ALSA, PulseAudio or PipeWire (through its PulseAudio support). Recording the sound of one program needs `pactl` plus `parec` (PulseAudio), or `pw-dump`, `pw-record` and `pw-link` (PipeWire).
-- **Recording while playing** (a program captured and a song with four sends at 100) used less DSP than the song alone on the office PC and had no late blocks at buffer 128.
-- **Late blocks:** on the office PC 1 - 2 late blocks were counted in the second half of the heaviest test, where almost every channel plays at once. They happened at random moments (not at the start of playback), and no glitch was heard. On a CPU like this one use buffer 256, and the Keep CPU awake setting if the governor is `schedutil` or `powersave`.
+- **Recording while playing** (a program captured and a song with four sends at 100) used less DSP than the song alone on the PC B and had no late blocks at buffer 128.
+- **Late blocks:** on the PC B 1 - 2 late blocks were counted in the second half of the heaviest test, where almost every channel plays at once. They happened at random moments (not at the start of playback), and no glitch was heard. On a CPU like this one use buffer 256, and the Keep CPU awake setting if the governor is `schedutil` or `powersave`.
 
 ## Dependencies & Prerequisites
 
-You need a C++17 compiler, CMake and the SDL2 development library. For MIDI keyboard input also the ALSA development files (`libasound2-dev` on Debian / Ubuntu, `alsa-lib-devel` on Fedora, `alsa-lib` on Arch; optional: without them the program builds, just without MIDI input). `miniaudio`, `stb_vorbis`, `Dear ImGui`, `nanosvg` and `RtMidi` are fetched by CMake during configuration, so the first build needs internet access. TinySoundFont is part of the sources (`src/audio/tsf.h`, a patched copy).
+You need a C++17 compiler, CMake and the SDL2 development library. For MIDI keyboard input also the ALSA development files (`libasound2-dev` on Debian / Ubuntu, `alsa-lib-devel` on Fedora, `alsa-lib` on Arch; optional: without them the program builds, just without MIDI input). Optional at run time: `libmp3lame` and `libvorbisenc` for `.mp3` / `.ogg` export. `miniaudio`, `stb_vorbis`, `Dear ImGui`, `nanosvg` and `RtMidi` are fetched by CMake during configuration, so the first build needs internet access. TinySoundFont is part of the sources (`src/audio/tsf.h`, a patched copy).
 
 ### Ubuntu / Debian
 ```bash
@@ -101,8 +109,8 @@ The build type defaults to Release.
 - If none is found, the bundled `TimGM6mb.sf2` is used.
 
 ### Files the program creates
-- `~/AverageSynthSoftware/`: default project folder, plus the hidden `.unsaved.autosave`, `.lock` and `.raise` files.
-- `~/.config/average-synth-software/settings.conf`: your settings (respects `XDG_CONFIG_HOME`).
+- `~/AverageSynthSoftware/`: default project folder, plus the hidden `.unsaved.autosave`, `.lock` and `.raise` files. Inside it: `samples/` (pad and Sampler sounds, recorded takes) and `pads/` (pad presets).
+- `~/.config/average-synth-software/settings.conf`: your settings (respects `XDG_CONFIG_HOME`), with `chpresets/` and `mixpresets/` beside it for your channel and mixer presets.
 
 ## Controls
 
@@ -166,7 +174,7 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | `src/audio/fx.h` | Reverb, chorus, delay, equalizer and spectrum analysis (header-only) |
 | `src/io/package.h` / `src/io/zipstore.h` / `src/io/padsio.h` | Export / Import package: a store-only .zip writer and reader, the pad layout as text lines, and the background job that makes and opens a package (header-only) |
 | `src/io/padpreset.h` | Pads presets: pad layouts saved in ~/AverageSynthSoftware/pads (header-only) |
-| `src/io/samplefolder.h` | The samples folder: copies a pad's sample there in the background, with progress and cancel (header-only) |
+| `src/io/samplefolder.h` | The samples folder (`~/AverageSynthSoftware/samples`): copies a sample there in the background, with progress and cancel; a bare file name means a file of this folder (header-only) |
 | `src/io/eqpreset.h` | Equalizer presets: the built-in ones, the text format, the preset folder, save / load / import / export (header-only) |
 | `src/ui/help.h` / `src/ui/help.cpp` | The keyboard and mouse help window |
 | `src/ui/frame.h` | The window frame: globals shared by the window code and the custom title bar (hit test, bar size) |
@@ -186,6 +194,16 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | `src/app/stats.h` | CPU, memory and FPS readout |
 | `src/ui/knob.h` / `src/ui/toggle.h` / `src/ui/xypad.h` / `src/audio/bendmod.h` | Custom ImGui widgets: knob, glowing on/off switch, bend/mod pad, and the four bend/mod control looks |
 | `src/ui/imfilebrowser.h` | File dialog for Dear ImGui |
+| `src/app/cpu_awake.h` / `src/app/cpu_awake.cpp` | "Keep CPU awake": a low-priority helper thread that stops the frequency governor from clocking the cores down |
+| `src/audio/audiotrack.h` | Playback of recorded audio takes on the song clock (header-only) |
+| `src/audio/capture.h` / `src/audio/capture.cpp` / `src/audio/capture_prog.h` | Audio input: capture devices and the sound of one program (PulseAudio / PipeWire) |
+| `src/io/audiorec.h` / `src/io/audiorec.cpp` | The audio channels Rec 1 / Rec 2: arming, recording takes beside the MIDI, what a project keeps of them |
+| `src/audio/fx_more.h` | The extra aux effects (flanger, phaser, tremolo, drive, filter, compressor ... shimmer) behind one description table |
+| `src/audio/tempo_detect.h` | Guesses the tempo from the notes you play by hand (the Use / Tap helper) |
+| `src/io/chpreset.h` / `src/io/mixpreset.h` / `src/io/factory_presets.h` / `src/ui/preset_ui.h` | Channel and mixer presets: the text formats, the built-in factory presets and the shared preset list |
+| `src/io/sf2read.h` / `src/io/sf2write.h` | Reading one SoundFont instrument as sampler sounds, and writing a sampler instrument as `.sf2` (header-only) |
+| `src/ui/ui_takes.cpp` | The audio takes lanes (Rec 1 / Rec 2) |
+| `src/ui/draw_data.h` | Draws ImGui's draw data with the SDL renderer using far fewer SDL calls (faster with Vulkan / sdl2-compat) |
 
 </details>
 

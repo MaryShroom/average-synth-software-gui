@@ -294,18 +294,19 @@ void draw_mixer_tab(Synth& s) {
     // the panels' geometry: in the normal view two boxes side by side above the strips; in a small window two boxes stacked beside the slim strip, filling its width and the height
     int   pc_cols = ccols, sc_cols = scols, sb = 0;
     float pk_use = pkd;                                                                          // the knobs' size in the panels (a small window with room to spare: bigger knobs, to fill the boxes)
-    float pc_cell = cell, sc_cell = cell, pc_pitch = pkcell, sc_pitch = pkcell, pset_w = setw, psnd_w = soundw, pset_h = ph, psnd_h = ph, sends_col_w = 0.0f, slim_send_h = 0.0f;
+    float pc_cell = cell, sc_cell = cell, pc_pitch = pkcell, sc_pitch = pkcell, pset_w = setw, psnd_w = soundw, pset_h = ph, psnd_h = ph, sends_col_w = 0.0f, slim_send_h = 0.0f, pad_col_w = 0.0f, slim_pad = 0.0f;
     const float rcol_w = std::max(120.0f, chans_w - (strip_w + 2.0f) - gs.ItemSpacing.x);
     if (slim && kn) {
         const float wpx = gs.WindowPadding.x, wpy = gs.WindowPadding.y;
-        const float sw = std::clamp(std::floor(rcol_w * 0.3f), 78.0f, 120.0f);                     // the send bars' column, at the right of the settings box
-        const float kw = rcol_w - 2.0f * wpx - sw - gs.ItemSpacing.x;
+        const float sw = std::clamp(std::floor(rcol_w * 0.2f), 64.0f, 90.0f);                    // the send bars' column, then the bend / mod pad's, at the right of the settings box
+        const float pw = 84.0f;
+        const float kw = rcol_w - 2.0f * wpx - sw - pw - 2.0f * gs.ItemSpacing.x;
         auto fit = [](float w, float mn, int n, int& cols) { cols = std::clamp((int)std::floor(w / mn), 1, n); const int rows = (n + cols - 1) / cols; cols = (n + rows - 1) / rows; return rows; };
         int colsS = 1, colsN = 1;
-        const int rowsS = fit(kw, std::max(pkd + 8.0f, ImGui::CalcTextSize("TUNE").x + 12.0f), 9, colsS);          // pan, velocity, transpose, tune, expression, gain, range, sustain, mono
+        const int rowsS = fit(kw, std::max(pkd + 6.0f, ImGui::CalcTextSize("TUNE").x + 6.0f), 9, colsS);          // pan, velocity, transpose, tune, expression, gain, range, sustain, mono
         const int rowsN = fit(rcol_w - 2.0f * wpx, cell, NSND, colsN);
         const float title = lh + 3.0f * wpy + 2.0f;
-        const float send_min = (NUM_AUX + 1) * (lh + 4.0f) + 2.0f * NUM_AUX;
+        const float send_min = std::max((NUM_AUX + 1) * (lh + 4.0f) + 2.0f * NUM_AUX, 48.0f + 2.0f * lh + 12.0f);   // the sends, or the smallest pad with its label and lock
         const float cw_min = std::min(kw / colsS, (rcol_w - 2.0f * wpx) / colsN);
         const float f = std::clamp((vh_all - sel_h - 2.0f * title - (rowsS + rowsN) * (lh + 3.0f) - gs.ItemSpacing.y) / ((rowsS + rowsN) * pkd), 1.0f, std::max(1.0f, std::min(1.6f, (cw_min - 6.0f) / pkd)));
         pk_use = std::floor(pkd * f);
@@ -315,7 +316,8 @@ void draw_mixer_tab(Synth& s) {
         const float room = vh_all - sel_h - hS - hN - gs.ItemSpacing.y;
         if (room > 0.0f) { const float add = std::min(room / (rowsS + rowsN), 0.6f * pkcell);  pitS += add;  pitN += add;  hS += add * rowsS;  hN += add * rowsN; }   // fill the height
         pc_cols = colsS;  pc_cell = kw / colsS;  pc_pitch = pitS;  sc_cols = colsN;  sc_cell = (rcol_w - 2.0f * wpx) / colsN;  sc_pitch = pitN;
-        pset_w = psnd_w = rcol_w;  pset_h = hS;  psnd_h = hN;  sends_col_w = sw;  sb = 1;
+        pset_w = psnd_w = rcol_w;  pset_h = hS;  psnd_h = hN;  sends_col_w = sw;  pad_col_w = pw;  sb = 1;
+        slim_pad = std::clamp(rowsS * pitS - 2.0f * lh - 12.0f, 48.0f, 76.0f);
         slim_send_h = std::clamp((rowsS * pitS - 2.0f * NUM_AUX) / (NUM_AUX + 1), lh + 4.0f, 26.0f);
     }
 
@@ -563,6 +565,23 @@ void draw_mixer_tab(Synth& s) {
                     ImGui::PopStyleVar();
                     float sy = py;
                     draw_sends(c, org.x + (float)pc_cols * pc_cell + gs.ItemSpacing.x, sy, sends_col_w, slim_send_h);
+                    {   // the bend / mod pad and its lock, at the far right
+                        const float px = org.x + (float)pc_cols * pc_cell + sends_col_w + 2.0f * gs.ItemSpacing.x;
+                        ImGui::BeginDisabled(drum);
+                        ImGui::SetCursorScreenPos(ImVec2(px + std::floor((pad_col_w - slim_pad) * 0.5f), py));
+                        float bend = g_ch_bend[c].load(), mod = g_ch_mod[c].load();
+                        if (BendModControl("##bm", "BEND / MOD", g_prefs.bm_type, &bend, &mod, slim_pad, bend_lock[c])) { s.set_bend(c, bend);  s.set_mod(c, mod); }
+                        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                            ImGui::SetTooltip(drum ? "Drum kits have no pitch bend or modulation." : "Pitch bend (springs back to the middle when released, unless Lock is on) and modulation = vibrato (stays where you leave it).\nBend %+.2f of the range, mod %.0f %%.", bend, mod * 100.0f);
+                        ImGui::SetCursorScreenPos(ImVec2(px + 2.0f, py + slim_pad + lh + 6.0f));
+                        const bool lk = bend_lock[c];
+                        if (lk) { push_btn(TC(MIX_RANGE)); }
+                        if (ImGui::Button("Lock##bl", ImVec2(pad_col_w - 4.0f, lh + 4.0f))) { bend_lock[c] = !lk;  if (lk) s.set_bend(c, 0.0f); }
+                        if (lk) ImGui::PopStyleColor(2);
+                        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                            ImGui::SetTooltip(drum ? "Drum kits have no pitch bend." : "Bend lock of channel %d: on = the pitch bend stays where you leave it, so you can play with both hands.", c + 1);
+                        ImGui::EndDisabled();
+                    }
                 }
         }
         ImGui::EndChild();

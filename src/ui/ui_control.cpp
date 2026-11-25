@@ -1174,8 +1174,3 @@ static void draw_tempo_panel(Synth& s, float h) {
     ImGui::EndChild();
 }
 
-void settings_note(const char* text) {                                  // grey explanation under a setting
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::TextWrapped("%s", text);
-    ImGui::PopStyleColor();
-}

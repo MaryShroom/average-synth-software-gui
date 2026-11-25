@@ -1,4 +1,7 @@
 #include <algorithm>
+#include "imgui_internal.h"
+#include <vector>
+#include <string>
 #include "ui_internal.h"
 #include <cstdio>
 #include "audiorec.h"
@@ -33,14 +36,131 @@ void soundfonts_rescan(Synth& s) {
     if (s.font_index < 0 && !cur.empty()) { s.fonts.push_back(cur);  s.font_index = (int)s.fonts.size() - 1; }      // the loaded font stays in the list
 }
 
+// ---- the look of the settings pages: every section is a card (a shaded box with a title), the labels of a row share one column, and the long
+// explanations are folded into a "?" at the top right of the card (hover it); the first sentence of each stays visible under the setting.
+namespace {
+struct Card {
+    bool open = false;
+    ImDrawListSplitter sp;
+    ImVec2 p0{};
+    float w = 0.0f, pad = 10.0f;
+    std::vector<std::string> notes;              // the full text of the notes of this card
+    std::string title;
+    float title_h = 0.0f, saved_max_x = 0.0f;
+} g_card;
+constexpr float CARD_MAX_W = 720.0f;
+
+float label_col() { return ImGui::CalcTextSize("Latency compensation:").x + 14.0f; }
+
+void card_end() {
+    if (!g_card.open) return;
+    Card& c = g_card;
+    ImGui::PopTextWrapPos();
+    ImGui::GetCurrentWindow()->WorkRect.Max.x = c.saved_max_x;
+    ImGui::Unindent(c.pad);
+    ImGui::Dummy(ImVec2(0.0f, c.pad - ImGui::GetStyle().ItemSpacing.y > 0.0f ? c.pad - ImGui::GetStyle().ItemSpacing.y : 0.0f));
+    const ImVec2 save = ImGui::GetCursorScreenPos();
+    const ImVec2 p1(c.p0.x + c.w, save.y);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    c.sp.SetCurrentChannel(dl, 0);
+    dl->AddRectFilled(c.p0, p1, ImGui::GetColorU32(ImGuiCol_FrameBg, 0.28f), 6.0f);
+    dl->AddRect(c.p0, p1, ImGui::GetColorU32(ImGuiCol_Border, 0.55f), 6.0f);
+    c.sp.SetCurrentChannel(dl, 1);
+    // title: bright, with a thin line under it
+    const float ty = c.p0.y + c.pad * 0.6f;
+    dl->AddText(ImVec2(c.p0.x + c.pad, ty), ImGui::GetColorU32(ImGuiCol_Text), c.title.c_str());
+    dl->AddLine(ImVec2(c.p0.x + c.pad, ty + c.title_h + 3.0f), ImVec2(p1.x - c.pad, ty + c.title_h + 3.0f), ImGui::GetColorU32(ImGuiCol_Border, 0.8f));
+    if (!c.notes.empty()) {                                                                      // the "?" with all the explanations of this card
+        const char* q = "(?)";
+        const ImVec2 qs = ImGui::CalcTextSize(q);
+        const ImVec2 qp(p1.x - c.pad - qs.x, ty);
+        ImGui::SetCursorScreenPos(qp);
+        ImGui::PushID(c.title.c_str());
+        ImGui::InvisibleButton("##why", qs);
+        ImGui::PopID();
+        const bool hov = ImGui::IsItemHovered();
+        dl->AddText(qp, ImGui::GetColorU32(hov ? ImGuiCol_Text : ImGuiCol_TextDisabled), q);
+        if (hov && ImGui::BeginTooltip()) {
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+            for (size_t i = 0; i < c.notes.size(); ++i) { if (i) ImGui::Spacing();  ImGui::TextUnformatted(c.notes[i].c_str()); }
+            ImGui::PopTextWrapPos();
+            ImGui::EndTooltip();
+        }
+        ImGui::SetCursorScreenPos(save);
+    }
+    c.sp.Merge(dl);
+    c.open = false;
+    c.notes.clear();
+    ImGui::Dummy(ImVec2(0.0f, 8.0f));
+}
+
+void card_begin(const char* title) {
+    card_end();
+    Card& c = g_card;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    c.w = std::min(ImGui::GetContentRegionAvail().x, CARD_MAX_W);
+    c.p0 = ImGui::GetCursorScreenPos();
+    c.title = title;
+    c.title_h = ImGui::GetTextLineHeight();
+    c.sp.Split(dl, 2);
+    c.sp.SetCurrentChannel(dl, 1);
+    c.open = true;
+    ImGui::Dummy(ImVec2(0.0f, c.pad * 0.6f + c.title_h + 3.0f + 8.0f - ImGui::GetStyle().ItemSpacing.y));      // room for the title row
+    ImGui::Indent(c.pad);
+    c.saved_max_x = ImGui::GetCurrentWindow()->WorkRect.Max.x;                                   // full-width items (headers, bars) and the free width end at the card's inner edge
+    ImGui::GetCurrentWindow()->WorkRect.Max.x = std::min(c.saved_max_x, c.p0.x + c.w - c.pad);
+    const float wrap = ImGui::GetCursorPos().x + (c.w - 2.0f * c.pad);
+    ImGui::PushTextWrapPos(wrap);
+}
+
+float card_inner_w() { return g_card.open ? g_card.w - 2.0f * g_card.pad : std::max(100.0f, ImGui::GetContentRegionAvail().x); }
+
+void row_label(const char* text) {                                                              // a label at the left of a row: the controls start in one column
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted(text);
+    const float colx = ImGui::GetCursorScreenPos().x + label_col();                              // (the cursor is at the left edge of the row here)
+    ImGui::SameLine();
+    const ImVec2 cp = ImGui::GetCursorScreenPos();
+    const float lx = cp.x - ImGui::CalcTextSize(text).x - ImGui::GetStyle().ItemSpacing.x;       // the left edge of the label
+    const float want = lx + label_col();
+    (void)colx;
+    if (want > cp.x) ImGui::SetCursorScreenPos(ImVec2(want, cp.y));
+}
+}   // namespace
+
+void settings_note(const char* text) {                                                          // an explanation of a setting: its first sentence under it, all of it behind the card's "?"
+    if (!g_card.open) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextWrapped("%s", text);
+        ImGui::PopStyleColor();
+        return;
+    }
+    std::string full(text), first = full;
+    size_t cut = std::string::npos;
+    int depth = 0;
+    for (size_t i = 0; i + 1 < full.size(); ++i) {                                               // the first sentence: up to ". " outside brackets, or a blank line
+        if (full[i] == '(') ++depth; else if (full[i] == ')') depth = std::max(0, depth - 1);
+        if (depth == 0 && ((full[i] == '.' && full[i + 1] == ' ') || (full[i] == '\n' && full[i + 1] == '\n'))) { cut = i + (full[i] == '.' ? 1 : 0);  break; }
+    }
+    if (cut != std::string::npos && cut < 40) {                                                  // a very short first sentence says nothing: take the next one too
+        for (size_t i = cut + 1; i + 1 < full.size(); ++i) if (full[i] == '.' && full[i + 1] == ' ') { cut = i + 1;  break; }
+    }
+    if (cut != std::string::npos) first = full.substr(0, cut);
+    bool shortened = cut != std::string::npos;
+    if (first.size() > 150) { size_t sp = first.rfind(' ', 150);  first = first.substr(0, sp == std::string::npos ? 150 : sp) + "...";  shortened = true; }
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%s", first.c_str());
+    ImGui::PopStyleColor();
+    if (shortened) g_card.notes.push_back(full);
+}
+
 static void draw_settings_sections(Synth& s, const int grp) {
+    g_card.open = false;
     // ---- Recording
     if (grp == 2) {
-    ImGui::SeparatorText("Recording");
+    card_begin("Recording");
     int ms = g_latency_ms.load();
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Latency compensation:");
-    ImGui::SameLine();
+    row_label("Latency compensation:");
     if (slider_int_steps("latency", &ms, 0, 250, "%d ms", 180.0f)) g_latency_ms = ms;
     settings_note("What you hear is a little later than the song clock, so notes you play along to the metronome or "
     "to earlier takes are recorded a bit late. This moves recorded notes earlier by that amount.\n\n"
@@ -52,12 +172,9 @@ static void draw_settings_sections(Synth& s, const int grp) {
 
     // ---- Graphics
     if (grp == 1) {
-    ImGui::Spacing();
-    ImGui::SeparatorText("Graphics");
+    card_begin("Graphics");
     {
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Render driver:");
-        ImGui::SameLine();
+        row_label("Render driver:");
         ImGui::SetNextItemWidth(220.0f);
         const bool is_auto = g_prefs.render_driver == "auto";
         if (ImGui::BeginCombo("##renderdrv", is_auto ? "Auto (GPU first)" : g_prefs.render_driver.c_str())) {
@@ -110,9 +227,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
             static const char* SCALE_NAMES[] = { "Auto (display DPI)", "75%", "90%", "100%", "110%", "125%", "150%", "175%", "200%" };
             int si = 3;
             for (int i = 0; i < 9; ++i) if (SCALES[i] == g_prefs.ui_scale) si = i;
-            ImGui::AlignTextToFramePadding();
-            ImGui::Text("UI scale:");
-            ImGui::SameLine();
+            row_label("UI scale:");
             ImGui::SetNextItemWidth(220.0f);
             if (ImGui::Combo("##uiscale", &si, SCALE_NAMES, 9)) g_prefs.ui_scale = SCALES[si];
             settings_note("Makes the whole window larger or smaller (for a high-resolution or a small screen). It takes effect at once; "
@@ -140,13 +255,10 @@ static void draw_settings_sections(Synth& s, const int grp) {
 
     // ---- Refresh rate
     if (grp == 1) {
-    ImGui::Spacing();
-    ImGui::SeparatorText("Refresh rate");
+    card_begin("Refresh rate");
     {
         static const char* RATES[] = { "30 fps", "60 fps", "Unlimited" };
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Frame rate limit:");
-        ImGui::SameLine();
+        row_label("Frame rate limit:");
         ImGui::SetNextItemWidth(120.0f);
         ImGui::Combo("##fpscap", &g_prefs.fps_mode, RATES, 3);
         ImGui::SameLine(0.0f, 20.0f);
@@ -214,13 +326,10 @@ static void draw_settings_sections(Synth& s, const int grp) {
 
     // ---- Playback view
     if (grp == 0) {
-    ImGui::Spacing();
-    ImGui::SeparatorText("Playback view");
+    card_begin("Playback view");
     {
         static const char* NAMES[] = { "Page", "Smooth", "Off" };
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Playhead follow:");
-        ImGui::SameLine();
+        row_label("Playhead follow:");
         ImGui::SetNextItemWidth(110.0f);
         ImGui::Combo("##follow", &g_prefs.follow_mode, NAMES, 3);
         ImGui::SameLine();
@@ -238,12 +347,9 @@ static void draw_settings_sections(Synth& s, const int grp) {
 
     // ---- Mixer
     if (grp == 4) {
-    ImGui::Spacing();
-    ImGui::SeparatorText("Mixer");
+    card_begin("Mixer");
     {
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Bend / mod control:");
-        ImGui::SameLine();
+        row_label("Bend / mod control:");
         ImGui::SetNextItemWidth(190.0f);
         ImGui::Combo("##bmtype", &g_prefs.bm_type, bm_type_names(), BM_TYPES);
         settings_note("How the pitch bend and modulation are controlled on the Mixer strips. Pad: bend sideways: a pad, bend left / right, modulation up. "
@@ -255,19 +361,14 @@ static void draw_settings_sections(Synth& s, const int grp) {
 
     // ---- Metronome
     if (grp == 0) {
-    ImGui::Spacing();
-    ImGui::SeparatorText("Metronome");
+    card_begin("Metronome");
     float mv = g_metro_vol.load() * 100.0f;
-    ImGui::AlignTextToFramePadding();
-    ImGui::Text("Metronome volume:");
-    ImGui::SameLine();
+    row_label("Metronome volume:");
     ImGui::SetNextItemWidth(180.0f);
     if (ImGui::SliderFloat("##metvol", &mv, 0.0f, 100.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp)) g_metro_vol = mv / 100.0f;
     {
         static const char* SOUNDS[] = { "Beep", "Wood block", "Click", "Hi-hat" };
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Metronome sound:");
-        ImGui::SameLine();
+        row_label("Metronome sound:");
         ImGui::SetNextItemWidth(140.0f);
         int ms = g_metro_sound.load();
         if (ImGui::Combo("##metsound", &ms, SOUNDS, 4)) { g_metro_sound = ms;  g_prefs.metro_sound = ms; }
@@ -278,12 +379,9 @@ static void draw_settings_sections(Synth& s, const int grp) {
 
     // ---- Startup and autosave
     if (grp == 0) {
-    ImGui::Spacing();
-    ImGui::SeparatorText("Startup and autosave");
+    card_begin("Startup and autosave");
     {
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Octave at start:");
-        ImGui::SameLine();
+        row_label("Octave at start:");
         ImGui::SetNextItemWidth(110.0f);
         ImGui::SliderInt("##octstart", &g_prefs.octave_start, -5, 5, "%+d", ImGuiSliderFlags_AlwaysClamp);
         ImGui::SameLine();
@@ -294,9 +392,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
         static const char* NAMES[] = { "Off", "10 seconds", "30 seconds", "1 minute", "5 minutes", "10 minutes" };
         int ai = 2;
         for (int i = 0; i < 6; ++i) if (SECS[i] == g_prefs.autosave_secs) ai = i;
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Autosave every:");
-        ImGui::SameLine();
+        row_label("Autosave every:");
         ImGui::SetNextItemWidth(140.0f);
         if (ImGui::Combo("##autosave", &ai, NAMES, 6)) g_prefs.autosave_secs = SECS[ai];
         settings_note("Octave at start: the octave the computer keyboard plays when the program starts (0 = the default; each step is one octave). "
@@ -307,29 +403,22 @@ static void draw_settings_sections(Synth& s, const int grp) {
 
     // ---- Interface
     if (grp == 0) {
-    ImGui::Spacing();
-    ImGui::SeparatorText("Interface");
+    card_begin("Interface");
     {
         static const char* TABS[] = { "Channels", "Mixer", "Effects", "Rack", "Piano Roll", "Control", "Notes", "Pads", "Project", "Settings", "Audio" };
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Start with tab:");
-        ImGui::SameLine();
+        row_label("Start with tab:");
         ImGui::SetNextItemWidth(140.0f);
         ImGui::Combo("##starttab", &g_prefs.start_tab, TABS, 11);
         ImGui::SameLine(0.0f, 20.0f);
         CheckBox("Reopen the last project", &g_prefs.reopen_last);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("At start, open the project that was open when the program was closed (if its file is still there).");
 
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Knob size:");
-        ImGui::SameLine();
+        row_label("Knob size:");
         ImGui::SetNextItemWidth(160.0f);
         ImGui::SliderInt("##knobsz", &g_prefs.knob_scale, 75, 150, "%d%%", ImGuiSliderFlags_AlwaysClamp);
         ImGui::SameLine();
         if (ImGui::Button("100%##knobsz")) g_prefs.knob_scale = 100;
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Tabs show:");
-        ImGui::SameLine();
+        row_label("Tabs show:");
         ImGui::SetNextItemWidth(220.0f);
         {
             static const char* TS[] = { "Names", "Icons", "Icons and names", "Icons, name on the open tab" };
@@ -346,16 +435,12 @@ static void draw_settings_sections(Synth& s, const int grp) {
 
         CheckBox("Seeker", &g_prefs.show_seeker);
         ImGui::SameLine(0.0f, 20.0f);
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Thickness:");
-        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();  ImGui::Text("Thickness:");  ImGui::SameLine();
         ImGui::SetNextItemWidth(100.0f);
         static const char* SIZES[] = { "Thin", "Normal", "Thick" };
         ImGui::Combo("##seeksize", &g_prefs.seeker_size, SIZES, 3);
         ImGui::SameLine(0.0f, 20.0f);
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Snaps to:");
-        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();  ImGui::Text("Snaps to:");  ImGui::SameLine();
         ImGui::SetNextItemWidth(120.0f);
         static const char* SNAPS[] = { "Anywhere", "Beat", "Bar", "Ruler snap" };
         ImGui::Combo("##seeksnap", &g_prefs.seeker_snap, SNAPS, 4);
@@ -367,8 +452,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
 
     // ---- Theme
     if (grp == 1) {
-    ImGui::Spacing();
-    ImGui::SeparatorText("Theme");
+    card_begin("Theme");
     {
         namespace th = theme;
         const bool edited = th::g_theme != th::g_saved;
@@ -379,9 +463,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
         static bool armed = false;                                         // Delete was clicked once
         static std::string last_cur;
         if (last_cur != th::g_current) { last_cur = th::g_current;  armed = false;  std::snprintf(name_buf, sizeof name_buf, "%s", th::is_builtin(th::g_current) ? "My theme" : th::g_current.c_str()); }
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Theme:");
-        ImGui::SameLine();
+        row_label("Theme:");
         ImGui::SetNextItemWidth(200.0f);
         const std::string cur = th::g_current + (edited ? " (edited)" : "");
         if (ImGui::BeginCombo("##theme", cur.c_str())) {
@@ -401,9 +483,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
             if (ImGui::Button("Revert")) { th::select(th::g_current);  ui_toast("Theme \"" + th::g_current + "\": the changes were thrown away", false); }
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Throw the colour changes away and go back to the theme as it is saved.");
         }
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Save as:");
-        ImGui::SameLine();
+        row_label("Save as:");
         ImGui::SetNextItemWidth(200.0f);
         ImGui::InputText("##themename", name_buf, sizeof name_buf);
         ImGui::SameLine();
@@ -435,9 +515,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Delete the saved theme file of this theme.");
         }
         {
-            ImGui::AlignTextToFramePadding();
-            ImGui::Text("Share:");
-            ImGui::SameLine();
+            row_label("Share:");
             if (ImGui::Button("Import...")) {
                 if (g_eq_io_dir.empty()) { const char* h = std::getenv("HOME");  g_eq_io_dir = h && *h ? fs::path(h) : fs::path("."); }
                 open_browser(fb_theme_import, "Import a theme file", th::EXT, g_eq_io_dir);
@@ -452,9 +530,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Write the theme as it is now (with the colour changes you have not saved) to a .theme file you can send to someone.");
         }
         {
-            ImGui::AlignTextToFramePadding();
-            ImGui::Text("Font:");
-            ImGui::SameLine();
+            row_label("Font:");
             ImGui::SetNextItemWidth(260.0f);
             const auto& fonts = ui_font_list();
             std::string shown = "Automatic";
@@ -485,9 +561,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
             static int pend = -1, seen = -1;
             if (seen != th::g_theme.font_px) { seen = th::g_theme.font_px;  pend = seen; }   // another theme, Undo, a loaded file
             const bool smooth_on = !ui_font_in_use_name().empty();
-            ImGui::AlignTextToFramePadding();
-            ImGui::Text("Text size:");
-            ImGui::SameLine();
+            row_label("Text size:");
             ImGui::BeginDisabled(!smooth_on);
             ImGui::SetNextItemWidth(160.0f);
             ImGui::SliderInt("##fontpx", &pend, 9, 22, "%d px");
@@ -537,29 +611,22 @@ static void draw_settings_sections(Synth& s, const int grp) {
 
     // ---- Note names
     if (grp == 1) {
-    ImGui::Spacing();
-    ImGui::SeparatorText("Note names");
+    card_begin("Note names");
     {
         notenames::Naming& nm = notenames::g_naming;
         static const char* STYLES[] = { "Letters (C4)", "Solfege (Do4)", "MIDI number (60)" };
         static const char* MIDDLE[] = { "C3", "C4", "C5" };
         static const char* ACCS[]   = { "Sharps (C#)", "Flats (Db)", "By the song's key" };
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Style:");
-        ImGui::SameLine();
+        row_label("Style:");
         ImGui::SetNextItemWidth(150.0f);
         if (ImGui::Combo("##nnstyle", &nm.style, STYLES, 3)) notenames::touch();
         ImGui::BeginDisabled(nm.style == notenames::NUMBER);
         ImGui::SameLine(0.0f, 20.0f);
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Middle C is:");
-        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();  ImGui::Text("Middle C is:");  ImGui::SameLine();
         ImGui::SetNextItemWidth(70.0f);
         int mi = nm.middle_c - 3;
         if (ImGui::Combo("##nnmid", &mi, MIDDLE, 3)) { nm.middle_c = mi + 3;  notenames::touch(); }
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Black keys:");
-        ImGui::SameLine();
+        row_label("Black keys:");
         ImGui::SetNextItemWidth(170.0f);
         if (ImGui::Combo("##nnacc", &nm.acc, ACCS, 3)) notenames::touch();
         ImGui::EndDisabled();
@@ -567,9 +634,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
         ImGui::TextDisabled("e.g. %s  %s  %s", notenames::pitch(60).c_str(), notenames::pitch(61).c_str(), notenames::pitch(70).c_str());
         {
             static const char* LABELS[] = { "Only C", "All notes", "White keys", "Black keys" };
-            ImGui::AlignTextToFramePadding();
-            ImGui::Text("Piano roll shows names of:");
-            ImGui::SameLine();
+            row_label("Piano roll shows names of:");
             ImGui::SetNextItemWidth(130.0f);
             ImGui::Combo("##rolllabels", &g_prefs.roll_labels, LABELS, 4);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Which keys of the Piano Roll's keyboard (left edge) carry their note name.\nA note with your own name always shows it. Rows too thin for text show only the C.");
@@ -579,9 +644,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
         static int target = 0;                                           // 0 = this project, 1 = app default
         notenames::CustomMap& map = target == 0 ? notenames::g_proj : notenames::g_app;
         ImGui::Spacing();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Own names for:");
-        ImGui::SameLine();
+        row_label("Own names for:");
         ImGui::RadioButton("This project", &target, 0);
         ImGui::SameLine();
         ImGui::RadioButton("App default", &target, 1);
@@ -599,7 +662,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
         }
         const float row_h = ImGui::GetFrameHeightWithSpacing();
         const int shown = std::min<int>((int)map.size(), 7);
-        if (!map.empty() && ImGui::BeginChild("##cnames", ImVec2(0, row_h * (float)shown + ImGui::GetStyle().WindowPadding.y * 2.0f), ImGuiChildFlags_Borders)) {
+        if (!map.empty() && ImGui::BeginChild("##cnames", ImVec2(card_inner_w(), row_h * (float)shown + ImGui::GetStyle().WindowPadding.y * 2.0f), ImGuiChildFlags_Borders)) {
             int remove = -1;
             for (const auto& kv : map) {
                 const int n = kv.first;
@@ -621,9 +684,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
         }
         if (!map.empty()) ImGui::EndChild();
         {   // add a name for one more note
-            ImGui::AlignTextToFramePadding();
-            ImGui::Text("Name another note:");
-            ImGui::SameLine();
+            row_label("Name another note:");
             ImGui::SetNextItemWidth(120.0f);
             if (ImGui::BeginCombo("##nnadd", "choose a note", ImGuiComboFlags_HeightLarge)) {
                 for (int n = 127; n >= 0; --n) {
@@ -647,8 +708,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
 
     // ---- Audio recording (a first panel: the Mixer strips of Rec 1 and Rec 2 come next)
     if (grp == 2) {
-    ImGui::Spacing();
-    ImGui::SeparatorText("Audio recording");
+    card_begin("Audio recording");
     {
         static std::string arm_err[2];
         const auto& devs = arec::devices();
@@ -707,9 +767,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
         }
         {
             static const char* const FORMATS[] = { "16-bit", "24-bit", "32-bit float" };
-            ImGui::AlignTextToFramePadding();
-            ImGui::Text("Take format:");
-            ImGui::SameLine();
+            row_label("Take format:");
             ImGui::SetNextItemWidth(ImGui::CalcTextSize("32-bit float").x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetFontSize() * 1.5f);
             ImGui::BeginDisabled(arec::recording());
             ImGui::Combo("##arecfmt", &g_prefs.arec_format, FORMATS, 3);
@@ -732,8 +790,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
 
     // ---- MIDI keyboard
     if (grp == 4) {
-    ImGui::Spacing();
-    ImGui::SeparatorText("MIDI keyboard");
+    card_begin("MIDI keyboard");
     if (!midi_compiled()) {
         ImGui::TextWrapped("This build has no MIDI input. Install the ALSA development files (Debian / Ubuntu: libasound2-dev, Fedora: alsa-lib-devel, Arch: alsa-lib) and run cmake again.");
     } else {
@@ -741,9 +798,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
         static double last_scan = -10.0;
         const double now = ImGui::GetTime();
         if (now - last_scan > 1.0) { ports = midi_ports();  last_scan = now; }         // look again every second while this tab is open
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Device:");
-        ImGui::SameLine();
+        row_label("Device:");
         ImGui::SetNextItemWidth(std::min(360.0f, std::max(120.0f, ImGui::GetContentRegionAvail().x - 100.0f)));
         if (ImGui::BeginCombo("##mididev", midi_connected() ? midi_device_name().c_str() : "(none)")) {
             if (ImGui::Selectable("(none)", !midi_connected())) { midi_close();  g_prefs.midi_device.clear(); }
@@ -764,7 +819,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
             if (show_log) {
                 ImGui::SameLine();
                 if (ImGui::Button("Clear##midilog")) midi_log_clear();
-                if (ImGui::BeginChild("##midilog", ImVec2(0, 150), ImGuiChildFlags_Borders)) {
+                if (ImGui::BeginChild("##midilog", ImVec2(card_inner_w(), 150), ImGuiChildFlags_Borders)) {
                     const std::vector<std::string> lines = midi_log();
                     for (const std::string& l : lines) ImGui::TextUnformatted(l.c_str());
                     if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 2.0f) ImGui::SetScrollHereY(1.0f);          // follow the newest line
@@ -782,27 +837,27 @@ static void draw_settings_sections(Synth& s, const int grp) {
         ImGui::Spacing();
         ImGui::TextUnformatted("Controls (MIDI learn)");
         if (ImGui::BeginTable("##midimap", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
-            ImGui::TableSetupColumn("fn", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Channel volume (selected)").x + 12.0f);
+            ImGui::TableSetupColumn("fn", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Channel volume").x + 12.0f);
             ImGui::TableSetupColumn("src", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("SysEx master volume").x + 12.0f);
-            ImGui::TableSetupColumn("learn", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Move a control ...").x + 20.0f);
+            ImGui::TableSetupColumn("learn", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Waiting...").x + 20.0f);
             ImGui::TableSetupColumn("reset", ImGuiTableColumnFlags_WidthStretch);
             for (int t = 0; t < MT_COUNT; ++t) {
                 ImGui::PushID(t);
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
                 ImGui::AlignTextToFramePadding();
-                ImGui::TextUnformatted(t == MT_CHANNEL_VOLUME || t == MT_CHANNEL_PAN || t == MT_MODULATION || t == MT_PITCH_BEND || t == MT_SUSTAIN
-                                           ? (std::string(midi_target_name(t)) + (t == MT_CHANNEL_VOLUME ? " (selected)" : "")).c_str() : midi_target_name(t));
+                ImGui::TextUnformatted(midi_target_name(t));
+                if (ImGui::IsItemHovered() && (t == MT_CHANNEL_VOLUME || t == MT_CHANNEL_PAN || t == MT_MODULATION || t == MT_PITCH_BEND || t == MT_SUSTAIN)) ImGui::SetTooltip("Moves the selected channel.");
                 ImGui::TableNextColumn();
                 const bool waiting = midi_learning() == t;
                 ImGui::TextDisabled("%s", midi_source_name(midi_target_source(t)).c_str());
                 ImGui::TableNextColumn();
                 if (waiting) ImGui::PushStyleColor(ImGuiCol_Button, TC(SEEKER_PAUSE));
-                if (ImGui::Button(waiting ? "Move a control ..." : "Learn", ImVec2(ImGui::CalcTextSize("Move a control ...").x + 14.0f, 0.0f))) {
+                if (ImGui::Button(waiting ? "Waiting..." : "Learn", ImVec2(ImGui::CalcTextSize("Waiting...").x + 14.0f, 0.0f))) {
                     if (waiting) midi_learn_cancel(); else midi_learn_start(t);
                 }
                 if (waiting) ImGui::PopStyleColor();
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip(waiting ? "Click to cancel." : "Click, then move the knob, slider or wheel (or press the button) you want for this.");
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip(waiting ? "Move the knob, slider or wheel you want for this, or click to cancel." : "Click, then move the knob, slider or wheel (or press the button) you want for this.");
                 ImGui::TableNextColumn();
                 if (ImGui::SmallButton("Default")) midi_bind_default(t);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("The usual control for this function.");
@@ -822,8 +877,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
 
     // ---- Output
     if (grp == 2) {
-    ImGui::Spacing();
-    ImGui::SeparatorText("Output");
+    card_begin("Output");
     {
         bool lim = g_limiter_on.load();
         if (CheckBox("Safety limiter on the master output", &lim)) g_limiter_on = lim;
@@ -831,9 +885,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
                       "While it works, the readout under the master volume shows how many dB it takes off. It adds about 1.5 ms of delay.");
         static const char* VEL_NAMES[] = { "Linear", "GM (like fluidsynth)" };
         int vc = g_vel_curve.load();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Velocity response:");
-        ImGui::SameLine();
+        row_label("Velocity response:");
         ImGui::SetNextItemWidth(190.0f);
         if (ImGui::Combo("##velcurve", &vc, VEL_NAMES, 2)) g_vel_curve = vc;
         settings_note("How a note's velocity sets its loudness. GM: the amplitude follows the velocity squared, as the General MIDI / SoundFont standard "
@@ -850,9 +902,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
         static const char* NAMES[] = { "128 (about 3 ms)", "256 (about 6 ms, default)", "512 (about 12 ms)", "1024 (about 23 ms)", "2048 (about 46 ms)" };
         int idx = 1;
         for (int i = 0; i < 5; ++i) if (g_prefs.audio_buffer == SIZES[i]) idx = i;
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Audio buffer:");
-        ImGui::SameLine();
+        row_label("Audio buffer:");
         ImGui::SetNextItemWidth(230.0f);
         if (ImGui::Combo("##audiobuf", &idx, NAMES, 5)) g_prefs.audio_buffer = SIZES[idx];
         ImGui::SameLine();
@@ -864,9 +914,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
             static const int   RATES[] = { 44100, 48000 };
             static const char* NAMES[] = { "44.1 kHz (default)", "48 kHz" };
             int ri = g_prefs.sample_rate == 48000 ? 1 : 0;
-            ImGui::AlignTextToFramePadding();
-            ImGui::Text("Sample rate:");
-            ImGui::SameLine();
+            row_label("Sample rate:");
             ImGui::SetNextItemWidth(230.0f);
             if (ImGui::Combo("##srate", &ri, NAMES, 2)) g_prefs.sample_rate = RATES[ri];
             ImGui::SameLine();
@@ -889,8 +937,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
 
     // ---- SoundFonts
     if (grp == 3) {
-    ImGui::Spacing();
-    ImGui::SeparatorText("SoundFonts");
+    card_begin("SoundFonts");
     {
         const std::vector<std::string> dirs = soundfont_dirs();
         int del = -1;
@@ -952,8 +999,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
 
     // ---- Sample pads
     if (grp == 4) {
-    ImGui::Spacing();
-    ImGui::SeparatorText("Sample pads");
+    card_begin("Sample pads");
     {
         CheckBox("Copy a sample into the samples folder", &g_prefs.smp_copy);
         const fs::path sd = smpdir::dir();
@@ -965,49 +1011,36 @@ static void draw_settings_sections(Synth& s, const int grp) {
 
     // ---- Soundfont engine
     if (grp == 3) {
-    ImGui::Spacing();
-    ImGui::SeparatorText("Soundfont engine");
+    card_begin("Soundfont engine");
     {
         static const char* ENGINES[] = { "TinySoundFont", "WASTE" };
         int e = g_sf_engine.load();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Engine:");
-        ImGui::SameLine();
+        row_label("Engine:");
         ImGui::SetNextItemWidth(180.0f);
         if (ImGui::Combo("##sfengine", &e, ENGINES, 2)) g_sf_engine = e;     // the audio thread switches over and stops the old engine's notes
         static const char* INTERP[] = { "Linear (as TinySoundFont)", "Cubic (default)", "Sinc (8 points; band-limited when played up, more CPU)" };
         int ip = g_waste_interp.load();
         ImGui::BeginDisabled(e != SF_ENGINE_OWN);
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("WASTE interpolation:");
-        ImGui::SameLine();
+        row_label("WASTE interpolation:");
         ImGui::SetNextItemWidth(230.0f);
         if (ImGui::Combo("##wasteinterp", &ip, INTERP, 3)) g_waste_interp = ip;
         static const char* ATTEN[] = { "TinySoundFont (weakest)", "FluidSynth (default)", "Standard (strongest)" };
         int at = g_waste_atten.load();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("WASTE instrument balance:");
-        ImGui::SameLine();
+        row_label("WASTE instrument balance:");
         ImGui::SetNextItemWidth(230.0f);
         if (ImGui::Combo("##wasteatten", &at, ATTEN, 3)) g_waste_atten = at;
         static const char* LOOPXF[] = { "Off (default)", "Short (5 ms)", "Long (20 ms)" };
         int lx = g_waste_loopxf.load();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("WASTE loop crossfade:");
-        ImGui::SameLine();
+        row_label("WASTE loop crossfade:");
         ImGui::SetNextItemWidth(230.0f);
         if (ImGui::Combo("##wasteloopxf", &lx, LOOPXF, 3)) g_waste_loopxf = lx;
         int sl = g_waste_sendlvl.load();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("WASTE soundfont sends:");
-        ImGui::SameLine();
+        row_label("WASTE soundfont sends:");
         ImGui::SetNextItemWidth(230.0f);
         if (ImGui::SliderInt("##wastesend", &sl, 0, 200, sl == 0 ? "Off" : "%d%%")) g_waste_sendlvl = sl;
         static const char* STEAL[] = { "Release only (as TinySoundFont)", "Then the quietest (default)", "Then the oldest" };
         int st = g_waste_steal.load();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("WASTE when voices run out:");
-        ImGui::SameLine();
+        row_label("WASTE when voices run out:");
         ImGui::SetNextItemWidth(230.0f);
         if (ImGui::Combo("##wastesteal", &st, STEAL, 3)) g_waste_steal = st;
         ImGui::EndDisabled();
@@ -1037,13 +1070,10 @@ static void draw_settings_sections(Synth& s, const int grp) {
 
     // ---- Performance
     if (grp == 2) {
-    ImGui::Spacing();
-    ImGui::SeparatorText("Performance");
+    card_begin("Performance");
     {
         int mv_n = g_max_voices.load();
-        ImGui::AlignTextToFramePadding();
-        ImGui::Text("Max voices per channel:");
-        ImGui::SameLine();
+        row_label("Max voices per channel:");
         if (slider_int_steps("maxvoices", &mv_n, MAX_VOICES_MIN, MAX_VOICES_MAX, "%d", 180.0f)) audio_set_max_voices(mv_n);
         const int now_v = g_voices.load();
         const int peak_v = voices_recent_peak();
@@ -1056,6 +1086,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
     }
     }
 
+    card_end();
 }
 
 // The Settings tab: a list of groups on the left, the settings of the selected group on the right.

@@ -22,7 +22,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont and ou
 - **Piano roll** and **drum grid**: snap, select, copy / cut / paste, repeat, quantize, ghost notes, undo / redo, and a control strip with a tempo lane under the roll.
 - **Rack**: an FL Studio style step grid for all 16 channels, with a fold-out row per drum.
 - **Control tab**: draw controller lanes (bend, mod, sustain, volume, expression, pan, the sound controllers, breath, portamento and glide time, legato) and the song's tempo as graphs, with Line, Sine, Triangle, Saw, Ramp, Square and Random shapes. Eight **custom CC lanes** per channel can be given any free CC number (optionally 14 bit) and a target: an aux send or level, a sound knob (Bright, Resonance, Release, Attack), SF send, Gain or Tune.
-- **Channels** previews, a **Mixer** with 16 strips and a master strip, and a **view bar** to scroll and zoom the whole song. Playhead follow: Page, Smooth or Off.
+- **Channels** previews, a **Mixer** with 16 strips and a master strip (in a small window: one strip at a time, picked in a row of buttons on top), and a **view bar** to scroll and zoom the whole song. Playhead follow: Page, Smooth or Off.
 
 **Sound**
 - A per-channel **1-SHOT** switch (Mixer > Sound): letting go of a key does not cut a sound that does not loop, for sound effects and a soundboard.

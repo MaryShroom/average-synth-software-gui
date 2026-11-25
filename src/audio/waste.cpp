@@ -255,8 +255,9 @@ public:
         c_[ch].held.push(key);
         int prevKey = c_[ch].lastKey;  c_[ch].lastKey = key;                         // (portamento glides from it)
         float pTime = c_[ch].portaTime;
+        bool fromCC = false;
         if (c_[ch].nextFrom >= 0) {                                                  // CC 84: this note glides from the key it named, once
-            prevKey = c_[ch].nextFrom;  if (pTime <= 0.0f) pTime = c_[ch].nextFromSec;  c_[ch].nextFrom = -1;
+            fromCC = true;  prevKey = c_[ch].nextFrom;  if (pTime <= 0.0f) pTime = c_[ch].nextFromSec;  c_[ch].nextFrom = -1;
         }
         const bool legacy = g_waste_legacy.load(std::memory_order_relaxed);
         const float legacyGain = legacy ? vel_to_gain(velocity) : 1.0f;      // what TinySoundFont would be given
@@ -320,7 +321,7 @@ public:
             v.fcCents = (float)r->initialFilterFc + velFc * fcK;
             calc_pitch(v, shift(c_[ch]));
             v.glideCents = 0.0;  v.glideStep = 0.0;
-            if (!legacy && pTime > 0.0f && prevKey >= 0 && prevKey != key) {     // portamento: the note starts at the last key's pitch and slides to its own in the glide time
+            if (!legacy && pTime > 0.0f && prevKey >= 0 && prevKey != key && (!c_[ch].portaLegato || fromCC)) {     // portamento (not in Legato mode, where a note that overlaps nothing is a plain note; CC 84 still glides): the note starts at the last key's pitch and slides to its own in the glide time
                 v.glideCents = (prevKey - key) * 100.0;
                 v.glideStep = std::fabs(v.glideCents) / ((double)pTime * rate());
             }

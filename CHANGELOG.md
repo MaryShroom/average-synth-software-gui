@@ -5,6 +5,10 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 
+## [0.8.1] - unreleased
+### Fixed
+- **Legato in the WASTE engine and the Sampler: a key that does not overlap the last one is now a plain note (audio188).** The documented rule is that in Legato mode only a key pressed while the last one is still held slides (the same note, no new attack), and keys that do not overlap play as ordinary notes. TinySoundFont did that, but WASTE and the Sampler still gave a non-overlapping note an ordinary portamento glide from the last key, so a song with the note-off and the next note-on on the same beat glided in WASTE and not in TinySoundFont. All engines now agree; for a glide on every note use Porta instead of Legato. MIDI CC 84 (the next note glides from the key it names) still glides in Legato mode.
+
 ## [0.8.0] - 2026-11-24
 Known issues in this version:
 - Some USB MIDI keyboards sometimes send no note-off (also seen on a browser MIDI test page), so a note can stay on. It looks like a keyboard or driver problem; the panic button (or Esc) stops stuck notes.

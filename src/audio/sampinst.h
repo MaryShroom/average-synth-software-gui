@@ -269,7 +269,8 @@ public:
         if (!active()) return;
         int prev_key = last_key_;  last_key_ = key;
         float pt = porta_s_;
-        if (next_from_ >= 0) { prev_key = next_from_;  if (pt <= 0.0f) pt = next_from_s_;  next_from_ = -1; }
+        bool from_cc = false;
+        if (next_from_ >= 0) { from_cc = true;  prev_key = next_from_;  if (pt <= 0.0f) pt = next_from_s_;  next_from_ = -1; }
         held_.push(key);
         if (porta_legato_ && pt > 0.0f && prev_key >= 0 && prev_key != key) {      // legato: the last key is still down, so its note slides to this key (no new attack)
             int moved = 0;
@@ -280,6 +281,7 @@ public:
             }
             if (moved) return;
         }
+        if (porta_legato_ && !from_cc) prev_key = -1;                                       // Legato: a key that did not slide the held note is a plain note (CC 84 still glides)
         // every zone that answers this key and this velocity (usually one). If the keys have a sound but none for this velocity (a gap between the layers), the layer nearest in velocity plays.
         const int vel_in = std::clamp(velocity, 1, 127);
         int fallback = -1, fb_dist = 1000, started = 0;

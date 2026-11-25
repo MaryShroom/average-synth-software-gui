@@ -86,13 +86,13 @@ static void ctl_format(int type, int v, int bend_range, char* b, size_t n, bool 
     if (wide && type >= CTL_CUSTOM0 && type < CTL_CUSTOM0 + NUM_CUSTOM) {                // a 14 bit lane: the same units with the finer steps
         const float v7 = custom_norm(v, true);
         if (tg == CT_NONE) { std::snprintf(b, n, "%d", v);  return; }
-        if (custom_is_send(tg) || custom_is_lvl(tg)) { std::snprintf(b, n, axis ? "%.0f" : "%.2f%%", v7 * 100.0f / 127.0f);  return; }
+        if (custom_is_send(tg) || custom_is_lvl(tg) || custom_is_glob(tg)) { std::snprintf(b, n, axis ? "%.0f" : "%.2f%%", v7 * 100.0f / 127.0f);  return; }
         if (tg == CT_GAIN) { std::snprintf(b, n, axis ? "%+.0f" : "%+.2f dB", custom_gain_db(v7));  return; }
         if (tg == CT_TUNE) { std::snprintf(b, n, axis ? "%+.0f" : "%+.1f ct", custom_tune_centsf(v7));  return; }
         const float x = (tg == CT_SFSEND ? snd_from_value(SND_BRIGHT, v7) : snd_from_value(tg - CT_SND0, v7)) * 100.0f;
         std::snprintf(b, n, axis ? "%+.0f" : "%+.1f%%", x);  return;
     }
-    if (type >= CTL_CUSTOM0 && type < CTL_CUSTOM0 + NUM_CUSTOM && custom_is_lvl(tg)) { std::snprintf(b, n, axis ? "%d" : "%d%%", (int)std::lround(std::clamp(v, 0, 127) * 100.0f / 127.0f));  return; }   // a send level: 0 .. 100%
+    if (type >= CTL_CUSTOM0 && type < CTL_CUSTOM0 + NUM_CUSTOM && (custom_is_lvl(tg) || custom_is_glob(tg))) { std::snprintf(b, n, axis ? "%d" : "%d%%", (int)std::lround(std::clamp(v, 0, 127) * 100.0f / 127.0f));  return; }   // a send level: 0 .. 100%
     if (type >= CTL_CUSTOM0 && type < CTL_CUSTOM0 + NUM_CUSTOM && tg >= CT_SND0) {      // a custom lane that moves a knob: shown like that knob
         if (tg == CT_GAIN) { const float db = custom_gain_db(v);  std::snprintf(b, n, axis ? "%+.0f" : "%+.1f dB", db);  return; }
         if (tg == CT_TUNE) { const int ct = custom_tune_cents(v);  if (ct == 0) std::snprintf(b, n, "0"); else std::snprintf(b, n, axis ? "%+d" : "%+d ct", ct);  return; }
@@ -155,6 +155,7 @@ static int ctl_initial(const Synth& s, int c, int type) {
             if (tg == CT_GAIN)   return W(custom_gain_value(k.gain_db));
             if (tg == CT_TUNE)   return W(custom_tune_value(k.tune));
             if (custom_is_lvl(tg)) return W((int)std::lround(std::clamp(g_ch_send[c][tg - CT_LVL1].load(), 0.0f, 1.0f) * 127.0f));   // the send knob as it is
+            if (custom_is_glob(tg)) return W(127);                                                            // a Return / Pads / Master lane starts at 100% (the knob as it is)
             return W(custom_initial(tg)); }
         default:          return pan_to_value(k.pan);
     }
@@ -575,7 +576,7 @@ void draw_control_tab(Synth& s) {
                 if (ImGui::Selectable(custom_target_name(i), i == tg)) { tg = i; chg = true; }
             ImGui::EndCombo();
         }
-        tip("What the lane moves. Aux n send: how much of the channel's send to aux n goes through (127 = the send knob as set, 0 = none; it can only turn the send down).\nAux n level: the send to aux n as a level (0..100%), whatever the send knob says, so it can also bring an effect in from nothing.\nBright (filter), Resonance, Release, Attack: the Sound sliders of the channel (64 = the middle), so any CC number can move them.\nSF send: the soundfont's own reverb / chorus trim (-100..+100%). Gain: the GAIN knob (-12..+24 dB). Tune: the TUNE knob (-100..+100 cents, 64 = in tune).\nWhen the song stops or jumps, the knob is as the channel has it again.\nNothing: the lane only keeps the data.");
+        tip("What the lane moves. Aux n send: how much of the channel's send to aux n goes through (127 = the send knob as set, 0 = none; it can only turn the send down).\nAux n level: the send to aux n as a level (0..100%), whatever the send knob says, so it can also bring an effect in from nothing.\nAux n return: the return of aux bus n, 0..100% of its MIX knob (a fade out of the effect's sound). Pads level: the Pads strip level, 0..100%. Master level: the master volume, 0..100%. These three move the whole mix, not the channel (use one lane for each of them).\nBright (filter), Resonance, Release, Attack: the Sound sliders of the channel (64 = the middle), so any CC number can move them.\nSF send: the soundfont's own reverb / chorus trim (-100..+100%). Gain: the GAIN knob (-12..+24 dB). Tune: the TUNE knob (-100..+100 cents, 64 = in tune).\nWhen the song stops or jumps, the knob is as the channel has it again.\nNothing: the lane only keeps the data.");
         ImGui::EndDisabled();
         if (chg) s.set_custom_assign(s.channel, ci, cc, tg);
         {   // 14 bit: the lane takes the MSB (its CC, 0..31) and the LSB (CC + 32) of a controller: 16384 steps

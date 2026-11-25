@@ -32,6 +32,8 @@ static smp::Sampler g_sampler;                          // guarded by g_mutex (t
 static atrk::Player g_atrk;                             // the recorded audio takes (Rec 1, Rec 2); guarded by g_mutex too
 std::atomic<bool>  g_rec_solo[2];
 std::atomic<float> g_pad_level{1.0f};
+std::atomic<float> g_ret_trim[NUM_AUX], g_pad_trim{1.0f}, g_master_trim{1.0f};
+static const bool g_ret_trim_init = [] { for (auto& v : g_ret_trim) v = 1.0f;  return true; }();
 std::atomic<bool>  g_pad_mute{false}, g_pad_solo{false};
 float audio_pad_peak(int side) { return g_sampler.peak(side); }
 std::atomic<float> g_audio_level[2][2];                 // their meters (loudest sample of the last block, falling)
@@ -519,6 +521,9 @@ void apply_controller_locked(int c, int type, int value) {
             const float v = custom_norm(value, g_ch_custom_wide[c][type - CTL_CUSTOM0].load());      // 0..127 (a 14 bit lane: in between the steps)
             if (custom_is_send(t)) g_ch_send_mul[c][t - CT_SEND1] = v / 127.0f;
             else if (custom_is_lvl(t)) g_ch_send_lvl[c][t - CT_LVL1] = v / 127.0f;
+            else if (custom_is_ret(t)) g_ret_trim[t - CT_RET1] = v / 127.0f;
+            else if (t == CT_PADS) g_pad_trim = v / 127.0f;
+            else if (t == CT_MASTER) g_master_trim = v / 127.0f;
             else if (t >= CT_SND0 && t < CT_SFSEND) g_ch_snd[c][t - CT_SND0] = snd_from_value(t - CT_SND0, v);        // (the same as the lane of that controller)
             else if (t == CT_SFSEND) g_ch_sfsend[c] = snd_from_value(SND_BRIGHT, v);
             else if (t == CT_GAIN)  { g_ch_gain[c] = gain_from_db(custom_gain_db(v));  audio_apply_volume(c); }
@@ -1011,7 +1016,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             float* pad_bus[NUM_AUX];
             for (int k = 0; k < NUM_AUX; ++k) pad_bus[k] = fxc.aux[k].active() ? aux_bus[k].data() : nullptr;
             const bool pad_silent = g_pad_mute.load(std::memory_order_relaxed) || (any_solo && !g_pad_solo.load(std::memory_order_relaxed));
-            g_sampler.render(out, (int)frameCount, base, running, pad_bus, aux_fed, pad_silent ? 0.0f : g_pad_level.load(std::memory_order_relaxed));
+            g_sampler.render(out, (int)frameCount, base, running, pad_bus, aux_fed, pad_silent ? 0.0f : g_pad_level.load(std::memory_order_relaxed) * g_pad_trim.load(std::memory_order_relaxed));
         }
 
         {   // the recorded audio takes play with the song clock (they follow a loop jump), into the same mix
@@ -1110,8 +1115,10 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             else g_aux_dly[k].process(aux_bus[k].data(), ret, (int)frameCount);
             if (g_aux_eq[k].active()) g_aux_eq[k].process(ret, (int)frameCount);   // the return's own equalizer
             if (!ac.mute) {
+                static float ret_prev[NUM_AUX] = { 1.0f, 1.0f, 1.0f, 1.0f };                      // the lane's Return level, ramped across the block
+                const float rt = g_ret_trim[k].load(std::memory_order_relaxed), r0 = ret_prev[k];  ret_prev[k] = rt;
                 const float gl = ac.bal > 0.0f ? 1.0f - ac.bal : 1.0f, gr = ac.bal < 0.0f ? 1.0f + ac.bal : 1.0f;
-                for (ma_uint32 i = 0; i < frameCount; ++i) { out[2 * i] += ret[2 * i] * gl;  out[2 * i + 1] += ret[2 * i + 1] * gr; }
+                for (ma_uint32 i = 0; i < frameCount; ++i) { const float rg = r0 + (rt - r0) * (float)(i + 1) / (float)frameCount;  out[2 * i] += ret[2 * i] * gl * rg;  out[2 * i + 1] += ret[2 * i + 1] * gr * rg; }
             }
             aux_tail[k] -= (int)frameCount;
             if (aux_tail[k] <= 0) { g_aux_rev[k].clear();  g_aux_cho[k].clear();  g_aux_dly[k].clear();  g_aux_gen[k].clear();  g_aux_eq[k].clear(); }
@@ -1148,7 +1155,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
         // Master volume / mute: applied here (not by the device) so the metronome below is not affected by it.
         // Ramped across the block so a volume change doesn't click.
         static float gain = -1.0f;
-        const float target = g_master.load();
+        const float target = g_master.load() * g_master_trim.load(std::memory_order_relaxed);
         if (gain < 0.0f) gain = target;
         if (gain != 1.0f || target != 1.0f)
             for (ma_uint32 i = 0; i < frameCount; ++i) {

@@ -452,6 +452,9 @@ void Synth::set_portalegato(int c, bool on) {
 void Synth::restore_custom_target_locked(int c, int t) {
     if (custom_is_send(t)) g_ch_send_mul[c][t - CT_SEND1] = 1.0f;
     else if (custom_is_lvl(t)) g_ch_send_lvl[c][t - CT_LVL1] = -1.0f;
+    else if (custom_is_ret(t)) g_ret_trim[t - CT_RET1] = 1.0f;
+    else if (t == CT_PADS) g_pad_trim = 1.0f;
+    else if (t == CT_MASTER) g_master_trim = 1.0f;
     else if (t >= CT_SND0 && t < CT_SFSEND) g_ch_snd[c][t - CT_SND0] = ch[c].snd[t - CT_SND0];
     else if (t == CT_SFSEND) g_ch_sfsend[c] = ch[c].sfsend;
     else if (t == CT_GAIN)  { g_ch_gain[c] = gain_from_db(ch[c].gain_db);  audio_apply_volume(c); }
@@ -1623,7 +1626,8 @@ void Synth::restore_controllers_locked() {
         g_play_sustain[c] = false;
         apply_sustain_locked(c);
         g_ch_vol[c] = ch[c].volume;  g_ch_expr[c] = ch[c].expression;  g_ch_breath[c] = ch[c].breath;  g_ch_porta[c] = ch[c].porta;  g_ch_porta_legato[c] = ch[c].portalegato;  g_ch_portatime[c] = ch[c].portatime;  audio_apply_volume(c);
-        for (int k = 0; k < 4; ++k) { g_ch_send_mul[c][k] = 1.0f;  g_ch_send_lvl[c][k] = -1.0f; }                // the custom lanes let go of the sends ...
+        for (int k = 0; k < 4; ++k) { g_ch_send_mul[c][k] = 1.0f;  g_ch_send_lvl[c][k] = -1.0f;  g_ret_trim[k] = 1.0f; }                // the custom lanes let go of the sends and the returns ...
+        g_pad_trim = 1.0f;  g_master_trim = 1.0f;                                                                 // ... the Pads level and the master
         g_ch_sfsend[c] = ch[c].sfsend;  g_ch_gain[c] = gain_from_db(ch[c].gain_db);  audio_apply_volume(c);          // ... and of the SF send, the gain
         sf_channel_set_tuning(g_sf[c], c, ch[c].tune / 100.0f);                                                     // ... and the tune
         apply_pan_locked(c);

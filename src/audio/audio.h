@@ -261,7 +261,10 @@ enum CustomTarget { CT_NONE = 0,                 // nothing: the lane only keeps
                     CT_GAIN,                     // the channel's gain (the GAIN knob): 0 .. 127 = -12 .. +24 dB
                     CT_TUNE,                     // the channel's fine tune (the TUNE knob): 0 .. 127 = -100 .. +100 cents, 64 = in tune
                     CT_LVL1,                     // CT_LVL1 + k: the channel's send to aux k+1 as a level, 0 .. 127 = 0 .. 100%, whatever the send knob says (the other way to move a send: it can also turn it up)
-                    CT_COUNT = CT_LVL1 + 4 };
+                    CT_RET1 = CT_LVL1 + 4,       // CT_RET1 + k: the return of aux bus k+1, 0 .. 127 = 0 .. 100% of what its MIX knob says (a fade out of an effect's sound, whatever the channels send)
+                    CT_PADS = CT_RET1 + 4,       // the Pads strip's level, 0 .. 100% of the strip's level knob (all sample pads)
+                    CT_MASTER,                   // the master volume, 0 .. 100% of the master volume knob (the whole output)
+                    CT_COUNT };
 constexpr int CUSTOM_WIDE_MAX = 16383;
 inline int   custom_vmax(bool wide)   { return wide ? CUSTOM_WIDE_MAX : 127; }                                  // the top value of a custom lane
 inline float custom_norm(int value, bool wide) { return wide ? (float)std::clamp(value, 0, CUSTOM_WIDE_MAX) * 127.0f / (float)CUSTOM_WIDE_MAX : (float)std::clamp(value, 0, 127); }   // a lane value on the 0..127 scale the targets use
@@ -269,6 +272,8 @@ inline int   custom_to_wide(int v7)   { return (int)std::lround(std::clamp(v7, 0
 inline int   custom_to_narrow(int v14) { return (int)std::lround(std::clamp(v14, 0, CUSTOM_WIDE_MAX) * 127.0 / (double)CUSTOM_WIDE_MAX); }
 inline bool custom_is_send(int t) { return t >= CT_SEND1 && t < CT_SND0; }
 inline bool custom_is_lvl(int t)  { return t >= CT_LVL1 && t < CT_LVL1 + 4; }
+inline bool custom_is_ret(int t)  { return t >= CT_RET1 && t < CT_RET1 + 4; }
+inline bool custom_is_glob(int t) { return t >= CT_RET1 && t < CT_COUNT; }          // a lane that moves something of the whole mix, not of its channel (several lanes on one target: the last one to move wins)
 inline float send_eff(float knob, float mul, float lvl) { return lvl >= 0.0f ? lvl : knob * mul; }   // what goes to an aux: the knob scaled by a send lane, or a level lane's value (lvl < 0 = no level lane)
 inline int  custom_initial(int target) { return custom_is_send(target) ? 127 : 0; }      // what a custom lane holds before its first event (the sends; the other targets: the channel's own setting, see the Control tab)
 // CC numbers a custom lane cannot take: the ones the synth (or the MIDI import) already handles, the fine halves of 14 bit controllers (32..63) and the channel mode messages (120..)
@@ -279,7 +284,7 @@ inline bool custom_cc_reserved(int cc) {
 }
 inline bool  custom_wide_ok(int cc)   { return cc >= 0 && cc < 32 && !custom_cc_reserved(cc); }                  // a 14 bit lane needs the MSB number 0..31 (its LSB is cc + 32)
 inline const char* custom_target_name(int t) {
-    static const char* N[CT_COUNT] = { "Nothing", "Aux 1 send", "Aux 2 send", "Aux 3 send", "Aux 4 send", "Bright (filter)", "Resonance", "Release", "Attack", "SF send", "Gain", "Tune", "Aux 1 level", "Aux 2 level", "Aux 3 level", "Aux 4 level" };
+    static const char* N[CT_COUNT] = { "Nothing", "Aux 1 send", "Aux 2 send", "Aux 3 send", "Aux 4 send", "Bright (filter)", "Resonance", "Release", "Attack", "SF send", "Gain", "Tune", "Aux 1 level", "Aux 2 level", "Aux 3 level", "Aux 4 level", "Aux 1 return", "Aux 2 return", "Aux 3 return", "Aux 4 return", "Pads level", "Master level" };
     return t >= 0 && t < CT_COUNT ? N[t] : N[0];
 }
 extern std::atomic<bool>  g_ch_custom_wide[AUDIO_CHANNELS][NUM_CUSTOM];     // a 14 bit custom lane: its values are 0..16383 (MSB = the lane's CC, LSB = CC + 32)
@@ -370,6 +375,7 @@ struct AudioTake { int64_t start = 0;  std::shared_ptr<const smp::Data> data;  i
 void audio_takes_set(int ch, const std::vector<AudioTake>& takes);                     // replaces the takes of audio channel ch (0 or 1)
 void audio_chan_mix(int ch, float level, float balance, bool mute);                    // level 0..2, balance -1..1
 extern std::atomic<bool>  g_rec_solo[2];                                              // Rec 1 / Rec 2 soloed: the solo is shared with the 16 channels (while anything is soloed, only the soloed ones are heard)
+extern std::atomic<float> g_ret_trim[NUM_AUX], g_pad_trim, g_master_trim;                   // what the custom lanes with a Return / Pads / Master target say (1 = the knob as it is)
 extern std::atomic<float> g_pad_level;                                                  // the Pads strip: level of every sample pad (0..1), mute and solo (the solo is shared with the channels)
 extern std::atomic<bool>  g_pad_mute, g_pad_solo;
 float audio_pad_peak(int side);                                                         // meter of the pads' samples (0..1)

@@ -202,6 +202,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
     for (auto& r : send_mul) for (float& v : r) v = 1.0f;
     float send_lvl[AUDIO_CHANNELS][4];                          // what the custom level lanes say the sends are (< 0 = none)
     for (auto& r : send_lvl) for (float& v : r) v = -1.0f;
+    float ret_trim[NUM_AUX] = { 1.0f, 1.0f, 1.0f, 1.0f }, pad_trim = 1.0f, master_trim = 1.0f, ret_prev[NUM_AUX] = { 1.0f, 1.0f, 1.0f, 1.0f }, master_prev = 1.0f;     // the custom lanes with a Return / Pads / Master target
     float vol[AUDIO_CHANNELS], expr[AUDIO_CHANNELS], pan[AUDIO_CHANNELS], bend[AUDIO_CHANNELS], mod[AUDIO_CHANNELS];
     float snd[AUDIO_CHANNELS][SND_COUNT];                       // the WASTE sound controllers
     bool play_sustain[AUDIO_CHANNELS];
@@ -371,6 +372,9 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                             const float v = custom_norm(e.note, S.ch[c].custom_wide[e.ctl - CTL_CUSTOM0]);       // 0..127 (a 14 bit lane: in between the steps)
                             if (custom_is_send(t)) send_mul[c][t - CT_SEND1] = v / 127.0f;
                             else if (custom_is_lvl(t)) send_lvl[c][t - CT_LVL1] = v / 127.0f;
+                            else if (custom_is_ret(t)) ret_trim[t - CT_RET1] = v / 127.0f;
+                            else if (t == CT_PADS) pad_trim = v / 127.0f;
+                            else if (t == CT_MASTER) master_trim = v / 127.0f;
                             else if (t >= CT_SND0 && t < CT_SFSEND) snd[c][t - CT_SND0] = snd_from_value(t - CT_SND0, v);
                             else if (t == CT_SFSEND) sfs[c] = snd_from_value(SND_BRIGHT, v);
                             else if (t == CT_GAIN)  { gainl[c] = gain_from_db(custom_gain_db(v));  apply_volume(c); }
@@ -463,7 +467,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                 float* pb[NUM_AUX];
                 for (int k = 0; k < NUM_AUX; ++k) pb[k] = S.fx.aux[k].active() ? aux_bus[k] + 2 * (size_t)done : nullptr;
                 bool fed[NUM_AUX] = {};
-                pad_sampler.render(dst, n, pos, true, pb, fed, S.pad_level);
+                pad_sampler.render(dst, n, pos, true, pb, fed, S.pad_level * pad_trim);
             }
             done += n;
         }
@@ -509,7 +513,8 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
             if (aux_eq[k].active()) aux_eq[k].process(aux_ret, BLOCK);
             if (!ac.mute) {
                 const float gl = ac.bal > 0.0f ? 1.0f - ac.bal : 1.0f, gr = ac.bal < 0.0f ? 1.0f + ac.bal : 1.0f;
-                for (int i = 0; i < BLOCK; ++i) { block[2 * i] += aux_ret[2 * i] * gl;  block[2 * i + 1] += aux_ret[2 * i + 1] * gr; }
+                const float rt = ret_trim[k], r0 = ret_prev[k];  ret_prev[k] = rt;                // (ramped across the block, like live)
+                for (int i = 0; i < BLOCK; ++i) { const float rg = r0 + (rt - r0) * (float)(i + 1) / (float)BLOCK;  block[2 * i] += aux_ret[2 * i] * gl * rg;  block[2 * i + 1] += aux_ret[2 * i + 1] * gr * rg; }
             }
         }
         if (voc_run) {                                                            // the vocoder unit: voice = a Rec channel, carrier = channels' sound, a built-in synth or noise
@@ -538,7 +543,8 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
         eq.process(block, BLOCK);
 
         float peak = 0.0f;
-        for (int i = 0; i < 2 * BLOCK; ++i) { block[i] *= S.master_gain; peak = std::max(peak, std::fabs(block[i])); }
+        {   const float m0 = master_prev, m1 = master_trim;  master_prev = m1;
+            for (int i = 0; i < 2 * BLOCK; ++i) { const float mg = m0 + (m1 - m0) * (float)(i / 2 + 1) / (float)BLOCK;  block[i] *= S.master_gain * mg; peak = std::max(peak, std::fabs(block[i])); } }
         limiter.process(block, BLOCK, S.limiter, EXPORT_ENGINE_RATE);
         {
             const int drop = std::min(skip, BLOCK);

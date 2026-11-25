@@ -5,6 +5,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-25
 ### Changed
 - **Settings tab: a tidier look (audio197, audio198).** Every section is now a card (a shaded box with a title) at most 720 px wide, the labels of a row share one column so the controls line up, and the long grey paragraphs are folded away: the first sentence of each stays under its setting, and the full text of all of them is behind the "(?)" at the top right of the card (hover it). Things that ran past the edge of a card in a narrow window are fixed: the Colours headers of the Theme, the "Middle C is" row of Note names, and the MIDI learn table (its buttons now say "Waiting..." while learning, and the "selected" note of the channel rows is a tooltip). No setting changed.
 

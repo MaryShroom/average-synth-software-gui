@@ -2,7 +2,7 @@
 
 A Linux synthesizer, sampler and note recorder. Play it with the computer keyboard, the mouse, the on-screen piano or a MIDI keyboard, record what you play into 16 channels (plus two audio channels), edit the notes in a piano roll or drum grid, shape pitch bend, modulation, sustain, volume, pan, breath and more on a Control graph, play SoundFonts or your own samples, add effects, and save the result as a project, a `.mid` file or an audio file.
 
-Current version: **0.8.1** (see [CHANGELOG.md](CHANGELOG.md)).
+Current version: **0.9.0** (see [CHANGELOG.md](CHANGELOG.md)).
 
 Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont and our own WASTE player (SoundFont rendering), RtMidi (MIDI keyboards) and miniaudio (audio output).
 

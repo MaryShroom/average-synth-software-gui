@@ -38,7 +38,7 @@
 * Custom soundfont, a soundboard (one-shot sounds on keys, no loops)  [ideas, the user will decide later]
   - Polyphone by hand: WAV per key, root key = that key, loop mode off, long release so the sample plays out after note-off (or a short one to cut), exclusive class for sounds that cut each other.
   - A Python script that builds the SF2 from a folder of WAV files with a small text file for the mapping (key, release, exclusive class). A standalone tool, not part of the app.
-  - A WASTE one-shot option that ignores note-off for chosen keys, so the long release trick is not needed.
+  - A one-shot option that ignores note-off, so the long release trick is not needed: DONE in audio192 (1-SHOT switch per channel, all engines; the Polyphone / Python SF2 ideas above stay optional).
 
 // Done (short; details in CHANGELOG.md)
 * Crackle / stalls resolved (0.7.0): the stall counter is burst-aware (underrun.h); buffer 256 default, 128 works.

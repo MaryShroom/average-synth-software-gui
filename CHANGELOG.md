@@ -6,6 +6,7 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 ## [Unreleased]
 
 ### Added
+- **One-shot keys (soundboard / sound effects) (audio192).** A new 1-SHOT switch in the Sound panel of the Mixer (per channel): while it is on, letting go of a key does not stop its sound. A sound that does not loop plays to its end, whatever the instrument's release time is, so a channel with sound effects, hits or a voice sample can be played with short taps. A sound that loops still ends when the key goes up (otherwise it would never stop), and the panic key (Esc) stops everything. It works with WASTE, TinySoundFont and the Sampler, in the audio export, and is saved in projects and channel presets (older files: off). No custom soundfont is needed for it any more.
 - **Custom lane targets for the whole mix: Aux 1-4 return, Pads level and Master level (audio191).** A custom lane (Control tab) can now fade the return of an aux bus (0..100 % of its MIX knob), the Pads strip level, or the master volume, for example for a fade-out or to duck an effect through a song. The lane is drawn and shown in percent, starts at 100 % (the knob as it is), and the knob is as it was when the song stops or jumps. These targets move the whole mix, not the channel, so use one lane for each of them (with several, the last one to move wins). The audio export follows the lanes the same way as playback, and the changes are ramped across each block so there are no clicks. Older projects and channel presets are unaffected.
 
 

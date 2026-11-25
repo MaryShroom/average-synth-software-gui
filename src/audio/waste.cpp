@@ -196,6 +196,7 @@ struct Chan {
     float ctl[WCTL_COUNT] = { 0, 0, 0, 0, 0 };            // brightness, resonance, release, attack: -1..+1; pressure 0..1
     float portaTime = 0;                                   // portamento: the glide time in seconds (0 = off)
     int   nextFrom = -1;  float nextFromSec = 0.0f;        // MIDI CC 84: the next note glides from this key (once), in this time when portamento is off
+    bool  oneShot = false;                                 // one-shot keys: a key up does not end a sound that does not loop
     bool  portaLegato = false;                             // portamento only between overlapping keys, and then the same note slides (no new attack)
     int   lastKey = -1;                                    // the last key played on this channel: the next note glides from it
     smp::HeldKeys held;                                    // the keys that are down (legato portamento: the note slides back to the one before when the newest is let go)
@@ -231,6 +232,8 @@ public:
     void set_porta(int ch, float seconds) { c_[ch].portaTime = seconds; }
     void set_next_from(int ch, int key, float seconds) { c_[ch].nextFrom = key;  c_[ch].nextFromSec = seconds; }
     void set_porta_legato(int ch, bool on) { c_[ch].portaLegato = on; }
+    void set_oneshot(int ch, bool on) { c_[ch].oneShot = on; }
+    bool oneshot(int ch) const { return c_[ch].oneShot; }
     void set_ctl(int ch, int k, float v) {
         if (k < 0 || k >= WCTL_COUNT) return;
         if (k == WCTL_PRESSURE) { c_[ch].ctl[k] = std::clamp(v, 0.0f, 1.0f); return; }
@@ -348,6 +351,13 @@ public:
     }
     void note_off(int ch, int key) {
         c_[ch].held.remove(key);
+        if (c_[ch].oneShot) {                                                    // one-shot keys: a note that does not loop plays out; the layers that loop end as usual
+            for (auto& x : v_) {
+                if (x.preset == -1 || x.channel != ch || x.key != key || x.ampenv.segment >= TSF_SEGMENT_RELEASE || x.heldSustain || x.loopStart >= x.loopEnd) continue;
+                if (c_[ch].sustain) x.heldSustain = 1; else end(x);
+            }
+            return;
+        }
         if (c_[ch].portaLegato && c_[ch].portaTime > 0.0f && c_[ch].held.n > 0 && !g_waste_legacy.load(std::memory_order_relaxed)) {      // legato: another key is still down, so the note slides back to it instead of ending
             const int top = c_[ch].held.top();  int moved = 0;
             bool topSounds = false;                                                  // the newest key has a note of its own (it did not slide): then this key's note just ends, nothing is left doubled
@@ -800,6 +810,7 @@ void  sf_channel_set_pan(SfInst* f, int c, float p)       { tsf_channel_set_pan(
 void  sf_channel_set_ctl(SfInst* f, int c, int k, float v) { f->own->set_ctl(c, k, v); }
 void  sf_channel_set_porta(SfInst* f, int c, float seconds) { f->own->set_porta(c, seconds);  f->samp->set_porta(seconds); }
 void  sf_channel_set_porta_from(SfInst* f, int c, int key, float seconds) { f->own->set_next_from(c, key, seconds);  f->samp->set_next_from(key, seconds); }
+void  sf_channel_set_oneshot(SfInst* f, int c, bool on) { f->own->set_oneshot(c, on);  f->samp->set_oneshot(on); }
 void  sf_channel_set_porta_legato(SfInst* f, int c, bool on) { f->own->set_porta_legato(c, on);  f->samp->set_porta_legato(on); }
 void  sf_channel_set_sustain(SfInst* f, int c, int on)    { tsf_channel_set_sustain(f->t, c, on);    f->own->set_sustain(c, on != 0);  f->samp->set_sustain(on != 0); }
 
@@ -822,6 +833,7 @@ void sf_channel_note_off(SfInst* f, int c, int key) {
     if (key >= 0 && key < 128 && c >= 0 && c < 16) g_sounding[key].fetch_and((uint16_t)~(1u << c), std::memory_order_relaxed);
     f->samp->note_off(key);                                   // (a note that started before the sample instrument was chosen still ends)
     if (engine(f) == SF_ENGINE_OWN) { f->own->note_off(c, key);  return; }
+    if (f->own->oneshot(c)) { int a1, a2, a3;  double a4;  f->own->tsf_porta_off(c, key, a1, a2, a4, a3);  tsf_channel_note_off_loops(f->t, c, key);  return; }      // (the held keys are kept up to date)
     int from = -1, to = -1, endKey = -1;  double secs = 0.0;
     switch (f->own->tsf_porta_off(c, key, from, to, secs, endKey)) {
         case 1:  if (tsf_channel_glide_move(f->t, c, from, to, secs) == 0) tsf_channel_note_off(f->t, c, key);  break;     // (nothing slid: end the key as usual)

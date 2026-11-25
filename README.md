@@ -25,6 +25,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont and ou
 - **Channels** previews, a **Mixer** with 16 strips and a master strip, and a **view bar** to scroll and zoom the whole song. Playhead follow: Page, Smooth or Off.
 
 **Sound**
+- A per-channel **1-SHOT** switch (Mixer > Sound): letting go of a key does not cut a sound that does not loop, for sound effects and a soundboard.
 - SoundFont (`.sf2`, `.sf3`) playback with a searchable instrument list; each channel remembers its instrument across soundfonts. A Sound panel per channel (Bright, Resonance, Release, Attack, BR TONE: breath darkens the sound) and a choice of two engines (WASTE or TinySoundFont).
 - **Sampler tab**: a channel can play sounds of your own instead of a soundfont: up to 128 sounds per channel with key ranges, velocity layers, root key, fine tune, key scale, loop points, envelope, filter and pitch envelope, Pitch / Shift (smooth) modes with formant keeping, recording a sound from Rec 1 / Rec 2, and import of a SoundFont instrument (or export as `.sf2`).
 - **Performance pads** (Numpad, three banks): drum notes, actions, or your own samples (one-shot, hold, loop, beat / bar sync, sends to the aux buses). Pad hits are recorded in the Pads channel and play with the song. A sample can be named by file name only: it is then looked for in `~/AverageSynthSoftware/samples`.

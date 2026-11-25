@@ -258,6 +258,7 @@ public:
     void set_bend(float semis) { bend_ = semis; }
     void set_porta(float seconds) { porta_s_ = seconds; }
     void set_next_from(int key, float seconds) { next_from_ = key;  next_from_s_ = seconds; }          // MIDI CC 84: the next note glides from this key, once
+    void set_oneshot(bool on) { oneshot_ = on; }                          // one-shot keys: a key up does not end a sound that does not loop (it plays to its end); a looping one ends as usual
     void set_porta_legato(bool on) { porta_legato_ = on; }           // portamento only between overlapping keys: the held note slides, no new attack           // portamento: a new note glides from the last key in this time (0 = off)
     void set_sustain(bool on) {
         sustain_ = on;
@@ -324,6 +325,7 @@ public:
             if (moved) { last_key_ = top;  return; }
         }
         for (V& v : v_) if (v.on && v.key == key && v.stage != REL && !v.held_by_pedal) {
+            if (oneshot_ && patch_ && v.zone >= 0 && v.zone < (int)patch_->zones.size() && !patch_->zones[v.zone].loop) continue;      // one-shot: a sound that does not loop plays out
             if (sustain_) v.held_by_pedal = true; else begin_release(v);
         }
     }
@@ -465,7 +467,7 @@ private:
     std::shared_ptr<const Patch> patch_;
     V v_[VOICES];
     int out_rate_ = 44100;
-    HeldKeys held_;  bool porta_legato_ = false;  float vol_ = 1.0f, pan_ = 0.5f, tune_ = 0.0f, bend_ = 0.0f, porta_s_ = 0.0f;  int last_key_ = -1, next_from_ = -1;  float next_from_s_ = 0.0f;
+    HeldKeys held_;  bool porta_legato_ = false, oneshot_ = false;  float vol_ = 1.0f, pan_ = 0.5f, tune_ = 0.0f, bend_ = 0.0f, porta_s_ = 0.0f;  int last_key_ = -1, next_from_ = -1;  float next_from_s_ = 0.0f;
     bool sustain_ = false;
     uint64_t age_ = 0;  long deferred_ = 0;  bool offline_ = false;
 };

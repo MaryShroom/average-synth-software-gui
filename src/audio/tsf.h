@@ -245,6 +245,7 @@ TSFDEF void tsf_set_next_glide(tsf* f, double cents, double stepPerSample);
 TSFDEF int  tsf_channel_glide_move(tsf* f, int channel, int fromKey, int toKey, double seconds);
 TSFDEF void tsf_channel_note_off(tsf* f, int channel, int key);
 TSFDEF void tsf_channel_note_off_all(tsf* f, int channel); //end with sustain and release
+TSFDEF void tsf_channel_note_off_loops(tsf* f, int channel, int key); //ASS PATCH: one-shot keys: only the voices of the key whose sample loops end, the others play out
 TSFDEF void tsf_channel_sounds_off_all(tsf* f, int channel); //end immediately
 
 // Apply a MIDI control change to the channel (not all controllers are supported!)
@@ -2139,6 +2140,18 @@ TSFDEF void tsf_channel_note_off(tsf* f, int channel, int key)
 			v->heldSustain = 1;
 		else
 			tsf_voice_end(f, v);
+	}
+}
+
+TSFDEF void tsf_channel_note_off_loops(tsf* f, int channel, int key)
+{
+	struct tsf_voice *v = f->voices, *vEnd = v + f->voiceNum;
+	unsigned sustain = f->channels->channels[channel].sustain;
+	for (; v != vEnd; v++)
+	{
+		if (v->playingPreset == -1 || v->playingChannel != channel || v->playingKey != key || v->ampenv.segment >= TSF_SEGMENT_RELEASE || v->heldSustain) continue;
+		if (v->loopStart >= v->loopEnd) continue; //a sound that does not loop plays out
+		if (sustain) v->heldSustain = 1; else tsf_voice_end(f, v);
 	}
 }
 

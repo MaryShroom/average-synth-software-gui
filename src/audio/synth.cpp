@@ -223,6 +223,7 @@ void Synth::remove_sample_zone(int c, int i) {
 void Synth::apply_channels_locked() {
     for (int c = 0; c < NUM_CHANNELS; ++c) {
         sf_channel_set_presetindex(g_sf[c], c, ch[c].preset);
+        sf_channel_set_oneshot(g_sf[c], c, ch[c].oneshot);
         g_ch_vol[c] = ch[c].volume;
         g_ch_expr[c] = ch[c].expression;  g_ch_breath[c] = ch[c].breath;  g_ch_porta[c] = ch[c].porta;  g_ch_porta_legato[c] = ch[c].portalegato;  g_ch_portatime[c] = ch[c].portatime;
         for (int i = 0; i < NUM_CUSTOM; ++i) { g_ch_custom_target[c][i] = ch[c].custom_target[i];  g_ch_custom_wide[c][i] = ch[c].custom_wide[i]; }
@@ -418,6 +419,12 @@ void Synth::set_expression(int c, float e) {
     record_ctl_locked(c, CTL_EXPRESSION, vol_to_value(ch[c].expression));      // recorded like the volume
 }
 
+void Synth::set_oneshot(int c, bool on) {
+    if (c < 0 || c >= NUM_CHANNELS) return;
+    ch[c].oneshot = on;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    sf_channel_set_oneshot(g_sf[c], c, on);
+}
 void Synth::set_breath_bright(int c, float a) {
     if (c < 0 || c >= NUM_CHANNELS) return;
     ch[c].breath_bright = std::clamp(a, 0.0f, 1.0f);

@@ -254,7 +254,7 @@ void draw_mixer_tab(Synth& s) {
     // the panels' geometry (the right column: the two panels above the strips; the master stays at the left, over the whole height)
     const float pkd = std::floor(34.0f * g_prefs.knob_scale / 100.0f), pkcell = pkd + lh + 3.0f;
     const float cell = std::max(pkd + 8.0f, ImGui::CalcTextSize("RELEASE").x + 12.0f);          // a knob's column: as wide as the longest label
-    const int   NSND = 10;                                                                          // brightness, resonance, release, attack, pressure, soundfont sends, breath, portamento, glide time
+    const int   NSND = 11;                                                                          // brightness, resonance, release, attack, pressure, soundfont sends, breath, portamento, glide time, BR TONE, one-shot
     const float availw = chans_w, padx2 = 2.0f * gs.WindowPadding.x;
     int R = 3;                                                                                     // rows: the fewest in which both panels fit side by side
     for (int r = 1; r <= 3; ++r) if (((6 + r - 1) / r + (NSND + r - 1) / r) * cell + 2.0f * padx2 + gs.ItemSpacing.x <= availw) { R = r;  break; }
@@ -482,6 +482,16 @@ void draw_mixer_tab(Synth& s) {
                     if (bb == 0.0f) std::snprintf(txt, sizeof txt, "off"); else std::snprintf(txt, sizeof txt, "%.0f", bb);
                     if (Knob("##brt", "BR TONE", &bb, 0.0f, 100.0f, 0.0f, txt, kd, false, 1.0f)) s.set_breath_bright(c, bb / 100.0f);
                     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Breath to tone: how much a closed breath controller (CC 2) also makes the sound darker (WASTE engine; the BRIGHT knob moves down as the breath closes). 0 = the breath only changes the volume, as before.\nDouble-click to reset.");
+                }
+                {   // one-shot keys: a key up does not end a sound that does not loop
+                    cellpos(SND_COUNT + 5, "1-SHOT");
+                    const bool os = s.ch[c].oneshot;
+                    const ImVec2 bp = ImGui::GetCursorScreenPos();
+                    ImGui::SetCursorScreenPos(ImVec2(bp.x, bp.y + 0.5f * (kd - fh) + 2.0f));
+                    if (os) { push_btn(TC(MIX_RANGE)); }
+                    if (ImGui::Button("1-SHOT##os", ImVec2(std::max(kd, ImGui::CalcTextSize("1-SHOT").x + 8.0f), fh))) s.set_oneshot(c, !os);
+                    if (os) ImGui::PopStyleColor(2);
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("One-shot keys (for sound effects and a soundboard): letting go of a key does not stop its sound: a sound that does not loop plays to its end, whatever the instrument's release is. A sound that loops ends as usual when the key goes up, so nothing can hang.\nAll soundfont engines and the Sampler. Saved in projects and channel presets; the panic key (Esc) stops everything.");
                 }
                 {   // portamento (CC 65) on / off, then its glide time (CC 5)
                     const bool po = g_ch_porta[c].load();

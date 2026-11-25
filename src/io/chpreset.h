@@ -49,7 +49,7 @@ struct Preset {
     // has no such keys: has_perf is false and loading it leaves them alone (Default and the factory presets set them to their defaults).
     bool  has_perf = true;
     float breath = 1.0f;
-    float breath_bright = 0.0f;
+    float breath_bright = 0.0f;  bool oneshot = false;
     bool  porta = false;
     int   portatime = 64;
     bool  portalegato = false;                     // portamento only between overlapping keys (the held note slides, no new attack)
@@ -89,7 +89,7 @@ inline Preset capture(Synth& s, int c) {
     p.transpose = s.ch[c].transpose;  p.tune = s.ch[c].tune;  p.bend_range = s.ch[c].bend_range;
     for (int k = 0; k < 4; ++k) p.snd[k] = s.ch[c].snd[k];
     p.sfsend = s.ch[c].sfsend;
-    p.breath = s.ch[c].breath;  p.breath_bright = s.ch[c].breath_bright;  p.porta = s.ch[c].porta;  p.portatime = s.ch[c].portatime;  p.portalegato = s.ch[c].portalegato;
+    p.breath = s.ch[c].breath;  p.breath_bright = s.ch[c].breath_bright;  p.oneshot = s.ch[c].oneshot;  p.porta = s.ch[c].porta;  p.portatime = s.ch[c].portatime;  p.portalegato = s.ch[c].portalegato;
     p.has_cust = true;  for (int i = 0; i < NUM_CUSTOM; ++i) { p.custom_cc[i] = s.ch[c].custom_cc[i];  p.custom_target[i] = s.ch[c].custom_target[i];  p.custom_wide[i] = s.ch[c].custom_wide[i]; }
     for (int k = 0; k < NUM_AUX; ++k) { p.send[k] = g_ch_send[c][k].load();  if (g_ch_send_pre[c][k].load()) p.send_pre |= 1 << k; }
     FxSettings f;  fx_get(f);
@@ -127,7 +127,7 @@ inline std::string apply(Synth& s, int c, const Preset& p, bool apply_instrument
     s.set_transpose(c, p.transpose);  s.set_tune(c, p.tune);  s.set_bend_range(c, p.bend_range);
     for (int k = 0; k < 4; ++k) s.set_snd(c, k, p.snd[k]);
     s.set_sfsend(c, p.sfsend);
-    if (p.has_perf) { s.set_breath(c, p.breath);  s.set_breath_bright(c, p.breath_bright);  s.set_porta(c, p.porta);  s.set_portatime(c, p.portatime);  s.set_portalegato(c, p.portalegato); }
+    if (p.has_perf) { s.set_breath(c, p.breath);  s.set_breath_bright(c, p.breath_bright);  s.set_oneshot(c, p.oneshot);  s.set_porta(c, p.porta);  s.set_portatime(c, p.portatime);  s.set_portalegato(c, p.portalegato); }
     if (p.has_cust) for (int i = 0; i < NUM_CUSTOM; ++i) { s.set_custom_assign(c, i, p.custom_cc[i], p.custom_target[i]);  s.set_custom_wide(c, i, p.custom_wide[i]); }       // (a lane with data keeps how it was: its values would change meaning)       // (after the knobs: a target that lets go goes back to its knob)
     if (!keep_effects) {
         for (int k = 0; k < NUM_AUX; ++k) { g_ch_send[c][k] = std::clamp(p.send[k], 0.0f, 1.0f);  g_ch_send_pre[c][k] = (p.send_pre >> k & 1) != 0; }
@@ -146,7 +146,7 @@ inline std::string to_text(const Preset& p) {
       << " bend_range=" << p.bend_range << " bright=" << p.snd[SND_BRIGHT] << " resonance=" << p.snd[SND_RES] << " release=" << p.snd[SND_RELEASE]
       << " attack=" << p.snd[SND_ATTACK] << " sfsend=" << p.sfsend << " reverb=" << p.send[0] << " chorus=" << p.send[1]
       << " send3=" << p.send[2] << " send4=" << p.send[3] << " sendpre=" << p.send_pre;
-    if (p.has_perf) o << " breath=" << p.breath << " breathbright=" << p.breath_bright << " porta=" << (p.porta ? 1 : 0) << " glide=" << p.portatime << " legato=" << (p.portalegato ? 1 : 0);
+    if (p.has_perf) o << " breath=" << p.breath << " breathbright=" << p.breath_bright << (p.oneshot ? " oneshot=1" : "") << " porta=" << (p.porta ? 1 : 0) << " glide=" << p.portatime << " legato=" << (p.portalegato ? 1 : 0);
     if (p.has_cust) { o << " custom=1";  for (int i = 0; i < NUM_CUSTOM; ++i) if (p.custom_cc[i] >= 0 || p.custom_target[i] != 0) o << " cust" << i << "=" << p.custom_cc[i] << " cust" << i << "t=" << p.custom_target[i] << (p.custom_wide[i] ? " cust" + std::to_string(i) + "w=1" : std::string()); }
     o << "\n";
     if (p.has_smp) {
@@ -214,7 +214,7 @@ inline bool parse(const std::string& text, Preset& out, std::string& msg) {
             p.send[2] = (float)num("send3", 0, 0, 1);  p.send[3] = (float)num("send4", 0, 0, 1);  p.send_pre = (int)num("sendpre", 0, 0, (1 << NUM_AUX) - 1);
             if (kv.count("breath") || kv.count("porta") || kv.count("glide") || kv.count("legato")) {
                 p.has_perf = true;
-                p.breath = (float)num("breath", 1, 0, 1);  p.breath_bright = (float)num("breathbright", 0, 0, 1);  p.porta = num("porta", 0, 0, 1) != 0;  p.portatime = (int)num("glide", 64, 0, 127);  p.portalegato = num("legato", 0, 0, 1) != 0;
+                p.breath = (float)num("breath", 1, 0, 1);  p.breath_bright = (float)num("breathbright", 0, 0, 1);  p.oneshot = num("oneshot", 0, 0, 1) != 0;  p.porta = num("porta", 0, 0, 1) != 0;  p.portatime = (int)num("glide", 64, 0, 127);  p.portalegato = num("legato", 0, 0, 1) != 0;
             }
             if (kv.count("custom")) {
                 p.has_cust = true;

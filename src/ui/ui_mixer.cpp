@@ -256,6 +256,7 @@ void draw_mixer_tab(Synth& s) {
     static int  s_other = -1, s_other_ch = -1;                                                   // compact: -1 = the selected channel, else 0..arec::CHANNELS = Rec 1, Rec 2, Pads
     if (s_other >= 0 && s.channel != s_other_ch) s_other = -1;                                   // another channel was selected elsewhere: show that one
     const bool  slim = compact && s_other < 0;                                                   // small window, a channel: a slim strip (name, instrument, fader, mute / solo) with the panels beside it
+    const bool  slimr = compact && s_other >= 0;                                                 // small window, Rec 1 / Rec 2 / Pads: a slim strip with one box beside it
     const bool  kn_p = kn && !compact;                                                           // the panels above the strips (in a small window they are beside the strip)
     // the panels' geometry (the right column: the two panels above the strips; the master stays at the left, over the whole height)
     const float pkd = std::floor(34.0f * g_prefs.knob_scale / 100.0f), pkcell = pkd + lh + 3.0f;
@@ -273,7 +274,7 @@ void draw_mixer_tab(Synth& s) {
     const int   NA = arec::CHANNELS;                                                             // the two audio strips (Rec 1, Rec 2) follow the 16 channels
     const float asep = 10.0f;                                                                    // the gap before them
     const int   NSTRIP = N + NA + 1;                                                              // 16 channels, Rec 1, Rec 2, Pads
-    const float strip_w = slim ? 92.0f : compact ? std::clamp(std::floor(chans_w - 4.0f), 84.0f, 120.0f)
+    const float strip_w = compact ? 92.0f
                                   : std::clamp(std::floor((chans_w - asep) / NSTRIP), 84.0f, 96.0f);    // the same width with the knobs shown or hidden (a strip holds two columns of knobs)
     const bool  need_scroll = !compact && strip_w * NSTRIP + asep > chans_w + 0.5f;
     int sel_rows = 1, sel_per = NSTRIP;                                                          // compact: the buttons on top, in as few rows as keep them 26 px wide
@@ -283,7 +284,7 @@ void draw_mixer_tab(Synth& s) {
     }
     const float sel_h = compact ? sel_rows * fh + (sel_rows - 1) * 2.0f + gs.ItemSpacing.y : 0.0f;
     const int   cur = s_other >= 0 ? N + s_other : s.channel;                                    // compact: the strip shown
-    const float chans_cw = slim ? strip_w + 2.0f : chans_w;                                      // width of the strips viewport
+    const float chans_cw = compact ? strip_w + 2.0f : chans_w;                                      // width of the strips viewport
     auto strip_x = [&](float ox, int i) {                                                        // left edge of strip i (compact: the one strip, centred)
         return compact ? ox + std::floor((chans_cw - strip_w) * 0.5f) : ox + i * strip_w + (i >= N ? asep : 0.0f);
     };
@@ -331,10 +332,10 @@ void draw_mixer_tab(Synth& s) {
     const float knob_rows_h = 0.0f;                                                              // (the knobs are in the settings panel at the top of the tab)
     const float knobs_h = knob_rows_h + (fh + 3.0f) + 4.0f + pad_row_h + lock_h;   // 3 rows of knobs (the last one holds GAIN alone), a row of Sustain / Mono, the pad, then the bend range bar
     const float send_h = lh + 4.0f, sends_h = (NUM_AUX + 1) * send_h + 2.0f * NUM_AUX;                              // the reverb and chorus send bars and the EQ bar
-    const float fixed_h = slim ? (2.0f * pad + hdr_h + name_h + db_h + ms_h + 5.0f * gap) : 2.0f * pad + hdr_h + name_h + pan_h + sends_h + db_h + ms_h + 6.0f * gap + knobs_h + gap;   // everything but the fader, margins included
+    const float fixed_h = compact ? (2.0f * pad + hdr_h + name_h + db_h + ms_h + 5.0f * gap) : 2.0f * pad + hdr_h + name_h + pan_h + sends_h + db_h + ms_h + 6.0f * gap + knobs_h + gap;   // everything but the fader, margins included
     const float fader_h = std::max(80.0f, H - fixed_h);
     const float rec_fixed = 2.0f * pad + hdr_h + name_h + pan_h + (kcell_h + 3.0f + gap) + db_h + ms_h + (sends_h + gap) + (send_h + 2.0f) + db_h + ms_h + 8.0f * gap;   // what a Rec strip needs besides its fader: balance, GAIN, sends and EQ
-    const float SH = slim ? fixed_h + fader_h : std::max(fixed_h + fader_h, rec_fixed + 60.0f);                           // the strip's real height (H, or more in a very short window)
+    const float SH = compact ? fixed_h + fader_h : std::max(fixed_h + fader_h, rec_fixed + 60.0f);                           // the strip's real height (H, or more in a very short window)
     const float fixed_h0 = fixed_h - (knobs_h + gap);                                           // what a strip needs without the settings panel (the master strip)
     const float SHm = fixed_h0 + std::max(80.0f, Hm - fixed_h0);                                // the master strip's height: the same whether the settings are shown or not
     // a window too short for a strip scrolls the channels viewport up and down (its sideways scrollbar stays at the bottom of the viewport)
@@ -373,6 +374,49 @@ void draw_mixer_tab(Synth& s) {
                     const ImVec2 ts = ImGui::CalcTextSize("EQ");
                     edl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), on ? TC(MIX_BTN_ON) : TC(MIX_BTN_OFF), "EQ");
                     if (hov) ImGui::SetTooltip("Equalizer of channel %d (%s).\nClick: edit it in the Effects tab. Right-click: switch it on / off.\nIt works on this channel alone, before its sends.", c + 1, on ? "on" : "off");
+                    y += send_h;
+                }
+            }
+    };
+
+    auto draw_rec_sends = [&](int a, float ix, float& y, float iw, float send_h) {              // a Rec strip's send bars, EQ bar and Monitor bar
+        const bool armed = arec::g_chan[a].armed;
+            {
+                FxSettings fxs;  fx_get(fxs);
+                aux_send_bars("r", a, true, g_rec_send[a], g_rec_send_pre[a], fxs, ix, y, iw, send_h);
+                {
+                    const int slot = AUDIO_CHANNELS + a;
+                    const bool on = fxs.ch_eq[slot].on;
+                    ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                    ImGui::InvisibleButton("##aeq", ImVec2(iw, send_h));
+                    const bool hov = ImGui::IsItemHovered();
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) { g_eq_target = slot;  g_goto_effects = true; }
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { fxs.ch_eq[slot].on = !on;  fx_set(fxs); }
+                    ImDrawList* edl = ImGui::GetWindowDrawList();
+                    const ImVec2 p0(ix, y), p1(ix + iw, y + send_h);
+                    edl->AddRectFilled(p0, p1, on ? TC(FX_EQ_ON) : TC(MIX_BTN_BG));
+                    edl->AddRect(p0, p1, hov ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE));
+                    const ImVec2 ts = ImGui::CalcTextSize("EQ");
+                    edl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), on ? TC(MIX_BTN_ON) : TC(MIX_BTN_OFF), "EQ");
+                    if (hov) ImGui::SetTooltip("Equalizer of Rec %d (%s).\nClick: edit it in the Effects tab. Right-click: switch it on / off.\nIt works on the takes of this channel, before their sends.", a + 1, on ? "on" : "off");
+                    y += send_h + 2.0f;
+                }
+                {   // Monitor: the live input plays through the GAIN, the EQ and the sends (use headphones: with speakers the microphone howls)
+                    const bool mon = g_rec_mon[a].load();
+                    
+                    const bool bnc = arec::input_name(a) == arec::BOUNCE_INPUT || arec::is_app(a);
+                    ImGui::SetCursorScreenPos(ImVec2(ix, y));
+                    ImGui::InvisibleButton("##amon", ImVec2(iw, send_h));
+                    const bool hov = ImGui::IsItemHovered();
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) g_rec_mon[a] = !mon;
+                    ImDrawList* mdl = ImGui::GetWindowDrawList();
+                    const ImVec2 p0(ix, y), p1(ix + iw, y + send_h);
+                    mdl->AddRectFilled(p0, p1, mon ? TC(ON_GREEN) : TC(MIX_BTN_BG));
+                    mdl->AddRect(p0, p1, hov ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE));
+                    const ImVec2 ts = ImGui::CalcTextSize("Mon");
+                    mdl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), mon ? TC(MIX_BTN_ON) : TC(MIX_BTN_OFF), "Mon");
+                    if (hov) ImGui::SetTooltip("Monitor of Rec %d (%s): plays the live input through its GAIN, EQ and sends,\nso you can tune the EQ before a recording (the recording itself stays dry).\nIt works while the channel is armed; the level, balance, Mute and Solo of the strip apply.\nUse headphones: with speakers the microphone howls. Saved with the project.%s",
+                                                a + 1, mon ? "on" : "off", bnc ? "\nThe bounce input and the sound of an application have no monitor (they play through your speakers already)." : (mon && !armed ? "\nArm the channel to hear it." : ""));
                     y += send_h;
                 }
             }
@@ -682,6 +726,101 @@ void draw_mixer_tab(Synth& s) {
         }
     };
     if (kn_p) draw_panels();
+    auto draw_side_box = [&]() {                                                                 // small window: the box beside the Rec / Pads strip
+        const float wpx = gs.WindowPadding.x, wpy = gs.WindowPadding.y;
+        const float title = lh + 3.0f * wpy + 2.0f, iw = rcol_w - 2.0f * wpx;
+        const ImGuiWindowFlags nf = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+        if (s_other < NA) {
+            const int a = s_other;
+            arec::Chan& ac = arec::g_chan[a];
+            const bool armed = ac.armed, recording = arec::recording() && armed;
+            const float bh = std::clamp((vh - title - 4.0f - 2.0f * NUM_AUX) / (NUM_AUX + 2), lh + 4.0f, 34.0f);   // the send, EQ and Monitor bars: as tall as the room allows
+            const float content_h = (NUM_AUX + 2) * bh + 2.0f * NUM_AUX;
+            const float box_h = std::min(vh, title + content_h);
+            if (begin_fixed_child("##mixrec", ImVec2(rcol_w, box_h), ImGuiChildFlags_Borders, nf)) {
+                ImGui::PushID(1000 + a);
+                ImGui::TextDisabled("Rec %d settings", a + 1);
+                const ImVec2 org = ImGui::GetCursorScreenPos();
+                const float sw = std::clamp(std::floor(iw * 0.4f), 90.0f, 160.0f), lw = iw - sw - gs.ItemSpacing.x;
+                const float f = std::clamp((content_h * 0.5f - lh - 3.0f) / pkd, 1.0f, std::max(1.0f, std::min(1.6f, (lw * 0.5f - 6.0f) / pkd)));
+                const float kd2 = std::floor(pkd * f);
+                char txt[16];
+                {   // balance
+                    float bal = ac.balance * 100.0f;
+                    if (std::fabs(bal) < 0.5f) std::snprintf(txt, sizeof txt, "C"); else std::snprintf(txt, sizeof txt, "%c%.0f", bal < 0 ? 'L' : 'R', std::fabs(bal));
+                    ImGui::SetCursorScreenPos(ImVec2(std::floor(org.x + lw * 0.25f - std::max(kd2, ImGui::CalcTextSize("BAL").x) * 0.5f), org.y));
+                    if (Knob("##abal", "BAL", &bal, -100.0f, 100.0f, 0.0f, txt, kd2, true, 1.0f)) { ac.balance = bal / 100.0f;  audio_chan_mix(a, ac.level, ac.balance, ac.mute); }
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Balance of Rec %d: L = left, C = centre, R = right.\nDouble-click to centre.", a + 1);
+                }
+                {   // the input gain
+                    const bool bnc = arec::input_name(a) == arec::BOUNCE_INPUT;
+                    float gdb = arec::gain_db(a);
+                    if (std::fabs(gdb) < 0.05f) std::snprintf(txt, sizeof txt, "0"); else if (std::fabs(gdb - std::round(gdb)) < 0.05f) std::snprintf(txt, sizeof txt, "%+.0f", gdb); else std::snprintf(txt, sizeof txt, "%+.1f", gdb);
+                    ImGui::SetCursorScreenPos(ImVec2(std::floor(org.x + lw * 0.75f - std::max(kd2, ImGui::CalcTextSize("GAIN").x) * 0.5f), org.y));
+                    ImGui::BeginDisabled(bnc);
+                    if (Knob("##again", "GAIN", &gdb, arec::GAIN_DB_MIN, arec::GAIN_DB_MAX, 0.0f, txt, kd2, false, 0.5f)) arec::set_gain_db(a, gdb);
+                    ImGui::EndDisabled();
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                        ImGui::SetTooltip(bnc ? "The bounce input records the program's output as it is: no input gain."
+                                              : "Input gain of Rec %d in dB (-12..+36): a boost for a microphone that records quiet.\nIt is in the meter and in what is recorded, so set it while the channel is armed, watching the meter.", a + 1);
+                }
+                const float ay = org.y + kd2 + lh + 3.0f + 6.0f;
+                const float ah = std::clamp(content_h - (ay - org.y) - lh - 8.0f, fh, 34.0f);
+                ImGui::SetCursorScreenPos(ImVec2(org.x + 2.0f, ay));
+                ImGui::BeginDisabled(arec::recording());
+                if (armed) { push_btn(TC(REC_ON)); }
+                if (ImGui::Button("Arm##arm", ImVec2(lw - 4.0f, ah))) {
+                    std::string e;
+                    if (!arec::arm(a, !armed, e)) ui_toast(e, true);
+                }
+                if (armed) ImGui::PopStyleColor(2);
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                    ImGui::SetTooltip(armed ? "Armed: the input is open and records when you press Rec (not while the loop is on). Click to close it."
+                                            : "Open the input of Rec %d. While it is armed, Rec records it together with the MIDI recording.", a + 1);
+                {   // takes
+                    char tk[24];
+                    if (recording) std::snprintf(tk, sizeof tk, "recording");
+                    else if (arec::loading() && armed) std::snprintf(tk, sizeof tk, "loading...");
+                    else std::snprintf(tk, sizeof tk, "%d take%s", (int)ac.takes.size(), ac.takes.size() == 1 ? "" : "s");
+                    const float tw = ImGui::CalcTextSize(tk).x;
+                    ImGui::GetWindowDrawList()->AddText(ImVec2(std::floor(org.x + (lw - tw) * 0.5f), ay + ah + 4.0f), recording ? TC(REC_ON) : TC(MIX_DB_TEXT), tk);
+                }
+                float sy = org.y;
+                draw_rec_sends(a, org.x + lw + gs.ItemSpacing.x, sy, sw, bh);
+                ImGui::PopID();
+            }
+            ImGui::EndChild();
+        } else {                                                                                 // Pads: the recorded hits and their Undo / Redo / Clear
+            const bool stopped = !g_transport_running.load();
+            const float bh = std::clamp(vh - title - lh - 14.0f, fh, 44.0f);
+            const float box_h = title + lh + 8.0f + bh;
+            if (begin_fixed_child("##mixpad", ImVec2(rcol_w, box_h), ImGuiChildFlags_Borders, nf)) {
+                ImGui::PushID(2000);
+                const size_t nh = s.pad_hits.size();
+                ImGui::TextDisabled("Pads: %d hit%s recorded with the song", (int)nh, nh == 1 ? "" : "s");
+                const ImVec2 org = ImGui::GetCursorScreenPos();
+                const float bw = std::floor((iw - 2.0f * gs.ItemSpacing.x) / 3.0f);
+                ImGui::SetCursorScreenPos(ImVec2(org.x, org.y + 4.0f));
+                ImGui::BeginDisabled(!stopped || s.pad_undo_stack.empty());
+                if (ImGui::Button("Undo##pu", ImVec2(bw, bh))) s.undo_pad_hits();
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Undo the last pad recording or clear (while the transport is stopped).");
+                ImGui::SameLine();
+                ImGui::BeginDisabled(!stopped || s.pad_redo_stack.empty());
+                if (ImGui::Button("Redo##pu", ImVec2(bw, bh))) s.redo_pad_hits();
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Redo what Undo took back.");
+                ImGui::SameLine();
+                ImGui::BeginDisabled(!stopped || s.pad_hits.empty());
+                if (ImGui::Button("Clear##pc", ImVec2(bw, bh))) s.clear_pad_hits();
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Delete every recorded pad hit (one undo step). The samples and the pads stay.");
+                ImGui::PopID();
+            }
+            ImGui::EndChild();
+        }
+    };
 
     if (ImGui::BeginChild("##mixchans", ImVec2(chans_cw, vh), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar)) {   // plain child: scrolls sideways, and up / down when a strip does not fit
         const ImVec2 org = ImGui::GetCursorScreenPos();
@@ -922,7 +1061,7 @@ void draw_mixer_tab(Synth& s) {
             y += name_h + gap;
 
             // balance (the take is stereo: this moves it between left and right)
-            {
+            if (!slimr) {
                 float bal = ac.balance * 100.0f;
                 char txt[16];
                 if (std::fabs(bal) < 0.5f) std::snprintf(txt, sizeof txt, "C"); else std::snprintf(txt, sizeof txt, "%c%.0f", bal < 0 ? 'L' : 'R', std::fabs(bal));
@@ -930,10 +1069,10 @@ void draw_mixer_tab(Synth& s) {
                 if (Knob("##abal", "", &bal, -100.0f, 100.0f, 0.0f, txt, knob_d, true, 1.0f)) { ac.balance = bal / 100.0f;  audio_chan_mix(a, ac.level, ac.balance, ac.mute); }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Balance of Rec %d: L = left, C = centre, R = right.\nDouble-click to centre.", a + 1);
             }
-            y += pan_h + gap;
+            if (!slimr) y += pan_h + gap;
 
             // GAIN: the input gain, a boost for a quiet microphone (it is in the meter and in what is recorded; the bounce input has none)
-            {
+            if (!slimr) {
                 const bool bnc = arec::input_name(a) == arec::BOUNCE_INPUT;
                 float gdb = arec::gain_db(a);
                 char txt[16];
@@ -946,20 +1085,20 @@ void draw_mixer_tab(Synth& s) {
                     ImGui::SetTooltip(bnc ? "The bounce input records the program's output as it is: no input gain."
                                           : "Input gain of Rec %d in dB (-12..+36): a boost for a microphone that records quiet.\nIt is in the meter and in what is recorded, so set it while the channel is armed, watching the meter\n(the loudest peaks should come near the top without going over it).\nA recorded take can't be changed this way: use the level for that.\nDouble-click = 0 dB.", a + 1);
             }
-            y += kcell_h + 3.0f + gap;
+            if (!slimr) y += kcell_h + 3.0f + gap;
 
             // takes
-            {
+            if (!slimr) {
                 char t[24];
                 if (recording) std::snprintf(t, sizeof t, "recording");
                 else if (arec::loading() && armed) std::snprintf(t, sizeof t, "loading...");
                 else std::snprintf(t, sizeof t, "%d take%s", (int)ac.takes.size(), ac.takes.size() == 1 ? "" : "s");
                 centred(ix, iw, y, t, recording ? TC(REC_ON) : TC(MIX_DB_TEXT));
             }
-            y += db_h + gap;
+            if (!slimr) y += db_h + gap;
 
             // arm
-            {
+            if (!slimr) {
                 ImGui::SetCursorScreenPos(ImVec2(ix, y));
                 ImGui::BeginDisabled(arec::recording());
                 if (armed) { push_btn(TC(REC_ON)); }
@@ -973,52 +1112,14 @@ void draw_mixer_tab(Synth& s) {
                     ImGui::SetTooltip(armed ? "Armed: the input is open and records when you press Rec (not while the loop is on). Click to close it."
                                             : "Open the input of Rec %d. While it is armed, Rec records it together with the MIDI recording.", a + 1);
             }
-            y += ms_h + gap;
+            if (!slimr) y += ms_h + gap;
 
             // sends and the equalizer of the takes (the effects themselves are in the Effects tab)
-            {
-                FxSettings fxs;  fx_get(fxs);
-                aux_send_bars("r", a, true, g_rec_send[a], g_rec_send_pre[a], fxs, ix, y, iw, send_h);
-                {
-                    const int slot = AUDIO_CHANNELS + a;
-                    const bool on = fxs.ch_eq[slot].on;
-                    ImGui::SetCursorScreenPos(ImVec2(ix, y));
-                    ImGui::InvisibleButton("##aeq", ImVec2(iw, send_h));
-                    const bool hov = ImGui::IsItemHovered();
-                    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) { g_eq_target = slot;  g_goto_effects = true; }
-                    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { fxs.ch_eq[slot].on = !on;  fx_set(fxs); }
-                    ImDrawList* edl = ImGui::GetWindowDrawList();
-                    const ImVec2 p0(ix, y), p1(ix + iw, y + send_h);
-                    edl->AddRectFilled(p0, p1, on ? TC(FX_EQ_ON) : TC(MIX_BTN_BG));
-                    edl->AddRect(p0, p1, hov ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE));
-                    const ImVec2 ts = ImGui::CalcTextSize("EQ");
-                    edl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), on ? TC(MIX_BTN_ON) : TC(MIX_BTN_OFF), "EQ");
-                    if (hov) ImGui::SetTooltip("Equalizer of Rec %d (%s).\nClick: edit it in the Effects tab. Right-click: switch it on / off.\nIt works on the takes of this channel, before their sends.", a + 1, on ? "on" : "off");
-                    y += send_h + 2.0f;
-                }
-                {   // Monitor: the live input plays through the GAIN, the EQ and the sends (use headphones: with speakers the microphone howls)
-                    const bool mon = g_rec_mon[a].load();
-                    
-                    const bool bnc = arec::input_name(a) == arec::BOUNCE_INPUT || arec::is_app(a);
-                    ImGui::SetCursorScreenPos(ImVec2(ix, y));
-                    ImGui::InvisibleButton("##amon", ImVec2(iw, send_h));
-                    const bool hov = ImGui::IsItemHovered();
-                    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) g_rec_mon[a] = !mon;
-                    ImDrawList* mdl = ImGui::GetWindowDrawList();
-                    const ImVec2 p0(ix, y), p1(ix + iw, y + send_h);
-                    mdl->AddRectFilled(p0, p1, mon ? TC(ON_GREEN) : TC(MIX_BTN_BG));
-                    mdl->AddRect(p0, p1, hov ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE));
-                    const ImVec2 ts = ImGui::CalcTextSize("Mon");
-                    mdl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), mon ? TC(MIX_BTN_ON) : TC(MIX_BTN_OFF), "Mon");
-                    if (hov) ImGui::SetTooltip("Monitor of Rec %d (%s): plays the live input through its GAIN, EQ and sends,\nso you can tune the EQ before a recording (the recording itself stays dry).\nIt works while the channel is armed; the level, balance, Mute and Solo of the strip apply.\nUse headphones: with speakers the microphone howls. Saved with the project.%s",
-                                                a + 1, mon ? "on" : "off", bnc ? "\nThe bounce input and the sound of an application have no monitor (they play through your speakers already)." : (mon && !armed ? "\nArm the channel to hear it." : ""));
-                    y += send_h;
-                }
-            }
-            y += gap;
+            if (!slimr) draw_rec_sends(a, ix, y, iw, send_h);
+            if (!slimr) y += gap;
 
             // fader + meter: the input level while armed (to set the microphone), the take's level otherwise
-            const float afixed = rec_fixed;
+            const float afixed = compact ? fixed_h : rec_fixed;
             const float afader_h = std::max(60.0f, SH - afixed);
             {
                 float vol = std::min(1.0f, ac.level);
@@ -1066,6 +1167,7 @@ void draw_mixer_tab(Synth& s) {
                 dl->AddRectFilled(ImVec2(ix, y + pad), ImVec2(ix + iw, y + pad + hdr_h), arec::recording() ? TC(REC_ON) : TC(REC_OFF));
                 centred(ix, iw, y + pad + (hdr_h - lh) * 0.5f, "Pads", TC(MIX_HDR_TEXT));
                 y += pad + hdr_h + gap;
+                if (!slimr) {
                 { char t[24]; const size_t nh = s.pad_hits.size(); std::snprintf(t, sizeof t, "%d hit%s", (int)nh, nh == 1 ? "" : "s");  centred(ix, iw, y, t, TC(MIX_DB_TEXT)); }
                 y += db_h + gap;
                 const float hw = std::floor((iw - 2.0f) * 0.5f);
@@ -1087,7 +1189,8 @@ void draw_mixer_tab(Synth& s) {
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Delete every recorded pad hit (one undo step). The samples and the pads stay.");
                 y += ms_h + gap;
 
-                const float pfixed = 2.0f * pad + hdr_h + db_h + 3.0f * ms_h + db_h + ms_h + 9.0f * gap;
+                }
+                const float pfixed = compact ? 2.0f * pad + hdr_h + db_h + ms_h + 4.0f * gap : 2.0f * pad + hdr_h + db_h + 3.0f * ms_h + db_h + ms_h + 9.0f * gap;
                 const float pfader_h = std::max(60.0f, SH - pfixed);
                 {
                     float vol = g_pad_level.load();
@@ -1118,9 +1221,9 @@ void draw_mixer_tab(Synth& s) {
         ImGui::Dummy(ImVec2(compact ? 0.0f : strip_w * NSTRIP + asep, 0.0f));                       // the scrollable width
     }
     ImGui::EndChild();
-    if (slim && kn) {                                                                            // small window: the settings and the sound boxes beside the slim strip
+    if (compact && (slimr || kn)) {                                                              // small window: the boxes beside the slim strip (a channel: settings and sound; Rec / Pads: their one box, always)
         ImGui::SameLine();
-        if (ImGui::BeginChild("##mixright", ImVec2(rcol_w, vh), ImGuiChildFlags_None, ImGuiWindowFlags_None)) draw_panels();
+        if (ImGui::BeginChild("##mixright", ImVec2(rcol_w, vh), ImGuiChildFlags_None, ImGuiWindowFlags_None)) { if (slimr) draw_side_box(); else draw_panels(); }
         ImGui::EndChild();
     }
     ImGui::EndGroup();

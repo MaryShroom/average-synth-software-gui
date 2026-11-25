@@ -417,9 +417,12 @@ void draw_effects_tab(Synth& s) {
         const float half = std::floor((W - gapx) * 0.5f);
         const bool two_col = half - wpad >= std::max(hdr_nat, knobs6);
         const float pw = two_col ? half : W;
-        static float need_prev = 0.0f;                                                 // the tallest content of the last frame (grows the panels if an effect needs more)
-        float need_now = 0.0f;
-        const float panel_h = std::max(gs.WindowPadding.y * 2.0f + ImGui::GetFrameHeight() * 2.0f + gs.ItemSpacing.y * 2.0f + kd + ImGui::GetTextLineHeight() + 3.0f + 2.0f, need_prev);
+        // The content height each effect needed the last time its panel was drawn (kept per effect type, so a panel that is minimized or scrolled out of view still counts). The panels are
+        // as tall as the tallest effect that is in one of the four buses, whichever of them are open or in view: the height does not change when a panel is opened or scrolled into view.
+        static float need_t[AUXT_COUNT + 1] = {};
+        float need_max = 0.0f;
+        for (int k = 0; k < NUM_AUX; ++k) { const int ty = f.aux[k].type;  if (ty >= 0 && ty < AUXT_COUNT) need_max = std::max(need_max, need_t[ty]); }
+        const float panel_h = std::max(gs.WindowPadding.y * 2.0f + ImGui::GetFrameHeight() * 2.0f + gs.ItemSpacing.y * 2.0f + kd + ImGui::GetTextLineHeight() + 3.0f + 2.0f, need_max);
         ImGui::PushStyleColor(ImGuiCol_ChildBg, TC(FX_PANEL));
         for (int k = 0; k < NUM_AUX; ++k) {
             AuxCfg& a = f.aux[k];
@@ -542,12 +545,11 @@ void draw_effects_tab(Synth& s) {
                     ImGui::TextDisabled("Pick an effect to use this aux bus.");
                 }
                 ImGui::EndDisabled();
-                need_now = std::max(need_now, ImGui::GetCursorPosY() + gs.WindowPadding.y);
+                if (a.type >= 0 && a.type < AUXT_COUNT) need_t[a.type] = ImGui::GetCursorPosY() + gs.WindowPadding.y;
             }
             ImGui::EndChild();
             ImGui::PopID();
         }
-        need_prev = need_now;
         {   // The vocoder: its own unit under the aux buses (it takes the voice from Rec 1 / Rec 2 and the carrier from the channels, so it has no sends)
             AuxCfg& a = f.voc;
             a.type = AUXT_GEN0 + fx::GEN_VOCODER;

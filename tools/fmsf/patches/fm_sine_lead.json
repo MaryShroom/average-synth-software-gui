@@ -1,0 +1,49 @@
+{
+ "name": "FM Sine Lead",
+ "bank": 8,
+ "program": 80,
+ "sample_rate": 24000,
+ "keys": {
+  "first": 24,
+  "last": 96,
+  "step": 12
+ },
+ "velocity_layers": [
+  {
+   "velocity": 100,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 0.5,
+  "halve_per_semitones": 1000,
+  "min": 0.5,
+  "max": 0.5
+ },
+ "attack_ms": 8,
+ "release": 0.15,
+ "target_rms_db": -14,
+ "rms_span": [
+  0.2,
+  0.5
+ ],
+ "loop": {
+  "min_loop": 0.3,
+  "floor_db": 0
+ },
+ "stacks": [
+  {
+   "gain": 0.9,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  }
+ ],
+ "vorbis_quality": 10
+}

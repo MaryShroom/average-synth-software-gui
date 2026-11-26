@@ -5,7 +5,8 @@ import argparse, json, os, sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fmrender import render_note, to_int16, tail_decay_seconds
-from sf2write import SF2, GEN_RELEASE_VOL, GEN_ROOT_KEY, GEN_SAMPLE_MODES, GEN_HOLD_VOL, GEN_DECAY_VOL, GEN_SUSTAIN_VOL, timecents
+import drumkit
+from sf2write import SF2, GEN_SCALE_TUNING, GEN_EXCLUSIVE_CLASS, GEN_RELEASE_VOL, GEN_ROOT_KEY, GEN_SAMPLE_MODES, GEN_HOLD_VOL, GEN_DECAY_VOL, GEN_SUSTAIN_VOL, timecents
 
 
 def key_zones(first, last, step):
@@ -33,6 +34,25 @@ def main():
     presets = []
     for pf in a.patches:
         p = json.load(open(pf))
+        if p.get('kit'):                                           # the drum kit: one sample per key, the key never changes the pitch
+            zones = []
+            for note in sorted(drumkit.KIT):
+                layers = [(False, (1, 127))] if drumkit.KIT[note][4] is None else [(True, (1, 84)), (False, (85, 127))]   # soft and hard hit where the key has both
+                for soft, vel in layers:
+                    x, nm, cls, rel = drumkit.render(note, soft)
+                    sid = sf.add_sample('%s %d%s' % (nm[:12], note, ' s' if soft else ''), to_int16(x), drumkit.SR, note)
+                    zg = [(GEN_ROOT_KEY, note), (GEN_SCALE_TUNING, 0), (GEN_RELEASE_VOL, timecents(rel))]
+                    if cls: zg.append((GEN_EXCLUSIVE_CLASS, cls))
+                    zones.append({'key': (note, note), 'vel': vel, 'sample': sid, 'gens': zg})
+                    if a.wav_dir:
+                        import wave
+                        os.makedirs(a.wav_dir, exist_ok=True)
+                        with wave.open(os.path.join(a.wav_dir, 'drum_%03d_%s%s.wav' % (note, nm.replace(' ', '_'), '_soft' if soft else '')), 'wb') as w:
+                            w.setnchannels(1); w.setsampwidth(2); w.setframerate(drumkit.SR); w.writeframes(to_int16(x).tobytes())
+            ii = sf.add_instrument(p['name'], zones, [])
+            presets.append((p.get('bank', 128), p.get('program', 0), p['name'], ii))
+            print('%-14s %d samples' % (p['name'], len(zones)))
+            continue
         zones = []
         for (root, klo, khi) in key_zones(p['keys']['first'], p['keys']['last'], p['keys']['step']):
             for li, layer in enumerate(p['velocity_layers']):

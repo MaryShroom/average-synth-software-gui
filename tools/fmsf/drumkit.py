@@ -1,0 +1,269 @@
+"""An 80s-style drum kit (General MIDI percussion map, keys 35-81), made from scratch: sine sweeps, noise, and square-wave oscillators
+(the six detuned squares that give the metallic sound of 80s hi-hats and cymbals).  One sample per key, no pitch change (scaleTuning 0).
+Everything is deterministic (the noise is seeded per key), so the same command always makes the same file."""
+import math
+import numpy as np
+from scipy.signal import butter, sosfilt, resample_poly
+
+TWO_PI = 2.0 * math.pi
+SR = 32000
+OS = 4                                                           # oversampling for the square-wave oscillators (no aliasing)
+METAL = (205.3, 304.4, 369.6, 522.7, 540.0, 800.0)               # the six square-wave frequencies of the classic 80s metallic sound
+
+
+def _t(dur, sr=SR):
+    return np.arange(int(dur * sr)) / sr
+
+
+def ex(t, d):                                                    # exponential decay: -40 dB after d seconds
+    return np.exp(-4.6 * t / d)
+
+
+def hp(x, f, o=2): return sosfilt(butter(o, f, 'high', fs=SR, output='sos'), x)
+def lp(x, f, o=2): return sosfilt(butter(o, f, 'low', fs=SR, output='sos'), x)
+def bp(x, lo, hi, o=2): return sosfilt(butter(o, [lo, hi], 'band', fs=SR, output='sos'), x)
+
+
+def sweep(t, f_start, f_end, tau):                               # a sine whose pitch glides from f_start to f_end
+    f = f_end + (f_start - f_end) * np.exp(-t / tau)
+    return np.sin(TWO_PI * np.cumsum(f) / SR)
+
+
+def metal(t, scale=1.0, freqs=METAL):                            # sum of square waves, made at 4x oversampling
+    tt = np.arange(len(t) * OS) / (SR * OS)
+    x = sum(np.sign(np.sin(TWO_PI * f * scale * tt)) for f in freqs)
+    return resample_poly(x, 1, OS, window=('kaiser', 9.0))[:len(t)] / len(freqs)
+
+
+def burst(t, at, d):                                             # a short decaying pulse starting at `at` seconds
+    return np.where(t >= at, ex(np.maximum(t - at, 0), d), 0.0)
+
+
+def sat(x, k): return np.tanh(k * x) / math.tanh(k)
+
+
+# ---- the sounds: each returns the samples of one hit (a float array) ----
+
+def kick(rng, f0=150, f1=48, tau=0.04, d=0.35, click=0.2, drive=1.6, dur=0.55):
+    t = _t(dur)
+    x = sweep(t, f0, f1, tau) * ex(t, d)
+    x += click * lp(rng.standard_normal(len(t)), 3000) * ex(t, 0.012)
+    return sat(x, drive)
+
+
+def snare(rng, tone=190, tone_d=0.12, noise_d=0.18, noise_hp=1500, tg=0.5, ng=0.8, dur=0.45, sweep_from=1.3, noise_hi=9000):
+    t = _t(dur)
+    x = tg * sweep(t, tone * sweep_from, tone, 0.02) * ex(t, tone_d)
+    x += tg * 0.4 * np.sin(TWO_PI * tone * 1.5 * t) * ex(t, tone_d * 0.6)
+    x += ng * bp(rng.standard_normal(len(t)), noise_hp, noise_hi) * ex(t, noise_d)
+    return x
+
+
+def side_stick(rng):
+    t = _t(0.18)
+    x = np.sin(TWO_PI * 1700 * t) * ex(t, 0.025) + 0.6 * np.sin(TWO_PI * 2450 * t) * ex(t, 0.018)
+    x += 0.5 * hp(rng.standard_normal(len(t)), 1000) * ex(t, 0.012)
+    return x
+
+
+def clap(rng):
+    t = _t(0.45)
+    n = bp(rng.standard_normal(len(t)), 1000, 3600)
+    x = sum(burst(t, a, 0.008) for a in (0.0, 0.010, 0.021, 0.033)) * n * 0.8
+    x += burst(t, 0.033, 0.16) * n * 0.9
+    return x
+
+
+def tom(rng, f, d, dur=0.7, soft=False):                         # a soft hit: less pitch drop, no stick click, no drive
+    t = _t(dur)
+    x = sweep(t, f * (1.25 if soft else 1.6), f, 0.045) * ex(t, d * (0.9 if soft else 1.0))
+    if not soft: x += 0.12 * hp(rng.standard_normal(len(t)), 800) * ex(t, 0.02)
+    return sat(x, 1.0 if soft else 1.4)
+
+
+def hat(rng, d, dur, scale=1.0, lo=6500, gain_tick=0.5):
+    t = _t(dur)
+    x = hp(metal(t, scale), lo, 3) * ex(t, d)
+    x += gain_tick * hp(rng.standard_normal(len(t)), 8000) * ex(t, d * 0.5)
+    return x
+
+
+def cymbal(rng, d, dur, scale=1.7, lo=3500, hi=13000, noise=1.0, attack=0.0):
+    t = _t(dur)
+    m = bp(metal(t, scale), lo, hi, 2)
+    n = bp(rng.standard_normal(len(t)), lo, hi, 2)
+    x = (0.7 * m + noise * n) * ex(t, d)
+    x += 0.5 * hp(rng.standard_normal(len(t)), 5000) * ex(t, 0.06)                 # the stick strike
+    if attack > 0: x *= np.minimum(1.0, t / attack)
+    return x
+
+
+def ride(rng, scale=1.0, d=1.1):
+    t = _t(1.6)
+    x = 0.55 * bp(metal(t, 2.6 * scale), 3000, 11000) * ex(t, d)
+    x += 0.35 * bp(rng.standard_normal(len(t)), 5000, 12000) * ex(t, d * 0.45)
+    x += 0.6 * hp(rng.standard_normal(len(t)), 6000) * ex(t, 0.035)
+    return x
+
+
+def inharmonic(base, ratios, gains, decays, dur, rng=None, tick=0.0):
+    t = _t(dur)
+    x = sum(g * np.sin(TWO_PI * base * r * t) * ex(t, d) for r, g, d in zip(ratios, gains, decays))
+    if tick and rng is not None: x += tick * hp(rng.standard_normal(len(t)), 5000) * ex(t, 0.025)
+    return x
+
+
+def tambourine(rng):
+    t = _t(0.4)
+    x = hp(rng.standard_normal(len(t)), 7000) * (burst(t, 0.0, 0.08) + 0.7 * burst(t, 0.028, 0.12))
+    jing = sum(np.sin(TWO_PI * f * t) for f in (6200, 7100, 8300, 9400)) * 0.15
+    return x + jing * (0.6 + 0.4 * np.sign(np.sin(TWO_PI * 75 * t))) * ex(t, 0.16)
+
+
+def cowbell(rng):
+    t = _t(0.6)
+    x = bp(np.sign(np.sin(TWO_PI * 540 * t)) + np.sign(np.sin(TWO_PI * 800 * t)), 400, 2500)
+    return sat(x * (0.7 * ex(t, 0.55) + 0.3 * ex(t, 0.05)), 1.8)
+
+
+def vibraslap(rng):
+    t = _t(1.0)
+    rate = 28 + 70 * (1 - np.exp(-t / 0.35))                                          # the rattle speeds up
+    gate = 0.5 + 0.5 * np.sign(np.sin(TWO_PI * np.cumsum(rate) / SR))
+    n = bp(rng.standard_normal(len(t)), 1200, 6000)
+    return (0.8 * n * gate + 0.5 * np.sin(TWO_PI * 1850 * t)) * ex(t, 0.75) * np.minimum(1.0, t / 0.01)
+
+
+def drum_pitched(rng, f0, f1, tau, d, click=0.2, dur=0.5, drive=1.2):
+    t = _t(dur)
+    x = sweep(t, f0, f1, tau) * ex(t, d)
+    x += click * hp(rng.standard_normal(len(t)), 1500) * ex(t, 0.012)
+    return sat(x, drive)
+
+
+def conga(rng, f0, f1, d, slap=0.0, dur=0.6):
+    x = drum_pitched(rng, f0, f1, 0.02, d, click=0.18, dur=dur)
+    if slap:
+        t = _t(dur)
+        x += slap * bp(rng.standard_normal(len(t)), 1200, 4500) * ex(t, 0.03)
+    return x
+
+
+def timbale(rng, f, d):
+    t = _t(0.6)
+    x = sweep(t, f * 1.12, f, 0.01) * ex(t, d) + 0.35 * np.sin(TWO_PI * f * 2.45 * t) * ex(t, d * 0.4)
+    x += 0.5 * hp(rng.standard_normal(len(t)), 2500) * ex(t, 0.06)
+    return x
+
+
+def shaker(rng, d, dur, lo, attack):
+    t = _t(dur)
+    return hp(rng.standard_normal(len(t)), lo) * ex(t, d) * np.minimum(1.0, t / attack)
+
+
+def whistle(rng, long):
+    dur = 0.8 if long else 0.2
+    t = _t(dur)
+    f = 2450 + (250 * (1 - np.exp(-t / 0.04))) + 35 * np.sin(TWO_PI * 6 * t) * np.minimum(1.0, t / 0.15)
+    x = np.sin(TWO_PI * np.cumsum(f) / SR) + 0.25 * np.sin(TWO_PI * np.cumsum(2 * f) / SR)
+    x += 0.12 * bp(rng.standard_normal(len(t)), 2000, 4000)
+    env = np.minimum(1.0, t / 0.02) * (1 - (t / dur) ** 3)
+    return x * env
+
+
+def guiro(rng, long):
+    dur = 0.55 if long else 0.18
+    t = _t(dur)
+    teeth = 0.5 + 0.5 * np.sign(np.sin(TWO_PI * (55 if long else 70) * t))
+    env = np.minimum(1.0, t / 0.01) * (1 - (t / dur) ** 2)
+    return bp(rng.standard_normal(len(t)), 2500, 7000) * teeth * env
+
+
+def cuica(rng, open_):
+    dur = 0.5 if open_ else 0.15
+    t = _t(dur)
+    f = (230 + 420 * (t / dur) ** 1.5) if open_ else (300 + 120 * (t / dur))
+    ph = np.cumsum(f) / SR
+    x = np.sin(TWO_PI * ph + 1.2 * np.sin(TWO_PI * 2.0 * ph))
+    return x * np.minimum(1.0, t / 0.01) * (ex(t, 0.35) if open_ else ex(t, 0.08))
+
+
+def claves(rng):
+    return inharmonic(2500, (1.0, 1.52), (1.0, 0.4), (0.04, 0.02), 0.2)
+
+
+def woodblock(rng, f):
+    return inharmonic(f, (1.0, 1.6), (1.0, 0.5), (0.06, 0.03), 0.25, rng, 0.2)
+
+
+# note: (name, function, exclusive class (0 = none), loudness in dB (RMS of the first 100 ms), soft-hit function or None)
+def _kit():
+    R = {}
+    def add(n, name, fn, cls=0, level=-16.0, rel=None, soft=None): R[n] = (name, fn, cls, level, soft)   # (rel: no longer used, see release_seconds)
+    add(35, 'Acoustic Bass Drum', lambda r: kick(r, 115, 55, 0.03, 0.25, 0.4, 1.4, 0.5), level=-14, soft=lambda r: kick(r, 95, 55, 0.04, 0.22, 0.12, 1.0, 0.45))
+    add(36, 'Bass Drum 1',        lambda r: kick(r), level=-14, soft=lambda r: kick(r, 120, 50, 0.05, 0.28, 0.04, 1.0))
+    add(37, 'Side Stick',         side_stick, level=-20)
+    add(38, 'Acoustic Snare',     lambda r: snare(r), level=-15, soft=lambda r: snare(r, 185, 0.1, 0.13, 1400, 0.6, 0.45, 0.4, 1.15, 6000))
+    add(39, 'Hand Clap',          clap, level=-17)
+    add(40, 'Electric Snare',     lambda r: snare(r, 225, 0.1, 0.13, 2200, 0.55, 0.85, 0.35, 1.15), level=-15, soft=lambda r: snare(r, 215, 0.09, 0.1, 1800, 0.6, 0.5, 0.3, 1.1, 6000))
+    for n, f, d in ((41, 82, 0.5), (43, 98, 0.45), (45, 117, 0.42), (47, 139, 0.38), (48, 165, 0.34), (50, 196, 0.3)):
+        add(n, 'Tom %d Hz' % f, (lambda r, f=f, d=d: tom(r, f, d)), level=-15, soft=(lambda r, f=f, d=d: tom(r, f, d, 0.7, True)))
+    add(42, 'Closed Hi-Hat',  lambda r: hat(r, 0.05, 0.15), 1, -21, 0.05)
+    add(44, 'Pedal Hi-Hat',   lambda r: hat(r, 0.035, 0.12, 0.9, 6000, 0.35), 1, -23, 0.05)
+    add(46, 'Open Hi-Hat',    lambda r: hat(r, 0.3, 1.0), 1, -21, 0.08)
+    add(49, 'Crash Cymbal 1', lambda r: cymbal(r, 1.4, 2.2), level=-19, rel=0.5)
+    add(51, 'Ride Cymbal 1',  lambda r: ride(r), level=-21, rel=0.4)
+    add(52, 'Chinese Cymbal', lambda r: cymbal(r, 1.1, 1.8, 1.3, 2500, 11000, 1.3, 0.004), level=-19, rel=0.4)
+    add(53, 'Ride Bell',      lambda r: inharmonic(1050, (1, 2.76, 5.4, 8.9), (1, 0.6, 0.35, 0.2), (1.2, 0.7, 0.4, 0.2), 1.6, r, 0.3), level=-20, rel=0.4)
+    add(54, 'Tambourine',     tambourine, level=-21)
+    add(55, 'Splash Cymbal',  lambda r: cymbal(r, 0.55, 1.0, 2.1, 4500, 14000), level=-20, rel=0.3)
+    add(56, 'Cowbell',        cowbell, level=-18, rel=0.15)
+    add(57, 'Crash Cymbal 2', lambda r: cymbal(r, 1.7, 2.6, 1.5, 3000, 12000, 0.9), level=-19, rel=0.5)
+    add(58, 'Vibraslap',      vibraslap, level=-20)
+    add(59, 'Ride Cymbal 2',  lambda r: ride(r, 1.12, 0.9), level=-21, rel=0.4)
+    add(60, 'Hi Bongo',       lambda r: conga(r, 420, 335, 0.10, 0.4, 0.4), level=-16)
+    add(61, 'Low Bongo',      lambda r: conga(r, 330, 262, 0.13, 0.4, 0.4), level=-16)
+    add(62, 'Mute Hi Conga',  lambda r: conga(r, 360, 325, 0.08, 0.5, 0.3), level=-16)
+    add(63, 'Open Hi Conga',  lambda r: conga(r, 380, 325, 0.28), level=-16)
+    add(64, 'Low Conga',      lambda r: conga(r, 270, 235, 0.32), level=-16)
+    add(65, 'High Timbale',   lambda r: timbale(r, 520, 0.28), level=-17)
+    add(66, 'Low Timbale',    lambda r: timbale(r, 380, 0.32), level=-17)
+    add(67, 'High Agogo',     lambda r: inharmonic(890, (1, 1.5), (1, 0.55), (0.35, 0.15), 0.6, r, 0.15), level=-19)
+    add(68, 'Low Agogo',      lambda r: inharmonic(660, (1, 1.5), (1, 0.55), (0.4, 0.18), 0.6, r, 0.15), level=-19)
+    add(69, 'Cabasa',         lambda r: shaker(r, 0.09, 0.25, 6000, 0.008), level=-22)
+    add(70, 'Maracas',        lambda r: shaker(r, 0.035, 0.15, 7000, 0.003), level=-22)
+    add(71, 'Short Whistle',  lambda r: whistle(r, False), 4, -21)
+    add(72, 'Long Whistle',   lambda r: whistle(r, True), 4, -21)
+    add(73, 'Short Guiro',    lambda r: guiro(r, False), 5, -21)
+    add(74, 'Long Guiro',     lambda r: guiro(r, True), 5, -21)
+    add(75, 'Claves',         claves, level=-19)
+    add(76, 'Hi Wood Block',  lambda r: woodblock(r, 1100), level=-18)
+    add(77, 'Low Wood Block', lambda r: woodblock(r, 800), level=-18)
+    add(78, 'Mute Cuica',     lambda r: cuica(r, False), 3, -19)
+    add(79, 'Open Cuica',     lambda r: cuica(r, True), 3, -19)
+    add(80, 'Mute Triangle',  lambda r: inharmonic(4400, (1, 2.76, 5.4), (1, 0.5, 0.3), (0.09, 0.05, 0.03), 0.3, r, 0.15), 2, -23, 0.05)
+    add(81, 'Open Triangle',  lambda r: inharmonic(4400, (1, 2.76, 5.4), (1, 0.5, 0.3), (1.4, 0.8, 0.45), 2.2, r, 0.15), 2, -23, 0.3)
+    return R
+
+
+KIT = _kit()
+
+
+def release_seconds(length_s):
+    """A drum is not stopped by the key: the sample plays to its end. A release 12 times the sample length takes only about 8 dB off a hit that is let go at once."""
+    return min(100.0, max(2.0, 12.0 * length_s))
+
+
+def render(note, soft=False):
+    """One hit of the kit: (samples as float, name, class, release seconds). soft=True: the soft-hit sample (only some keys have one)."""
+    name, fn, cls, level, softfn = KIT[note]
+    if soft: fn, level = softfn, level - 3.0
+    x = fn(np.random.default_rng(1000 + note))
+    x = x - x.mean()
+    fade = int(0.012 * SR)
+    x[-fade:] *= np.linspace(1.0, 0.0, fade)
+    head = x[: int(0.1 * SR)]
+    x = x * (10 ** (level / 20.0) / (math.sqrt(float(np.mean(head * head))) + 1e-12))
+    pk = float(np.max(np.abs(x)))
+    if pk > 0.89: x *= 0.89 / pk
+    return x, name, cls, release_seconds(len(x) / SR)

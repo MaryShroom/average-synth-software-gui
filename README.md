@@ -230,6 +230,10 @@ Drop any `.sf2` or `.sf3` file into the `soundfonts` folder (or a system soundfo
 
 MIT License, see [LICENSE](LICENSE). Copyright (c) 2026 Average Synth Software contributors.
 
-This licence covers only the code in this repository. Third-party components
-(SDL2, Dear ImGui, TinySoundFont, miniaudio, imgui-filebrowser) and any
-bundled soundfonts keep their own licences.
+This licence covers only the code in this repository (and the SoundFont `fm80s.sf3` and the icons, which are our own work).
+Third-party components keep their own licences: SDL2, Dear ImGui, miniaudio, TinySoundFont, stb_vorbis, nanosvg, RtMidi and
+imgui-filebrowser, see [THIRD_PARTY.md](THIRD_PARTY.md) and the texts in [licenses/](licenses/).
+
+The bundled fallback SoundFont `soundfonts/TimGM6mb.sf2` is **GPL-2** (Tim Brechbill, David Bolton), see
+`soundfonts/TimGM6mb-LICENSE.txt`. The program only reads it as a data file, it is not part of the program, so it does not
+change the licence of the code. If you pass the file on, pass its licence file with it.

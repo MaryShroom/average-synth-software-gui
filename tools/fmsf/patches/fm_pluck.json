@@ -26,7 +26,6 @@
   "min": 0.5,
   "max": 1.2
  },
- "fade_out": 0.2,
  "release": 0.2,
  "target_rms_db": -14,
  "stacks": [
@@ -73,6 +72,21 @@
    ],
    "car_decay": 0.5,
    "mod_decay": 1
+  },
+  {
+   "gain": 0.35,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0.15,
+    0.3
+   ],
+   "car_decay": 12.0,
+   "mod_decay": 2.0
   }
- ]
+ ],
+ "loop": {
+  "min_loop": 0.3,
+  "floor_db": 90
+ }
 }

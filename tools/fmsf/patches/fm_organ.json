@@ -1,0 +1,114 @@
+{
+ "name": "FM Organ",
+ "bank": 0,
+ "program": 16,
+ "sample_rate": 24000,
+ "keys": {
+  "first": 36,
+  "last": 96,
+  "step": 6
+ },
+ "velocity_layers": [
+  {
+   "velocity": 100,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 0.6,
+  "halve_per_semitones": 1000,
+  "min": 0.6,
+  "max": 0.6
+ },
+ "attack_ms": 3,
+ "release": 0.06,
+ "target_rms_db": -15,
+ "rms_span": [
+  0.2,
+  0.5
+ ],
+ "loop": {
+  "min_loop": 0.3,
+  "floor_db": 0
+ },
+ "stacks": [
+  {
+   "gain": 0.3,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.24,
+   "car_ratio": 2,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.14,
+   "car_ratio": 3,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.12,
+   "car_ratio": 4,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.06,
+   "car_ratio": 6,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.04,
+   "car_ratio": 8,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.06,
+   "car_ratio": 4,
+   "mod_ratio": 7,
+   "index": [
+    1.4,
+    0
+   ],
+   "car_decay": 0.05,
+   "mod_decay": 0.03
+  }
+ ]
+}

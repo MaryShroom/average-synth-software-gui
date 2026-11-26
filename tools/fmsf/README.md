@@ -17,7 +17,7 @@ Put the `.sf2` in the program's `sf2` folder (or any soundfont folder); it shows
 
 ## A patch file
 
-    "name", "bank", "program"        the preset (GM numbers: program 4 = Electric Piano 2; drums are bank 128)
+    "name", "bank", "program"        the preset (GM numbers: program 4 = Electric Piano 1 (GM 5); drums are bank 128)
     "sample_rate"                    32000 is enough for an e-piano; 44100 for bright sounds
     "keys": first, last, step        a sample every `step` semitones; a zone goes to the middle between two root keys
     "velocity_layers"                a list of {velocity rendered, lo, hi}: the touch changes the index, so the timbre follows
@@ -31,3 +31,5 @@ Put the `.sf2` in the program's `sf2` folder (or any soundfont folder); it shows
 
 Sounds that sustain (pads, organs, brass) are not made yet: they need integer ratios and a loop at a whole number of cycles.
 The size of a soundfont is the sum of the sample lengths: more keys, velocity layers or seconds make it bigger.
+
+More patch keys: `loop` {min_loop, floor_db} (the natural decay is rendered up to `length`, then a steady loop of whole cycles follows; the soundfont holds the level for the natural part and decays at 2.5 x the slowest carrier decay down to floor_db, so a held key keeps ringing), `attack_ms` (fade-in against clicks), `lowpass_hz` (gentle 2-pole low-pass, takes the edge off a harsh attack). Without `loop` the sample ends with `fade_out`.

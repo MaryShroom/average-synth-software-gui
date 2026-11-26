@@ -4,8 +4,8 @@ One preset per patch file (its bank and program), one sample per (root key, velo
 import argparse, json, os, sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fmrender import render_note, to_int16
-from sf2write import SF2, GEN_RELEASE_VOL, GEN_ROOT_KEY, GEN_SAMPLE_MODES, timecents
+from fmrender import render_note, to_int16, tail_decay_seconds
+from sf2write import SF2, GEN_RELEASE_VOL, GEN_ROOT_KEY, GEN_SAMPLE_MODES, GEN_HOLD_VOL, GEN_DECAY_VOL, GEN_SUSTAIN_VOL, timecents
 
 
 def key_zones(first, last, step):
@@ -30,23 +30,30 @@ def main():
     ap.add_argument('--copyright', default='Average Synth Software contributors, MIT License')
     a = ap.parse_args()
     sf = SF2(a.name, a.comment, a.copyright)
+    presets = []
     for pf in a.patches:
         p = json.load(open(pf))
         zones = []
         for (root, klo, khi) in key_zones(p['keys']['first'], p['keys']['last'], p['keys']['step']):
             for li, layer in enumerate(p['velocity_layers']):
-                x = render_note(p, root, layer['velocity'])
-                sid = sf.add_sample('%s %d v%d' % (p['name'][:10], root, li + 1), to_int16(x), p['sample_rate'], root)
-                zones.append({'key': (klo, khi), 'vel': (layer['lo'], layer['hi']), 'sample': sid, 'gens': [(GEN_ROOT_KEY, root)]})
+                x, loop = render_note(p, root, layer['velocity'])
+                sid = sf.add_sample('%s %d v%d' % (p['name'][:10], root, li + 1), to_int16(x), p['sample_rate'], root, loop=loop)
+                zg = [(GEN_ROOT_KEY, root)]
+                if loop:   # hold the level while the natural decay is in the sample, then let it die away at the decay of the slowest carrier (100 dB take 2.5 x the time of 40 dB)
+                    zg += [(GEN_SAMPLE_MODES, 1), (GEN_HOLD_VOL, timecents(loop[0] / p['sample_rate'])),
+                           (GEN_DECAY_VOL, timecents(2.5 * tail_decay_seconds(p, root))), (GEN_SUSTAIN_VOL, int(p['loop'].get('floor_db', 90) * 10))]
+                zones.append({'key': (klo, khi), 'vel': (layer['lo'], layer['hi']), 'sample': sid, 'gens': zg})
                 if a.wav_dir:
                     import wave
                     os.makedirs(a.wav_dir, exist_ok=True)
                     with wave.open(os.path.join(a.wav_dir, '%s_%03d_v%d.wav' % (os.path.splitext(os.path.basename(pf))[0], root, li + 1)), 'wb') as w:
                         w.setnchannels(1); w.setsampwidth(2); w.setframerate(p['sample_rate']); w.writeframes(to_int16(x).tobytes())
-        gl = [(GEN_RELEASE_VOL, timecents(p.get('release', 0.4))), (GEN_SAMPLE_MODES, 0)]
+        gl = [(GEN_RELEASE_VOL, timecents(p.get('release', 0.4)))]
         ii = sf.add_instrument(p['name'], zones, gl)
-        sf.add_preset(p['name'], p['program'], p.get('bank', 0), ii)
+        presets.append((p.get('bank', 0), p['program'], p['name'], ii))
         print('%-14s %d samples' % (p['name'], len(zones)))
+    for bank, program, name, ii in sorted(presets):                 # presets in bank / program order, as the format asks
+        sf.add_preset(name, program, bank, ii)
     n = sf.save(a.output)
     print('%s: %.2f MB' % (a.output, n / 1e6))
 

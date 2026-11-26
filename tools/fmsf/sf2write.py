@@ -38,8 +38,9 @@ class SF2:
         self.instruments = []    # (name, global_gens, zones)  zone = list of (gen, value)
         self.presets = []        # (name, program, bank, instrument index)
 
-    def add_sample(self, name, data, rate, root_key, correction=0):
-        self.samples.append((name, data, rate, root_key, correction))
+    def add_sample(self, name, data, rate, root_key, correction=0, loop=None):
+        """loop: None, or (start, end) in samples from the start of this sample; turn it on in the zone with the sampleModes generator."""
+        self.samples.append((name, data, rate, root_key, correction, loop))
         return len(self.samples) - 1
 
     def add_instrument(self, name, zones, global_gens=()):
@@ -55,14 +56,15 @@ class SF2:
         # ---- sample data: every sample followed by 46 zero points
         smpl = bytearray()
         shdr = bytearray()
-        for (name, data, rate, root, corr) in self.samples:
+        for (name, data, rate, root, corr, loop) in self.samples:
             data = np.asarray(data, dtype='<i2')
             start = len(smpl) // 2
             smpl += data.tobytes()
             end = len(smpl) // 2
             smpl += b'\0' * (46 * 2)
             n = end - start
-            ls, le = (start + max(0, n - 48), end - 1)       # not looped: the loop points are only there to be valid
+            if loop: ls, le = start + loop[0], start + loop[1]
+            else: ls, le = (start + max(0, n - 48), end - 1)       # not looped: the loop points are only there to be valid
             shdr += _name(name) + struct.pack('<IIIIIBbHH', start, end, ls, le, int(rate), root, corr, 0, 1)
         shdr += _name('EOS') + struct.pack('<IIIIIBbHH', 0, 0, 0, 0, 0, 0, 0, 0, 0)
         # ---- instruments

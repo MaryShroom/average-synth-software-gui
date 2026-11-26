@@ -104,7 +104,7 @@ The build type defaults to Release.
 ```
 
 ### SoundFont Resolution Rules
-- System folders are searched first (`/usr/share/sounds/sf2`, `/usr/share/soundfonts`, `/usr/local/share/soundfonts`), then an `sf2` folder next to the source files. Drop your own `.sf2` files there.
+- System folders are searched first (`/usr/share/sounds/sf2`, `/usr/share/soundfonts`, `/usr/local/share/soundfonts`), then a `soundfonts` folder next to the source files (an older `sf2` folder is still searched if you have one). Drop your own `.sf2` / `.sf3` files there.
 - Everything found appears in the soundfont dropdown.
 - With no argument, the first one found is loaded.
 - If none is found, the bundled `TimGM6mb.sf2` is used.
@@ -224,7 +224,7 @@ This project is built on these open-source libraries and resources:
 | RtMidi | MIDI keyboard input | https://github.com/thestk/rtmidi |
 | TimGM6mb.sf2 | Bundled fallback SoundFont | https://packages.debian.org/timgm6mb-soundfont |
 
-Drop any `.sf2` file into the `sf2` folder (or a system soundfont folder) and it shows up in the dropdown. On Debian/Ubuntu, `sudo apt install fluid-soundfont-gm` installs a full General MIDI soundfont into `/usr/share/sounds/sf2`.
+Drop any `.sf2` or `.sf3` file into the `soundfonts` folder (or a system soundfont folder) and it shows up in the dropdown. On Debian/Ubuntu, `sudo apt install fluid-soundfont-gm` installs a full General MIDI soundfont into `/usr/share/sounds/sf2`.
 
 ## License
 

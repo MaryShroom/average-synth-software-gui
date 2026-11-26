@@ -26,7 +26,7 @@
 //   knob.h, toggle.h, xypad.h   custom ImGui widgets (knob, on/off switch, bend/mod pad)
 //
 // SoundFonts
-//   Searched in the system folders first, then in an "sf2" folder next to these files; all are listed in the dropdown.
+//   Searched in the system folders first, then in a "soundfonts" folder next to these files; all are listed in the dropdown.
 //   With no argument the first one found is loaded. If none is found, the bundled TimGM6mb.sf2 is used.
 //
 // Projects
@@ -216,7 +216,7 @@ int main(int argc, char* argv[]) {
 
     // SoundFont: everything found on the system is listed in the GUI dropdown
     Synth synth;
-    synth.fonts = find_soundfonts();          // the folders in Settings > SoundFonts (by default the system folders, then the local sf2 folder)
+    synth.fonts = find_soundfonts();          // the folders in Settings > SoundFonts (by default the system folders, then the local soundfonts folder)
     if (synth.fonts.empty()) {
         fs::path fallback = find_default_soundfont();
         if (!fallback.empty()) {
@@ -228,7 +228,7 @@ int main(int argc, char* argv[]) {
     if (sf_path.empty()) {
         const char* msg = "No .sf2 / .sf3 files found in the usual soundfont folders\n"
                           "(/usr/share/sounds/sf2, /usr/share/soundfonts, ~/.local/share/soundfonts, ~/.soundfonts)\n"
-                          "or in an sf2 folder next to synth_gui.cpp, and the bundled TimGM6mb.sf2\n"
+                          "or in a soundfonts folder next to synth_gui.cpp, and the bundled TimGM6mb.sf2\n"
                           "(also next to synth_gui.cpp) is missing.\n"
                           "You can also pass a path: ./AverageSynthSoftwareGUI /path/to/font.sf2";
         std::cerr << msg << "\n";

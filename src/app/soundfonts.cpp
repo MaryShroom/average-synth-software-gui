@@ -31,15 +31,20 @@ std::vector<std::string> default_soundfont_dirs() {
         dirs.push_back((fs::path(home) / ".soundfonts").string());
     }
     for (const auto& b : local_bases()) {
-        const std::string d = (b / "sf2").lexically_normal().string();
-        if (std::find(dirs.begin(), dirs.end(), d) == dirs.end()) dirs.push_back(d);       // the working directory is often the executable's
+        std::error_code ec;
+        for (const char* name : { "soundfonts", "sf2" }) {                                  // "sf2" is the old name of the folder: still searched when it exists
+            const fs::path p = b / name;
+            if (std::string(name) == "sf2" && !fs::is_directory(p, ec)) continue;
+            const std::string d = p.lexically_normal().string();
+            if (std::find(dirs.begin(), dirs.end(), d) == dirs.end()) dirs.push_back(d);   // the working directory is often the executable's
+        }
     }
     return dirs;
 }
 
 std::vector<std::string> soundfont_dirs() { return g_prefs.sf_custom ? g_prefs.sf_dirs : default_soundfont_dirs(); }
 
-// SoundFont finder: the folders in order (system folders first, then the local "sf2" folder(s) where users can drop their own)
+// SoundFont finder: the folders in order (system folders first, then the local "soundfonts" folder(s) where users can drop their own)
 std::vector<fs::path> find_soundfonts(const std::vector<std::string>& dirs) {
     std::vector<fs::path> found;
     std::error_code ec;

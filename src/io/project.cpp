@@ -702,8 +702,8 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
                 break;
             }
 
-        if (!found && fs::path(font).filename() == fs::path(font)) {       // not installed: look beside the project (and in its sf2 folder)
-            for (const fs::path& dir : { path.parent_path(), path.parent_path() / "sf2" }) {
+        if (!found && fs::path(font).filename() == fs::path(font)) {       // not installed: look beside the project (and in its soundfonts folder, or the old sf2 folder)
+            for (const fs::path& dir : { path.parent_path(), path.parent_path() / "soundfonts", path.parent_path() / "sf2" }) {
                 const fs::path cand = dir / font;
                 std::error_code ec;
                 if (!fs::is_regular_file(cand, ec)) continue;

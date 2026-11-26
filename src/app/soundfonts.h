@@ -7,7 +7,7 @@
 
 namespace fs = std::filesystem;
 
-// The folders searched by default: system folders first, then the local "sf2" folder(s)
+// The folders searched by default: system folders first, then the local "soundfonts" folder(s) (and the old "sf2" folder if it exists)
 std::vector<std::string> default_soundfont_dirs();
 // The folders searched now: the default ones, or the user's own list (Settings > SoundFonts)
 std::vector<std::string> soundfont_dirs();

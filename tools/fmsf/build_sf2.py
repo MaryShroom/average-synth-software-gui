@@ -29,6 +29,7 @@ def main():
     ap.add_argument('--name', default='ASS FM Soundfont')
     ap.add_argument('--comment', default='Sounds made by offline FM synthesis (sine operators) with the fmsf tools of Average Synth Software.')
     ap.add_argument('--copyright', default='Average Synth Software contributors, MIT License')
+    ap.add_argument('--sf3', type=float, metavar='QUALITY', help='write an .sf3: every sample Ogg Vorbis at this libvorbis quality (-1 to 10; 4 is a good start). Needs ffmpeg with libvorbis. Name the output .sf3')
     a = ap.parse_args()
     sf = SF2(a.name, a.comment, a.copyright)
     presets = []
@@ -40,7 +41,7 @@ def main():
                 layers = [(False, (1, 127))] if drumkit.KIT[note][4] is None else [(True, (1, 84)), (False, (85, 127))]   # soft and hard hit where the key has both
                 for soft, vel in layers:
                     x, nm, cls, rel = drumkit.render(note, soft)
-                    sid = sf.add_sample('%s %d%s' % (nm[:12], note, ' s' if soft else ''), to_int16(x), drumkit.SR, note)
+                    sid = sf.add_sample('%s %d%s' % (nm[:12], note, ' s' if soft else ''), to_int16(x), drumkit.SR, note, vorbis_quality=p.get('vorbis_quality'))
                     zg = [(GEN_ROOT_KEY, note), (GEN_SCALE_TUNING, 0), (GEN_RELEASE_VOL, timecents(rel))]
                     if cls: zg.append((GEN_EXCLUSIVE_CLASS, cls))
                     zones.append({'key': (note, note), 'vel': vel, 'sample': sid, 'gens': zg})
@@ -57,7 +58,7 @@ def main():
         for (root, klo, khi) in key_zones(p['keys']['first'], p['keys']['last'], p['keys']['step']):
             for li, layer in enumerate(p['velocity_layers']):
                 x, loop = render_note(p, root, layer['velocity'])
-                sid = sf.add_sample('%s %d v%d' % (p['name'][:10], root, li + 1), to_int16(x), p['sample_rate'], root, loop=loop)
+                sid = sf.add_sample('%s %d v%d' % (p['name'][:10], root, li + 1), to_int16(x), p['sample_rate'], root, loop=loop, vorbis_quality=p.get('vorbis_quality'))
                 zg = [(GEN_ROOT_KEY, root)]
                 if loop:   # hold the level while the natural decay is in the sample, then let it die away at the decay of the slowest carrier (100 dB take 2.5 x the time of 40 dB)
                     zg += [(GEN_SAMPLE_MODES, 1), (GEN_HOLD_VOL, timecents(loop[0] / p['sample_rate'])),
@@ -74,7 +75,7 @@ def main():
         print('%-14s %d samples' % (p['name'], len(zones)))
     for bank, program, name, ii in sorted(presets):                 # presets in bank / program order, as the format asks
         sf.add_preset(name, program, bank, ii)
-    n = sf.save(a.output)
+    n = sf.save(a.output, a.sf3)
     print('%s: %.2f MB' % (a.output, n / 1e6))
 
 

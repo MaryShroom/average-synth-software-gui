@@ -31,6 +31,13 @@ def _list(lid, payload):
     return _chunk(b'LIST', lid + payload)
 
 
+def _vorbis(data, rate, quality):
+    import subprocess
+    r = subprocess.run(['ffmpeg', '-v', 'error', '-f', 's16le', '-ar', str(rate), '-ac', '1', '-i', 'pipe:0', '-c:a', 'libvorbis', '-q:a', str(quality),
+                        '-f', 'ogg', 'pipe:1'], input=data.tobytes(), capture_output=True, check=True)
+    return r.stdout
+
+
 class SF2:
     def __init__(self, name='Soundfont', comment='', copyright=''):
         self.name, self.comment, self.copyright = name, comment, copyright
@@ -38,9 +45,9 @@ class SF2:
         self.instruments = []    # (name, global_gens, zones)  zone = list of (gen, value)
         self.presets = []        # (name, program, bank, instrument index)
 
-    def add_sample(self, name, data, rate, root_key, correction=0, loop=None):
+    def add_sample(self, name, data, rate, root_key, correction=0, loop=None, vorbis_quality=None):
         """loop: None, or (start, end) in samples from the start of this sample; turn it on in the zone with the sampleModes generator."""
-        self.samples.append((name, data, rate, root_key, correction, loop))
+        self.samples.append((name, data, rate, root_key, correction, loop, vorbis_quality))
         return len(self.samples) - 1
 
     def add_instrument(self, name, zones, global_gens=()):
@@ -51,13 +58,23 @@ class SF2:
     def add_preset(self, name, program, bank, instrument):
         self.presets.append((name, program, bank, instrument))
 
-    def tobytes(self):
+    def tobytes(self, vorbis_quality=None):
+        """vorbis_quality None: a normal .sf2 (16-bit samples). A number (-1 to 10): an .sf3, every sample an Ogg Vorbis stream made by ffmpeg (libvorbis), about 8 to 10 times smaller."""
         import numpy as np
         # ---- sample data: every sample followed by 46 zero points
         smpl = bytearray()
         shdr = bytearray()
-        for (name, data, rate, root, corr, loop) in self.samples:
+        for (name, data, rate, root, corr, loop, vq) in self.samples:
             data = np.asarray(data, dtype='<i2')
+            if vorbis_quality is not None:
+                ogg = _vorbis(data, int(rate), vq if vq is not None else vorbis_quality)     # a patch can ask for its own quality (noisy sounds need more)
+                start = len(smpl)
+                smpl += ogg
+                end = len(smpl)
+                n = len(data)
+                ls, le = loop if loop else (max(0, n - 48), n - 1)      # in a .sf3 the loop points count from the start of the sample
+                shdr += _name(name) + struct.pack('<IIIIIBbHH', start, end, ls, le, int(rate), root, corr, 0, 1 | 0x10)
+                continue
             start = len(smpl) // 2
             smpl += data.tobytes()
             end = len(smpl) // 2
@@ -121,8 +138,8 @@ class SF2:
         body = b'sfbk' + _list(b'INFO', info) + _list(b'sdta', sdta) + _list(b'pdta', pdta)
         return b'RIFF' + struct.pack('<I', len(body)) + body
 
-    def save(self, path):
-        data = self.tobytes()
+    def save(self, path, vorbis_quality=None):
+        data = self.tobytes(vorbis_quality)
         with open(path, 'wb') as f:
             f.write(data)
         return len(data)

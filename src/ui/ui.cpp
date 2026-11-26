@@ -300,8 +300,15 @@ void draw_ui(Synth& s, const Stats& st) {
         if (ImGui::BeginCombo("##soundfont", current.c_str())) {
             for (int i = 0; i < (int)s.fonts.size(); ++i) {
                 const bool selected = (i == s.font_index);
-                if (ImGui::Selectable(s.fonts[i].filename().string().c_str(), selected))
+                std::string label = s.fonts[i].filename().string();
+                int same = 0;                                                  // the same file name in more than one folder: show the folder too
+                for (const auto& o : s.fonts) if (o.filename() == s.fonts[i].filename()) ++same;
+                if (same > 1) label += "   (" + s.fonts[i].parent_path().filename().string() + ")";
+                ImGui::PushID(i);                                              // the id is the index, not the name: two fonts with one name must not share an id
+                if (ImGui::Selectable(label.c_str(), selected))
                     s.request_soundfont(i);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", s.fonts[i].string().c_str());
+                ImGui::PopID();
                 if (selected) ImGui::SetItemDefaultFocus();
             }
             ImGui::EndCombo();

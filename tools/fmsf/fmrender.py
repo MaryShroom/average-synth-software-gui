@@ -59,6 +59,7 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
         L = loop_length(sr, f0, lp.get('min_loop', 0.3))
         total = ls + L + 1
         t_hold = ls / sr
+        Ls = L / sr
     else:
         total = int(round(sample_length(patch, note) * sr))
         t_hold = None
@@ -71,13 +72,18 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
         kdec = st.get('decay_per_octave', 1.0) ** ((note - 60) / 12.0)
         car_env = np.exp(-4.6 * te / (st['car_decay'] * kdec))     # 4.6 = -40 dB after car_decay seconds
         mod_env = np.exp(-4.6 * te / (st['mod_decay'] * kdec))
+        if st.get('mod_attack'):                                    # the brightness swells in (pads): 1 - e^(-3 t / mod_attack)
+            mod_env = mod_env * (1.0 - np.exp(-3.0 * te / st['mod_attack']))
         ib, iv = st['index']
         idx = ib + iv * vel_c
         ks = st.get('key_scale')
         if ks:
             idx *= min(ks['max'], max(ks['min'], 1.0 - (note - 60) * ks['slope']))
         fm = f0 * st['mod_ratio']
-        fc = f0 * st['car_ratio'] * 2.0 ** (st.get('detune_cents', 0.0) / 1200.0) + st.get('detune_hz', 0.0)   # detune_hz: the same slow beat on every key
+        dhz = st.get('detune_hz', 0.0)
+        if lp and lp.get('snap_detune') and dhz:                    # a whole number of beats in the loop, so the beat has no jump at the seam
+            dhz = math.copysign(max(1, round(abs(dhz) * Ls)) / Ls, dhz)
+        fc = f0 * st['car_ratio'] * 2.0 ** (st.get('detune_cents', 0.0) / 1200.0) + dhz   # detune_hz: the same slow beat on every key
         mph = TWO_PI * fm * t
         y = mod_env * np.sin(mph)
         fb = st.get('mod_feedback', 0.0)
@@ -104,7 +110,8 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
             out[m - fade:] *= 0.5 * (1.0 + np.cos(np.linspace(0, math.pi, fade)))
     out = out - out.mean() if loop is None else out
     # equal loudness between samples: the same RMS over the first 250 ms; never above -1 dBFS
-    head = out[: int(0.25 * sr)]
+    r0, r1 = patch.get('rms_span', [0.0, 0.25])                     # the part measured (a pad: after its slow attack)
+    head = out[int(r0 * sr): int(r1 * sr)]
     rms = math.sqrt(float(np.mean(head * head))) + 1e-12
     target = 10.0 ** (patch.get('target_rms_db', -20.0) / 20.0)
     out = out * (target / rms)

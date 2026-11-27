@@ -1,0 +1,132 @@
+{
+ "name": "FM Synth Brass 1",
+ "bank": 0,
+ "program": 62,
+ "sample_rate": 24000,
+ "keys": {
+  "first": 36,
+  "last": 84,
+  "step": 6
+ },
+ "velocity_layers": [
+  {
+   "velocity": 60,
+   "lo": 1,
+   "hi": 90
+  },
+  {
+   "velocity": 115,
+   "lo": 91,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 1.2,
+  "halve_per_semitones": 1000,
+  "min": 1.2,
+  "max": 1.2
+ },
+ "attack_ms": 12,
+ "release": 0.3,
+ "target_rms_db": -14.5,
+ "rms_span": [
+  0.3,
+  0.7
+ ],
+ "lowpass_hz": 10000,
+ "loop": {
+  "min_loop": 2.0,
+  "floor_db": 0,
+  "snap_detune": true
+ },
+ "stacks": [
+  {
+   "gain": 0.45,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    1.2,
+    2.4
+   ],
+   "car_decay": 40,
+   "mod_decay": 30,
+   "mod_feedback": 0.2,
+   "mod_attack": 0.12,
+   "key_scale": {
+    "slope": 0.015,
+    "min": 0.4,
+    "max": 1.2
+   }
+  },
+  {
+   "gain": 0.12,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    1.0,
+    2.0
+   ],
+   "car_decay": 40,
+   "mod_decay": 30,
+   "mod_attack": 0.14,
+   "detune_cents": 7,
+   "key_scale": {
+    "slope": 0.015,
+    "min": 0.4,
+    "max": 1.2
+   }
+  },
+  {
+   "gain": 0.07,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    1.0,
+    2.0
+   ],
+   "car_decay": 40,
+   "mod_decay": 30,
+   "mod_attack": 0.14,
+   "detune_cents": -12,
+   "key_scale": {
+    "slope": 0.015,
+    "min": 0.4,
+    "max": 1.2
+   }
+  },
+  {
+   "gain": 0.25,
+   "car_ratio": 2,
+   "mod_ratio": 1,
+   "index": [
+    0.6,
+    1.4
+   ],
+   "car_decay": 40,
+   "mod_decay": 30,
+   "mod_attack": 0.12,
+   "key_scale": {
+    "slope": 0.015,
+    "min": 0.4,
+    "max": 1.2
+   }
+  },
+  {
+   "gain": 0.1,
+   "car_ratio": 3,
+   "mod_ratio": 1,
+   "index": [
+    0.4,
+    1.0
+   ],
+   "car_decay": 40,
+   "mod_decay": 30,
+   "mod_attack": 0.15,
+   "key_scale": {
+    "slope": 0.015,
+    "min": 0.4,
+    "max": 1.2
+   }
+  }
+ ]
+}

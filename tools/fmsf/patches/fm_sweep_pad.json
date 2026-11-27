@@ -1,0 +1,94 @@
+{
+ "name": "FM Sweep Pad",
+ "bank": 0,
+ "program": 95,
+ "sample_rate": 24000,
+ "keys": {
+  "first": 36,
+  "last": 96,
+  "step": 6
+ },
+ "velocity_layers": [
+  {
+   "velocity": 60,
+   "lo": 1,
+   "hi": 90
+  },
+  {
+   "velocity": 110,
+   "lo": 91,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 4.0,
+  "halve_per_semitones": 1000,
+  "min": 4.0,
+  "max": 4.0
+ },
+ "attack_ms": 400,
+ "release": 1.2,
+ "target_rms_db": -14.5,
+ "rms_span": [
+  3.0,
+  3.8
+ ],
+ "lowpass_hz": 9000,
+ "loop": {
+  "min_loop": 2.0,
+  "floor_db": 0,
+  "snap_detune": true
+ },
+ "stacks": [
+  {
+   "gain": 0.45,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0.3,
+    0.9
+   ],
+   "car_decay": 60,
+   "mod_decay": 60,
+   "mod_attack": 2.0,
+   "mod_feedback": 0.15
+  },
+  {
+   "gain": 0.055,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0.3,
+    0.9
+   ],
+   "car_decay": 60,
+   "mod_decay": 60,
+   "mod_attack": 2.4,
+   "detune_cents": 7
+  },
+  {
+   "gain": 0.03,
+   "car_ratio": 2,
+   "mod_ratio": 1,
+   "index": [
+    0.2,
+    0.5
+   ],
+   "car_decay": 60,
+   "mod_decay": 60,
+   "mod_attack": 3.0,
+   "detune_cents": -5
+  },
+  {
+   "gain": 0.2,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 60
+  }
+ ]
+}

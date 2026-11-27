@@ -68,6 +68,8 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
     te = np.minimum(t, t_hold) if t_hold is not None else t        # the time the envelopes see: frozen when the loop starts
     vel_c = (velocity / 127.0) ** 2                                 # the touch curve of the patch: the index follows the velocity squared
     mix = np.zeros(n)
+    fmts = patch.get('formants')                                    # vowel: [[centre Hz, width Hz, gain], ...] + 'formant_floor'
+    fl = patch.get('formant_floor', 0.02)
     for st in patch['stacks']:
         kdec = st.get('decay_per_octave', 1.0) ** ((note - 60) / 12.0)
         car_env = np.exp(-4.6 * te / (st['car_decay'] * kdec))     # 4.6 = -40 dB after car_decay seconds
@@ -81,9 +83,14 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
             idx *= min(ks['max'], max(ks['min'], 1.0 - (note - 60) * ks['slope']))
         fm = f0 * st['mod_ratio']
         dhz = st.get('detune_hz', 0.0)
-        if lp and lp.get('snap_detune') and dhz:                    # a whole number of beats in the loop, so the beat has no jump at the seam
-            dhz = math.copysign(max(1, round(abs(dhz) * Ls)) / Ls, dhz)
-        fc = f0 * st['car_ratio'] * 2.0 ** (st.get('detune_cents', 0.0) / 1200.0) + dhz   # detune_hz: the same slow beat on every key
+        cents = st.get('detune_cents', 0.0)
+        if lp and lp.get('snap_detune'):                            # a whole number of beats in the loop, so the beat has no jump at the seam
+            if cents:                                               # a detune in cents becomes Hz at this key; when it is less than one beat per loop it is left out (the pitch would only be biased)
+                dhz = f0 * st['car_ratio'] * (2.0 ** (cents / 1200.0) - 1.0)
+                if round(abs(dhz) * Ls) < 1: dhz = 0.0
+                cents = 0.0
+            if dhz: dhz = math.copysign(max(1, round(abs(dhz) * Ls)) / Ls, dhz)
+        fc = f0 * st['car_ratio'] * 2.0 ** (cents / 1200.0) + dhz   # detune_hz: the same slow beat on every key; detune_cents: the same interval on every key
         mph = TWO_PI * fm * t
         y = mod_env * np.sin(mph)
         fb = st.get('mod_feedback', 0.0)
@@ -91,7 +98,11 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
             for _ in range(8):                                      # y[n] = env * sin(phase + fb * y[n-1]), solved by iteration
                 prev = np.concatenate(([0.0], y[:-1]))
                 y = mod_env * np.sin(mph + fb * prev)
-        mix += st['gain'] * car_env * np.sin(TWO_PI * fc * t + idx * y)
+        gain = st['gain']
+        if fmts and st.get('formant'):                              # the gain of a harmonic follows the vowel's formants at ITS frequency in Hz
+            fh = f0 * st['car_ratio']
+            gain *= fl + sum(g * math.exp(-0.5 * ((fh - fc0) / bw) ** 2) for fc0, bw, g in fmts)
+        mix += gain * car_env * np.sin(TWO_PI * fc * t + idx * y)
     out = resample_poly(mix, 1, os_, window=('kaiser', 9.0))
     lpf = patch.get('lowpass_hz')
     if lpf:                                                         # a gentle low-pass: takes the edge off a harsh attack

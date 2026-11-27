@@ -33,22 +33,29 @@ def main():
     a = ap.parse_args()
     sf = SF2(a.name, a.comment, a.copyright)
     presets = []
+    kit_samples = {}
     for pf in a.patches:
         p = json.load(open(pf))
         if p.get('kit'):                                           # the drum kit: one sample per key, the key never changes the pitch
             zones = []
+            power = p.get('kit') == 'power'                        # the Power Kit: its own kicks, snares and toms; every other key shares the sample of the 80s kit
             for note in sorted(drumkit.KIT):
                 layers = [(False, (1, 127))] if drumkit.KIT[note][4] is None else [(True, (1, 84)), (False, (85, 127))]   # soft and hard hit where the key has both
                 for soft, vel in layers:
-                    x, nm, cls, rel = drumkit.render(note, soft)
-                    sid = sf.add_sample('%s %d%s' % (nm[:12], note, ' s' if soft else ''), to_int16(x), drumkit.SR, note, vorbis_quality=p.get('vorbis_quality'))
+                    own = power and note in drumkit.POWER
+                    if power and not own:                          # same sample as the 80s kit (it must be built first: its file name sorts first)
+                        sid, nm, cls, rel = kit_samples[(note, soft)]
+                    else:
+                        x, nm, cls, rel = drumkit.render(note, soft, 'power' if own else None)
+                        sid = sf.add_sample('%s %d%s' % (('P ' if own else '') + nm[:10], note, ' s' if soft else ''), to_int16(x), drumkit.SR, note, vorbis_quality=p.get('vorbis_quality'))
+                        if not power: kit_samples[(note, soft)] = (sid, nm, cls, rel)
                     zg = [(GEN_ROOT_KEY, note), (GEN_SCALE_TUNING, 0), (GEN_RELEASE_VOL, timecents(rel))]
                     if cls: zg.append((GEN_EXCLUSIVE_CLASS, cls))
                     zones.append({'key': (note, note), 'vel': vel, 'sample': sid, 'gens': zg})
-                    if a.wav_dir:
+                    if a.wav_dir and not (power and not own):
                         import wave
                         os.makedirs(a.wav_dir, exist_ok=True)
-                        with wave.open(os.path.join(a.wav_dir, 'drum_%03d_%s%s.wav' % (note, nm.replace(' ', '_'), '_soft' if soft else '')), 'wb') as w:
+                        with wave.open(os.path.join(a.wav_dir, 'drum_%s%03d_%s%s.wav' % ('power_' if power else '', note, nm.replace(' ', '_'), '_soft' if soft else '')), 'wb') as w:
                             w.setnchannels(1); w.setsampwidth(2); w.setframerate(drumkit.SR); w.writeframes(to_int16(x).tobytes())
             ii = sf.add_instrument(p['name'], zones, [])
             presets.append((p.get('bank', 128), p.get('program', 0), p['name'], ii))

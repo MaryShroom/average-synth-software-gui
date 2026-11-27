@@ -249,14 +249,60 @@ def _kit():
 KIT = _kit()
 
 
+def gate(x, t_gate, fall=0.02):
+    """A gated reverb: the sound is cut at t_gate seconds (with a short fall), the 80s 'power' snare."""
+    n = int(t_gate * SR); f = max(1, int(fall * SR))
+    y = x.copy()
+    if n + f < len(y):
+        y[n:n + f] *= np.linspace(1.0, 0.0, f)
+        y[n + f:] = 0.0
+    return y
+
+
+def power_snare(rng, tone, body, noise_hp, gate_s, soft=False):
+    t = _t(0.6)
+    x = snare(rng, tone, 0.2 if not soft else 0.14, 0.5 if not soft else 0.25, noise_hp, 0.7, 1.0 if not soft else 0.5, 0.6, 1.4 if not soft else 1.15, 10000 if not soft else 7000)
+    x += body * np.sin(TWO_PI * tone * 0.55 * t) * ex(t, 0.15)                             # a low body under the crack
+    x += (0.55 if not soft else 0.2) * bp(rng.standard_normal(len(t)), 400, 6000) * ex(t, 0.28)      # the room
+    x = gate(x, gate_s if not soft else gate_s * 0.7)
+    return sat(x, 1.8 if not soft else 1.2)                                                # flattens the crack: more weight at the same peak
+
+
+def power_kick(rng, f0, f1, d, click, drive, soft=False):
+    t = _t(1.0)
+    x = kick(rng, f0, f1, 0.035 if not soft else 0.05, d, click, drive, 1.0)
+    if not soft: x += 0.35 * np.sin(TWO_PI * f1 * 1.0 * t) * ex(t, d * 0.9)             # a longer sub boom
+    return sat(x, 1.4 if not soft else 1.0)
+
+
+def _power():
+    """The Power Kit (GM drum kit 17): bigger, deeper and louder kicks, gated-reverb snares and claps, long toms, big crashes and a long open hi-hat; every other key is the same sample as the 80s kit (shared in the soundfont, so it costs no space)."""
+    R = {}
+    def add(n, name, fn, level=-14.0, soft=None, cls=0): R[n] = (name, fn, cls, level, soft)
+    add(35, 'Power Kick 2', lambda r: power_kick(r, 150, 40, 0.65, 0.5, 2.6), -11, lambda r: power_kick(r, 125, 46, 0.4, 0.12, 1.2, True))
+    add(36, 'Power Kick 1', lambda r: power_kick(r, 185, 38, 0.75, 0.6, 3.0), -11, lambda r: power_kick(r, 140, 44, 0.42, 0.1, 1.2, True))
+    add(38, 'Power Snare 1', lambda r: power_snare(r, 175, 0.5, 1200, 0.36), -11.5, lambda r: power_snare(r, 170, 0.3, 1300, 0.36, True))
+    add(40, 'Power Snare 2', lambda r: power_snare(r, 200, 0.4, 1800, 0.3), -11.5, lambda r: power_snare(r, 195, 0.25, 1700, 0.3, True))
+    for n, f, d in ((41, 62, 1.0), (43, 74, 0.92), (45, 88, 0.85), (47, 104, 0.78), (48, 124, 0.7), (50, 148, 0.65)):
+        add(n, 'Power Tom %d Hz' % f, (lambda r, f=f, d=d: tom(r, f, d, 1.4)), -12, (lambda r, f=f, d=d: tom(r, f, d, 1.0, True)))
+    add(39, 'Power Clap', lambda r: gate(clap(r) * 1.0 + 0.35 * bp(r.standard_normal(len(_t(0.45))), 500, 5000) * ex(_t(0.45), 0.2), 0.3), -13)
+    add(46, 'Power Open Hat', lambda r: hat(r, 0.55, 1.4), -19, cls=1)
+    add(49, 'Power Crash 1', lambda r: cymbal(r, 2.3, 3.4, 1.8, 3000, 13000, 1.1), -16)
+    add(57, 'Power Crash 2', lambda r: cymbal(r, 2.7, 3.8, 1.5, 2800, 12500, 1.0), -16)
+    return R
+
+
+POWER = _power()
+
+
 def release_seconds(length_s):
     """A drum is not stopped by the key: the sample plays to its end. A release 12 times the sample length takes only about 8 dB off a hit that is let go at once."""
     return min(100.0, max(2.0, 12.0 * length_s))
 
 
-def render(note, soft=False):
-    """One hit of the kit: (samples as float, name, class, release seconds). soft=True: the soft-hit sample (only some keys have one)."""
-    name, fn, cls, level, softfn = KIT[note]
+def render(note, soft=False, kit=None):
+    """One hit of the kit: (samples as float, name, class, release seconds). soft=True: the soft-hit sample (only some keys have one). kit='power': the Power Kit table (only its own keys)."""
+    name, fn, cls, level, softfn = (POWER if kit == 'power' else KIT)[note]
     if soft: fn, level = softfn, level - 3.0
     x = fn(np.random.default_rng(1000 + note))
     x = x - x.mean()

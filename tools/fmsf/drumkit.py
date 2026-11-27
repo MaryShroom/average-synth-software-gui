@@ -210,7 +210,7 @@ def _kit():
         add(n, 'Tom %d Hz' % f, (lambda r, f=f, d=d: tom(r, f, d)), level=-15, soft=(lambda r, f=f, d=d: tom(r, f, d, 0.7, True)))
     add(42, 'Closed Hi-Hat',  lambda r: hat(r, 0.05, 0.15), 1, -21, 0.05)
     add(44, 'Pedal Hi-Hat',   lambda r: hat(r, 0.035, 0.12, 0.9, 6000, 0.35), 1, -23, 0.05)
-    add(46, 'Open Hi-Hat',    lambda r: hat(r, 0.3, 1.0), 1, -21, 0.08)
+    add(46, 'Open Hi-Hat',    lambda r: hat(r, 1.7, 4.5), 1, -21, 0.08)
     add(49, 'Crash Cymbal 1', lambda r: cymbal(r, 1.4, 2.2), level=-19, rel=0.5)
     add(51, 'Ride Cymbal 1',  lambda r: ride(r), level=-21, rel=0.4)
     add(52, 'Chinese Cymbal', lambda r: cymbal(r, 1.1, 1.8, 1.3, 2500, 11000, 1.3, 0.004), level=-19, rel=0.4)
@@ -249,6 +249,18 @@ def _kit():
 KIT = _kit()
 
 
+def room(x, rng, tail=0.35, amt=0.4, top=4500):
+    """A big-room reverb: the hit convolved with a decaying noise (a made-up room), mixed in. It adds the length and weight of a power kit."""
+    from scipy.signal import fftconvolve
+    t = _t(tail * 1.6)
+    ir = lp(rng.standard_normal(len(t)), top) * ex(t, tail)
+    ir[: int(0.004 * SR)] *= np.linspace(0.0, 1.0, int(0.004 * SR))
+    ir /= math.sqrt(float(np.sum(ir * ir))) + 1e-12
+    wet = fftconvolve(x, ir)[: len(x)]
+    wet *= math.sqrt(float(np.sum(x * x)) / (float(np.sum(wet * wet)) + 1e-12))       # the same energy as the dry hit
+    return x + amt * wet
+
+
 def gate(x, t_gate, fall=0.02):
     """A gated reverb: the sound is cut at t_gate seconds (with a short fall), the 80s 'power' snare."""
     n = int(t_gate * SR); f = max(1, int(fall * SR))
@@ -264,15 +276,22 @@ def power_snare(rng, tone, body, noise_hp, gate_s, soft=False):
     x = snare(rng, tone, 0.2 if not soft else 0.14, 0.5 if not soft else 0.25, noise_hp, 0.7, 1.0 if not soft else 0.5, 0.6, 1.4 if not soft else 1.15, 10000 if not soft else 7000)
     x += body * np.sin(TWO_PI * tone * 0.55 * t) * ex(t, 0.15)                             # a low body under the crack
     x += (0.55 if not soft else 0.2) * bp(rng.standard_normal(len(t)), 400, 6000) * ex(t, 0.28)      # the room
+    if not soft: x = room(x, rng, 0.3, 0.8, 7000)
     x = gate(x, gate_s if not soft else gate_s * 0.7)
-    return sat(x, 1.8 if not soft else 1.2)                                                # flattens the crack: more weight at the same peak
+    return sat(x, 2.6 if not soft else 1.2)                                                # flattens the crack: more weight at the same peak
 
 
 def power_kick(rng, f0, f1, d, click, drive, soft=False):
     t = _t(1.0)
     x = kick(rng, f0, f1, 0.035 if not soft else 0.05, d, click, drive, 1.0)
     if not soft: x += 0.35 * np.sin(TWO_PI * f1 * 1.0 * t) * ex(t, d * 0.9)             # a longer sub boom
-    return sat(x, 1.4 if not soft else 1.0)
+    if not soft: x = room(x, rng, 0.25, 0.35, 900)
+    return sat(x, 2.4 if not soft else 1.0)                                                # squashed: the peaks come down, the boom comes up
+
+
+def power_tom(rng, f, d):
+    x = tom(rng, f, d, 1.4)
+    return sat(room(x, rng, 0.45, 0.6, 3500), 2.2)
 
 
 def _power():
@@ -284,15 +303,68 @@ def _power():
     add(38, 'Power Snare 1', lambda r: power_snare(r, 175, 0.5, 1200, 0.36), -11.5, lambda r: power_snare(r, 170, 0.3, 1300, 0.36, True))
     add(40, 'Power Snare 2', lambda r: power_snare(r, 200, 0.4, 1800, 0.3), -11.5, lambda r: power_snare(r, 195, 0.25, 1700, 0.3, True))
     for n, f, d in ((41, 62, 1.0), (43, 74, 0.92), (45, 88, 0.85), (47, 104, 0.78), (48, 124, 0.7), (50, 148, 0.65)):
-        add(n, 'Power Tom %d Hz' % f, (lambda r, f=f, d=d: tom(r, f, d, 1.4)), -12, (lambda r, f=f, d=d: tom(r, f, d, 1.0, True)))
+        add(n, 'Power Tom %d Hz' % f, (lambda r, f=f, d=d: power_tom(r, f, d)), -10.5, (lambda r, f=f, d=d: tom(r, f, d, 1.0, True)))
     add(39, 'Power Clap', lambda r: gate(clap(r) * 1.0 + 0.35 * bp(r.standard_normal(len(_t(0.45))), 500, 5000) * ex(_t(0.45), 0.2), 0.3), -13)
-    add(46, 'Power Open Hat', lambda r: hat(r, 0.55, 1.4), -19, cls=1)
-    add(49, 'Power Crash 1', lambda r: cymbal(r, 2.3, 3.4, 1.8, 3000, 13000, 1.1), -16)
-    add(57, 'Power Crash 2', lambda r: cymbal(r, 2.7, 3.8, 1.5, 2800, 12500, 1.0), -16)
+    add(46, 'Power Open Hat', lambda r: hat(r, 2.0, 4.5), -19, cls=1)
+    add(49, 'Power Crash 1', lambda r: sat(cymbal(r, 2.3, 3.4, 1.8, 3000, 13000, 1.1), 1.8), -14)
+    add(57, 'Power Crash 2', lambda r: sat(cymbal(r, 2.7, 3.8, 1.5, 2800, 12500, 1.0), 1.8), -14)
     return R
 
 
 POWER = _power()
+
+
+def kick808(rng, f1, d, dur, drive):
+    """The 808 kick: a nearly pure sine that starts a little high and settles on f1, rings for about a second; a very small click."""
+    t = _t(dur)
+    x = sweep(t, f1 * 3.2, f1, 0.012) * ex(t, d)
+    x += 0.06 * lp(rng.standard_normal(len(t)), 2500) * ex(t, 0.006)
+    return sat(x, drive)
+
+
+def snare808(rng, soft=False):
+    t = _t(0.45)
+    x = 0.55 * (np.sin(TWO_PI * 180 * t) * ex(t, 0.09) + 0.6 * np.sin(TWO_PI * 330 * t) * ex(t, 0.06))
+    x += (0.9 if not soft else 0.5) * bp(rng.standard_normal(len(t)), 1200, 9000) * ex(t, 0.16)
+    return sat(x, 2.2)
+
+
+def cowbell808(rng):
+    t = _t(0.5)
+    x = bp(metal(t, 1.0, (540, 800)), 350, 2600, 2) * (0.6 * ex(t, 0.35) + 0.4 * ex(t, 0.05))
+    return x
+
+
+def _808():
+    """The TR-808 kit (GM kit 26): the analog drum machine's sounds, made from sines (kick, toms, congas), noise (snare, clap) and the six-square-wave metal (hats, cymbal, cowbell). One kit of its own: no sample is shared with the 80s kit."""
+    R = {}
+    def add(n, name, fn, level=-14.0, soft=None, cls=0): R[n] = (name, fn, cls, level, soft)
+    add(35, '808 Kick 2', lambda r: kick808(r, 52, 0.7, 1.2, 1.6), -6.5, lambda r: kick808(r, 55, 0.5, 0.9, 1.0))
+    add(36, '808 Kick 1', lambda r: kick808(r, 46, 1.3, 2.0, 1.8), -6.5, lambda r: kick808(r, 50, 0.8, 1.4, 1.0))
+    add(37, '808 Rim Shot', side_stick, -17)
+    add(38, '808 Snare 1', lambda r: snare808(r), -9.5, lambda r: snare808(r, True))
+    add(39, '808 Clap', clap, -14)
+    add(40, '808 Snare 2', lambda r: sat(snare(r, 200, 0.07, 0.2, 1500, 0.5, 0.9, 0.4, 1.0, 9000), 1.8), -9.5, lambda r: snare(r, 195, 0.06, 0.12, 1500, 0.5, 0.5, 0.35, 1.0, 7000))
+    for n, f, d in ((41, 70, 0.7), (43, 88, 0.62), (45, 110, 0.55), (47, 135, 0.5), (48, 165, 0.45), (50, 200, 0.4)):
+        add(n, '808 Tom %d Hz' % f, (lambda r, f=f, d=d: sat(tom(r, f, d, 0.9, True), 1.6)), -8.5)
+    add(42, '808 Closed Hat', lambda r: hat(r, 0.04, 0.13, 1.0, 7000, 0.3), -19, cls=1)
+    add(44, '808 Pedal Hat',  lambda r: hat(r, 0.03, 0.1, 0.9, 6500, 0.25), -21, cls=1)
+    add(46, '808 Open Hat',   lambda r: hat(r, 1.5, 4.0, 1.0, 7000, 0.3), -19, cls=1)
+    add(49, '808 Crash',      lambda r: cymbal(r, 1.2, 2.0, 2.1, 4000, 14000, 0.9), -17)
+    add(51, '808 Ride',       lambda r: ride(r, 1.05, 0.8), -20)
+    add(56, '808 Cowbell',    cowbell808, -15)
+    add(57, '808 Crash 2',    lambda r: cymbal(r, 1.6, 2.4, 1.9, 3500, 13000, 0.9), -17)
+    add(59, '808 Ride 2',     lambda r: ride(r, 1.15, 0.7), -20)
+    add(62, '808 Hi Conga',   lambda r: conga(r, 450, 400, 0.12, 0.2, 0.4), -13)
+    add(63, '808 Mid Conga',  lambda r: conga(r, 340, 300, 0.16, 0.0, 0.5), -13)
+    add(64, '808 Low Conga',  lambda r: conga(r, 250, 220, 0.2, 0.0, 0.55), -13)
+    add(70, '808 Maracas',    lambda r: shaker(r, 0.035, 0.15, 7000, 0.003), -22)
+    add(75, '808 Claves',     claves, -17)
+    return R
+
+
+K808 = _808()
+TABLES = {None: KIT, 'power': POWER, '808': K808}
 
 
 def release_seconds(length_s):
@@ -302,7 +374,7 @@ def release_seconds(length_s):
 
 def render(note, soft=False, kit=None):
     """One hit of the kit: (samples as float, name, class, release seconds). soft=True: the soft-hit sample (only some keys have one). kit='power': the Power Kit table (only its own keys)."""
-    name, fn, cls, level, softfn = (POWER if kit == 'power' else KIT)[note]
+    name, fn, cls, level, softfn = TABLES[kit][note]
     if soft: fn, level = softfn, level - 3.0
     x = fn(np.random.default_rng(1000 + note))
     x = x - x.mean()

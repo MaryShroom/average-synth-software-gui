@@ -22,12 +22,13 @@ def sample_length(patch, note):
     return min(L['max'], max(L['min'], sec))
 
 
-def loop_length(sr, f0, min_seconds):
+def loop_length(sr, f0, min_seconds, multiple=1):
     """A loop of N periods whose length in samples is as close to a whole number as possible (so the jump back is seamless)."""
     p = sr / f0
     n0 = max(1, int(math.ceil(min_seconds * sr / p)))
+    n0 = int(math.ceil(n0 / multiple)) * multiple               # a ratio like 1.5 or 0.5 needs an even number of cycles to be periodic too
     best = None
-    for n in range(n0, n0 + 400):
+    for n in range(n0, n0 + 400 * multiple, multiple):
         l = n * p
         err = abs(l - round(l))
         if best is None or err < best[0] - 1e-9:
@@ -56,7 +57,7 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
     pad = 4000                                                      # extra samples at the end, cut off after filtering (the filter is not exact at the ends)
     if lp:
         ls = int(round(sample_length(patch, note) * sr))            # where the natural part ends and the loop begins
-        L = loop_length(sr, f0, lp.get('min_loop', 0.3))
+        L = loop_length(sr, f0, lp.get('min_loop', 0.3), lp.get('cycle_multiple', 1))
         total = ls + L + 1
         t_hold = ls / sr
         Ls = L / sr

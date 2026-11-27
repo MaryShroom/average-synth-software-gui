@@ -1,0 +1,91 @@
+{
+ "name": "FM Harpsichord",
+ "bank": 0,
+ "program": 6,
+ "sample_rate": 24000,
+ "keys": {
+  "first": 36,
+  "last": 96,
+  "step": 6
+ },
+ "velocity_layers": [
+  {
+   "velocity": 100,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 2.0,
+  "halve_per_semitones": 24,
+  "min": 1.0,
+  "max": 2.2
+ },
+ "release": 0.12,
+ "target_rms_db": -14,
+ "attack_ms": 1,
+ "lowpass_hz": 9000,
+ "vorbis_quality": 6,
+ "loop": {
+  "min_loop": 0.3,
+  "floor_db": 90
+ },
+ "stacks": [
+  {
+   "gain": 0.45,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0.8,
+    1.0
+   ],
+   "car_decay": 3.68,
+   "mod_decay": 1.35,
+   "mod_feedback": 0.25
+  },
+  {
+   "gain": 0.3,
+   "car_ratio": 2,
+   "mod_ratio": 1,
+   "index": [
+    0.8,
+    1.0
+   ],
+   "car_decay": 2.76,
+   "mod_decay": 1.05
+  },
+  {
+   "gain": 0.2,
+   "car_ratio": 3,
+   "mod_ratio": 1,
+   "index": [
+    0.7,
+    0.9
+   ],
+   "car_decay": 2.07,
+   "mod_decay": 0.75
+  },
+  {
+   "gain": 0.12,
+   "car_ratio": 4,
+   "mod_ratio": 1,
+   "index": [
+    0.7,
+    0.9
+   ],
+   "car_decay": 1.61,
+   "mod_decay": 0.6
+  },
+  {
+   "gain": 0.14,
+   "car_ratio": 1,
+   "mod_ratio": 5,
+   "index": [
+    0.6,
+    1.4
+   ],
+   "car_decay": 0.12,
+   "mod_decay": 0.04
+  }
+ ]
+}

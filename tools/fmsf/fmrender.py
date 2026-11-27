@@ -103,6 +103,9 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
             fh = f0 * st['car_ratio']
             gain *= fl + sum(g * math.exp(-0.5 * ((fh - fc0) / bw) ** 2) for fc0, bw, g in fmts)
         mix += gain * car_env * np.sin(TWO_PI * fc * t + idx * y)
+    drv = patch.get('drive')                                        # distortion (a guitar lead): tanh waveshaping at the oversampled rate, before the filter that takes the top away
+    if drv:
+        mix = np.tanh(drv * mix) / math.tanh(drv)
     out = resample_poly(mix, 1, os_, window=('kaiser', 9.0))
     lpf = patch.get('lowpass_hz')
     if lpf:                                                         # a gentle low-pass: takes the edge off a harsh attack

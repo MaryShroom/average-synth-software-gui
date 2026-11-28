@@ -130,6 +130,7 @@ add_executable(AverageSynthSoftwareGUI
     src/audio/synth.cpp
     src/app/input.cpp
     src/ui/help.cpp
+    src/ui/about.cpp
     src/ui/piano.cpp
     src/ui/theme.cpp
     src/ui/ui.cpp

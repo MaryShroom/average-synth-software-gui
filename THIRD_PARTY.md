@@ -15,7 +15,7 @@ the `licenses` folder with it (most of these licences ask for their notice to tr
 | [stb_vorbis](https://github.com/nothings/stb) | reads compressed SoundFont 3 (`.sf3`) files | MIT or public domain (your choice) | Sean Barrett | downloaded at build time, compiled in |
 | [nanosvg](https://github.com/memononen/nanosvg) | draws the SVG icons | zlib | Mikko Mononen | downloaded at build time, compiled in |
 | [RtMidi](https://github.com/thestk/rtmidi) 6.0.0 | MIDI keyboard input (optional, needs ALSA) | MIT-style (with a non-binding request to send modifications upstream) | Gary P. Scavone | downloaded at build time, compiled in; left out when the ALSA development files are missing |
-| [imgui-filebrowser](https://github.com/AirGuanZ/imgui-filebrowser) | file dialogs | MIT | AirGuanZ (Zhuang Guan) | copied into `src/ui/imfilebrowser.h` |
+| [imgui-filebrowser](https://github.com/AirGuanZ/imgui-filebrowser) | file dialogs | MIT | Zhuang Guan (AirGuanZ), 2019-2025 | copied into `src/ui/imfilebrowser.h`; licence text in `licenses/imgui-filebrowser-LICENSE.txt` |
 
 Not distributed, used from the computer where the program runs:
 
@@ -35,8 +35,3 @@ Not distributed, used from the computer where the program runs:
 
 `tools/fmsf` needs Python 3 with NumPy and SciPy (both BSD-3-Clause) and, for `.sf3` output, FFmpeg with libvorbis. They are only used to
 make the SoundFont; nothing of them is in the program or in the SoundFont files.
-
-## To do
-
-- `imgui-filebrowser`: the copy in `src/ui/imfilebrowser.h` has no licence text yet. Copy upstream's `LICENSE` file into `licenses/imgui-filebrowser-LICENSE.txt`
-  (it was not possible to fetch it when this list was written, so the copyright line above is the author's name, not a quoted line).

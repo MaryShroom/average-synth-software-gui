@@ -207,8 +207,11 @@ void draw_help(Synth& s) {
     ImGui::SameLine();
     ImGui::TextDisabled(ctrl_held_now() ? "(Ctrl held: piano roll shortcuts)" : "(keys light up while you press them)");
     {
-        const float bw = ImGui::CalcTextSize("Close (F1)").x + ImGui::GetStyle().FramePadding.x * 2;
-        ImGui::SameLine(ImGui::GetWindowWidth() - bw - ImGui::GetStyle().WindowPadding.x);
+        const float pad = ImGui::GetStyle().FramePadding.x * 2;
+        const float bw = ImGui::CalcTextSize("Close (F1)").x + pad, aw = ImGui::CalcTextSize("About").x + pad;
+        ImGui::SameLine(ImGui::GetWindowWidth() - bw - aw - ImGui::GetStyle().ItemSpacing.x - ImGui::GetStyle().WindowPadding.x);
+        if (ImGui::Button("About", ImVec2(aw, 0))) s.show_about = !s.show_about;
+        ImGui::SameLine();
         if (ImGui::Button("Close (F1)", ImVec2(bw, 0))) s.show_help = false;
     }
     ImGui::Separator();

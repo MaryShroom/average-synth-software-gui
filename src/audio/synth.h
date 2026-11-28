@@ -139,6 +139,7 @@ struct Synth {
     bool show_piano = false;                   // hidden at startup: the Show button brings it back
     bool show_mix   = true;                    // Mixer tab: the selected channel's knob panel is open
     bool show_help  = false;                   // the keyboard help window (the "?" button or F1)
+    bool show_about = false;                   // the About window (the About button in the keyboard help window)
 
     // A channel can play one recorded or imported sound on its keys instead of a soundfont instrument (see sampinst.h). Saved in projects.
     struct SampleZoneCfg {                   // one sound of the multisample

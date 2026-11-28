@@ -25,6 +25,7 @@
 #include "package.h"
 #include "padpreset.h"
 #include "help.h"
+#include "about.h"
 #include "ctl_edit.h"
 #include "hint.h"
 #include "icons.h"

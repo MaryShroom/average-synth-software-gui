@@ -1024,6 +1024,7 @@ void draw_ui(Synth& s, const Stats& st) {
 
     ImGui::End();
     draw_help(s);                                          // over the main window; draws only while it is on
+    draw_about(s);                                         // a small window over the help window; draws only while it is on
     if (!g_drop_path.empty() && g_pads_frame != ImGui::GetFrameCount()) {              // a file was dropped, but the Pads tab is not showing
         g_drop_path.clear();
         ui_toast("Open the Pads tab, then drop the file onto a pad", true);

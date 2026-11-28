@@ -6,7 +6,19 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fmrender import render_note, to_int16, tail_decay_seconds
 import drumkit
-from sf2write import SF2, GEN_SCALE_TUNING, GEN_EXCLUSIVE_CLASS, GEN_RELEASE_VOL, GEN_ROOT_KEY, GEN_SAMPLE_MODES, GEN_HOLD_VOL, GEN_DECAY_VOL, GEN_SUSTAIN_VOL, timecents
+from sf2write import SF2, GEN_FILTER_FC, GEN_SCALE_TUNING, GEN_EXCLUSIVE_CLASS, GEN_RELEASE_VOL, GEN_ROOT_KEY, GEN_SAMPLE_MODES, GEN_HOLD_VOL, GEN_DECAY_VOL, GEN_SUSTAIN_VOL, timecents
+
+
+DEFAULT_FILTER_FC = 11700      # cents (7.0 kHz): the soundfont's own low-pass. 13500 (the default) means no filter at all, and then the player's Brightness / Resonance controls (CC 74 / 71) have nothing to move
+
+
+ARGS = argparse.Namespace(cap_quality=None)
+
+
+def vq(p):
+    q = p.get('vorbis_quality')
+    cap = ARGS.cap_quality
+    return min(q, cap) if (q is not None and cap is not None) else q
 
 
 def key_zones(first, last, step):
@@ -29,8 +41,10 @@ def main():
     ap.add_argument('--name', default='ASS FM Soundfont')
     ap.add_argument('--comment', default='Sounds made by offline FM synthesis (sine operators) with the fmsf tools of Average Synth Software.')
     ap.add_argument('--copyright', default='Average Synth Software contributors, MIT License')
+    ap.add_argument('--cap-quality', type=float, metavar='Q', help='with --sf3: no patch is encoded above this Vorbis quality (a patch may ask for more, for a smaller or a cleaner file)')
     ap.add_argument('--sf3', type=float, metavar='QUALITY', help='write an .sf3: every sample Ogg Vorbis at this libvorbis quality (-1 to 10; 4 is a good start). Needs ffmpeg with libvorbis. Name the output .sf3')
     a = ap.parse_args()
+    ARGS.cap_quality = a.cap_quality
     sf = SF2(a.name, a.comment, a.copyright)
     presets = []
     kit_samples = {}
@@ -49,7 +63,7 @@ def main():
                         sid, nm, cls, rel = kit_samples[(note, soft)]
                     else:
                         x, nm, cls, rel = drumkit.render(note, soft, '808' if k808 else ('power' if own else None))
-                        sid = sf.add_sample('%s %d%s' % (('P ' if power and own else '') + nm[:10], note, ' s' if soft else ''), to_int16(x), drumkit.SR, note, vorbis_quality=p.get('vorbis_quality'))
+                        sid = sf.add_sample('%s %d%s' % (('P ' if power and own else '') + nm[:10], note, ' s' if soft else ''), to_int16(x), drumkit.SR, note, vorbis_quality=vq(p))
                         if not power and not k808: kit_samples[(note, soft)] = (sid, nm, cls, rel)
                     zg = [(GEN_ROOT_KEY, note), (GEN_SCALE_TUNING, 0), (GEN_RELEASE_VOL, timecents(rel))]
                     if cls: zg.append((GEN_EXCLUSIVE_CLASS, cls))
@@ -67,7 +81,7 @@ def main():
         for (root, klo, khi) in key_zones(p['keys']['first'], p['keys']['last'], p['keys']['step']):
             for li, layer in enumerate(p['velocity_layers']):
                 x, loop = render_note(p, root, layer['velocity'])
-                sid = sf.add_sample('%s %d v%d' % (p['name'][:10], root, li + 1), to_int16(x), p['sample_rate'], root, loop=loop, vorbis_quality=p.get('vorbis_quality'))
+                sid = sf.add_sample('%s %d v%d' % (p['name'][:10], root, li + 1), to_int16(x), p['sample_rate'], root, loop=loop, vorbis_quality=vq(p))
                 zg = [(GEN_ROOT_KEY, root)]
                 if loop:   # hold the level while the natural decay is in the sample, then let it die away at the decay of the slowest carrier (100 dB take 2.5 x the time of 40 dB)
                     zg += [(GEN_SAMPLE_MODES, 1), (GEN_HOLD_VOL, timecents(loop[0] / p['sample_rate'])),
@@ -79,6 +93,7 @@ def main():
                     with wave.open(os.path.join(a.wav_dir, '%s_%03d_v%d.wav' % (os.path.splitext(os.path.basename(pf))[0], root, li + 1)), 'wb') as w:
                         w.setnchannels(1); w.setsampwidth(2); w.setframerate(p['sample_rate']); w.writeframes(to_int16(x).tobytes())
         gl = [(GEN_RELEASE_VOL, timecents(p.get('release', 0.4)))]
+        if p.get('filter_fc', DEFAULT_FILTER_FC) is not False: gl.append((GEN_FILTER_FC, int(p.get('filter_fc', DEFAULT_FILTER_FC))))
         ii = sf.add_instrument(p['name'], zones, gl)
         presets.append((p.get('bank', 0), p['program'], p['name'], ii))
         print('%-14s %d samples' % (p['name'], len(zones)))

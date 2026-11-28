@@ -9,6 +9,8 @@ import math
 import numpy as np
 from scipy.signal import resample_poly, butter, sosfilt
 
+DEFAULT_BRIGHT_DB = -36.0     # the energy above 3 kHz, relative to the whole sound, that every patch is brought up to (a patch can say 'bright_db': another value, or false = none)
+
 TWO_PI = 2.0 * math.pi
 
 
@@ -111,6 +113,45 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
     lpf = patch.get('lowpass_hz')
     if lpf:                                                         # a gentle low-pass: takes the edge off a harsh attack
         out = sosfilt(butter(2, lpf, 'low', fs=sr, output='sos'), out)
+    bright = patch.get('bright_db', DEFAULT_BRIGHT_DB)
+    if bright is not False and bright is not None:                  # the harmonic exciter: FM sounds with few sidebands have almost nothing above 3 kHz (dull), and a shelf cannot boost what is not there
+        fso = sr * os_                                              # make the highs from the sound's own mids: a tanh of the part above 1.2 kHz (new harmonics of every partial), then only what is above 3 kHz of that
+        b = sosfilt(butter(2, 1200.0, 'high', fs=fso, output='sos'), mix)
+        env = sosfilt(butter(2, 30.0, 'low', fs=fso, output='sos'), np.abs(b))
+        env = np.maximum(env, 1e-3 * float(np.max(env)) + 1e-12)
+        u = np.tanh(b * (2.0 / env))                                                    # new harmonics of every partial at a level of their own (unit size)
+        h = sosfilt(butter(4, 3000.0, 'high', fs=fso, output='sos'), u)
+        h = sosfilt(butter(2, 10000.0, 'low', fs=fso, output='sos'), h)                # nothing above 10 kHz: highs cost file size; the soundfont's own filter (7 kHz) hides most of them until the Brightness control opens it
+        h = resample_poly(h, 1, os_, window=('kaiser', 9.0))[:len(out)]
+        ecut = max(5.0, min(40.0, 0.25 * f0))                                           # the loudness follower must be slower than a cycle of the note (a low note: slower)
+        envh = sosfilt(butter(2, ecut, 'low', fs=sr, output='sos'), np.abs(h))          # the highs are brought to the same size at every moment (a body that is nearly a pure tone has little to distort, an attack has a lot: with one gain for the whole sound the attack was as loud as the sound itself, a spike)
+        h = np.clip(h / np.maximum(envh, 1e-3 * float(np.max(envh)) + 1e-12), -4.0, 4.0)
+        loud = sosfilt(butter(2, ecut, 'low', fs=sr, output='sos'), np.abs(out))       # ... and then to the loudness of the dry sound at each moment: the share of highs is the same all through the note
+        h = h * loud
+        i0 = int(min(0.15, 0.25 * len(out) / sr) * sr)                                  # measured after the first 0.15 s: a click at the start (a hammer, a pick) has highs already, the body of the note is what is dull
+        def spec(x):                                                                    # the energy of x above 3 kHz and in all (a windowed spectrum: a filter's skirt under a strong low partial would count as highs)
+            m = np.abs(np.fft.rfft(x * np.hanning(len(x)))) ** 2
+            return float(np.sum(m[np.fft.rfftfreq(len(x), 1.0 / sr) > 3000.0])), float(np.sum(m)) + 1e-20
+        d_hf, e_tot = spec(out[i0:])
+        want = 10.0 ** (bright / 10.0) * e_tot - d_hf                                   # how much high-frequency energy is missing
+        eh = spec(h[i0:])[0] + 1e-20
+        if want > 0.0:
+            exc = h * math.sqrt(want / eh)
+            from scipy.ndimage import maximum_filter1d, uniform_filter1d                   # a limit that holds whatever else happens: the added highs never peak above a quarter of the dry sound's own peak at any moment (a low note's attack, where a loudness follower is too slow, would otherwise get a spike)
+            wl = max(8, int(2.0 * sr / f0))
+            lpk = uniform_filter1d(maximum_filter1d(np.abs(out), wl), wl)
+            epk = uniform_filter1d(maximum_filter1d(np.abs(exc), wl), wl)
+            exc = exc * uniform_filter1d(np.minimum(1.0, 0.25 * lpk / (epk + 1e-12)), wl)
+            out = out + exc                                                                 # the added highs come after the low-pass (it exists to tame the dry sound's edge, not to take the highs away again)
+    air = patch.get('air_db')
+    if air is not None and air is not False:                        # air / breath: a soft hiss between 5 and 11 kHz that follows the loudness of the sound
+        n_ = len(out)
+        rngn = np.random.default_rng(1234 + note)
+        nz = sosfilt(butter(4, [5000.0, min(11000.0, 0.45 * sr)], 'bandpass', fs=sr, output='sos'), rngn.standard_normal(n_))
+        env = sosfilt(butter(2, 25.0, 'low', fs=sr, output='sos'), np.abs(out))
+        nz = nz * env
+        nz *= 10.0 ** (air / 20.0) * math.sqrt(float(np.mean(out * out)) + 1e-20) / (math.sqrt(float(np.mean(nz * nz))) + 1e-20)
+        out = out + nz
     out = out[:total]
     m = len(out)
     att = int(patch.get('attack_ms', 0.0) * 0.001 * sr)             # a short fade-in: no click at the start

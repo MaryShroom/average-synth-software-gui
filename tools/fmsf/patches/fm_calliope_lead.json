@@ -34,6 +34,8 @@
   "floor_db": 0,
   "snap_detune": true
  },
+ "bright_db": -32,
+ "air_db": -38,
  "stacks": [
   {
    "gain": 0.62,

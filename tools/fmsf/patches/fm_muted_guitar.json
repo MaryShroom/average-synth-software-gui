@@ -35,6 +35,7 @@
  ],
  "lowpass_hz": 3500,
  "drive": 1.6,
+ "bright_db": -36,
  "stacks": [
   {
    "gain": 0.55,

@@ -34,6 +34,7 @@
   0.4
  ],
  "lowpass_hz": 9000,
+ "bright_db": -28,
  "stacks": [
   {
    "gain": 0.45,

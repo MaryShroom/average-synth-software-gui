@@ -51,6 +51,9 @@
   ]
  ],
  "formant_floor": 0.02,
+ "vorbis_quality": 7,
+ "bright_db": -38,
+ "air_db": -38,
  "stacks": [
   {
    "gain": 0.6,
@@ -1572,6 +1575,5 @@
    "formant": true,
    "detune_cents": -13.5
   }
- ],
- "vorbis_quality": 7
+ ]
 }

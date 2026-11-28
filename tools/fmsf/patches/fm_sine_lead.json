@@ -32,6 +32,8 @@
   "min_loop": 0.3,
   "floor_db": 0
  },
+ "vorbis_quality": 10,
+ "bright_db": false,
  "stacks": [
   {
    "gain": 0.9,
@@ -44,6 +46,5 @@
    "car_decay": 60,
    "mod_decay": 1
   }
- ],
- "vorbis_quality": 10
+ ]
 }

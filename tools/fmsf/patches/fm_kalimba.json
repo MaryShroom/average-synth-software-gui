@@ -28,6 +28,11 @@
  },
  "release": 0.3,
  "target_rms_db": -15,
+ "loop": {
+  "min_loop": 0.3,
+  "floor_db": 90
+ },
+ "bright_db": -44,
  "stacks": [
   {
    "gain": 0.6,
@@ -67,9 +72,5 @@
    "car_decay": 5.0,
    "mod_decay": 1
   }
- ],
- "loop": {
-  "min_loop": 0.3,
-  "floor_db": 90
- }
+ ]
 }

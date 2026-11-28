@@ -35,6 +35,7 @@
   "snap_detune": true,
   "cycle_multiple": 2
  },
+ "bright_db": -38,
  "stacks": [
   {
    "gain": 0.5,

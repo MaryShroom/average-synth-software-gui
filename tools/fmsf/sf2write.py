@@ -3,6 +3,7 @@ No dependencies except the standard library. Written for the fmsf tools; follows
 import struct
 
 # generator numbers (SoundFont 2.01 spec, section 8.1.2)
+GEN_FILTER_FC = 8
 GEN_CHORUS_SEND, GEN_REVERB_SEND, GEN_PAN = 15, 16, 17
 GEN_ATTACK_VOL, GEN_HOLD_VOL, GEN_DECAY_VOL, GEN_SUSTAIN_VOL, GEN_RELEASE_VOL = 34, 35, 36, 37, 38
 GEN_INSTRUMENT, GEN_KEY_RANGE, GEN_VEL_RANGE = 41, 43, 44

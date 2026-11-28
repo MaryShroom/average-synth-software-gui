@@ -33,6 +33,13 @@
  },
  "release": 0.45,
  "target_rms_db": -13,
+ "attack_ms": 3,
+ "lowpass_hz": 6500,
+ "loop": {
+  "min_loop": 0.3,
+  "floor_db": 90
+ },
+ "bright_db": -38,
  "stacks": [
   {
    "gain": 0.5,
@@ -75,11 +82,5 @@
    "car_decay": 1.8,
    "mod_decay": 0.08
   }
- ],
- "attack_ms": 3,
- "lowpass_hz": 6500,
- "loop": {
-  "min_loop": 0.3,
-  "floor_db": 90
- }
+ ]
 }

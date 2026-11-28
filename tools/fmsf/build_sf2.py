@@ -13,6 +13,21 @@ DEFAULT_FILTER_FC = 11700      # cents (7.0 kHz): the soundfont's own low-pass. 
 
 
 ARGS = argparse.Namespace(cap_quality=None)
+LITE_KEEP_TOUCH = ('FM Grand Piano', 'FM Bright Piano', 'FM Electric Grand', 'FM Honky-tonk', 'FM Wurlitzer', 'FM Rhodes', 'DX E.Piano')   # the keyboards keep two touch layers in the lite build
+
+
+def lite(p):
+    """The lite build for a small RAM: a soundfont is decoded into memory at load (16 bit per sample), and the sample count is the cost. One touch layer (rendered at the mean velocity) for every patch but the keyboards, which keep two; the e-pianos with 6 semitones between samples; a 24 kHz rate where the sound is low-passed anyway."""
+    p = dict(p)
+    L = p['velocity_layers']
+    if p['name'] in LITE_KEEP_TOUCH:
+        if len(L) > 2: L = [dict(L[0], hi=L[1]['hi']), L[2]]
+    elif len(L) > 1:
+        L = [{'velocity': int(round(sum(l['velocity'] for l in L) / len(L))), 'lo': 1, 'hi': 127}]
+    p['velocity_layers'] = L
+    if p['name'] in ('FM Rhodes', 'DX E.Piano'): p['keys'] = dict(p['keys'], step=max(6, p['keys']['step']))
+    if p.get('lowpass_hz') and p['lowpass_hz'] <= 7500 and p.get('sample_rate', 44100) > 24000: p['sample_rate'] = 24000
+    return p
 
 
 def vq(p):
@@ -41,6 +56,7 @@ def main():
     ap.add_argument('--name', default='ASS FM Soundfont')
     ap.add_argument('--comment', default='Sounds made by offline FM synthesis (sine operators) with the fmsf tools of Average Synth Software.')
     ap.add_argument('--copyright', default='Average Synth Software contributors, MIT License')
+    ap.add_argument('--lite', action='store_true', help='a smaller build for RAM: about 35 percent fewer samples (one touch layer for most patches, see lite())')
     ap.add_argument('--cap-quality', type=float, metavar='Q', help='with --sf3: no patch is encoded above this Vorbis quality (a patch may ask for more, for a smaller or a cleaner file)')
     ap.add_argument('--sf3', type=float, metavar='QUALITY', help='write an .sf3: every sample Ogg Vorbis at this libvorbis quality (-1 to 10; 4 is a good start). Needs ffmpeg with libvorbis. Name the output .sf3')
     a = ap.parse_args()
@@ -77,6 +93,7 @@ def main():
             presets.append((p.get('bank', 128), p.get('program', 0), p['name'], ii))
             print('%-14s %d samples' % (p['name'], len(zones)))
             continue
+        if a.lite: p = lite(p)
         zones = []
         for (root, klo, khi) in key_zones(p['keys']['first'], p['keys']['last'], p['keys']['step']):
             for li, layer in enumerate(p['velocity_layers']):

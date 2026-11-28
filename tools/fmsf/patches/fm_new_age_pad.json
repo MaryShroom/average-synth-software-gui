@@ -1,0 +1,91 @@
+{
+ "name": "FM New Age Pad",
+ "bank": 0,
+ "program": 88,
+ "sample_rate": 22050,
+ "keys": {
+  "first": 36,
+  "last": 96,
+  "step": 8
+ },
+ "velocity_layers": [
+  {
+   "velocity": 100,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 1.2,
+  "halve_per_semitones": 1000,
+  "min": 1.2,
+  "max": 1.2
+ },
+ "release": 1.2,
+ "target_rms_db": -16,
+ "vorbis_quality": 7,
+ "attack_ms": 500,
+ "rms_span": [
+  0.6,
+  1.0
+ ],
+ "loop": {
+  "min_loop": 2.0,
+  "floor_db": 0,
+  "snap_detune": true
+ },
+ "lowpass_hz": 8000,
+ "bright_db": -36,
+ "stacks": [
+  {
+   "gain": 0.45,
+   "car_ratio": 1,
+   "mod_ratio": 3,
+   "index": [
+    0.7,
+    0.4
+   ],
+   "car_decay": 60,
+   "mod_decay": 60,
+   "mod_attack": 1.0,
+   "mod_feedback": 0.05
+  },
+  {
+   "gain": 0.12,
+   "car_ratio": 1,
+   "mod_ratio": 3,
+   "index": [
+    0.7,
+    0.4
+   ],
+   "car_decay": 60,
+   "mod_decay": 60,
+   "mod_attack": 1.0,
+   "detune_hz": -0.5
+  },
+  {
+   "gain": 0.2,
+   "car_ratio": 2,
+   "mod_ratio": 1,
+   "index": [
+    0.2,
+    0.2
+   ],
+   "car_decay": 60,
+   "mod_decay": 60,
+   "mod_attack": 1.5
+  },
+  {
+   "gain": 0.08,
+   "car_ratio": 4,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  }
+ ],
+ "air_db": -40
+}

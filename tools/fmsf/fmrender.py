@@ -106,6 +106,29 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
             fh = f0 * st['car_ratio']
             gain *= fl + sum(g * math.exp(-0.5 * ((fh - fc0) / bw) ** 2) for fc0, bw, g in fmts)
         mix += gain * car_env * np.sin(TWO_PI * fc * t + idx * y)
+    nzs = patch.get('noise')                                        # band noise (breath, sea, reverse cymbal): [{lo, hi, gain, slope, swell: {t, p}, lfo_hz, lfo_depth}]
+    if nzs:
+        npd = (L if lp else total + pad) * os_                      # the noise repeats every loop length, so the loop has no seam
+        rngz = np.random.default_rng(777 + note)
+        fq = np.fft.rfftfreq(npd, 1.0 / fs)
+        for nz in nzs:
+            lo_, hi_ = nz['lo'], nz['hi']
+            mag = np.where((fq >= lo_) & (fq <= hi_), (np.maximum(fq, 1.0) / lo_) ** (-0.5 * nz.get('slope', 0.0)), 0.0)
+            ph = np.exp(2j * np.pi * rngz.random(len(fq)))
+            x = np.fft.irfft(mag * ph, npd)
+            x /= math.sqrt(float(np.mean(x * x))) + 1e-20
+            x = np.resize(x, n)
+            e = np.ones(n)
+            sw = nz.get('swell')
+            if sw:
+                e = np.clip(t / sw['t'], 0.0, 1.0) ** sw.get('p', 1.0)
+                cut = sw['t']
+                e = np.where(t > cut, np.clip(1.0 - (t - cut) / 0.03, 0.0, 1.0), e)
+            if nz.get('lfo_hz') and lp:
+                Lsec = L / sr
+                f_l = max(1, round(nz['lfo_hz'] * Lsec)) / Lsec     # a whole number of waves in the loop
+                e = e * (1.0 + nz.get('lfo_depth', 0.3) * np.sin(2 * np.pi * f_l * t))
+            mix += nz['gain'] * x * e
     drv = patch.get('drive')                                        # distortion (a guitar lead): tanh waveshaping at the oversampled rate, before the filter that takes the top away
     if drv:
         mix = np.tanh(drv * mix) / math.tanh(drv)

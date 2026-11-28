@@ -1,0 +1,99 @@
+{
+ "name": "FM Wurlitzer",
+ "bank": 8,
+ "program": 4,
+ "sample_rate": 28000,
+ "keys": {
+  "first": 36,
+  "last": 96,
+  "step": 6
+ },
+ "velocity_layers": [
+  {
+   "velocity": 50,
+   "lo": 1,
+   "hi": 85
+  },
+  {
+   "velocity": 110,
+   "lo": 86,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 2.0,
+  "halve_per_semitones": 24,
+  "min": 1.2,
+  "max": 2.6
+ },
+ "release": 0.4,
+ "target_rms_db": -13,
+ "vorbis_quality": 7,
+ "attack_ms": 2,
+ "rms_span": [
+  0.0,
+  0.25
+ ],
+ "lowpass_hz": 6500,
+ "loop": {
+  "min_loop": 0.3,
+  "floor_db": 90
+ },
+ "bright_db": -36,
+ "stacks": [
+  {
+   "gain": 0.5,
+   "car_ratio": 1,
+   "mod_ratio": 2,
+   "index": [
+    0.3,
+    1.6
+   ],
+   "car_decay": 3.5,
+   "mod_decay": 0.25,
+   "key_scale": {
+    "slope": 0.015,
+    "min": 0.25,
+    "max": 1.2
+   }
+  },
+  {
+   "gain": 0.22,
+   "car_ratio": 2,
+   "mod_ratio": 1,
+   "index": [
+    0.1,
+    0.5
+   ],
+   "car_decay": 2.0,
+   "mod_decay": 0.2
+  },
+  {
+   "gain": 0.12,
+   "car_ratio": 1,
+   "mod_ratio": 5,
+   "index": [
+    0.05,
+    1.0
+   ],
+   "car_decay": 0.5,
+   "mod_decay": 0.04,
+   "key_scale": {
+    "slope": 0.015,
+    "min": 0.25,
+    "max": 1.2
+   }
+  },
+  {
+   "gain": 0.12,
+   "car_ratio": 3,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 1.2,
+   "mod_decay": 1
+  }
+ ]
+}

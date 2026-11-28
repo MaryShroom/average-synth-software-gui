@@ -1,0 +1,120 @@
+{
+ "name": "FM Atmosphere",
+ "bank": 0,
+ "program": 99,
+ "sample_rate": 22050,
+ "keys": {
+  "first": 36,
+  "last": 96,
+  "step": 8
+ },
+ "velocity_layers": [
+  {
+   "velocity": 100,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 1.6,
+  "halve_per_semitones": 1000,
+  "min": 1.6,
+  "max": 1.6
+ },
+ "release": 1.4,
+ "target_rms_db": -12.5,
+ "vorbis_quality": 7,
+ "attack_ms": 3,
+ "rms_span": [
+  0.0,
+  0.4
+ ],
+ "lowpass_hz": 6500,
+ "loop": {
+  "min_loop": 2.0,
+  "floor_db": 0,
+  "snap_detune": true
+ },
+ "bright_db": -40,
+ "stacks": [
+  {
+   "gain": 0.5,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0.2,
+    1.0
+   ],
+   "car_decay": 1.4,
+   "mod_decay": 0.15,
+   "key_scale": {
+    "slope": 0.012,
+    "min": 0.4,
+    "max": 1.3
+   }
+  },
+  {
+   "gain": 0.2,
+   "car_ratio": 2,
+   "mod_ratio": 1,
+   "index": [
+    0.1,
+    0.6
+   ],
+   "car_decay": 0.8,
+   "mod_decay": 0.1,
+   "key_scale": {
+    "slope": 0.012,
+    "min": 0.4,
+    "max": 1.3
+   }
+  },
+  {
+   "gain": 0.08,
+   "car_ratio": 3,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 0.5,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.22,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "detune_hz": 0.4
+  },
+  {
+   "gain": 0.2,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "detune_hz": -0.5
+  },
+  {
+   "gain": 0.1,
+   "car_ratio": 2,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "detune_hz": 0.3
+  }
+ ]
+}

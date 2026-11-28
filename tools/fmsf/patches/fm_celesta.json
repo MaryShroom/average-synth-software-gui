@@ -1,0 +1,89 @@
+{
+ "name": "FM Celesta",
+ "bank": 0,
+ "program": 8,
+ "sample_rate": 28000,
+ "keys": {
+  "first": 48,
+  "last": 96,
+  "step": 6
+ },
+ "velocity_layers": [
+  {
+   "velocity": 50,
+   "lo": 1,
+   "hi": 85
+  },
+  {
+   "velocity": 110,
+   "lo": 86,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 2.2,
+  "halve_per_semitones": 30,
+  "min": 1.2,
+  "max": 2.6
+ },
+ "release": 0.6,
+ "target_rms_db": -14,
+ "vorbis_quality": 7,
+ "attack_ms": 2,
+ "rms_span": [
+  0.0,
+  0.3
+ ],
+ "lowpass_hz": 11000,
+ "bright_db": -36,
+ "loop": {
+  "min_loop": 0.3,
+  "floor_db": 90
+ },
+ "stacks": [
+  {
+   "gain": 0.6,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0.1,
+    0.5
+   ],
+   "car_decay": 1.8,
+   "mod_decay": 0.1
+  },
+  {
+   "gain": 0.22,
+   "car_ratio": 4,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 0.5,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.1,
+   "car_ratio": 6,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 0.3,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.15,
+   "car_ratio": 1,
+   "mod_ratio": 9,
+   "index": [
+    0.05,
+    1.0
+   ],
+   "car_decay": 0.2,
+   "mod_decay": 0.03
+  }
+ ]
+}

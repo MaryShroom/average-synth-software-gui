@@ -1,0 +1,105 @@
+{
+ "name": "FM Percussive Organ",
+ "bank": 0,
+ "program": 17,
+ "sample_rate": 24000,
+ "keys": {
+  "first": 48,
+  "last": 96,
+  "step": 6
+ },
+ "velocity_layers": [
+  {
+   "velocity": 100,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 0.6,
+  "halve_per_semitones": 1000,
+  "min": 0.6,
+  "max": 0.6
+ },
+ "release": 0.06,
+ "target_rms_db": -14,
+ "vorbis_quality": 7,
+ "attack_ms": 3,
+ "bright_db": -34,
+ "stacks": [
+  {
+   "gain": 0.3,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.3,
+   "car_ratio": 2,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.1,
+   "car_ratio": 4,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.28,
+   "car_ratio": 3,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 0.25,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.14,
+   "car_ratio": 1,
+   "mod_ratio": 5,
+   "index": [
+    0.9,
+    0.0
+   ],
+   "car_decay": 0.03,
+   "mod_decay": 0.02
+  },
+  {
+   "gain": 0.05,
+   "car_ratio": 6,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  }
+ ],
+ "rms_span": [
+  0.2,
+  0.5
+ ],
+ "loop": {
+  "min_loop": 0.3,
+  "floor_db": 0
+ }
+}

@@ -1,0 +1,280 @@
+{
+ "name": "FM Soprano Sax",
+ "bank": 0,
+ "program": 64,
+ "sample_rate": 24000,
+ "keys": {
+  "first": 56,
+  "last": 96,
+  "step": 6
+ },
+ "velocity_layers": [
+  {
+   "velocity": 100,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 1.2,
+  "halve_per_semitones": 1000,
+  "min": 1.2,
+  "max": 1.2
+ },
+ "release": 0.25,
+ "target_rms_db": -14,
+ "vorbis_quality": 7,
+ "attack_ms": 35,
+ "rms_span": [
+  0.4,
+  1.0
+ ],
+ "loop": {
+  "min_loop": 2.0,
+  "floor_db": 0,
+  "snap_detune": true
+ },
+ "lowpass_hz": 7500,
+ "formants": [
+  [
+   1100,
+   400,
+   1.0
+  ],
+  [
+   2400,
+   700,
+   0.6
+  ],
+  [
+   3800,
+   900,
+   0.3
+  ]
+ ],
+ "formant_floor": 0.08,
+ "bright_db": -32,
+ "air_db": -36,
+ "stacks": [
+  {
+   "gain": 0.8,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.54642,
+   "car_ratio": 2,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.43719,
+   "car_ratio": 3,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.37321,
+   "car_ratio": 4,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.33011,
+   "car_ratio": 5,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.29861,
+   "car_ratio": 6,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.27434,
+   "car_ratio": 7,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.25491,
+   "car_ratio": 8,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.23892,
+   "car_ratio": 9,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.22547,
+   "car_ratio": 10,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.21396,
+   "car_ratio": 11,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.20396,
+   "car_ratio": 12,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.19517,
+   "car_ratio": 13,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.18738,
+   "car_ratio": 14,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.08,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "detune_cents": 5.0,
+   "formant": true
+  },
+  {
+   "gain": 0.05464,
+   "car_ratio": 2,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "detune_cents": 5.0,
+   "formant": true
+  },
+  {
+   "gain": 0.04372,
+   "car_ratio": 3,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "detune_cents": 5.0,
+   "formant": true
+  },
+  {
+   "gain": 0.03732,
+   "car_ratio": 4,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "detune_cents": 5.0,
+   "formant": true
+  }
+ ]
+}

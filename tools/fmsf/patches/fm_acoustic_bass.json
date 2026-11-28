@@ -1,0 +1,90 @@
+{
+ "name": "FM Acoustic Bass",
+ "bank": 0,
+ "program": 32,
+ "sample_rate": 24000,
+ "keys": {
+  "first": 24,
+  "last": 60,
+  "step": 4
+ },
+ "velocity_layers": [
+  {
+   "velocity": 50,
+   "lo": 1,
+   "hi": 85
+  },
+  {
+   "velocity": 110,
+   "lo": 86,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 0.9,
+  "halve_per_semitones": 24,
+  "min": 0.6,
+  "max": 1.6
+ },
+ "release": 0.2,
+ "target_rms_db": -13,
+ "vorbis_quality": 7,
+ "lowpass_hz": 1800,
+ "bright_db": false,
+ "attack_ms": 2,
+ "stacks": [
+  {
+   "gain": 0.7,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0.1,
+    0.5
+   ],
+   "car_decay": 1.4,
+   "mod_decay": 0.1,
+   "key_scale": {
+    "slope": 0.012,
+    "min": 0.3,
+    "max": 1.3
+   }
+  },
+  {
+   "gain": 0.3,
+   "car_ratio": 2,
+   "mod_ratio": 1,
+   "index": [
+    0.05,
+    0.5
+   ],
+   "car_decay": 0.6,
+   "mod_decay": 0.15
+  },
+  {
+   "gain": 0.12,
+   "car_ratio": 3,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 0.3,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.2,
+   "car_ratio": 1,
+   "mod_ratio": 3,
+   "index": [
+    0.1,
+    1.2
+   ],
+   "car_decay": 0.1,
+   "mod_decay": 0.04
+  }
+ ],
+ "loop": {
+  "min_loop": 0.3,
+  "floor_db": 90
+ }
+}

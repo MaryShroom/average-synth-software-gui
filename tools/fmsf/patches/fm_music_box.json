@@ -1,0 +1,95 @@
+{
+ "name": "FM Music Box",
+ "bank": 0,
+ "program": 10,
+ "sample_rate": 28000,
+ "keys": {
+  "first": 55,
+  "last": 96,
+  "step": 6
+ },
+ "velocity_layers": [
+  {
+   "velocity": 100,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 1.8,
+  "halve_per_semitones": 30,
+  "min": 1.0,
+  "max": 2.0
+ },
+ "release": 0.5,
+ "target_rms_db": -14,
+ "vorbis_quality": 7,
+ "attack_ms": 1,
+ "rms_span": [
+  0.0,
+  0.3
+ ],
+ "lowpass_hz": 11000,
+ "bright_db": -36,
+ "loop": {
+  "min_loop": 0.3,
+  "floor_db": 90
+ },
+ "stacks": [
+  {
+   "gain": 0.6,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 1.4,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.2,
+   "car_ratio": 3,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 0.5,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.1,
+   "car_ratio": 5,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 0.3,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.05,
+   "car_ratio": 7,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 0.2,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.1,
+   "car_ratio": 1,
+   "mod_ratio": 11,
+   "index": [
+    0.05,
+    0.8
+   ],
+   "car_decay": 0.1,
+   "mod_decay": 0.03
+  }
+ ]
+}

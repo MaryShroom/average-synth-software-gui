@@ -1025,7 +1025,18 @@ static int tsf_decode_sf3_samples(const void* rawBuffer, float** pFloatBuffer, u
 			if (!tsf_decode_ogg(pSmpl, pSmplEnd, &res, &resNum, &resMax, resInitial)) { TSF_FREE(res); return 0; }
 			shdr->end = resNum;
 			is_sf3 = 1;
+			// ASS PATCH: the 46 zero points a plain .sf2 has after every sample (the spec's padding). Without them the player's interpolation reads one point past the end of a one-shot: the first point of the NEXT sample (a click at the end of every drum hit and effect that ends on a loud next sample), and after the last sample the bytes of the file itself.
+			resNum += 46;
+			if (resNum > resMax)
+			{
+				do { resMax += (resMax ? (resMax < 1048576 ? resMax : 1048576) : resInitial); } while (resNum > resMax);
+				oldres = res;
+				res = (float*)TSF_REALLOC(res, resMax * sizeof(float));
+				if (!res) { TSF_FREE(oldres); return 0; }
+			}
+			for (tsf_u32 z = resNum - 46; z < resNum; z++) res[z] = 0.0f;
 		}
+		else if (is_sf3 && i == shdrLast) continue;   // ASS PATCH: the EOS record at the end of the list was read as raw PCM here: the file's own (compressed) bytes became samples after the last one
 		else // raw PCM sample
 		{
 			float *out; short *in = (short*)smplBuffer + resNum, *inEnd; tsf_u32 oldResNum = resNum;
@@ -1462,8 +1473,9 @@ static void tsf_voice_render(tsf* f, struct tsf_voice* v, float* outputBuffer, i
 static short* tsf_samples_to_short(const float* in, unsigned int n)
 {
 	unsigned int i;
-	short* out = (short*)TSF_MALLOC((n ? n : 1) * sizeof(short));
+	short* out = (short*)TSF_MALLOC((n + 64) * sizeof(short));   // 64 extra points: the player reads one point past the end of a one-shot when it interpolates, and a .sf3 has none of the 46 padding points of a .sf2 (it read heap memory, a click at the end of every one-shot: drums, effects)
 	if (!out) return TSF_NULL;
+	for (i = 0; i < 64; i++) out[n + i] = 0;
 	for (i = 0; i < n; i++)
 	{
 		float v = in[i] * 32767.0f;

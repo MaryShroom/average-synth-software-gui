@@ -1,0 +1,71 @@
+{
+ "name": "FM Blown Bottle",
+ "bank": 0,
+ "program": 76,
+ "sample_rate": 22050,
+ "keys": {
+  "first": 48,
+  "last": 90,
+  "step": 8
+ },
+ "velocity_layers": [
+  {
+   "velocity": 90,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 1.2,
+  "halve_per_semitones": 1000,
+  "min": 1.2,
+  "max": 1.2
+ },
+ "release": 0.3,
+ "target_rms_db": -14,
+ "vorbis_quality": 7,
+ "attack_ms": 120,
+ "rms_span": [
+  0.4,
+  1.0
+ ],
+ "loop": {
+  "min_loop": 2.0,
+  "floor_db": 0,
+  "snap_detune": true
+ },
+ "bright_db": false,
+ "stacks": [
+  {
+   "gain": 1.0,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.04,
+   "car_ratio": 2,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  }
+ ],
+ "lowpass_hz": 5000,
+ "noise": [
+  {
+   "lo": 400,
+   "hi": 4000,
+   "gain": 0.45,
+   "slope": 1.0
+  }
+ ]
+}

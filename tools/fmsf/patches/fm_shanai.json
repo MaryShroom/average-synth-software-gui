@@ -1,0 +1,316 @@
+{
+ "name": "FM Shanai",
+ "bank": 0,
+ "program": 111,
+ "sample_rate": 24000,
+ "keys": {
+  "first": 52,
+  "last": 88,
+  "step": 6
+ },
+ "velocity_layers": [
+  {
+   "velocity": 90,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 1.2,
+  "halve_per_semitones": 1000,
+  "min": 1.2,
+  "max": 1.2
+ },
+ "release": 0.2,
+ "target_rms_db": -14,
+ "vorbis_quality": 7,
+ "attack_ms": 20,
+ "rms_span": [
+  0.4,
+  1.0
+ ],
+ "loop": {
+  "min_loop": 2.0,
+  "floor_db": 0,
+  "snap_detune": true
+ },
+ "bright_db": -30,
+ "stacks": [
+  {
+   "gain": 0.8,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.56569,
+   "car_ratio": 2,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.46188,
+   "car_ratio": 3,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.4,
+   "car_ratio": 4,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.35777,
+   "car_ratio": 5,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.3266,
+   "car_ratio": 6,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.30237,
+   "car_ratio": 7,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.28284,
+   "car_ratio": 8,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.26667,
+   "car_ratio": 9,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.25298,
+   "car_ratio": 10,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.24121,
+   "car_ratio": 11,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.23094,
+   "car_ratio": 12,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.22188,
+   "car_ratio": 13,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.21381,
+   "car_ratio": 14,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.20656,
+   "car_ratio": 15,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.2,
+   "car_ratio": 16,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "formant": true
+  },
+  {
+   "gain": 0.4,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "detune_cents": 12.0,
+   "formant": true
+  },
+  {
+   "gain": 0.28284,
+   "car_ratio": 2,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "detune_cents": 12.0,
+   "formant": true
+  },
+  {
+   "gain": 0.23094,
+   "car_ratio": 3,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "detune_cents": 12.0,
+   "formant": true
+  },
+  {
+   "gain": 0.2,
+   "car_ratio": 4,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "detune_cents": 12.0,
+   "formant": true
+  },
+  {
+   "gain": 0.17889,
+   "car_ratio": 5,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "detune_cents": 12.0,
+   "formant": true
+  }
+ ],
+ "lowpass_hz": 7500,
+ "formants": [
+  [
+   1300,
+   350,
+   1.0
+  ],
+  [
+   2800,
+   600,
+   0.6
+  ],
+  [
+   600,
+   200,
+   0.3
+  ]
+ ],
+ "formant_floor": 0.06
+}

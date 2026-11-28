@@ -1,0 +1,63 @@
+{
+ "name": "FM Gunshot",
+ "bank": 0,
+ "program": 127,
+ "sample_rate": 24000,
+ "keys": {
+  "first": 60,
+  "last": 60,
+  "step": 12
+ },
+ "velocity_layers": [
+  {
+   "velocity": 90,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 1.0,
+  "halve_per_semitones": 1000,
+  "min": 1.0,
+  "max": 1.0
+ },
+ "release": 0.2,
+ "target_rms_db": -18,
+ "vorbis_quality": 7,
+ "attack_ms": 0,
+ "stacks": [
+  {
+   "gain": 0.0,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  }
+ ],
+ "noise": [
+  {
+   "lo": 200,
+   "hi": 10000,
+   "gain": 1.0,
+   "slope": 0.0,
+   "decay": 0.12
+  },
+  {
+   "lo": 40,
+   "hi": 300,
+   "gain": 0.8,
+   "slope": 0.0,
+   "decay": 0.3
+  }
+ ],
+ "bright_db": false,
+ "rms_span": [
+  0.0,
+  0.3
+ ],
+ "fade_out": 0.1
+}

@@ -1,0 +1,62 @@
+{
+ "name": "FM Woodblock",
+ "bank": 0,
+ "program": 115,
+ "sample_rate": 22050,
+ "keys": {
+  "first": 60,
+  "last": 84,
+  "step": 12
+ },
+ "velocity_layers": [
+  {
+   "velocity": 90,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 0.25,
+  "halve_per_semitones": 30,
+  "min": 0.2,
+  "max": 0.3
+ },
+ "release": 0.05,
+ "target_rms_db": -14,
+ "vorbis_quality": 7,
+ "attack_ms": 2,
+ "rms_span": [
+  0.0,
+  0.3
+ ],
+ "loop": {
+  "min_loop": 0.3,
+  "floor_db": 90
+ },
+ "bright_db": false,
+ "stacks": [
+  {
+   "gain": 0.7,
+   "car_ratio": 1,
+   "mod_ratio": 3,
+   "index": [
+    0.5,
+    1.6
+   ],
+   "car_decay": 0.07,
+   "mod_decay": 0.04
+  },
+  {
+   "gain": 0.3,
+   "car_ratio": 1.5,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 0.05,
+   "mod_decay": 1
+  }
+ ],
+ "lowpass_hz": 8000
+}

@@ -105,7 +105,9 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
         if fmts and st.get('formant'):                              # the gain of a harmonic follows the vowel's formants at ITS frequency in Hz
             fh = f0 * st['car_ratio']
             gain *= fl + sum(g * math.exp(-0.5 * ((fh - fc0) / bw) ** 2) for fc0, bw, g in fmts)
-        mix += gain * car_env * np.sin(TWO_PI * fc * t + idx * y)
+        pm = st.get('pm_idx')                                       # a vibrato / trill (a bird): phase modulation by a slow sine, pm_idx radians = deviation in Hz / pm_hz
+        pmx = pm * np.sin(TWO_PI * st['pm_hz'] * t) if pm else 0.0
+        mix += gain * car_env * np.sin(TWO_PI * fc * t + idx * y + pmx)
     nzs = patch.get('noise')                                        # band noise (breath, sea, reverse cymbal): [{lo, hi, gain, slope, swell: {t, p}, lfo_hz, lfo_depth}]
     if nzs:
         npd = (L if lp else total + pad) * os_                      # the noise repeats every loop length, so the loop has no seam
@@ -124,6 +126,8 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
                 e = np.clip(t / sw['t'], 0.0, 1.0) ** sw.get('p', 1.0)
                 cut = sw['t']
                 e = np.where(t > cut, np.clip(1.0 - (t - cut) / 0.03, 0.0, 1.0), e)
+            if nz.get('decay'):                                    # a burst: -40 dB after `decay` seconds
+                e = e * np.exp(-4.6 * t / nz['decay'])
             if nz.get('lfo_hz') and lp:
                 Lsec = L / sr
                 f_l = max(1, round(nz['lfo_hz'] * Lsec)) / Lsec     # a whole number of waves in the loop
@@ -187,7 +191,7 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
         fade = int(patch.get('fade_out', 0.25) * sr)                # the end of the sample fades out (the voice is cut by the soundfont release anyway)
         if fade > 0:
             out[m - fade:] *= 0.5 * (1.0 + np.cos(np.linspace(0, math.pi, fade)))
-    out = out - out.mean() if loop is None else out
+    out = out - out.mean() if (loop is None and not patch.get('noise')) else out      # (a decaying noise has no real DC: taking the mean off would leave a pedestal and a step at the end)
     # equal loudness between samples: the same RMS over the first 250 ms; never above -1 dBFS
     r0, r1 = patch.get('rms_span', [0.0, 0.25])                     # the part measured (a pad: after its slow attack)
     head = out[int(r0 * sr): int(r1 * sr)]

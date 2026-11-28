@@ -1,0 +1,103 @@
+{
+ "name": "FM Goblin",
+ "bank": 0,
+ "program": 101,
+ "sample_rate": 22050,
+ "keys": {
+  "first": 36,
+  "last": 96,
+  "step": 8
+ },
+ "velocity_layers": [
+  {
+   "velocity": 90,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 1.2,
+  "halve_per_semitones": 1000,
+  "min": 1.2,
+  "max": 1.2
+ },
+ "release": 1.2,
+ "target_rms_db": -16,
+ "vorbis_quality": 7,
+ "attack_ms": 700,
+ "rms_span": [
+  0.8,
+  1.2
+ ],
+ "loop": {
+  "min_loop": 2.0,
+  "floor_db": 0,
+  "snap_detune": true
+ },
+ "lowpass_hz": 7000,
+ "bright_db": -34,
+ "air_db": -38,
+ "stacks": [
+  {
+   "gain": 0.4,
+   "car_ratio": 1,
+   "mod_ratio": 5,
+   "index": [
+    2.0,
+    2.0
+   ],
+   "car_decay": 60,
+   "mod_decay": 60,
+   "mod_attack": 2.5,
+   "mod_feedback": 0.1
+  },
+  {
+   "gain": 0.2,
+   "car_ratio": 2,
+   "mod_ratio": 3,
+   "index": [
+    1.0,
+    1.0
+   ],
+   "car_decay": 60,
+   "mod_decay": 60,
+   "mod_attack": 2.0
+  },
+  {
+   "gain": 0.12,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "detune_hz": 5.5
+  },
+  {
+   "gain": 0.12,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "detune_hz": -5.5
+  },
+  {
+   "gain": 0.1,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1,
+   "detune_cents": 14.0
+  }
+ ]
+}

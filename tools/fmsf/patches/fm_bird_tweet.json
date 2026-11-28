@@ -1,0 +1,66 @@
+{
+ "name": "FM Bird Tweet",
+ "bank": 0,
+ "program": 123,
+ "sample_rate": 28000,
+ "keys": {
+  "first": 84,
+  "last": 84,
+  "step": 12
+ },
+ "velocity_layers": [
+  {
+   "velocity": 90,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 0.5,
+  "halve_per_semitones": 30,
+  "min": 0.4,
+  "max": 0.6
+ },
+ "release": 0.1,
+ "target_rms_db": -14,
+ "vorbis_quality": 7,
+ "attack_ms": 6,
+ "rms_span": [
+  0.0,
+  0.3
+ ],
+ "loop": {
+  "min_loop": 0.3,
+  "floor_db": 90
+ },
+ "bright_db": false,
+ "stacks": [
+  {
+   "gain": 0.6,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 0.3,
+   "mod_decay": 1,
+   "pm_hz": 19.0,
+   "pm_idx": 13.0
+  },
+  {
+   "gain": 0.4,
+   "car_ratio": 1.26,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 0.22,
+   "mod_decay": 1,
+   "pm_hz": 27.0,
+   "pm_idx": 9.0
+  }
+ ],
+ "lowpass_hz": 11000
+}

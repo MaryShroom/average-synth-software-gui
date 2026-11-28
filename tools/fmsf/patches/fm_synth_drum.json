@@ -1,0 +1,63 @@
+{
+ "name": "FM Synth Drum",
+ "bank": 0,
+ "program": 118,
+ "sample_rate": 22050,
+ "keys": {
+  "first": 36,
+  "last": 72,
+  "step": 12
+ },
+ "velocity_layers": [
+  {
+   "velocity": 90,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 0.8,
+  "halve_per_semitones": 30,
+  "min": 0.5,
+  "max": 0.9
+ },
+ "release": 0.3,
+ "target_rms_db": -14,
+ "vorbis_quality": 7,
+ "attack_ms": 2,
+ "rms_span": [
+  0.0,
+  0.3
+ ],
+ "loop": {
+  "min_loop": 0.3,
+  "floor_db": 90
+ },
+ "bright_db": false,
+ "stacks": [
+  {
+   "gain": 0.8,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    1.0,
+    3.0
+   ],
+   "car_decay": 0.5,
+   "mod_decay": 0.1,
+   "mod_feedback": 0.3
+  },
+  {
+   "gain": 0.2,
+   "car_ratio": 2,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 0.2,
+   "mod_decay": 1
+  }
+ ],
+ "lowpass_hz": 6000
+}

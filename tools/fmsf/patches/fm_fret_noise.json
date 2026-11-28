@@ -1,0 +1,63 @@
+{
+ "name": "FM Fret Noise",
+ "bank": 0,
+ "program": 120,
+ "sample_rate": 22050,
+ "keys": {
+  "first": 60,
+  "last": 60,
+  "step": 12
+ },
+ "velocity_layers": [
+  {
+   "velocity": 90,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 0.5,
+  "halve_per_semitones": 1000,
+  "min": 0.5,
+  "max": 0.5
+ },
+ "release": 0.1,
+ "target_rms_db": -18,
+ "vorbis_quality": 7,
+ "attack_ms": 0,
+ "stacks": [
+  {
+   "gain": 0.0,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  }
+ ],
+ "noise": [
+  {
+   "lo": 800,
+   "hi": 7000,
+   "gain": 1.0,
+   "slope": 1.0,
+   "decay": 0.12
+  },
+  {
+   "lo": 100,
+   "hi": 800,
+   "gain": 0.3,
+   "slope": 0.0,
+   "decay": 0.08
+  }
+ ],
+ "bright_db": false,
+ "rms_span": [
+  0.0,
+  0.3
+ ],
+ "fade_out": 0.05
+}

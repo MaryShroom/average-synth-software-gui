@@ -1,0 +1,76 @@
+{
+ "name": "FM Applause",
+ "bank": 0,
+ "program": 126,
+ "sample_rate": 24000,
+ "keys": {
+  "first": 60,
+  "last": 60,
+  "step": 12
+ },
+ "velocity_layers": [
+  {
+   "velocity": 90,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 1.2,
+  "halve_per_semitones": 1000,
+  "min": 1.2,
+  "max": 1.2
+ },
+ "release": 0.8,
+ "target_rms_db": -18,
+ "vorbis_quality": 7,
+ "attack_ms": 100,
+ "stacks": [
+  {
+   "gain": 0.0,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  }
+ ],
+ "noise": [
+  {
+   "lo": 1000,
+   "hi": 8000,
+   "gain": 0.6,
+   "slope": 0.5,
+   "lfo_hz": 0.7,
+   "lfo_depth": 0.3
+  },
+  {
+   "lo": 3000,
+   "hi": 12000,
+   "gain": 0.5,
+   "slope": 0.0,
+   "lfo_hz": 11.0,
+   "lfo_depth": 0.8
+  },
+  {
+   "lo": 500,
+   "hi": 3000,
+   "gain": 0.4,
+   "slope": 0.0,
+   "lfo_hz": 4.3,
+   "lfo_depth": 0.7
+  }
+ ],
+ "bright_db": false,
+ "loop": {
+  "min_loop": 6.0,
+  "floor_db": 0
+ },
+ "rms_span": [
+  0.4,
+  1.2
+ ]
+}

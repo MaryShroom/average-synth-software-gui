@@ -65,3 +65,5 @@ Vowels and ensembles (the string machine and the choirs): a patch can have `"for
 **More kits (audio255).** `drum_kit_jazz.json` (program 32), `drum_kit_brush.json` (40), `drum_kit_electronic.json` (24), `drum_kit_orchestra.json` (48), all bank 128, are partial kits like the Room kit: `_jazz()`, `_brush()`, `_electronic()`, `_orchestra()` in `drumkit.py` list only the keys they change (`PREFIX` gives the sample-name prefix); the other keys share the 80s kit samples.
 
 **Pitch glide (audio256).** A stack can have `"glide": {"ratio": R, "tau": s}`: its pitch starts R times higher and falls to the note, f(t) = f0 (1 + (R - 1) e^(-t/tau)) (modulator and carrier together). Used by `fm_laser_gun.json` (bank 8, program 103). The pitch sweep test flags such presets, the pitch is not constant.
+
+**Rattle (audio257).** A noise band can have `"pulse_hz"` and `"pulse_decay"`: the noise is struck again every 1/pulse_hz seconds, each strike -40 dB after pulse_decay seconds (`fm_machine_gun.json`). `fm_explosion.json` and `fm_power_up.json` use `decay` and `glide` with a ratio below 1 (a rise).

@@ -130,6 +130,10 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
                 e = np.where(t > cut, np.clip(1.0 - (t - cut) / 0.03, 0.0, 1.0), e)
             if nz.get('decay'):                                    # a burst: -40 dB after `decay` seconds
                 e = e * np.exp(-4.6 * t / nz['decay'])
+            if nz.get('pulse_hz'):                                  # a rattle (machine gun): the noise is struck again every 1/pulse_hz seconds, each strike -40 dB after pulse_decay seconds
+                ph_hz = nz['pulse_hz']
+                if lp: ph_hz = max(1, round(ph_hz * L / sr)) / (L / sr)   # a whole number of strikes in the loop
+                e = e * np.exp(-4.6 * ((t * ph_hz) % 1.0) / ph_hz / nz['pulse_decay'])
             if nz.get('lfo_hz') and lp:
                 Lsec = L / sr
                 f_l = max(1, round(nz['lfo_hz'] * Lsec)) / Lsec     # a whole number of waves in the loop

@@ -1,0 +1,69 @@
+{
+ "name": "FM Explosion",
+ "bank": 16,
+ "program": 127,
+ "sample_rate": 24000,
+ "keys": {
+  "first": 60,
+  "last": 60,
+  "step": 12
+ },
+ "velocity_layers": [
+  {
+   "velocity": 100,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 2.2,
+  "halve_per_semitones": 1000,
+  "min": 2.2,
+  "max": 2.2
+ },
+ "release": 0.3,
+ "target_rms_db": -17,
+ "vorbis_quality": 7,
+ "attack_ms": 0,
+ "rms_span": [
+  0.0,
+  0.3
+ ],
+ "fade_out": 0.25,
+ "one_shot": true,
+ "bright_db": false,
+ "stacks": [
+  {
+   "gain": 0.0,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  }
+ ],
+ "noise": [
+  {
+   "lo": 30,
+   "hi": 220,
+   "gain": 1.0,
+   "decay": 1.4
+  },
+  {
+   "lo": 220,
+   "hi": 3500,
+   "gain": 0.8,
+   "decay": 0.6,
+   "slope": 1.0
+  },
+  {
+   "lo": 3500,
+   "hi": 10000,
+   "gain": 0.4,
+   "decay": 0.12
+  }
+ ]
+}

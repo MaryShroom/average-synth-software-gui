@@ -33,7 +33,7 @@ def lite(p):
 # Stereo: the samples are mono, so the width is made by the zones. (detune cents, spread 0..1, key pan 0..1), by General MIDI program:
 #   detune+spread: every zone is played twice from the same sample (no extra memory), one copy left and one right, tuned a few cents apart (a slow chorus beat; the samples of such a patch are made 3 dB quieter, so the loudness stays: attenuation is not used, players scale it differently).
 #   key pan: the pan follows the key (low notes left, high notes right, like the instrument on a stage); one voice only.
-STEREO = [((0, 3), (0, 0, 0.40)), ((4, 5), (2.5, 0.6, 0.20)), ((6, 7), (0, 0, 0.30)), ((8, 15), (0, 0, 0.50)), ((16, 23), (4.0, 0.7, 0)),
+STEREO = [((0, 2), (2.2, 0.65, 0.30)), ((3, 3), (3.5, 0.7, 0.30)), ((4, 5), (2.5, 0.6, 0.20)), ((6, 7), (0, 0, 0.30)), ((8, 15), (0, 0, 0.50)), ((16, 23), (4.0, 0.7, 0)),
           ((24, 26), (0, 0, 0.35)), ((27, 27), (4.0, 0.8, 0)), ((28, 28), (0, 0, 0.30)), ((29, 30), (4.0, 0.8, 0)), ((31, 31), (0, 0, 0.30)),
           ((40, 47), (0, 0, 0.35)), ((48, 55), (6.0, 0.85, 0)), ((56, 60), (0, 0, 0.20)), ((61, 63), (4.0, 0.7, 0)), ((64, 79), (0, 0, 0.20)),
           ((80, 87), (5.0, 0.7, 0)), ((88, 95), (7.0, 0.85, 0)), ((96, 103), (5.0, 0.8, 0)), ((104, 119), (0, 0, 0.30))]

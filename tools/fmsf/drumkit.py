@@ -314,6 +314,25 @@ def _power():
 POWER = _power()
 
 
+def _room():
+    """The Room Kit (GM2 drum kit 9): the acoustic kit played in a live room - the same hits, with a natural room around them (no gate, no squash); keys it does not list are the 80s kit samples."""
+    R = {}
+    def add(n, name, fn, level=-14.0, soft=None, cls=0): R[n] = (name, fn, cls, level, soft)
+    def rm(fn, tail, amt, top): return lambda r: room(fn(r), r, tail, amt, top)
+    add(35, 'Room Kick 2', rm(lambda r: kick(r, 115, 55, 0.03, 0.25, 0.4, 1.4, 0.8), 0.28, 0.5, 2500), -13, rm(lambda r: kick(r, 95, 55, 0.04, 0.22, 0.12, 1.0, 0.8), 0.28, 0.5, 2500))
+    add(36, 'Room Kick 1', rm(lambda r: kick(r, 140, 50, 0.04, 0.3, 0.3, 1.3, 0.8), 0.3, 0.5, 2500), -13, rm(lambda r: kick(r, 120, 50, 0.05, 0.28, 0.04, 1.0, 0.8), 0.3, 0.5, 2500))
+    add(37, 'Room Side Stick', rm(side_stick, 0.25, 0.6, 5000), -19)
+    add(38, 'Room Snare 1', rm(lambda r: snare(r, dur=0.8), 0.4, 0.7, 6500), -14, rm(lambda r: snare(r, 185, 0.1, 0.13, 1400, 0.6, 0.45, 0.8, 1.15, 6000), 0.4, 0.7, 6500))
+    add(40, 'Room Snare 2', rm(lambda r: snare(r, 225, 0.1, 0.13, 2200, 0.55, 0.85, 0.8, 1.15), 0.4, 0.7, 6500), -14, rm(lambda r: snare(r, 215, 0.09, 0.1, 1800, 0.6, 0.5, 0.8, 1.1, 6000), 0.4, 0.7, 6500))
+    add(39, 'Room Clap', rm(clap, 0.45, 0.8, 6000), -16)
+    for n, f, d in ((41, 82, 0.5), (43, 98, 0.45), (45, 117, 0.42), (47, 139, 0.38), (48, 165, 0.34), (50, 196, 0.3)):
+        add(n, 'Room Tom %d Hz' % f, (lambda r, f=f, d=d: room(tom(r, f, d, 1.1), r, 0.45, 0.6, 3500)), -14, (lambda r, f=f, d=d: room(tom(r, f, d, 1.1, True), r, 0.45, 0.6, 3500)))
+    return R
+
+
+ROOM = _room()
+
+
 def kick808(rng, f1, d, dur, drive):
     """The 808 kick: a nearly pure sine that starts a little high and settles on f1, rings for about a second; a very small click."""
     t = _t(dur)
@@ -364,7 +383,7 @@ def _808():
 
 
 K808 = _808()
-TABLES = {None: KIT, 'power': POWER, '808': K808}
+TABLES = {None: KIT, 'power': POWER, 'room': ROOM, '808': K808}
 
 
 def release_seconds(length_s):

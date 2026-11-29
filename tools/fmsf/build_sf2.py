@@ -68,18 +68,19 @@ def main():
         p = json.load(open(pf))
         if p.get('kit'):                                           # the drum kit: one sample per key, the key never changes the pitch
             zones = []
-            power = p.get('kit') == 'power'                        # the Power Kit: its own kicks, snares and toms; every other key shares the sample of the 80s kit
+            power = p.get('kit') in ('power', 'room')              # the Power / Room Kit: its own kicks, snares and toms; every other key shares the sample of the 80s kit
+            ktab = drumkit.ROOM if p.get('kit') == 'room' else drumkit.POWER
             k808 = p.get('kit') == '808'                           # the TR-808 kit: all its own sounds, only the keys of K808
             table = drumkit.K808 if k808 else drumkit.KIT
             for note in sorted(table):
                 layers = [(False, (1, 127))] if table[note][4] is None else [(True, (1, 84)), (False, (85, 127))]   # soft and hard hit where the key has both
                 for soft, vel in layers:
-                    own = k808 or (power and note in drumkit.POWER)
+                    own = k808 or (power and note in ktab)
                     if power and not own:                          # same sample as the 80s kit (it must be built first: its file name sorts first)
                         sid, nm, cls, rel = kit_samples[(note, soft)]
                     else:
-                        x, nm, cls, rel = drumkit.render(note, soft, '808' if k808 else ('power' if own else None))
-                        sid = sf.add_sample('%s %d%s' % (('P ' if power and own else '') + nm[:10], note, ' s' if soft else ''), to_int16(x), drumkit.SR, note, vorbis_quality=vq(p))
+                        x, nm, cls, rel = drumkit.render(note, soft, '808' if k808 else (p['kit'] if own else None))
+                        sid = sf.add_sample('%s %d%s' % ((('R ' if p['kit'] == 'room' else 'P ') if power and own else '') + nm[:10], note, ' s' if soft else ''), to_int16(x), drumkit.SR, note, vorbis_quality=vq(p))
                         if not power and not k808: kit_samples[(note, soft)] = (sid, nm, cls, rel)
                     zg = [(GEN_ROOT_KEY, note), (GEN_SCALE_TUNING, 0), (GEN_RELEASE_VOL, timecents(rel))]
                     if cls: zg.append((GEN_EXCLUSIVE_CLASS, cls))
@@ -87,17 +88,18 @@ def main():
                     if a.wav_dir and not (power and not own):
                         import wave
                         os.makedirs(a.wav_dir, exist_ok=True)
-                        with wave.open(os.path.join(a.wav_dir, 'drum_%s%03d_%s%s.wav' % ('power_' if power else ('808_' if k808 else ''), note, nm.replace(' ', '_'), '_soft' if soft else '')), 'wb') as w:
+                        with wave.open(os.path.join(a.wav_dir, 'drum_%s%03d_%s%s.wav' % (p['kit'] + '_' if power else ('808_' if k808 else ''), note, nm.replace(' ', '_'), '_soft' if soft else '')), 'wb') as w:
                             w.setnchannels(1); w.setsampwidth(2); w.setframerate(drumkit.SR); w.writeframes(to_int16(x).tobytes())
             ii = sf.add_instrument(p['name'], zones, [])
             presets.append((p.get('bank', 128), p.get('program', 0), p['name'], ii))
             print('%-14s %d samples' % (p['name'], len(zones)))
             continue
         if a.lite: p = lite(p)
-        zones = []
+        zones = []; longest = 0.0
         for (root, klo, khi) in key_zones(p['keys']['first'], p['keys']['last'], p['keys']['step']):
             for li, layer in enumerate(p['velocity_layers']):
                 x, loop = render_note(p, root, layer['velocity'])
+                longest = max(longest, len(x) / p['sample_rate'])
                 sid = sf.add_sample('%s %d v%d' % (p['name'][:10], root, li + 1), to_int16(x), p['sample_rate'], root, loop=loop, vorbis_quality=vq(p))
                 zg = [(GEN_ROOT_KEY, root)]
                 if loop:   # hold the level while the natural decay is in the sample, then let it die away at the decay of the slowest carrier (100 dB take 2.5 x the time of 40 dB)
@@ -109,7 +111,9 @@ def main():
                     os.makedirs(a.wav_dir, exist_ok=True)
                     with wave.open(os.path.join(a.wav_dir, '%s_%03d_v%d.wav' % (os.path.splitext(os.path.basename(pf))[0], root, li + 1)), 'wb') as w:
                         w.setnchannels(1); w.setsampwidth(2); w.setframerate(p['sample_rate']); w.writeframes(to_int16(x).tobytes())
-        gl = [(GEN_RELEASE_VOL, timecents(p.get('release', 0.4)))]
+        rel = p.get('release', 0.4)
+        if p.get('one_shot'): rel = max(rel, drumkit.release_seconds(longest))      # a one-shot sound plays to its end, the key being let go does not cut it
+        gl = [(GEN_RELEASE_VOL, timecents(rel))]
         if p.get('filter_fc', DEFAULT_FILTER_FC) is not False: gl.append((GEN_FILTER_FC, int(p.get('filter_fc', DEFAULT_FILTER_FC))))
         ii = sf.add_instrument(p['name'], zones, gl)
         presets.append((p.get('bank', 0), p['program'], p['name'], ii))

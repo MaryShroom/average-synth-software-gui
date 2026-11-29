@@ -16,18 +16,18 @@
   }
  ],
  "length": {
-  "at_60": 2.4,
+  "at_60": 2.3,
   "halve_per_semitones": 1000,
-  "min": 2.4,
-  "max": 2.4
+  "min": 2.3,
+  "max": 2.3
  },
- "release": 0.1,
- "target_rms_db": -16,
+ "release": 0.35,
+ "target_rms_db": -15,
  "vorbis_quality": 7,
  "attack_ms": 0,
  "rms_span": [
-  1.2,
-  2.2
+  0.6,
+  2.1
  ],
  "fade_out": 0.02,
  "bright_db": false,
@@ -52,7 +52,7 @@
    "slope": 0.0,
    "swell": {
     "t": 2.3,
-    "p": 3.0
+    "p": 1.6
    }
   },
   {
@@ -62,8 +62,9 @@
    "slope": 0.0,
    "swell": {
     "t": 2.3,
-    "p": 3.0
+    "p": 1.6
    }
   }
- ]
+ ],
+ "one_shot": true
 }

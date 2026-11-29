@@ -1,0 +1,76 @@
+{
+ "name": "FM Laser Gun",
+ "bank": 8,
+ "program": 103,
+ "sample_rate": 24000,
+ "keys": {
+  "first": 36,
+  "last": 96,
+  "step": 12
+ },
+ "velocity_layers": [
+  {
+   "velocity": 100,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 0.7,
+  "halve_per_semitones": 1000,
+  "min": 0.7,
+  "max": 0.7
+ },
+ "release": 0.25,
+ "target_rms_db": -16,
+ "vorbis_quality": 7,
+ "attack_ms": 0,
+ "rms_span": [
+  0.0,
+  0.3
+ ],
+ "fade_out": 0.08,
+ "one_shot": true,
+ "lowpass_hz": 9000,
+ "bright_db": -26,
+ "stacks": [
+  {
+   "gain": 0.6,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    2.2,
+    1.5
+   ],
+   "car_decay": 0.7,
+   "mod_decay": 0.15,
+   "glide": {
+    "ratio": 7.0,
+    "tau": 0.07
+   }
+  },
+  {
+   "gain": 0.3,
+   "car_ratio": 2,
+   "mod_ratio": 3,
+   "index": [
+    2.5,
+    1.5
+   ],
+   "car_decay": 0.35,
+   "mod_decay": 0.08,
+   "glide": {
+    "ratio": 7.0,
+    "tau": 0.07
+   }
+  }
+ ],
+ "noise": [
+  {
+   "lo": 2000,
+   "hi": 9000,
+   "gain": 0.25,
+   "decay": 0.025
+  }
+ ]
+}

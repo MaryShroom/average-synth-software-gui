@@ -383,7 +383,114 @@ def _808():
 
 
 K808 = _808()
-TABLES = {None: KIT, 'power': POWER, 'room': ROOM, '808': K808}
+
+
+def brush_swish(rng, d=0.25, lo=2500, hi=9000, att=0.02, gain=1.0, dur=0.5, tap=0.0):
+    """A brush on a drum head: a band of noise that swells in and fades out, with (tap) the soft thud of the head under it."""
+    t = _t(dur)
+    x = gain * bp(rng.standard_normal(len(t)), lo, hi) * np.minimum(1.0, t / att) * ex(t, d)
+    if tap: x += tap * sweep(t, 260, 190, 0.02) * ex(t, 0.07)
+    return x
+
+
+def timp(rng, f, d, dur=2.2):
+    """A timpani: the pitch dips a little after the mallet, a fifth and an octave above it ring shorter."""
+    t = _t(dur)
+    x = sweep(t, f * 1.12, f, 0.12) * ex(t, d) + 0.4 * np.sin(TWO_PI * f * 1.5 * t + 0.3) * ex(t, d * 0.6) + 0.25 * np.sin(TWO_PI * f * 2.0 * t) * ex(t, d * 0.4)
+    return x + 0.25 * lp(rng.standard_normal(len(t)), 1500) * ex(t, 0.02)
+
+
+def concert_bd(rng):
+    t = _t(1.6)
+    return sat(sweep(t, 80, 52, 0.08) * ex(t, 0.6) + 0.15 * lp(rng.standard_normal(len(t)), 500) * ex(t, 0.03), 1.0)
+
+
+def castanets(rng):
+    return inharmonic(2300, (1, 1.9, 3.1), (1, 0.5, 0.3), (0.03, 0.018, 0.012), 0.18, rng, 0.4)
+
+
+def synth_tom(rng, f, d, dur=0.8):
+    t = _t(dur)
+    return sat(sweep(t, f * 2.4, f, 0.07) * ex(t, d), 1.1)
+
+
+def _partial(spec):
+    """Build a kit table from spec: (key, name, hit, soft hit or None, level, class)."""
+    R = {}
+    for n, name, fn, soft, level, cls in spec:
+        if soft is None and KIT[n][4] is not None: soft = fn               # the 80s kit has a soft layer on this key: the same hit, 3 dB lower
+        R[n] = (name, fn, cls, level, soft)
+    return R
+
+
+def _jazz():
+    """The Jazz Kit (GM2 drum kit 33): a small kit played lightly - higher tuned, shorter kick and toms, a thin snare, a long ride; other keys are the 80s kit samples."""
+    S = []
+    rm = lambda fn, tail=0.22, amt=0.3, top=4500: (lambda r: room(fn(r), r, tail, amt, top))
+    S += [(35, 'Jazz Kick 2', rm(lambda r: kick(r, 100, 62, 0.03, 0.2, 0.25, 1.1, 0.45)), rm(lambda r: kick(r, 90, 62, 0.04, 0.18, 0.08, 1.0, 0.4)), -14, 0),
+          (36, 'Jazz Kick 1', rm(lambda r: kick(r, 118, 58, 0.035, 0.22, 0.3, 1.1, 0.45)), rm(lambda r: kick(r, 104, 58, 0.045, 0.2, 0.06, 1.0, 0.4)), -14, 0),
+          (37, 'Jazz Side Stick', rm(side_stick, 0.2, 0.3, 5000), None, -19, 0),
+          (38, 'Jazz Snare 1', rm(lambda r: snare(r, 215, 0.08, 0.2, 2200, 0.35, 0.9, 0.4, 1.12, 10000)), rm(lambda r: snare(r, 205, 0.07, 0.15, 2000, 0.4, 0.5, 0.35, 1.1, 8000)), -15, 0),
+          (40, 'Jazz Snare 2', rm(lambda r: snare(r, 240, 0.07, 0.17, 2600, 0.35, 0.9, 0.35, 1.12, 10000)), rm(lambda r: snare(r, 230, 0.06, 0.13, 2200, 0.4, 0.5, 0.3, 1.1, 8000)), -15, 0)]
+    for n, f, d in ((41, 100, 0.34), (43, 120, 0.3), (45, 143, 0.28), (47, 170, 0.25), (48, 200, 0.23), (50, 238, 0.2)):
+        S.append((n, 'Jazz Tom %d Hz' % f, rm(lambda r, f=f, d=d: tom(r, f, d, 0.6)), rm(lambda r, f=f, d=d: tom(r, f, d, 0.55, True)), -15, 0))
+    S += [(42, 'Jazz Closed Hat', lambda r: hat(r, 0.07, 0.2, 0.95, 5500, 0.3), None, -22, 1), (44, 'Jazz Pedal Hat', lambda r: hat(r, 0.04, 0.12, 0.9, 5000, 0.25), None, -23, 1),
+          (46, 'Jazz Open Hat', lambda r: hat(r, 1.1, 3.0, 0.95, 5500, 0.3), None, -22, 1),
+          (49, 'Jazz Crash', lambda r: cymbal(r, 1.1, 1.8, 1.4, 3000, 11000, 0.8), None, -20, 0),
+          (51, 'Jazz Ride 1', lambda r: ride(r, 0.95, 1.8), None, -19, 0), (59, 'Jazz Ride 2', lambda r: ride(r, 1.05, 1.5), None, -19, 0),
+          (53, 'Jazz Ride Bell', lambda r: inharmonic(980, (1, 2.76, 5.4, 8.9), (1, 0.6, 0.35, 0.2), (1.4, 0.8, 0.45, 0.2), 1.8, r, 0.25), None, -21, 0)]
+    return _partial(S)
+
+
+def _brush():
+    """The Brush Kit (GM2 drum kit 41): the drums played with wire brushes - the snare is a swish and a soft tap, the cymbals are brushed; other keys are the 80s kit samples."""
+    S = []
+    S += [(35, 'Brush Kick 2', lambda r: kick(r, 95, 58, 0.04, 0.2, 0.05, 1.0, 0.45), None, -15, 0), (36, 'Brush Kick 1', lambda r: kick(r, 108, 55, 0.045, 0.24, 0.06, 1.0, 0.5), None, -15, 0),
+          (37, 'Brush Tap', lambda r: brush_swish(r, 0.05, 2000, 8000, 0.004, 1.0, 0.2, 0.8), None, -21, 0),
+          (38, 'Brush Slap', lambda r: brush_swish(r, 0.12, 2200, 9000, 0.008, 1.0, 0.4, 0.5), None, -17, 0),
+          (39, 'Brush Tap 2', lambda r: brush_swish(r, 0.08, 3000, 9000, 0.003, 1.0, 0.25, 0.3), None, -20, 0),
+          (40, 'Brush Swirl', lambda r: brush_swish(r, 0.55, 2500, 9500, 0.12, 1.0, 1.2, 0.2), None, -18, 0)]
+    for n, f, d in ((41, 82, 0.5), (43, 98, 0.45), (45, 117, 0.42), (47, 139, 0.38), (48, 165, 0.34), (50, 196, 0.3)):
+        S.append((n, 'Brush Tom %d Hz' % f, (lambda r, f=f, d=d: tom(r, f, d, 0.7, True) + 0.2 * brush_swish(r, 0.15, 2500, 8000, 0.01, 1.0, 0.7)), None, -16, 0))
+    S += [(42, 'Brush Hat', lambda r: brush_swish(r, 0.07, 6000, 12000, 0.004, 1.0, 0.2), None, -24, 1), (44, 'Brush Pedal Hat', lambda r: brush_swish(r, 0.04, 5000, 11000, 0.003, 1.0, 0.15), None, -25, 1),
+          (46, 'Brush Open Hat', lambda r: brush_swish(r, 0.6, 5500, 12000, 0.03, 1.0, 1.4), None, -24, 1),
+          (49, 'Brush Crash', lambda r: brush_swish(r, 1.2, 3500, 12500, 0.05, 1.0, 2.4), None, -23, 0), (57, 'Brush Crash 2', lambda r: brush_swish(r, 1.0, 3500, 12500, 0.04, 1.0, 2.0), None, -23, 0),
+          (51, 'Brush Ride 1', lambda r: brush_swish(r, 0.7, 4000, 11000, 0.06, 1.0, 1.6), None, -23, 0), (59, 'Brush Ride 2', lambda r: brush_swish(r, 0.55, 4500, 11500, 0.05, 1.0, 1.3), None, -23, 0)]
+    return _partial(S)
+
+
+def _electronic():
+    """The Electronic Kit (GM2 drum kit 25): the 80s drum machine - a tight punchy kick, a gated noise snare, a layered clap, synth toms that fall in pitch; other keys are the 80s kit samples."""
+    S = []
+    gs = lambda r, soft=False: gate(snare(r, 200, 0.07, 0.2, 1200, 0.5, 1.0, 0.4, 1.4, 9500), 0.14 if not soft else 0.1, 0.03)
+    S += [(35, 'Elec Kick 2', lambda r: kick(r, 190, 48, 0.025, 0.28, 0.5, 2.2, 0.4), lambda r: kick(r, 150, 50, 0.03, 0.25, 0.15, 1.4, 0.4), -14, 0),
+          (36, 'Elec Kick 1', lambda r: kick(r, 220, 46, 0.03, 0.34, 0.6, 2.4, 0.45), lambda r: kick(r, 170, 48, 0.035, 0.3, 0.2, 1.5, 0.45), -14, 0),
+          (37, 'Elec Rim', lambda r: sat(side_stick(r) * 1.3, 1.5), None, -19, 0),
+          (38, 'Elec Snare 1', gs, lambda r: gs(r, True), -14, 0),
+          (40, 'Elec Snare 2', lambda r: gate(snare(r, 260, 0.06, 0.16, 2000, 0.6, 1.0, 0.35, 1.5, 10000), 0.11, 0.03), lambda r: gate(snare(r, 250, 0.05, 0.12, 1800, 0.6, 0.6, 0.3, 1.4, 8000), 0.08, 0.03), -14, 0),
+          (39, 'Elec Clap', lambda r: clap(r) + 0.5 * gate(clap(r), 0.12, 0.02), None, -16, 0)]
+    for n, f, d in ((41, 80, 0.45), (43, 100, 0.4), (45, 125, 0.36), (47, 150, 0.33), (48, 180, 0.3), (50, 215, 0.27)):
+        S.append((n, 'Elec Tom %d Hz' % f, (lambda r, f=f, d=d: synth_tom(r, f, d)), (lambda r, f=f, d=d: synth_tom(r, f * 0.95, d * 0.8, 0.6)), -14, 0))
+    return _partial(S)
+
+
+def _orchestra():
+    """The Orchestra Kit (GM2 drum kit 49): timpani on the toms, a concert bass drum, a marching snare, concert cymbals and castanets; other keys are the 80s kit samples."""
+    S = []
+    S += [(35, 'Concert BD 2', concert_bd, concert_bd, -14, 0), (36, 'Concert BD 1', lambda r: concert_bd(r) * 1.0, lambda r: concert_bd(r), -14, 0),
+          (38, 'Concert Snare', lambda r: snare(r, 200, 0.09, 0.3, 1800, 0.35, 0.8, 0.6, 1.1, 10000), lambda r: snare(r, 195, 0.08, 0.2, 1700, 0.4, 0.5, 0.5, 1.1, 9000), -15, 0),
+          (40, 'Snare Roll', lambda r: snare(r, 210, 0.09, 0.45, 1800, 0.3, 0.9, 0.8, 1.1, 10000), lambda r: snare(r, 205, 0.08, 0.3, 1700, 0.35, 0.5, 0.6, 1.1, 9000), -15, 0),
+          (39, 'Castanets', castanets, None, -19, 0), (37, 'Wood Tap', lambda r: woodblock(r, 1500), None, -20, 0)]
+    for n, f, d in ((41, 87, 1.6), (43, 98, 1.5), (45, 110, 1.4), (47, 123, 1.3), (48, 131, 1.2), (50, 147, 1.1)):
+        S.append((n, 'Timpani %d Hz' % f, (lambda r, f=f, d=d: timp(r, f, d)), (lambda r, f=f, d=d: timp(r, f, d * 0.8) * 0.8), -14, 0))
+    S += [(49, 'Concert Cymbal 1', lambda r: cymbal(r, 2.4, 3.6, 1.25, 2500, 12000, 0.8, 0.003), None, -19, 0), (57, 'Concert Cymbal 2', lambda r: cymbal(r, 2.0, 3.2, 1.35, 2800, 12000, 0.8, 0.003), None, -19, 0),
+          (51, 'Suspended Cymbal', lambda r: cymbal(r, 2.8, 4.0, 1.1, 2500, 11000, 0.9, 0.12), None, -20, 0), (52, 'Gong', lambda r: inharmonic(180, (1, 1.47, 2.09, 2.56, 3.0, 4.2), (1, 0.7, 0.6, 0.45, 0.35, 0.25), (3.0, 2.4, 2.0, 1.6, 1.3, 1.0), 4.0, r, 0.1), None, -19, 0)]
+    return _partial(S)
+
+
+JAZZ, BRUSH, ELECTRONIC, ORCHESTRA = _jazz(), _brush(), _electronic(), _orchestra()
+TABLES = {None: KIT, 'power': POWER, 'room': ROOM, 'jazz': JAZZ, 'brush': BRUSH, 'electronic': ELECTRONIC, 'orchestra': ORCHESTRA, '808': K808}
+PREFIX = {'power': 'P ', 'room': 'R ', 'jazz': 'J ', 'brush': 'B ', 'electronic': 'E ', 'orchestra': 'O '}   # sample-name prefix of the keys a partial kit makes itself
 
 
 def release_seconds(length_s):

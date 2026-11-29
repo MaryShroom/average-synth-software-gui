@@ -94,7 +94,9 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
                 cents = 0.0
             if dhz: dhz = math.copysign(max(1, round(abs(dhz) * Ls)) / Ls, dhz)
         fc = f0 * st['car_ratio'] * 2.0 ** (cents / 1200.0) + dhz   # detune_hz: the same slow beat on every key; detune_cents: the same interval on every key
-        mph = TWO_PI * fm * t
+        gl = st.get('glide')                                        # a pitch glide (laser): the pitch starts ratio times higher and falls to the note, tau seconds: f(t) = f0 (1 + (ratio - 1) e^(-t/tau))
+        tg = t + (gl['ratio'] - 1.0) * gl['tau'] * (1.0 - np.exp(-t / gl['tau'])) if gl else t
+        mph = TWO_PI * fm * tg
         y = mod_env * np.sin(mph)
         fb = st.get('mod_feedback', 0.0)
         if fb:
@@ -107,7 +109,7 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
             gain *= fl + sum(g * math.exp(-0.5 * ((fh - fc0) / bw) ** 2) for fc0, bw, g in fmts)
         pm = st.get('pm_idx')                                       # a vibrato / trill (a bird): phase modulation by a slow sine, pm_idx radians = deviation in Hz / pm_hz
         pmx = pm * np.sin(TWO_PI * st['pm_hz'] * t) if pm else 0.0
-        mix += gain * car_env * np.sin(TWO_PI * fc * t + idx * y + pmx)
+        mix += gain * car_env * np.sin(TWO_PI * fc * tg + idx * y + pmx)
     nzs = patch.get('noise')                                        # band noise (breath, sea, reverse cymbal): [{lo, hi, gain, slope, swell: {t, p}, lfo_hz, lfo_depth}]
     if nzs:
         npd = (L if lp else total + pad) * os_                      # the noise repeats every loop length, so the loop has no seam

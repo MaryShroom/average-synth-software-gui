@@ -98,8 +98,8 @@ def main():
         p = json.load(open(pf))
         if p.get('kit'):                                           # the drum kit: one sample per key, the key never changes the pitch
             zones = []
-            power = p.get('kit') in ('power', 'room')              # the Power / Room Kit: its own kicks, snares and toms; every other key shares the sample of the 80s kit
-            ktab = drumkit.ROOM if p.get('kit') == 'room' else drumkit.POWER
+            power = p.get('kit') in drumkit.PREFIX              # the Power / Room Kit: its own kicks, snares and toms; every other key shares the sample of the 80s kit
+            ktab = drumkit.TABLES.get(p.get('kit'))
             k808 = p.get('kit') == '808'                           # the TR-808 kit: all its own sounds, only the keys of K808
             table = drumkit.K808 if k808 else drumkit.KIT
             for note in sorted(table):
@@ -110,7 +110,7 @@ def main():
                         sid, nm, cls, rel = kit_samples[(note, soft)]
                     else:
                         x, nm, cls, rel = drumkit.render(note, soft, '808' if k808 else (p['kit'] if own else None))
-                        sid = sf.add_sample('%s %d%s' % ((('R ' if p['kit'] == 'room' else 'P ') if power and own else '') + nm[:10], note, ' s' if soft else ''), to_int16(x), drumkit.SR, note, vorbis_quality=vq(p))
+                        sid = sf.add_sample('%s %d%s' % ((drumkit.PREFIX[p['kit']] if power and own else '') + nm[:10], note, ' s' if soft else ''), to_int16(x), drumkit.SR, note, vorbis_quality=vq(p))
                         if not power and not k808: kit_samples[(note, soft)] = (sid, nm, cls, rel)
                     zg = [(GEN_ROOT_KEY, note), (GEN_SCALE_TUNING, 0), (GEN_RELEASE_VOL, timecents(rel))]
                     if cls: zg.append((GEN_EXCLUSIVE_CLASS, cls))

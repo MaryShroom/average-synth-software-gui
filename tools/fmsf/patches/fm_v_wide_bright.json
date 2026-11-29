@@ -1,0 +1,11 @@
+{
+ "name": "FM Wide Bright",
+ "bank": 1,
+ "program": 1,
+ "alias": "FM Bright Piano",
+ "stereo": {
+  "detune": 4,
+  "spread": 0.9,
+  "key_pan": 0.3
+ }
+}

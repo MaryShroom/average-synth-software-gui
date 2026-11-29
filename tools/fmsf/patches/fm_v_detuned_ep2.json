@@ -1,0 +1,11 @@
+{
+ "name": "FM Detuned EP 2",
+ "bank": 1,
+ "program": 5,
+ "alias": "FM Rhodes",
+ "stereo": {
+  "detune": 7,
+  "spread": 0.9,
+  "key_pan": 0.2
+ }
+}

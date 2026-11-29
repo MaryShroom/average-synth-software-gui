@@ -1,0 +1,11 @@
+{
+ "name": "FM Wide E.Grand",
+ "bank": 1,
+ "program": 2,
+ "alias": "FM Electric Grand",
+ "stereo": {
+  "detune": 4,
+  "spread": 0.9,
+  "key_pan": 0.3
+ }
+}

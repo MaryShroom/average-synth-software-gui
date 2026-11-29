@@ -1,0 +1,11 @@
+{
+ "name": "FM Detuned Organ 1",
+ "bank": 1,
+ "program": 16,
+ "alias": "FM Organ",
+ "stereo": {
+  "detune": 9,
+  "spread": 1.0,
+  "key_pan": 0
+ }
+}

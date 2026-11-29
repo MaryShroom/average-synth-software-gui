@@ -113,7 +113,7 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
     nzs = patch.get('noise')                                        # band noise (breath, sea, reverse cymbal): [{lo, hi, gain, slope, swell: {t, p}, lfo_hz, lfo_depth}]
     if nzs:
         npd = (L if lp else total + pad) * os_                      # the noise repeats every loop length, so the loop has no seam
-        rngz = np.random.default_rng(777 + note)
+        rngz = np.random.default_rng(777 + note + patch.get('seed', 0))
         fq = np.fft.rfftfreq(npd, 1.0 / fs)
         for nz in nzs:
             lo_, hi_ = nz['lo'], nz['hi']
@@ -179,7 +179,7 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
     air = patch.get('air_db')
     if air is not None and air is not False:                        # air / breath: a soft hiss between 5 and 11 kHz that follows the loudness of the sound
         n_ = len(out)
-        rngn = np.random.default_rng(1234 + note)
+        rngn = np.random.default_rng(1234 + note + patch.get('seed', 0))
         nz = sosfilt(butter(4, [5000.0, min(11000.0, 0.45 * sr)], 'bandpass', fs=sr, output='sos'), rngn.standard_normal(n_))
         env = sosfilt(butter(2, 25.0, 'low', fs=sr, output='sos'), np.abs(out))
         nz = nz * env

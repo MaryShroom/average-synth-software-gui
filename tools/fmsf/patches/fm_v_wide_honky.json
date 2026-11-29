@@ -1,0 +1,11 @@
+{
+ "name": "FM Wide Honky",
+ "bank": 1,
+ "program": 3,
+ "alias": "FM Honky-tonk",
+ "stereo": {
+  "detune": 7,
+  "spread": 0.9,
+  "key_pan": 0.3
+ }
+}

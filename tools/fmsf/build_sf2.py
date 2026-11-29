@@ -6,7 +6,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fmrender import render_note, to_int16, tail_decay_seconds
 import drumkit
-from sf2write import SF2, GEN_FILTER_FC, GEN_SCALE_TUNING, GEN_EXCLUSIVE_CLASS, GEN_RELEASE_VOL, GEN_ROOT_KEY, GEN_SAMPLE_MODES, GEN_HOLD_VOL, GEN_DECAY_VOL, GEN_SUSTAIN_VOL, GEN_PAN, GEN_FINE_TUNE, timecents
+from sf2write import SF2, GEN_FILTER_FC, GEN_SCALE_TUNING, GEN_EXCLUSIVE_CLASS, GEN_RELEASE_VOL, GEN_ROOT_KEY, GEN_SAMPLE_MODES, GEN_HOLD_VOL, GEN_DECAY_VOL, GEN_SUSTAIN_VOL, GEN_PAN, GEN_FINE_TUNE, GEN_COARSE_TUNE, timecents
 
 
 DEFAULT_FILTER_FC = 11700      # cents (7.0 kHz): the soundfont's own low-pass. 13500 (the default) means no filter at all, and then the player's Brightness / Resonance controls (CC 74 / 71) have nothing to move
@@ -30,33 +30,58 @@ def lite(p):
     return p
 
 
-# Stereo: the samples are mono, so the width is made by the zones. (detune cents, spread 0..1, key pan 0..1), by General MIDI program:
+# Stereo: the samples are mono, so the width is made by the zones. (detune cents, spread 0..1, key pan 0..1[, pair, mono_below]), by General MIDI program:
 #   detune+spread: every zone is played twice from the same sample (no extra memory), one copy left and one right, tuned a few cents apart (a slow chorus beat; the samples of such a patch are made 3 dB quieter, so the loudness stays: attenuation is not used, players scale it differently).
+#   pair: instead of the same sample twice, a second sample is rendered with other noise (the tonal part stays the same, the noise is different on each side): a real stereo noise, for sea, rain, applause, gunshots (costs the memory of a second sample).
+#   mono_below: the zones whose root key is below it stay in the centre (a bass).
 #   key pan: the pan follows the key (low notes left, high notes right, like the instrument on a stage); one voice only.
 STEREO = [((0, 2), (2.2, 0.65, 0.30)), ((3, 3), (3.5, 0.7, 0.30)), ((4, 5), (2.5, 0.6, 0.20)), ((6, 7), (0, 0, 0.30)), ((8, 15), (0, 0, 0.50)), ((16, 23), (4.0, 0.7, 0)),
           ((24, 26), (0, 0, 0.35)), ((27, 27), (4.0, 0.8, 0)), ((28, 28), (0, 0, 0.30)), ((29, 30), (4.0, 0.8, 0)), ((31, 31), (0, 0, 0.30)),
+          ((32, 39), (3.0, 0.5, 0, False, 48)),
           ((40, 47), (0, 0, 0.35)), ((48, 55), (6.0, 0.85, 0)), ((56, 60), (0, 0, 0.20)), ((61, 63), (4.0, 0.7, 0)), ((64, 79), (0, 0, 0.20)),
-          ((80, 87), (5.0, 0.7, 0)), ((88, 95), (7.0, 0.85, 0)), ((96, 103), (5.0, 0.8, 0)), ((104, 119), (0, 0, 0.30))]
+          ((80, 87), (5.0, 0.7, 0)), ((88, 95), (7.0, 0.85, 0)), ((96, 103), (5.0, 0.8, 0)), ((104, 119), (0, 0, 0.30)),
+          ((120, 120), (0, 0, 0.30)), ((123, 123), (6.0, 0.8, 0)), ((124, 124), (0, 0, 0)), ((121, 127), (0, 1.0, 0, True))]
+
+# The drum kits: the pan of every key in percent (- left, + right), the kit as the drummer plays it seen from the audience; other keys (percussion) by the key.
+DRUM_PAN = {35: 0, 36: 0, 37: 8, 38: -6, 39: 10, 40: -6, 41: 40, 43: 28, 45: 14, 47: 2, 48: -12, 50: -28, 42: -32, 44: -32, 46: -32, 49: -38, 52: 22, 53: 38, 51: 36, 59: 36, 54: 30, 55: -26, 56: -10, 57: 30}
+
+
+def drum_pan(note):
+    return int(round(5 * DRUM_PAN.get(note, 35.0 * max(-1.0, min(1.0, (note - 68) / 14.0)))))
 
 
 def stereo_of(p):
-    if 'stereo' in p: s = p['stereo']; return (s.get('detune', 0), s.get('spread', 0), s.get('key_pan', 0)) if s else (0, 0, 0)
+    s = None
+    if 'stereo' in p:
+        s = p['stereo']
+        if not s: return (0, 0, 0, False, 0)
+        return (s.get('detune', 0), s.get('spread', 0), s.get('key_pan', 0), bool(s.get('pair')), s.get('mono_below', 0))
     for (lo, hi), v in STEREO:
-        if lo <= p['program'] <= hi: return v
-    return (0, 0, 0)
+        if lo <= p['program'] <= hi:
+            v = tuple(v)
+            return v + {3: (False, 0), 4: (0,), 5: ()}[len(v)]
+    return (0, 0, 0, False, 0)
 
 
-def widen(zones, st):
-    detune, spread, key_pan = st
+def emit_zones(raw, st):
+    """The zones of a preset from the raw zones (one per key range and velocity layer): one voice, or a pair of voices (left and right) as `st` says."""
+    detune, spread, key_pan, pair, mono_below = st
     out = []
-    for z in zones:
-        kp = key_pan * 500.0 * max(-1.0, min(1.0, ((z['key'][0] + min(z['key'][1], 100)) / 2.0 - 60.0) / 30.0)) if key_pan else 0.0
-        if detune and spread:
+    for r in raw:
+        z = {'key': (r['klo'], r['khi']), 'vel': r['vel']}
+        kp = key_pan * 500.0 * max(-1.0, min(1.0, ((r['klo'] + min(r['khi'], 100)) / 2.0 - 60.0) / 30.0)) if key_pan else 0.0
+        if spread and (pair or detune) and r['root'] >= mono_below:
             for sgn in (-1, 1):
-                out.append(dict(z, gens=z['gens'] + [(GEN_PAN, int(round(sgn * spread * 500 + kp))), (GEN_FINE_TUNE, int(round(sgn * detune / 2.0)))]))
-        elif kp: out.append(dict(z, gens=z['gens'] + [(GEN_PAN, int(round(kp)))]))
-        else: out.append(z)
+                pan = max(-500, min(500, int(round(sgn * spread * 500 + kp))))
+                gens = r['gens'] + [(GEN_PAN, pan)]
+                if not pair: gens.append((GEN_FINE_TUNE, int(round(sgn * detune / 2.0))))
+                out.append(dict(z, sample=(r['sid2'] if pair and sgn > 0 else r['sid']), gens=gens))
+        else: out.append(dict(z, sample=r['sid'], gens=r['gens'] + ([(GEN_PAN, int(round(kp)))] if kp else [])))
     return out
+
+
+def doubled(st, root):
+    return bool(st[1]) and bool(st[3] or st[0]) and root >= st[4]
 
 
 def vq(p):
@@ -94,8 +119,10 @@ def main():
     sf = SF2(a.name, a.comment, a.copyright)
     presets = []
     kit_samples = {}
-    for pf in a.patches:
-        p = json.load(open(pf))
+    built = {}                                                     # name -> (patch, raw zones, longest): the presets that others are made of (alias)
+    plist = [(pf, json.load(open(pf))) for pf in a.patches]
+    plist.sort(key=lambda t: bool(t[1].get('alias')))                # a preset made of another one is built after it
+    for pf, p in plist:
         if p.get('kit'):                                           # the drum kit: one sample per key, the key never changes the pitch
             zones = []
             power = p.get('kit') in drumkit.PREFIX              # the Power / Room Kit: its own kicks, snares and toms; every other key shares the sample of the 80s kit
@@ -113,6 +140,7 @@ def main():
                         sid = sf.add_sample('%s %d%s' % ((drumkit.PREFIX[p['kit']] if power and own else '') + nm[:10], note, ' s' if soft else ''), to_int16(x), drumkit.SR, note, vorbis_quality=vq(p))
                         if not power and not k808: kit_samples[(note, soft)] = (sid, nm, cls, rel)
                     zg = [(GEN_ROOT_KEY, note), (GEN_SCALE_TUNING, 0), (GEN_RELEASE_VOL, timecents(rel))]
+                    if not a.mono and drum_pan(note): zg.append((GEN_PAN, drum_pan(note)))
                     if cls: zg.append((GEN_EXCLUSIVE_CLASS, cls))
                     zones.append({'key': (note, note), 'vel': vel, 'sample': sid, 'gens': zg})
                     if a.wav_dir and not (power and not own):
@@ -124,26 +152,40 @@ def main():
             presets.append((p.get('bank', 128), p.get('program', 0), p['name'], ii))
             print('%-14s %d samples' % (p['name'], len(zones)))
             continue
-        if a.lite: p = lite(p)
-        st = (0, 0, 0) if a.mono else stereo_of(p)
-        if st[0] and st[1]: p = dict(p, target_rms_db=p['target_rms_db'] - 3.0)
-        zones = []; longest = 0.0
-        for (root, klo, khi) in key_zones(p['keys']['first'], p['keys']['last'], p['keys']['step']):
-            for li, layer in enumerate(p['velocity_layers']):
-                x, loop = render_note(p, root, layer['velocity'])
-                longest = max(longest, len(x) / p['sample_rate'])
-                sid = sf.add_sample('%s %d v%d' % (p['name'][:10], root, li + 1), to_int16(x), p['sample_rate'], root, loop=loop, vorbis_quality=vq(p))
-                zg = [(GEN_ROOT_KEY, root)]
-                if loop:   # hold the level while the natural decay is in the sample, then let it die away at the decay of the slowest carrier (100 dB take 2.5 x the time of 40 dB)
-                    zg += [(GEN_SAMPLE_MODES, 3 if p['loop'].get('stop_on_release') else 1), (GEN_HOLD_VOL, timecents(max(0.001, loop[0] / p["sample_rate"]))),
-                           (GEN_DECAY_VOL, timecents(min(100.0, 2.5 * tail_decay_seconds(p, root)))), (GEN_SUSTAIN_VOL, int(p['loop'].get('floor_db', 90) * 10))]
-                zones.append({'key': (klo, khi), 'vel': (layer['lo'], layer['hi']), 'sample': sid, 'gens': zg})
-                if a.wav_dir:
-                    import wave
-                    os.makedirs(a.wav_dir, exist_ok=True)
-                    with wave.open(os.path.join(a.wav_dir, '%s_%03d_v%d.wav' % (os.path.splitext(os.path.basename(pf))[0], root, li + 1)), 'wb') as w:
-                        w.setnchannels(1); w.setsampwidth(2); w.setframerate(p['sample_rate']); w.writeframes(to_int16(x).tobytes())
-        zones = widen(zones, st)
+        if p.get('alias'):                                         # a preset made of the samples of another one (no extra memory): other stereo, filter, tuning
+            bp, braw, blongest = built[p['alias']]
+            st = (0, 0, 0, False, 0) if a.mono else stereo_of(p if 'stereo' in p else bp)
+            bst = (0, 0, 0, False, 0) if a.mono else stereo_of(bp)
+            assert all(doubled(st, r['root']) == doubled(bst, r['root']) for r in braw), '%s: the stereo must be doubled (or not) like %s, the samples are made for it' % (p['name'], p['alias'])
+            zones = emit_zones(braw, st);  longest = blongest
+            if p.get('coarse'): zones = [dict(z, gens=z['gens'] + [(GEN_COARSE_TUNE, int(p['coarse']))]) for z in zones]
+            p = dict(bp, **p)                                      # what the alias patch says (name, bank, program, release, filter_fc ...) over the base patch
+        else:
+            if a.lite: p = lite(p)
+            st = (0, 0, 0, False, 0) if a.mono else stereo_of(p)
+            raw = []; longest = 0.0
+            for (root, klo, khi) in key_zones(p['keys']['first'], p['keys']['last'], p['keys']['step']):
+                pz = dict(p, target_rms_db=p['target_rms_db'] - 3.0) if doubled(st, root) else p
+                for li, layer in enumerate(p['velocity_layers']):
+                    x, loop = render_note(pz, root, layer['velocity'])
+                    longest = max(longest, len(x) / p['sample_rate'])
+                    sid = sf.add_sample('%s %d v%d' % (p['name'][:10], root, li + 1), to_int16(x), p['sample_rate'], root, loop=loop, vorbis_quality=vq(p))
+                    sid2 = None
+                    if st[3] and doubled(st, root):                # a second sample with other noise for the right side
+                        x2, loop2 = render_note(dict(pz, seed=1000), root, layer['velocity'])
+                        sid2 = sf.add_sample('%s %d r%d' % (p['name'][:10], root, li + 1), to_int16(x2), p['sample_rate'], root, loop=loop2, vorbis_quality=vq(p))
+                    zg = [(GEN_ROOT_KEY, root)]
+                    if loop:   # hold the level while the natural decay is in the sample, then let it die away at the decay of the slowest carrier (100 dB take 2.5 x the time of 40 dB)
+                        zg += [(GEN_SAMPLE_MODES, 3 if p['loop'].get('stop_on_release') else 1), (GEN_HOLD_VOL, timecents(max(0.001, loop[0] / p["sample_rate"]))),
+                               (GEN_DECAY_VOL, timecents(min(100.0, 2.5 * tail_decay_seconds(p, root)))), (GEN_SUSTAIN_VOL, int(p['loop'].get('floor_db', 90) * 10))]
+                    raw.append({'root': root, 'klo': klo, 'khi': khi, 'vel': (layer['lo'], layer['hi']), 'sid': sid, 'sid2': sid2, 'gens': zg})
+                    if a.wav_dir:
+                        import wave
+                        os.makedirs(a.wav_dir, exist_ok=True)
+                        with wave.open(os.path.join(a.wav_dir, '%s_%03d_v%d.wav' % (os.path.splitext(os.path.basename(pf))[0], root, li + 1)), 'wb') as w:
+                            w.setnchannels(1); w.setsampwidth(2); w.setframerate(p['sample_rate']); w.writeframes(to_int16(x).tobytes())
+            zones = emit_zones(raw, st)
+            built[p['name']] = (p, raw, longest)
         rel = p.get('release', 0.4)
         if p.get('one_shot'): rel = max(rel, drumkit.release_seconds(longest))      # a one-shot sound plays to its end, the key being let go does not cut it
         gl = [(GEN_RELEASE_VOL, timecents(rel))]

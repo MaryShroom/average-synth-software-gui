@@ -1,3 +1,4 @@
+#include "mixlink.h"
 #include <algorithm>
 #include "ui_internal.h"
 #include "preset_ui.h"
@@ -72,6 +73,68 @@ static bool mixer_fader(const char* id, ImVec2 p, float w, float h, float* v01, 
         }
     }
     return v != before;
+}
+
+
+// ---- fader link groups: the strips with the same group (A..D) keep their distance in dB when one of their faders moves ----
+static const char* const LINK_NAMES[MIX_LINK_GROUPS + 1] = { "Link", "A", "B", "C", "D" };
+static ImVec4 link_color(int g) {
+    static const ImVec4 C[MIX_LINK_GROUPS + 1] = { ImVec4(0, 0, 0, 0), ImVec4(0.36f, 0.66f, 0.95f, 1), ImVec4(0.95f, 0.66f, 0.30f, 1), ImVec4(0.45f, 0.82f, 0.50f, 1), ImVec4(0.85f, 0.50f, 0.85f, 1) };
+    return C[std::clamp(g, 0, MIX_LINK_GROUPS)];
+}
+static float link_get(int slot) {                                          // the strip's fader value (0..1; Rec: 0..2 is shown up to 1)
+    if (slot < Synth::NUM_CHANNELS) return g_ch_vol[slot].load();
+    if (slot < Synth::NUM_CHANNELS + arec::CHANNELS) return std::min(1.0f, arec::g_chan[slot - Synth::NUM_CHANNELS].level);
+    return g_pad_level.load();
+}
+static void link_set(Synth& s, int slot, float v) {
+    if (slot < Synth::NUM_CHANNELS) { s.set_volume(slot, v);  return; }
+    if (slot < Synth::NUM_CHANNELS + arec::CHANNELS) {
+        const int a = slot - Synth::NUM_CHANNELS;  arec::Chan& ac = arec::g_chan[a];
+        ac.level = v;  audio_chan_mix(a, ac.level, ac.balance, ac.mute);  return;
+    }
+    g_pad_level = v;
+}
+// Call right after the fader of `slot` moved (it must be the last item): the other strips of its group follow by the same number of dB.
+// A drag is measured from where it began, so dragging down to the bottom and back up brings the others back to where they were.
+static void link_follow(Synth& s, int slot, float old_v, float new_v) {
+    const int g = g_mix_link[slot];
+    if (g == 0) return;
+    static int g_slot = -1, g_frame = -1;  static float g_src0 = 0.0f, g_start[MIX_LINK_SLOTS];
+    const int fr = ImGui::GetFrameCount();
+    if (!(g_slot == slot && fr - g_frame <= 1 && ImGui::IsItemActive())) {   // a new gesture: remember where every strip of the group is now
+        g_slot = slot;  g_src0 = old_v;
+        for (int j = 0; j < MIX_LINK_SLOTS; ++j) g_start[j] = link_get(j);
+    }
+    g_frame = fr;
+    // -inf (the bottom of the fader, value 0) counts as -80 dB, so a fader at the bottom follows too and one dragged to the bottom takes the others down with it
+    constexpr float FLOOR_DB = -80.0f;
+    auto db = [&](float v) { return v <= 0.0f ? FLOOR_DB : std::max(FLOOR_DB, 40.0f * std::log10(v)); };
+    const float delta = db(new_v) - db(g_src0);
+    for (int j = 0; j < MIX_LINK_SLOTS; ++j) {
+        if (j == slot || g_mix_link[j] != g) continue;
+        const float d = std::min(0.0f, db(g_start[j]) + delta);
+        const float v = d <= FLOOR_DB ? 0.0f : std::pow(10.0f, d / 40.0f);
+        link_set(s, j, v);
+    }
+}
+// The Link button under a strip's dB text: click = next group (none, A, B, C, D), right-click = none.
+static void link_button(int slot, float ix, float y, float iw, float h) {
+    ImGui::SetCursorScreenPos(ImVec2(ix, y));
+    const int g = g_mix_link[slot];
+    char lab[24];  std::snprintf(lab, sizeof lab, "%s##lnk", LINK_NAMES[g]);
+    if (g) {
+        const ImVec4 c = link_color(g);
+        ImGui::PushStyleColor(ImGuiCol_Button, c);  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(c.x * 1.1f, c.y * 1.1f, c.z * 1.1f, 1));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(c.x * 0.9f, c.y * 0.9f, c.z * 0.9f, 1));  ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.05f, 0.05f, 0.05f, 1));
+    }
+    if (ImGui::Button(lab, ImVec2(iw, h))) g_mix_link[slot] = (g + 1) % (MIX_LINK_GROUPS + 1);
+    if (g) ImGui::PopStyleColor(4);
+    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) g_mix_link[slot] = 0;
+    if (ImGui::IsItemHovered()) {
+        if (g) ImGui::SetTooltip("Linked in group %s: the faders of all strips of group %s move together, by the same number of dB.\nClick = next group, right-click = not linked.", LINK_NAMES[g], LINK_NAMES[g]);
+        else   ImGui::SetTooltip("Link the fader to others: click to put this strip in group A, again for B, C, D.\nThe faders of the strips with the same group move together, by the same number of dB (their distance stays).\nRight-click = not linked.");
+    }
 }
 
 // The send bars of a strip: one per aux bus. Drag = amount, right-click = pre / post fader (a pre send is taken before the strip's fader, so the fader does not change it).
@@ -323,7 +386,7 @@ void draw_mixer_tab(Synth& s) {
     }
 
     const float pad = 3.0f, gap = 4.0f;
-    const float hdr_h = fh, name_h = lh + 2.0f, db_h = lh + 2.0f, ms_h = fh;
+    const float hdr_h = fh, name_h = lh + 2.0f, db_h = lh + 2.0f, ms_h = fh, lnk_h = lh + 4.0f;
     const float knob_d = std::clamp(strip_w - 22.0f, 24.0f, 38.0f), pan_h = knob_d + 2.0f;
     const float kd = std::min(std::floor(34.0f * g_prefs.knob_scale / 100.0f), std::floor(strip_w * 0.5f) - 2.0f), kcell_h = kd + lh + 3.0f;                                           // a small knob and its label
     const float pad_sz = std::min(strip_w - 2.0f * pad, 76.0f), pad_row_h = pad_sz + lh + 3.0f + 3.0f;   // the bend / mod pad: a square row of its own
@@ -332,9 +395,9 @@ void draw_mixer_tab(Synth& s) {
     const float knob_rows_h = 0.0f;                                                              // (the knobs are in the settings panel at the top of the tab)
     const float knobs_h = knob_rows_h + (fh + 3.0f) + 4.0f + pad_row_h + lock_h;   // 3 rows of knobs (the last one holds GAIN alone), a row of Sustain / Mono, the pad, then the bend range bar
     const float send_h = lh + 4.0f, sends_h = (NUM_AUX + 1) * send_h + 2.0f * NUM_AUX;                              // the reverb and chorus send bars and the EQ bar
-    const float fixed_h = compact ? (2.0f * pad + hdr_h + name_h + db_h + ms_h + 5.0f * gap) : 2.0f * pad + hdr_h + name_h + pan_h + sends_h + db_h + ms_h + 6.0f * gap + knobs_h + gap;   // everything but the fader, margins included
+    const float fixed_h = compact ? (2.0f * pad + hdr_h + name_h + db_h + lnk_h + ms_h + 6.0f * gap) : 2.0f * pad + hdr_h + name_h + pan_h + sends_h + db_h + lnk_h + ms_h + 7.0f * gap + knobs_h + gap;   // everything but the fader, margins included
     const float fader_h = std::max(80.0f, H - fixed_h);
-    const float rec_fixed = 2.0f * pad + hdr_h + name_h + pan_h + (kcell_h + 3.0f + gap) + db_h + ms_h + (sends_h + gap) + (send_h + 2.0f) + db_h + ms_h + 8.0f * gap;   // what a Rec strip needs besides its fader: balance, GAIN, sends and EQ
+    const float rec_fixed = 2.0f * pad + hdr_h + name_h + pan_h + (kcell_h + 3.0f + gap) + db_h + ms_h + (sends_h + gap) + (send_h + 2.0f) + db_h + lnk_h + ms_h + 9.0f * gap;   // what a Rec strip needs besides its fader: balance, GAIN, sends and EQ
     const float SH = compact ? fixed_h + fader_h : std::max(fixed_h + fader_h, rec_fixed + 60.0f);                           // the strip's real height (H, or more in a very short window)
     const float fixed_h0 = fixed_h - (knobs_h + gap);                                           // what a strip needs without the settings panel (the master strip)
     const float SHm = fixed_h0 + std::max(80.0f, Hm - fixed_h0);                                // the master strip's height: the same whether the settings are shown or not
@@ -956,8 +1019,10 @@ void draw_mixer_tab(Synth& s) {
             // fader + meter
             {
                 float vol = g_ch_vol[c].load();                                       // what sounds now: it follows the song while it plays
-                if (mixer_fader("##vol", ImVec2(ix, y), iw, fader_h, &vol, Synth::ChannelCfg().volume, fader_pos, 5, g_level[c][0].load(), g_level[c][1].load(), FADER_DB_LABELS))
-                    s.set_volume(c, vol);
+                const float vol0 = vol;
+                if (mixer_fader("##vol", ImVec2(ix, y), iw, fader_h, &vol, Synth::ChannelCfg().volume, fader_pos, 5, g_level[c][0].load(), g_level[c][1].load(), FADER_DB_LABELS)) {
+                    s.set_volume(c, vol);  link_follow(s, c, vol0, vol);
+                }
                 if (ImGui::IsItemHovered()) {
                     char t[16]; vol_db_text(vol, t, sizeof t, 1);
                     ImGui::SetTooltip("Channel %d volume: %s dB (0 dB = full, the same scale as the master).\nDrag, wheel (Shift = fine), double-click = 0 dB.", c + 1, t);
@@ -968,6 +1033,7 @@ void draw_mixer_tab(Synth& s) {
             // dB
             { char t[16]; vol_db_text(g_ch_vol[c].load(), t, sizeof t, 1); centred(ix, iw, y, t, TC(MIX_DB_TEXT)); }
             y += db_h + gap;
+            link_button(c, ix, y, iw, lnk_h);  y += lnk_h + gap;
 
             // Mute / Solo
             {
@@ -1124,7 +1190,8 @@ void draw_mixer_tab(Synth& s) {
             {
                 float vol = std::min(1.0f, ac.level);
                 const float lv = armed ? arec::peak(a, 0) : g_audio_level[a][0].load(), rv = armed ? arec::peak(a, 1) : g_audio_level[a][1].load();
-                if (mixer_fader("##avol", ImVec2(ix, y), iw, afader_h, &vol, 1.0f, fader_pos, 5, lv, rv, FADER_DB_LABELS)) { ac.level = vol;  audio_chan_mix(a, ac.level, ac.balance, ac.mute); }
+                const float vol0 = vol;
+                if (mixer_fader("##avol", ImVec2(ix, y), iw, afader_h, &vol, 1.0f, fader_pos, 5, lv, rv, FADER_DB_LABELS)) { ac.level = vol;  audio_chan_mix(a, ac.level, ac.balance, ac.mute);  link_follow(s, N + a, vol0, vol); }
                 if (ImGui::IsItemHovered()) {
                     char t[16]; vol_db_text(ac.level, t, sizeof t, 1);
                     ImGui::SetTooltip("Rec %d level: %s dB (the same scale as the channels).\nIt sets how loud the takes play; it does not change what is recorded.\nThe meter shows the input while the channel is armed.", a + 1, t);
@@ -1133,6 +1200,7 @@ void draw_mixer_tab(Synth& s) {
             y += afader_h + gap;
             { char t[16]; vol_db_text(ac.level, t, sizeof t, 1); centred(ix, iw, y, t, TC(MIX_DB_TEXT)); }
             y += db_h + gap;
+            link_button(N + a, ix, y, iw, lnk_h);  y += lnk_h + gap;
 
             // mute / solo (the solo is shared with the 16 channels)
             {
@@ -1190,16 +1258,18 @@ void draw_mixer_tab(Synth& s) {
                 y += ms_h + gap;
 
                 }
-                const float pfixed = compact ? 2.0f * pad + hdr_h + db_h + ms_h + 4.0f * gap : 2.0f * pad + hdr_h + db_h + 3.0f * ms_h + db_h + ms_h + 9.0f * gap;
+                const float pfixed = compact ? 2.0f * pad + hdr_h + db_h + lnk_h + ms_h + 5.0f * gap : 2.0f * pad + hdr_h + db_h + 3.0f * ms_h + db_h + lnk_h + ms_h + 10.0f * gap;
                 const float pfader_h = std::max(60.0f, SH - pfixed);
                 {
                     float vol = g_pad_level.load();
-                    if (mixer_fader("##pvol", ImVec2(ix, y), iw, pfader_h, &vol, 1.0f, fader_pos, 5, audio_pad_peak(0), audio_pad_peak(1), FADER_DB_LABELS)) g_pad_level = vol;
+                    const float vol0 = vol;
+                    if (mixer_fader("##pvol", ImVec2(ix, y), iw, pfader_h, &vol, 1.0f, fader_pos, 5, audio_pad_peak(0), audio_pad_peak(1), FADER_DB_LABELS)) { g_pad_level = vol;  link_follow(s, N + NA, vol0, vol); }
                     if (ImGui::IsItemHovered()) { char t[16]; vol_db_text(g_pad_level.load(), t, sizeof t, 1);  ImGui::SetTooltip("Pads level: %s dB (the same scale as the channels).\nIt sets how loud every sample pad plays, the recorded hits and the ones you play live.", t); }
                 }
                 y += pfader_h + gap;
                 { char t[16]; vol_db_text(g_pad_level.load(), t, sizeof t, 1);  centred(ix, iw, y, t, TC(MIX_DB_TEXT)); }
                 y += db_h + gap;
+                link_button(N + NA, ix, y, iw, lnk_h);  y += lnk_h + gap;
                 {
                     const float bw = std::floor((iw - 2.0f) * 0.5f);
                     const bool m = g_pad_mute.load(), so = g_pad_solo.load(), ico = icon_available(IC_CH_MUTE) && icon_available(IC_CH_SOLO);

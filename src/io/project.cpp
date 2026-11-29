@@ -5,6 +5,7 @@
 #include "prefs.h"
 #include "audiorec.h"
 #include "padsio.h"
+#include "mixlink.h"
 
 #include <algorithm>
 #include <cctype>
@@ -34,6 +35,7 @@ fs::path project_dir() {
 // A copy of everything a project file holds. The autosave is written from a copy by a background thread, so the GUI
 // can keep editing while it runs (the live data must never be read from two threads at once).
 struct ProjectData {
+    int link[MIX_LINK_SLOTS] = {};                     // the mixer's fader link groups ("link" line; older files have none)
     std::vector<TempoPoint> tempo;
     int ts_num = 4, ts_den = 4;                        // time signature at the start
     std::vector<tsig::Point> ts_changes;               // later changes (the first point of the map is the start)
@@ -69,6 +71,7 @@ static ProjectData take_snapshot(const Synth& s) {
     for (int i = 1; i < g_tsmap.size(); ++i) d.ts_changes.push_back(g_tsmap.at(i));
     d.loop_start = s.loop_start;  d.loop_end = s.loop_end;  d.loop_on = s.loop_on;  d.loop_follow = s.loop_follow;
     d.markers = s.markers;  d.key_root = s.key_root;  d.key_minor = s.key_minor;
+    for (int i = 0; i < MIX_LINK_SLOTS; ++i) d.link[i] = g_mix_link[i];
     d.font  = s.font_index >= 0 ? s.fonts[s.font_index].filename().string() : std::string("-");
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         d.ch[c] = { s.ch[c].preset, s.ch[c].volume, s.ch[c].pan, s.ch[c].velocity, g_ch_mono[c].load() ? 1 : 0, s.ch[c].transpose, s.ch[c].tune, s.ch[c].muted ? 1 : 0, s.ch[c].bend_range, s.ch[c].mod, s.ch[c].sustain ? 1 : 0, s.ch[c].want_bank, s.ch[c].want_prog, s.ch[c].expression, s.ch[c].gain_db, s.ch[c].breath, s.ch[c].porta ? 1 : 0, s.ch[c].portatime, s.ch[c].portalegato ? 1 : 0 };
@@ -156,6 +159,8 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
     if (d.key_root >= 0) f << "key " << d.key_root << ' ' << (d.key_minor ? 1 : 0) << "\n";            // older versions skip it
     for (const auto& kv : d.notenames) f << "notename " << kv.first << ' ' << kv.second << "\n";   // custom note names; the name is the rest of the line; older versions skip it
     for (const SongMarker& m : d.markers) f << "marker " << m.tick << ' ' << m.name << "\n";        // the name is the rest of the line
+    { bool any = false;  for (int i = 0; i < MIX_LINK_SLOTS; ++i) any = any || d.link[i] != 0;
+      if (any) { f << "link";  for (int i = 0; i < MIX_LINK_SLOTS; ++i) f << ' ' << d.link[i];  f << "\n"; } }   // older versions skip it
     f << "delay " << d.delay_start << ' ' << d.delay_end << "\n";   // export lead-in / tail in seconds; older versions skip this line, older files have none (0 0)
     f << "font " << d.font << "\n";
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
@@ -270,6 +275,7 @@ uint64_t project_fingerprint(const Synth& s) {
             }
         }
     }
+    mix(0x700000000ull);  for (int i = 0; i < MIX_LINK_SLOTS; ++i) mix((uint64_t)g_mix_link[i]);
     mix(0x600000000ull);  mix(bits(g_export_delay_start.load()));  mix(bits(g_export_delay_end.load()));
     mix(arec::fingerprint());
     mix(bits(g_pad_level.load()) + (g_pad_mute.load() ? 77 : 0));
@@ -439,6 +445,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     FxSettings fxs;                                                  // "fx", "aux...", "eq", "eqband" lines (older files have none: all defaults)
     bool saw_aux = false;                                            // an "aux" line was read: the file is from a version that has aux buses
     float delay_start = 0.0f, delay_end = 0.0f;                      // "delay" line (older files have none)
+    int link[MIX_LINK_SLOTS] = {};                                   // "link" line (older files have none)
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS];
     std::vector<CtlEvent>  ctl[Synth::NUM_CHANNELS][CTL_COUNT];     // "cc" lines (files from before controller recording have none)
     std::vector<Synth::PadHit> pad_hits;  PadSet pad_layout;  bool pad_layout_read = false;  float pad_level = 1.0f;  bool pad_mute = false;      // "padhit" and pad lines (older files have none)
@@ -467,6 +474,8 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
         } else if (key == "delay") {
             float a = 0.0f, b = 0.0f;
             if (in >> a >> b) { delay_start = std::clamp(a, 0.0f, EXPORT_DELAY_MAX);  delay_end = std::clamp(b, 0.0f, EXPORT_DELAY_MAX); }
+        } else if (key == "link") {
+            for (int i = 0; i < MIX_LINK_SLOTS; ++i) { int g = 0;  if (!(in >> g)) break;  link[i] = std::clamp(g, 0, MIX_LINK_GROUPS); }
         } else if (key == "timesig") {
             int n = 4, d = 4;
             if (in >> n >> d) { ts_num = tsig::clamp_num(n);  ts_den = tsig::clamp_den(d); }
@@ -772,6 +781,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     fx_move_vocoder(fxs);                                            // (a file from before the vocoder had its own unit)
     fx_set(fxs);
     g_export_delay_start = delay_start;  g_export_delay_end = delay_end;
+    for (int i = 0; i < MIX_LINK_SLOTS; ++i) g_mix_link[i] = link[i];
     notenames::g_proj = note_names;  notenames::touch();
     {
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -951,6 +961,7 @@ bool new_project(Synth& s, std::string& msg) {
     s.markers.clear();  s.key_root = -1;  s.key_minor = false;
     fx_reset();                                                  // effects: defaults, no sends
     g_export_delay_start = 0.0f;  g_export_delay_end = 0.0f;
+    for (int i = 0; i < MIX_LINK_SLOTS; ++i) g_mix_link[i] = 0;
     notenames::g_proj.clear();  notenames::touch();
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
         s.ch[c] = Synth::ChannelCfg{};

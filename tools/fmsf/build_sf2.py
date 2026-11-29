@@ -6,7 +6,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fmrender import render_note, to_int16, tail_decay_seconds
 import drumkit
-from sf2write import SF2, GEN_FILTER_FC, GEN_SCALE_TUNING, GEN_EXCLUSIVE_CLASS, GEN_RELEASE_VOL, GEN_ROOT_KEY, GEN_SAMPLE_MODES, GEN_HOLD_VOL, GEN_DECAY_VOL, GEN_SUSTAIN_VOL, timecents
+from sf2write import SF2, GEN_FILTER_FC, GEN_SCALE_TUNING, GEN_EXCLUSIVE_CLASS, GEN_RELEASE_VOL, GEN_ROOT_KEY, GEN_SAMPLE_MODES, GEN_HOLD_VOL, GEN_DECAY_VOL, GEN_SUSTAIN_VOL, GEN_PAN, GEN_FINE_TUNE, timecents
 
 
 DEFAULT_FILTER_FC = 11700      # cents (7.0 kHz): the soundfont's own low-pass. 13500 (the default) means no filter at all, and then the player's Brightness / Resonance controls (CC 74 / 71) have nothing to move
@@ -28,6 +28,35 @@ def lite(p):
     if p['name'] in ('FM Rhodes', 'DX E.Piano'): p['keys'] = dict(p['keys'], step=max(6, p['keys']['step']))
     if p.get('lowpass_hz') and p['lowpass_hz'] <= 7500 and p.get('sample_rate', 44100) > 24000: p['sample_rate'] = 24000
     return p
+
+
+# Stereo: the samples are mono, so the width is made by the zones. (detune cents, spread 0..1, key pan 0..1), by General MIDI program:
+#   detune+spread: every zone is played twice from the same sample (no extra memory), one copy left and one right, tuned a few cents apart (a slow chorus beat; the samples of such a patch are made 3 dB quieter, so the loudness stays: attenuation is not used, players scale it differently).
+#   key pan: the pan follows the key (low notes left, high notes right, like the instrument on a stage); one voice only.
+STEREO = [((0, 3), (0, 0, 0.40)), ((4, 5), (2.5, 0.6, 0.20)), ((6, 7), (0, 0, 0.30)), ((8, 15), (0, 0, 0.50)), ((16, 23), (4.0, 0.7, 0)),
+          ((24, 26), (0, 0, 0.35)), ((27, 27), (4.0, 0.8, 0)), ((28, 28), (0, 0, 0.30)), ((29, 30), (4.0, 0.8, 0)), ((31, 31), (0, 0, 0.30)),
+          ((40, 47), (0, 0, 0.35)), ((48, 55), (6.0, 0.85, 0)), ((56, 60), (0, 0, 0.20)), ((61, 63), (4.0, 0.7, 0)), ((64, 79), (0, 0, 0.20)),
+          ((80, 87), (5.0, 0.7, 0)), ((88, 95), (7.0, 0.85, 0)), ((96, 103), (5.0, 0.8, 0)), ((104, 119), (0, 0, 0.30))]
+
+
+def stereo_of(p):
+    if 'stereo' in p: s = p['stereo']; return (s.get('detune', 0), s.get('spread', 0), s.get('key_pan', 0)) if s else (0, 0, 0)
+    for (lo, hi), v in STEREO:
+        if lo <= p['program'] <= hi: return v
+    return (0, 0, 0)
+
+
+def widen(zones, st):
+    detune, spread, key_pan = st
+    out = []
+    for z in zones:
+        kp = key_pan * 500.0 * max(-1.0, min(1.0, ((z['key'][0] + min(z['key'][1], 100)) / 2.0 - 60.0) / 30.0)) if key_pan else 0.0
+        if detune and spread:
+            for sgn in (-1, 1):
+                out.append(dict(z, gens=z['gens'] + [(GEN_PAN, int(round(sgn * spread * 500 + kp))), (GEN_FINE_TUNE, int(round(sgn * detune / 2.0)))]))
+        elif kp: out.append(dict(z, gens=z['gens'] + [(GEN_PAN, int(round(kp)))]))
+        else: out.append(z)
+    return out
 
 
 def vq(p):
@@ -56,6 +85,7 @@ def main():
     ap.add_argument('--name', default='ASS FM Soundfont')
     ap.add_argument('--comment', default='Sounds made by offline FM synthesis (sine operators) with the fmsf tools of Average Synth Software.')
     ap.add_argument('--copyright', default='Average Synth Software contributors, MIT License')
+    ap.add_argument('--mono', action='store_true', help='no stereo widening (see STEREO)')
     ap.add_argument('--lite', action='store_true', help='a smaller build for RAM: about 35 percent fewer samples (one touch layer for most patches, see lite())')
     ap.add_argument('--cap-quality', type=float, metavar='Q', help='with --sf3: no patch is encoded above this Vorbis quality (a patch may ask for more, for a smaller or a cleaner file)')
     ap.add_argument('--sf3', type=float, metavar='QUALITY', help='write an .sf3: every sample Ogg Vorbis at this libvorbis quality (-1 to 10; 4 is a good start). Needs ffmpeg with libvorbis. Name the output .sf3')
@@ -95,6 +125,8 @@ def main():
             print('%-14s %d samples' % (p['name'], len(zones)))
             continue
         if a.lite: p = lite(p)
+        st = (0, 0, 0) if a.mono else stereo_of(p)
+        if st[0] and st[1]: p = dict(p, target_rms_db=p['target_rms_db'] - 3.0)
         zones = []; longest = 0.0
         for (root, klo, khi) in key_zones(p['keys']['first'], p['keys']['last'], p['keys']['step']):
             for li, layer in enumerate(p['velocity_layers']):
@@ -111,6 +143,7 @@ def main():
                     os.makedirs(a.wav_dir, exist_ok=True)
                     with wave.open(os.path.join(a.wav_dir, '%s_%03d_v%d.wav' % (os.path.splitext(os.path.basename(pf))[0], root, li + 1)), 'wb') as w:
                         w.setnchannels(1); w.setsampwidth(2); w.setframerate(p['sample_rate']); w.writeframes(to_int16(x).tobytes())
+        zones = widen(zones, st)
         rel = p.get('release', 0.4)
         if p.get('one_shot'): rel = max(rel, drumkit.release_seconds(longest))      # a one-shot sound plays to its end, the key being let go does not cut it
         gl = [(GEN_RELEASE_VOL, timecents(rel))]

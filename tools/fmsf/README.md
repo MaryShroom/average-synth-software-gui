@@ -67,3 +67,5 @@ Vowels and ensembles (the string machine and the choirs): a patch can have `"for
 **Pitch glide (audio256).** A stack can have `"glide": {"ratio": R, "tau": s}`: its pitch starts R times higher and falls to the note, f(t) = f0 (1 + (R - 1) e^(-t/tau)) (modulator and carrier together). Used by `fm_laser_gun.json` (bank 8, program 103). The pitch sweep test flags such presets, the pitch is not constant.
 
 **Rattle (audio257).** A noise band can have `"pulse_hz"` and `"pulse_decay"`: the noise is struck again every 1/pulse_hz seconds, each strike -40 dB after pulse_decay seconds (`fm_machine_gun.json`). `fm_explosion.json` and `fm_power_up.json` use `decay` and `glide` with a ratio below 1 (a rise).
+
+**Loop that stops on release (audio258).** `"loop": {"stop_on_release": true}` makes the zone sample mode 3: the loop repeats while the key is held, the key-up ends the loop and the rest of the sample plays (`fm_machine_gun.json`: two strikes as the loop, so the shot in progress finishes). `"exact": true` makes the loop exactly `min_loop` seconds (no pitch cycles, for sounds without a pitch).

@@ -135,7 +135,7 @@ def main():
                 sid = sf.add_sample('%s %d v%d' % (p['name'][:10], root, li + 1), to_int16(x), p['sample_rate'], root, loop=loop, vorbis_quality=vq(p))
                 zg = [(GEN_ROOT_KEY, root)]
                 if loop:   # hold the level while the natural decay is in the sample, then let it die away at the decay of the slowest carrier (100 dB take 2.5 x the time of 40 dB)
-                    zg += [(GEN_SAMPLE_MODES, 1), (GEN_HOLD_VOL, timecents(loop[0] / p['sample_rate'])),
+                    zg += [(GEN_SAMPLE_MODES, 3 if p['loop'].get('stop_on_release') else 1), (GEN_HOLD_VOL, timecents(max(0.001, loop[0] / p["sample_rate"]))),
                            (GEN_DECAY_VOL, timecents(min(100.0, 2.5 * tail_decay_seconds(p, root)))), (GEN_SUSTAIN_VOL, int(p['loop'].get('floor_db', 90) * 10))]
                 zones.append({'key': (klo, khi), 'vel': (layer['lo'], layer['hi']), 'sample': sid, 'gens': zg})
                 if a.wav_dir:

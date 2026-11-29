@@ -16,10 +16,10 @@
   }
  ],
  "length": {
-  "at_60": 1.4,
+  "at_60": 0.0,
   "halve_per_semitones": 1000,
-  "min": 1.4,
-  "max": 1.4
+  "min": 0.0,
+  "max": 0.0
  },
  "release": 0.2,
  "target_rms_db": -18,
@@ -27,9 +27,8 @@
  "attack_ms": 0,
  "rms_span": [
   0.0,
-  0.3
+  0.15
  ],
- "fade_out": 0.1,
  "one_shot": true,
  "bright_db": false,
  "stacks": [
@@ -60,5 +59,11 @@
    "pulse_hz": 13,
    "pulse_decay": 0.09
   }
- ]
+ ],
+ "loop": {
+  "min_loop": 0.154,
+  "exact": true,
+  "floor_db": 0,
+  "stop_on_release": true
+ }
 }

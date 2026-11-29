@@ -59,7 +59,7 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
     pad = 4000                                                      # extra samples at the end, cut off after filtering (the filter is not exact at the ends)
     if lp:
         ls = int(round(sample_length(patch, note) * sr))            # where the natural part ends and the loop begins
-        L = loop_length(sr, f0, lp.get('min_loop', 0.3), lp.get('cycle_multiple', 1))
+        L = int(round(lp['min_loop'] * sr)) if lp.get('exact') else loop_length(sr, f0, lp.get('min_loop', 0.3), lp.get('cycle_multiple', 1))   # exact: just min_loop seconds (a sound without a pitch)
         total = ls + L + 1
         t_hold = ls / sr
         Ls = L / sr

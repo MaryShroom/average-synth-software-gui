@@ -26,7 +26,7 @@
   "min": 3.2,
   "max": 3.2
  },
- "attack_ms": 4,
+ "attack_ms": 0,
  "release": 0.35,
  "target_rms_db": -12,
  "rms_span": [
@@ -34,19 +34,18 @@
   0.4
  ],
  "lowpass_hz": 9000,
- "bright_db": -28,
+ "bright_db": -22,
  "stacks": [
   {
    "gain": 0.45,
    "car_ratio": 1,
    "mod_ratio": 1,
    "index": [
-    0.9,
-    2.4
+    2.5,
+    4.5
    ],
    "car_decay": 3.36,
-   "mod_decay": 0.45,
-   "mod_attack": 0.015,
+   "mod_decay": 0.25,
    "mod_feedback": 0.15,
    "key_scale": {
     "slope": 0.015,
@@ -64,7 +63,6 @@
    ],
    "car_decay": 2.88,
    "mod_decay": 0.4,
-   "mod_attack": 0.015,
    "detune_cents": 8,
    "key_scale": {
     "slope": 0.015,
@@ -81,8 +79,7 @@
     1.5
    ],
    "car_decay": 2.4,
-   "mod_decay": 0.32,
-   "mod_attack": 0.015
+   "mod_decay": 0.32
   },
   {
    "gain": 0.12,
@@ -104,8 +101,7 @@
     1.4
    ],
    "car_decay": 2.16,
-   "mod_decay": 0.32,
-   "mod_attack": 0.015
+   "mod_decay": 0.32
   },
   {
    "gain": 0.25,
@@ -117,6 +113,36 @@
    ],
    "car_decay": 0.09,
    "mod_decay": 0.05
+  },
+  {
+   "gain": 0.45,
+   "car_ratio": 1,
+   "mod_ratio": 2,
+   "index": [
+    3.0,
+    5.0
+   ],
+   "car_decay": 0.35,
+   "mod_decay": 0.08
+  },
+  {
+   "gain": 0.3,
+   "car_ratio": 2,
+   "mod_ratio": 3,
+   "index": [
+    3.0,
+    5.0
+   ],
+   "car_decay": 0.2,
+   "mod_decay": 0.05
+  }
+ ],
+ "noise": [
+  {
+   "lo": 500,
+   "hi": 7000,
+   "gain": 0.5,
+   "decay": 0.07
   }
  ]
 }

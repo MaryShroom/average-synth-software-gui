@@ -51,7 +51,7 @@ def kick(rng, f0=150, f1=48, tau=0.04, d=0.35, click=0.2, drive=1.6, dur=0.55):
     return sat(x, drive)
 
 
-def snare(rng, tone=190, tone_d=0.12, noise_d=0.18, noise_hp=1500, tg=0.5, ng=0.8, dur=0.45, sweep_from=1.3, noise_hi=9000):
+def snare(rng, tone=190, tone_d=0.12, noise_d=0.18, noise_hp=1500, tg=0.6, ng=0.4, dur=0.45, sweep_from=1.3, noise_hi=4500):
     t = _t(dur)
     x = tg * sweep(t, tone * sweep_from, tone, 0.02) * ex(t, tone_d)
     x += tg * 0.4 * np.sin(TWO_PI * tone * 1.5 * t) * ex(t, tone_d * 0.6)
@@ -60,9 +60,9 @@ def snare(rng, tone=190, tone_d=0.12, noise_d=0.18, noise_hp=1500, tg=0.5, ng=0.
 
 
 def side_stick(rng):
-    t = _t(0.18)
-    x = np.sin(TWO_PI * 1700 * t) * ex(t, 0.025) + 0.6 * np.sin(TWO_PI * 2450 * t) * ex(t, 0.018)
-    x += 0.5 * hp(rng.standard_normal(len(t)), 1000) * ex(t, 0.012)
+    t = _t(0.5)
+    x = np.sin(TWO_PI * 1900 * t) * ex(t, 0.2) + 0.7 * np.sin(TWO_PI * 3000 * t) * ex(t, 0.14) + 0.4 * np.sin(TWO_PI * 4300 * t) * ex(t, 0.09)
+    x += 0.5 * hp(rng.standard_normal(len(t)), 1500) * ex(t, 0.02)
     return x
 
 
@@ -98,8 +98,8 @@ def cymbal(rng, d, dur, scale=1.7, lo=3500, hi=13000, noise=1.0, attack=0.0):
     return x
 
 
-def ride(rng, scale=1.0, d=1.1):
-    t = _t(1.6)
+def ride(rng, scale=1.0, d=1.1, dur=1.6):
+    t = _t(dur)
     x = 0.55 * bp(metal(t, 2.6 * scale), 3000, 11000) * ex(t, d)
     x += 0.35 * bp(rng.standard_normal(len(t)), 5000, 12000) * ex(t, d * 0.45)
     x += 0.6 * hp(rng.standard_normal(len(t)), 6000) * ex(t, 0.035)
@@ -127,11 +127,11 @@ def cowbell(rng):
 
 
 def vibraslap(rng):
-    t = _t(1.0)
+    t = _t(1.6)
     rate = 28 + 70 * (1 - np.exp(-t / 0.35))                                          # the rattle speeds up
     gate = 0.5 + 0.5 * np.sign(np.sin(TWO_PI * np.cumsum(rate) / SR))
-    n = bp(rng.standard_normal(len(t)), 1200, 6000)
-    return (0.8 * n * gate + 0.5 * np.sin(TWO_PI * 1850 * t)) * ex(t, 0.75) * np.minimum(1.0, t / 0.01)
+    n = bp(rng.standard_normal(len(t)), 2000, 9000)
+    return (0.8 * n * gate + 0.5 * np.sin(TWO_PI * 3200 * t)) * ex(t, 1.2) * np.minimum(1.0, t / 0.01)
 
 
 def drum_pitched(rng, f0, f1, tau, d, click=0.2, dur=0.5, drive=1.2):
@@ -200,36 +200,36 @@ def woodblock(rng, f):
 def _kit():
     R = {}
     def add(n, name, fn, cls=0, level=-16.0, rel=None, soft=None): R[n] = (name, fn, cls, level, soft)   # (rel: no longer used, see release_seconds)
-    add(35, 'Acoustic Bass Drum', lambda r: kick(r, 115, 55, 0.03, 0.25, 0.4, 1.4, 0.5), level=-14, soft=lambda r: kick(r, 95, 55, 0.04, 0.22, 0.12, 1.0, 0.45))
-    add(36, 'Bass Drum 1',        lambda r: kick(r), level=-14, soft=lambda r: kick(r, 120, 50, 0.05, 0.28, 0.04, 1.0))
+    add(35, 'Acoustic Bass Drum', lambda r: kick(r, 115, 55, 0.03, 0.2, 0.4, 1.4, 0.5), level=-14, soft=lambda r: kick(r, 95, 55, 0.04, 0.22, 0.12, 1.0, 0.45))
+    add(36, 'Bass Drum 1',        lambda r: kick(r, d=0.25), level=-14, soft=lambda r: kick(r, 120, 50, 0.05, 0.28, 0.04, 1.0))
     add(37, 'Side Stick',         side_stick, level=-20)
     add(38, 'Acoustic Snare',     lambda r: snare(r), level=-15, soft=lambda r: snare(r, 185, 0.1, 0.13, 1400, 0.6, 0.45, 0.4, 1.15, 6000))
     add(39, 'Hand Clap',          clap, level=-17)
-    add(40, 'Electric Snare',     lambda r: snare(r, 225, 0.1, 0.13, 2200, 0.55, 0.85, 0.35, 1.15), level=-15, soft=lambda r: snare(r, 215, 0.09, 0.1, 1800, 0.6, 0.5, 0.3, 1.1, 6000))
-    for n, f, d in ((41, 82, 0.5), (43, 98, 0.45), (45, 117, 0.42), (47, 139, 0.38), (48, 165, 0.34), (50, 196, 0.3)):
+    add(40, 'Electric Snare',     lambda r: snare(r, 225, 0.1, 0.13, 1500, 0.6, 0.4, 0.35, 1.15), level=-15, soft=lambda r: snare(r, 215, 0.09, 0.1, 1800, 0.6, 0.5, 0.3, 1.1, 6000))
+    for n, f, d in ((41, 78, 0.8), (43, 92, 0.7), (45, 100, 0.75), (47, 108, 0.7), (48, 116, 0.7), (50, 150, 0.7)):
         add(n, 'Tom %d Hz' % f, (lambda r, f=f, d=d: tom(r, f, d)), level=-15, soft=(lambda r, f=f, d=d: tom(r, f, d, 0.7, True)))
-    add(42, 'Closed Hi-Hat',  lambda r: hat(r, 0.05, 0.15), 1, -21, 0.05)
-    add(44, 'Pedal Hi-Hat',   lambda r: hat(r, 0.035, 0.12, 0.9, 6000, 0.35), 1, -23, 0.05)
-    add(46, 'Open Hi-Hat',    lambda r: hat(r, 1.7, 4.5), 1, -21, 0.08)
-    add(49, 'Crash Cymbal 1', lambda r: cymbal(r, 1.4, 2.2), level=-19, rel=0.5)
-    add(51, 'Ride Cymbal 1',  lambda r: ride(r), level=-21, rel=0.4)
-    add(52, 'Chinese Cymbal', lambda r: cymbal(r, 1.1, 1.8, 1.3, 2500, 11000, 1.3, 0.004), level=-19, rel=0.4)
+    add(42, 'Closed Hi-Hat',  lambda r: hat(r, 0.25, 0.4), 1, -21, 0.05)
+    add(44, 'Pedal Hi-Hat',   lambda r: hat(r, 0.22, 0.36, 0.9, 6000, 0.35), 1, -23, 0.05)
+    add(46, 'Open Hi-Hat',    lambda r: hat(r, 2.2, 4.5), 1, -21, 0.08)
+    add(49, 'Crash Cymbal 1', lambda r: cymbal(r, 1.6, 2.6), level=-19, rel=0.5)
+    add(51, 'Ride Cymbal 1',  lambda r: ride(r, 1.0, 1.8, 2.6), level=-21, rel=0.4)
+    add(52, 'Chinese Cymbal', lambda r: cymbal(r, 1.5, 2.4, 1.3, 2500, 11000, 1.3, 0.004), level=-19, rel=0.4)
     add(53, 'Ride Bell',      lambda r: inharmonic(1050, (1, 2.76, 5.4, 8.9), (1, 0.6, 0.35, 0.2), (1.2, 0.7, 0.4, 0.2), 1.6, r, 0.3), level=-20, rel=0.4)
     add(54, 'Tambourine',     tambourine, level=-21)
-    add(55, 'Splash Cymbal',  lambda r: cymbal(r, 0.55, 1.0, 2.1, 4500, 14000), level=-20, rel=0.3)
+    add(55, 'Splash Cymbal',  lambda r: cymbal(r, 0.95, 1.6, 2.1, 4500, 14000), level=-20, rel=0.3)
     add(56, 'Cowbell',        cowbell, level=-18, rel=0.15)
     add(57, 'Crash Cymbal 2', lambda r: cymbal(r, 1.7, 2.6, 1.5, 3000, 12000, 0.9), level=-19, rel=0.5)
     add(58, 'Vibraslap',      vibraslap, level=-20)
-    add(59, 'Ride Cymbal 2',  lambda r: ride(r, 1.12, 0.9), level=-21, rel=0.4)
-    add(60, 'Hi Bongo',       lambda r: conga(r, 420, 335, 0.10, 0.4, 0.4), level=-16)
-    add(61, 'Low Bongo',      lambda r: conga(r, 330, 262, 0.13, 0.4, 0.4), level=-16)
-    add(62, 'Mute Hi Conga',  lambda r: conga(r, 360, 325, 0.08, 0.5, 0.3), level=-16)
+    add(59, 'Ride Cymbal 2',  lambda r: ride(r, 1.12, 1.5, 2.4), level=-21, rel=0.4)
+    add(60, 'Hi Bongo',       lambda r: conga(r, 560, 450, 0.10, 0.7, 0.4), level=-16)
+    add(61, 'Low Bongo',      lambda r: conga(r, 440, 350, 0.13, 0.7, 0.4), level=-16)
+    add(62, 'Mute Hi Conga',  lambda r: conga(r, 540, 490, 0.08, 0.8, 0.3), level=-16)
     add(63, 'Open Hi Conga',  lambda r: conga(r, 380, 325, 0.28), level=-16)
     add(64, 'Low Conga',      lambda r: conga(r, 270, 235, 0.32), level=-16)
-    add(65, 'High Timbale',   lambda r: timbale(r, 520, 0.28), level=-17)
-    add(66, 'Low Timbale',    lambda r: timbale(r, 380, 0.32), level=-17)
-    add(67, 'High Agogo',     lambda r: inharmonic(890, (1, 1.5), (1, 0.55), (0.35, 0.15), 0.6, r, 0.15), level=-19)
-    add(68, 'Low Agogo',      lambda r: inharmonic(660, (1, 1.5), (1, 0.55), (0.4, 0.18), 0.6, r, 0.15), level=-19)
+    add(65, 'High Timbale',   lambda r: timbale(r, 730, 0.28), level=-17)
+    add(66, 'Low Timbale',    lambda r: timbale(r, 530, 0.32), level=-17)
+    add(67, 'High Agogo',     lambda r: inharmonic(1420, (1, 1.5), (1, 0.55), (0.35, 0.15), 0.6, r, 0.15), level=-19)
+    add(68, 'Low Agogo',      lambda r: inharmonic(1050, (1, 1.5), (1, 0.55), (0.4, 0.18), 0.6, r, 0.15), level=-19)
     add(69, 'Cabasa',         lambda r: shaker(r, 0.09, 0.25, 6000, 0.008), level=-22)
     add(70, 'Maracas',        lambda r: shaker(r, 0.035, 0.15, 7000, 0.003), level=-22)
     add(71, 'Short Whistle',  lambda r: whistle(r, False), 4, -21)
@@ -241,8 +241,8 @@ def _kit():
     add(77, 'Low Wood Block', lambda r: woodblock(r, 800), level=-18)
     add(78, 'Mute Cuica',     lambda r: cuica(r, False), 3, -19)
     add(79, 'Open Cuica',     lambda r: cuica(r, True), 3, -19)
-    add(80, 'Mute Triangle',  lambda r: inharmonic(4400, (1, 2.76, 5.4), (1, 0.5, 0.3), (0.09, 0.05, 0.03), 0.3, r, 0.15), 2, -23, 0.05)
-    add(81, 'Open Triangle',  lambda r: inharmonic(4400, (1, 2.76, 5.4), (1, 0.5, 0.3), (1.4, 0.8, 0.45), 2.2, r, 0.15), 2, -23, 0.3)
+    add(80, 'Mute Triangle',  lambda r: inharmonic(7500, (1, 2.76, 5.4), (1, 0.5, 0.3), (0.09, 0.05, 0.03), 0.3, r, 0.15), 2, -23, 0.05)
+    add(81, 'Open Triangle',  lambda r: inharmonic(7500, (1, 2.76, 5.4), (1, 0.5, 0.3), (1.4, 0.8, 0.45), 2.2, r, 0.15), 2, -23, 0.3)
     return R
 
 
@@ -325,7 +325,7 @@ def _room():
     add(38, 'Room Snare 1', rm(lambda r: snare(r, dur=0.8), 0.4, 0.7, 6500), -14, rm(lambda r: snare(r, 185, 0.1, 0.13, 1400, 0.6, 0.45, 0.8, 1.15, 6000), 0.4, 0.7, 6500))
     add(40, 'Room Snare 2', rm(lambda r: snare(r, 225, 0.1, 0.13, 2200, 0.55, 0.85, 0.8, 1.15), 0.4, 0.7, 6500), -14, rm(lambda r: snare(r, 215, 0.09, 0.1, 1800, 0.6, 0.5, 0.8, 1.1, 6000), 0.4, 0.7, 6500))
     add(39, 'Room Clap', rm(clap, 0.45, 0.8, 6000), -16)
-    for n, f, d in ((41, 82, 0.5), (43, 98, 0.45), (45, 117, 0.42), (47, 139, 0.38), (48, 165, 0.34), (50, 196, 0.3)):
+    for n, f, d in ((41, 78, 0.8), (43, 92, 0.7), (45, 100, 0.75), (47, 108, 0.7), (48, 116, 0.7), (50, 150, 0.7)):
         add(n, 'Room Tom %d Hz' % f, (lambda r, f=f, d=d: room(tom(r, f, d, 1.1), r, 0.45, 0.6, 3500)), -14, (lambda r, f=f, d=d: room(tom(r, f, d, 1.1, True), r, 0.45, 0.6, 3500)))
     return R
 
@@ -450,7 +450,7 @@ def _brush():
           (38, 'Brush Slap', lambda r: brush_swish(r, 0.12, 2200, 9000, 0.008, 1.0, 0.4, 0.5), None, -17, 0),
           (39, 'Brush Tap 2', lambda r: brush_swish(r, 0.08, 3000, 9000, 0.003, 1.0, 0.25, 0.3), None, -20, 0),
           (40, 'Brush Swirl', lambda r: brush_swish(r, 0.55, 2500, 9500, 0.12, 1.0, 1.2, 0.2), None, -18, 0)]
-    for n, f, d in ((41, 82, 0.5), (43, 98, 0.45), (45, 117, 0.42), (47, 139, 0.38), (48, 165, 0.34), (50, 196, 0.3)):
+    for n, f, d in ((41, 78, 0.8), (43, 92, 0.7), (45, 100, 0.75), (47, 108, 0.7), (48, 116, 0.7), (50, 150, 0.7)):
         S.append((n, 'Brush Tom %d Hz' % f, (lambda r, f=f, d=d: tom(r, f, d, 0.7, True) + 0.2 * brush_swish(r, 0.15, 2500, 8000, 0.01, 1.0, 0.7)), None, -16, 0))
     S += [(42, 'Brush Hat', lambda r: brush_swish(r, 0.07, 6000, 12000, 0.004, 1.0, 0.2), None, -24, 1), (44, 'Brush Pedal Hat', lambda r: brush_swish(r, 0.04, 5000, 11000, 0.003, 1.0, 0.15), None, -25, 1),
           (46, 'Brush Open Hat', lambda r: brush_swish(r, 0.6, 5500, 12000, 0.03, 1.0, 1.4), None, -24, 1),
@@ -493,6 +493,10 @@ TABLES = {None: KIT, 'power': POWER, 'room': ROOM, 'jazz': JAZZ, 'brush': BRUSH,
 PREFIX = {'power': 'P ', 'room': 'R ', 'jazz': 'J ', 'brush': 'B ', 'electronic': 'E ', 'orchestra': 'O '}   # sample-name prefix of the keys a partial kit makes itself
 
 
+import json as _json, os as _os
+try: TRIM = _json.load(open(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'drumtrim.json')))
+except OSError: TRIM = {}
+
 def release_seconds(length_s):
     """A drum is not stopped by the key: the sample plays to its end. A release 12 times the sample length takes only about 8 dB off a hit that is let go at once."""
     return min(100.0, max(2.0, 12.0 * length_s))
@@ -501,12 +505,15 @@ def release_seconds(length_s):
 def render(note, soft=False, kit=None):
     """One hit of the kit: (samples as float, name, class, release seconds). soft=True: the soft-hit sample (only some keys have one). kit='power': the Power Kit table (only its own keys)."""
     name, fn, cls, level, softfn = TABLES[kit][note]
+    level += TRIM.get(kit or 'std', {}).get(str(note), 0.0)       # drumtrim.json: the per-key level of each kit matched to FluidR3 (audio266)
     if soft: fn, level = softfn, level - 3.0
     x = fn(np.random.default_rng(1000 + note))
     x = x - x.mean()
     fade = int(0.012 * SR)
     x[-fade:] *= np.linspace(1.0, 0.0, fade)
     head = x[: int(0.1 * SR)]
+    if kit == 'sfx':                                              # the effects start slowly or are long: the loudest 150 ms count, not the first 100
+        w = min(int(0.15 * SR), len(x) - 1); c = np.concatenate(([0.0], np.cumsum(x * x))); head = np.sqrt(np.max((c[w:] - c[:-w]) / w)) * np.ones(2)
     x = x * (10 ** (level / 20.0) / (math.sqrt(float(np.mean(head * head))) + 1e-12))
     pk = float(np.max(np.abs(x)))
     if pk > 0.89: x *= 0.89 / pk

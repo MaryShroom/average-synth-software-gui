@@ -27,7 +27,7 @@
   "max": 1.6
  },
  "release": 0.2,
- "target_rms_db": -13,
+ "target_rms_db": -9,
  "vorbis_quality": 7,
  "lowpass_hz": 5000,
  "bright_db": -40,

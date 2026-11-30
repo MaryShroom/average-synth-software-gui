@@ -23,7 +23,7 @@
  },
  "attack_ms": 250,
  "release": 0.6,
- "target_rms_db": -14,
+ "target_rms_db": -10.5,
  "rms_span": [
   0.6,
   1.0

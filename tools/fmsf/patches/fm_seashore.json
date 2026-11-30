@@ -2,7 +2,7 @@
  "name": "FM Seashore",
  "bank": 0,
  "program": 122,
- "sample_rate": 22050,
+ "sample_rate": 32000,
  "keys": {
   "first": 48,
   "last": 84,
@@ -33,7 +33,7 @@
   "min_loop": 8.0,
   "floor_db": 0
  },
- "bright_db": false,
+ "bright_db": -2,
  "stacks": [
   {
    "gain": 0.0,
@@ -50,7 +50,7 @@
  "noise": [
   {
    "lo": 120,
-   "hi": 6000,
+   "hi": 12000,
    "gain": 1.0,
    "slope": 1.0,
    "lfo_hz": 0.125,

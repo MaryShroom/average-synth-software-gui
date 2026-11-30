@@ -32,7 +32,7 @@
   "max": 3.0
  },
  "release": 0.45,
- "target_rms_db": -13,
+ "target_rms_db": -11,
  "attack_ms": 3,
  "lowpass_hz": 6500,
  "loop": {

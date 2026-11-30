@@ -23,7 +23,7 @@
  },
  "attack_ms": 8,
  "release": 0.45,
- "target_rms_db": -14,
+ "target_rms_db": -16,
  "rms_span": [
   0.5,
   1.0
@@ -35,7 +35,7 @@
   "snap_detune": true,
   "cycle_multiple": 2
  },
- "bright_db": -38,
+ "bright_db": -30,
  "stacks": [
   {
    "gain": 0.5,

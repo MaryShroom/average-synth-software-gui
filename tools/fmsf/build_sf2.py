@@ -6,6 +6,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fmrender import render_note, to_int16, tail_decay_seconds
 import drumkit
+import sfxkit                                                   # registers the SFX kit table in drumkit
 from sf2write import SF2, GEN_FILTER_FC, GEN_SCALE_TUNING, GEN_EXCLUSIVE_CLASS, GEN_RELEASE_VOL, GEN_ROOT_KEY, GEN_SAMPLE_MODES, GEN_HOLD_VOL, GEN_DECAY_VOL, GEN_SUSTAIN_VOL, GEN_PAN, GEN_FINE_TUNE, GEN_COARSE_TUNE, timecents
 
 
@@ -43,7 +44,7 @@ STEREO = [((0, 2), (2.2, 0.65, 0.30)), ((3, 3), (3.5, 0.7, 0.30)), ((4, 5), (2.5
           ((120, 120), (0, 0, 0.30)), ((123, 123), (6.0, 0.8, 0)), ((124, 124), (0, 0, 0)), ((121, 127), (0, 1.0, 0, True))]
 
 # The drum kits: the pan of every key in percent (- left, + right), the kit as the drummer plays it seen from the audience; other keys (percussion) by the key.
-DRUM_PAN = {35: 0, 36: 0, 37: 8, 38: -6, 39: 10, 40: -6, 41: 40, 43: 28, 45: 14, 47: 2, 48: -12, 50: -28, 42: -32, 44: -32, 46: -32, 49: -38, 52: 22, 53: 38, 51: 36, 59: 36, 54: 30, 55: -26, 56: -10, 57: 30}
+DRUM_PAN = {27: 0, 28: 6, 29: -15, 30: 15, 31: -8, 32: 0, 33: 0, 34: 10, 35: 0, 36: 0, 37: 8, 38: -6, 39: 10, 40: -6, 41: 40, 43: 28, 45: 14, 47: 2, 48: -12, 50: -28, 42: -32, 44: -32, 46: -32, 49: -38, 52: 22, 53: 38, 51: 36, 59: 36, 54: 30, 55: -26, 56: -10, 57: 30}
 
 
 def drum_pan(note):
@@ -128,7 +129,7 @@ def main():
             power = p.get('kit') in drumkit.PREFIX              # the Power / Room Kit: its own kicks, snares and toms; every other key shares the sample of the 80s kit
             ktab = drumkit.TABLES.get(p.get('kit'))
             k808 = p.get('kit') == '808'                           # the TR-808 kit: all its own sounds, only the keys of K808
-            table = drumkit.K808 if k808 else drumkit.KIT
+            table = drumkit.K808 if k808 else (ktab if p.get('kit') == 'sfx' else drumkit.KIT)   # the SFX kit has only its own keys
             for note in sorted(table):
                 layers = [(False, (1, 127))] if table[note][4] is None else [(True, (1, 84)), (False, (85, 127))]   # soft and hard hit where the key has both
                 for soft, vel in layers:
@@ -140,7 +141,7 @@ def main():
                         sid = sf.add_sample('%s %d%s' % ((drumkit.PREFIX[p['kit']] if power and own else '') + nm[:10], note, ' s' if soft else ''), to_int16(x), drumkit.SR, note, vorbis_quality=vq(p))
                         if not power and not k808: kit_samples[(note, soft)] = (sid, nm, cls, rel)
                     zg = [(GEN_ROOT_KEY, note), (GEN_SCALE_TUNING, 0), (GEN_RELEASE_VOL, timecents(rel))]
-                    if not a.mono and drum_pan(note): zg.append((GEN_PAN, drum_pan(note)))
+                    if not a.mono and p.get('kit') != 'sfx' and drum_pan(note): zg.append((GEN_PAN, drum_pan(note)))
                     if cls: zg.append((GEN_EXCLUSIVE_CLASS, cls))
                     zones.append({'key': (note, note), 'vel': vel, 'sample': sid, 'gens': zg})
                     if a.wav_dir and not (power and not own):

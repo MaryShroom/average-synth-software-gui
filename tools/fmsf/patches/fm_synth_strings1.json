@@ -22,7 +22,7 @@
   "max": 1.2
  },
  "release": 0.6,
- "target_rms_db": -16,
+ "target_rms_db": -10,
  "vorbis_quality": 7,
  "attack_ms": 130,
  "rms_span": [

@@ -196,6 +196,48 @@ def woodblock(rng, f):
     return inharmonic(f, (1.0, 1.6), (1.0, 0.5), (0.06, 0.03), 0.25, rng, 0.2)
 
 
+def high_q(rng):
+    t = _t(0.12)
+    return (sweep(t, 300, 125, 0.015) * ex(t, 0.04) + 0.2 * lp(rng.standard_normal(len(t)), 1500) * ex(t, 0.006))
+
+
+def slap(rng):
+    t = _t(0.5)
+    return 0.8 * bp(rng.standard_normal(len(t)), 2500, 9500) * ex(t, 0.12) + 0.5 * bp(rng.standard_normal(len(t)), 600, 1500) * ex(t, 0.03) + 0.3 * np.sin(TWO_PI * 900 * t) * ex(t, 0.02)
+
+
+def scratch(rng, push):
+    t = _t(0.2)
+    f = (450 + 1500 * np.minimum(1.0, t / 0.1)) if push else (1950 - 1500 * np.minimum(1.0, t / 0.1))
+    x = sat(np.sin(TWO_PI * np.cumsum(f) / SR), 3.0) + 0.7 * bp(rng.standard_normal(len(t)), 500, 4000)
+    return x * ex(t, 0.07) * np.minimum(1.0, t / 0.004)
+
+
+def sticks(rng):
+    t = _t(0.12)
+    x = hp(rng.standard_normal(len(t)), 2500) * ex(t, 0.006) + 0.7 * np.sin(TWO_PI * 3600 * t) * ex(t, 0.012)
+    return x + 0.8 * np.roll(x, int(0.02 * SR)) * (t > 0.02)
+
+
+def square_click(rng):
+    t = _t(0.05)
+    return np.sign(np.sin(TWO_PI * 620 * t)) * ex(t, 0.012)
+
+
+def metronome_click(rng):
+    t = _t(0.05)
+    return np.sin(TWO_PI * 3300 * t) * ex(t, 0.006) + 0.3 * hp(rng.standard_normal(len(t)), 3000) * ex(t, 0.003)
+
+
+def belltree(rng):
+    t = _t(2.2)
+    x = np.zeros(len(t))
+    for i, r in enumerate((1, 1.19, 1.41, 1.68, 1.98, 2.38, 2.8, 3.3)):
+        d = int(0.03 * i * SR)
+        x[d:] += 0.6 * np.sin(TWO_PI * 3800 * r * t[: len(t) - d]) * ex(t[: len(t) - d], 1.4)
+    return x + 0.3 * hp(rng.standard_normal(len(t)), 6000) * ex(t, 0.05)
+
+
 # note: (name, function, exclusive class (0 = none), loudness in dB (RMS of the first 100 ms), soft-hit function or None)
 def _kit():
     R = {}
@@ -243,6 +285,18 @@ def _kit():
     add(79, 'Open Cuica',     lambda r: cuica(r, True), 3, -19)
     add(80, 'Mute Triangle',  lambda r: inharmonic(7500, (1, 2.76, 5.4), (1, 0.5, 0.3), (0.09, 0.05, 0.03), 0.3, r, 0.15), 2, -23, 0.05)
     add(81, 'Open Triangle',  lambda r: inharmonic(7500, (1, 2.76, 5.4), (1, 0.5, 0.3), (1.4, 0.8, 0.45), 2.2, r, 0.15), 2, -23, 0.3)
+    # the keys under the GM range and above it (GM2 percussion, used by the Roland/GM2 files: 27 to 34 and 82 to 84)
+    add(27, 'High Q',           high_q, level=-19)
+    add(28, 'Slap',             slap, level=-18)
+    add(29, 'Scratch Push',     lambda r: scratch(r, True), 6, -19)
+    add(30, 'Scratch Pull',     lambda r: scratch(r, False), 6, -19)
+    add(31, 'Sticks',           sticks, level=-20)
+    add(32, 'Square Click',     square_click, level=-20)
+    add(33, 'Metronome Click',  metronome_click, level=-21)
+    add(34, 'Metronome Bell',   lambda r: inharmonic(5200, (1, 2.76), (1, 0.4), (0.4, 0.2), 0.8, r, 0.1), level=-20)
+    add(82, 'Shaker',           lambda r: shaker(r, 0.12, 0.35, 8000, 0.012), level=-22)
+    add(83, 'Jingle Bell',      lambda r: inharmonic(6800, (1, 1.31, 1.77, 2.2), (1, 0.7, 0.6, 0.5), (0.4, 0.35, 0.3, 0.25), 0.8, r, 0.2), level=-22)
+    add(84, 'Belltree',         belltree, level=-22)
     return R
 
 

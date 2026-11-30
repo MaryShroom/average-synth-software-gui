@@ -22,9 +22,9 @@
   "max": 1.2
  },
  "release": 1.5,
- "target_rms_db": -20,
+ "target_rms_db": -18,
  "vorbis_quality": 7,
- "attack_ms": 400,
+ "attack_ms": 60,
  "rms_span": [
   0.6,
   1.2
@@ -53,8 +53,8 @@
    "hi": 12000,
    "gain": 1.0,
    "slope": 1.0,
-   "lfo_hz": 0.125,
-   "lfo_depth": 0.7
+   "lfo_hz": 0.25,
+   "lfo_depth": 0.85
   }
  ]
 }

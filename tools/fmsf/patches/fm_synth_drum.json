@@ -22,7 +22,7 @@
   "max": 0.9
  },
  "release": 0.3,
- "target_rms_db": -14,
+ "target_rms_db": -10,
  "vorbis_quality": 7,
  "attack_ms": 2,
  "rms_span": [
@@ -33,7 +33,7 @@
   "min_loop": 0.3,
   "floor_db": 90
  },
- "bright_db": false,
+ "bright_db": -50,
  "stacks": [
   {
    "gain": 0.8,

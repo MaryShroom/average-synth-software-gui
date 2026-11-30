@@ -53,7 +53,7 @@
   ]
  ],
  "formant_floor": 0.05,
- "bright_db": -32,
+ "bright_db": -24,
  "stacks": [
   {
    "gain": 0.8,

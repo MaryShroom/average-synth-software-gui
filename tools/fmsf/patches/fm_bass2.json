@@ -27,12 +27,12 @@
   "max": 1.6
  },
  "release": 0.15,
- "target_rms_db": -13,
+ "target_rms_db": -10,
  "loop": {
   "min_loop": 0.3,
   "floor_db": 90
  },
- "bright_db": false,
+ "bright_db": -42,
  "stacks": [
   {
    "gain": 0.55,

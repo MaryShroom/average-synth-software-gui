@@ -28,7 +28,7 @@
  },
  "attack_ms": 3,
  "release": 0.3,
- "target_rms_db": -14,
+ "target_rms_db": -11,
  "rms_span": [
   0.3,
   0.8
@@ -40,7 +40,7 @@
   "min_loop": 0.6,
   "floor_db": 30
  },
- "bright_db": -26,
+ "bright_db": -18,
  "stacks": [
   {
    "gain": 0.5,

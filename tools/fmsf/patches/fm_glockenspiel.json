@@ -35,7 +35,7 @@
   0.3
  ],
  "lowpass_hz": 13000,
- "bright_db": -34,
+ "bright_db": -28,
  "loop": {
   "min_loop": 0.3,
   "floor_db": 90

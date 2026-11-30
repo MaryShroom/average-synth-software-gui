@@ -22,7 +22,7 @@
   "max": 2.4
  },
  "release": 0.3,
- "target_rms_db": -14,
+ "target_rms_db": -11,
  "vorbis_quality": 7,
  "attack_ms": 2,
  "rms_span": [
@@ -33,7 +33,7 @@
   "min_loop": 0.3,
   "floor_db": 90
  },
- "bright_db": false,
+ "bright_db": -24,
  "stacks": [
   {
    "gain": 0.7,
@@ -69,5 +69,5 @@
    "mod_decay": 0.03
   }
  ],
- "lowpass_hz": 7000
+ "lowpass_hz": 10000
 }

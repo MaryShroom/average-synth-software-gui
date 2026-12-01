@@ -170,11 +170,11 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
         eh = spec(h[i0:])[0] + 1e-20
         if want > 0.0:
             exc = h * math.sqrt(want / eh)
-            from scipy.ndimage import maximum_filter1d, uniform_filter1d                   # a limit that holds whatever else happens: the added highs never peak above a quarter of the dry sound's own peak at any moment (a low note's attack, where a loudness follower is too slow, would otherwise get a spike)
+            from scipy.ndimage import maximum_filter1d, uniform_filter1d                   # a limit that holds whatever else happens ('bright_limit', default 0.25): the added highs never peak above a quarter of the dry sound's own peak at any moment (a low note's attack, where a loudness follower is too slow, would otherwise get a spike)
             wl = max(8, int(2.0 * sr / f0))
             lpk = uniform_filter1d(maximum_filter1d(np.abs(out), wl), wl)
             epk = uniform_filter1d(maximum_filter1d(np.abs(exc), wl), wl)
-            exc = exc * uniform_filter1d(np.minimum(1.0, 0.25 * lpk / (epk + 1e-12)), wl)
+            exc = exc * uniform_filter1d(np.minimum(1.0, patch.get('bright_limit', 0.25) * lpk / (epk + 1e-12)), wl)
             out = out + exc                                                                 # the added highs come after the low-pass (it exists to tame the dry sound's edge, not to take the highs away again)
     air = patch.get('air_db')
     if air is not None and air is not False:                        # air / breath: a soft hiss between 5 and 11 kHz that follows the loudness of the sound

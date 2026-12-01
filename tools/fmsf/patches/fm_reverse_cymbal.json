@@ -22,7 +22,7 @@
   "max": 1.5
  },
  "release": 0.5,
- "target_rms_db": 6,
+ "target_rms_db": -10.5,
  "vorbis_quality": 7,
  "attack_ms": 0,
  "rms_span": [
@@ -52,7 +52,7 @@
    "slope": 0.0,
    "swell": {
     "t": 1.4,
-    "p": 1.0
+    "p": 1.6
    }
   },
   {

@@ -35,7 +35,7 @@
   "snap_detune": true
  },
  "lowpass_hz": 7000,
- "bright_db": -22,
+ "bright_db": -8.5,
  "air_db": -38,
  "stacks": [
   {
@@ -205,5 +205,6 @@
    "mod_decay": 1,
    "detune_cents": -6.0
   }
- ]
+ ],
+ "bright_limit": 1.2
 }

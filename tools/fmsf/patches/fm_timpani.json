@@ -39,7 +39,7 @@
   "min_loop": 0.5,
   "floor_db": 90
  },
- "bright_db": -34,
+ "bright_db": -30,
  "stacks": [
   {
    "gain": 0.6,

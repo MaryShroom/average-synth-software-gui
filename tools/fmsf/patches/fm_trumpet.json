@@ -27,7 +27,7 @@
   "max": 1.2
  },
  "release": 0.25,
- "target_rms_db": -14,
+ "target_rms_db": -13.3,
  "vorbis_quality": 7,
  "attack_ms": 30,
  "rms_span": [
@@ -40,7 +40,7 @@
   "snap_detune": true
  },
  "lowpass_hz": 9500,
- "bright_db": -16,
+ "bright_db": -8,
  "stacks": [
   {
    "gain": 0.5,
@@ -102,5 +102,6 @@
    "mod_decay": 30,
    "mod_attack": 0.07
   }
- ]
+ ],
+ "bright_limit": 0.8
 }

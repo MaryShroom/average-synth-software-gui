@@ -22,7 +22,7 @@
   "max": 1.2
  },
  "release": 0.25,
- "target_rms_db": -14,
+ "target_rms_db": -7.2,
  "vorbis_quality": 7,
  "attack_ms": 40,
  "rms_span": [
@@ -53,7 +53,7 @@
  ],
  "formant_floor": 0.08,
  "lowpass_hz": 6500,
- "bright_db": -34,
+ "bright_db": -30,
  "air_db": -36,
  "stacks": [
   {

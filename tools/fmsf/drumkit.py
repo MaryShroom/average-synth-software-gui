@@ -570,5 +570,7 @@ def render(note, soft=False, kit=None):
         w = min(int(0.15 * SR), len(x) - 1); c = np.concatenate(([0.0], np.cumsum(x * x))); head = np.sqrt(np.max((c[w:] - c[:-w]) / w)) * np.ones(2)
     x = x * (10 ** (level / 20.0) / (math.sqrt(float(np.mean(head * head))) + 1e-12))
     pk = float(np.max(np.abs(x)))
-    if pk > 0.89: x *= 0.89 / pk
+    if pk > 0.89:                                                 # a peaky hit that wants more level: soft-clip the peaks (a plain scale-down would make the whole hit quieter than its key's level)
+        x = 0.89 * np.tanh(x / 0.89); pk = float(np.max(np.abs(x)))
+        if pk > 0.89: x *= 0.89 / pk
     return x, name, cls, release_seconds(len(x) / SR)

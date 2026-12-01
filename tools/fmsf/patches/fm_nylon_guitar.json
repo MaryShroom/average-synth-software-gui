@@ -28,7 +28,7 @@
  },
  "attack_ms": 3,
  "release": 0.3,
- "target_rms_db": -14,
+ "target_rms_db": -5.3,
  "rms_span": [
   0.1,
   0.5
@@ -39,7 +39,7 @@
   "min_loop": 0.5,
   "floor_db": 90
  },
- "bright_db": -34,
+ "bright_db": -22,
  "stacks": [
   {
    "gain": 0.5,
@@ -58,14 +58,14 @@
    }
   },
   {
-   "gain": 0.25,
+   "gain": 0.35,
    "car_ratio": 2,
    "mod_ratio": 1,
    "index": [
     0.1,
     0.7
    ],
-   "car_decay": 2.2,
+   "car_decay": 3,
    "mod_decay": 0.1,
    "key_scale": {
     "slope": 0.012,
@@ -74,14 +74,14 @@
    }
   },
   {
-   "gain": 0.12,
+   "gain": 0.18,
    "car_ratio": 3,
    "mod_ratio": 1,
    "index": [
     0.1,
     0.6
    ],
-   "car_decay": 1.2,
+   "car_decay": 1.8,
    "mod_decay": 0.08,
    "key_scale": {
     "slope": 0.012,
@@ -90,14 +90,14 @@
    }
   },
   {
-   "gain": 0.06,
+   "gain": 0.1,
    "car_ratio": 4,
    "mod_ratio": 1,
    "index": [
     0.1,
     0.5
    ],
-   "car_decay": 0.7,
+   "car_decay": 1.0,
    "mod_decay": 0.06,
    "key_scale": {
     "slope": 0.012,

@@ -28,7 +28,7 @@
  },
  "attack_ms": 3,
  "release": 0.3,
- "target_rms_db": -14,
+ "target_rms_db": -11.8,
  "rms_span": [
   0.1,
   0.5
@@ -39,7 +39,7 @@
   "min_loop": 0.5,
   "floor_db": 90
  },
- "bright_db": -26,
+ "bright_db": -14,
  "stacks": [
   {
    "gain": 0.45,
@@ -59,7 +59,7 @@
    }
   },
   {
-   "gain": 0.25,
+   "gain": 0.3,
    "car_ratio": 2,
    "mod_ratio": 1,
    "index": [
@@ -75,7 +75,7 @@
    }
   },
   {
-   "gain": 0.15,
+   "gain": 0.22,
    "car_ratio": 3,
    "mod_ratio": 1,
    "index": [
@@ -91,7 +91,7 @@
    }
   },
   {
-   "gain": 0.1,
+   "gain": 0.16,
    "car_ratio": 4,
    "mod_ratio": 1,
    "index": [
@@ -107,7 +107,7 @@
    }
   },
   {
-   "gain": 0.07,
+   "gain": 0.12,
    "car_ratio": 5,
    "mod_ratio": 1,
    "index": [

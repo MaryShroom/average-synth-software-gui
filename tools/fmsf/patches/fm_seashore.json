@@ -6,7 +6,7 @@
  "keys": {
   "first": 48,
   "last": 84,
-  "step": 18
+  "step": 6
  },
  "velocity_layers": [
   {
@@ -22,7 +22,7 @@
   "max": 1.2
  },
  "release": 1.5,
- "target_rms_db": -18,
+ "target_rms_db": -14,
  "vorbis_quality": 7,
  "attack_ms": 60,
  "rms_span": [
@@ -49,12 +49,13 @@
  ],
  "noise": [
   {
-   "lo": 120,
+   "lo": 200,
    "hi": 12000,
    "gain": 1.0,
-   "slope": 1.0,
+   "slope": 0.2,
    "lfo_hz": 0.25,
    "lfo_depth": 0.85
   }
- ]
+ ],
+ "drive": 1.5
 }

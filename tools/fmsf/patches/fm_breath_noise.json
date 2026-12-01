@@ -4,9 +4,9 @@
  "program": 121,
  "sample_rate": 32000,
  "keys": {
-  "first": 48,
-  "last": 84,
-  "step": 18
+  "first": 36,
+  "last": 96,
+  "step": 1
  },
  "velocity_layers": [
   {

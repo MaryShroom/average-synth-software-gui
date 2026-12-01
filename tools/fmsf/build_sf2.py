@@ -13,7 +13,7 @@ from sf2write import SF2, GEN_FILTER_FC, GEN_SCALE_TUNING, GEN_EXCLUSIVE_CLASS, 
 DEFAULT_FILTER_FC = 11700      # cents (7.0 kHz): the soundfont's own low-pass. 13500 (the default) means no filter at all, and then the player's Brightness / Resonance controls (CC 74 / 71) have nothing to move
 
 
-ARGS = argparse.Namespace(cap_quality=None)
+ARGS = argparse.Namespace(cap_quality=None, cap_quality_drums=None)
 LITE_KEEP_TOUCH = ('FM Grand Piano', 'FM Bright Piano', 'FM Electric Grand', 'FM Honky-tonk', 'FM Wurlitzer', 'FM Rhodes', 'DX E.Piano')   # the keyboards keep two touch layers in the lite build
 
 
@@ -88,6 +88,7 @@ def doubled(st, root):
 def vq(p):
     q = p.get('vorbis_quality')
     cap = ARGS.cap_quality
+    if cap is not None and ARGS.cap_quality_drums is not None and p.get('bank') == 128: cap = max(cap, ARGS.cap_quality_drums)   # noise (hats, shakers) is the hardest thing for Vorbis
     return min(q, cap) if (q is not None and cap is not None) else q
 
 
@@ -114,9 +115,10 @@ def main():
     ap.add_argument('--mono', action='store_true', help='no stereo widening (see STEREO)')
     ap.add_argument('--lite', action='store_true', help='a smaller build for RAM: about 35 percent fewer samples (one touch layer for most patches, see lite())')
     ap.add_argument('--cap-quality', type=float, metavar='Q', help='with --sf3: no patch is encoded above this Vorbis quality (a patch may ask for more, for a smaller or a cleaner file)')
+    ap.add_argument('--cap-quality-drums', type=float, metavar='Q', help='with --cap-quality: the drum kits (bank 128) may be encoded up to this quality instead (noise needs more bits)')
     ap.add_argument('--sf3', type=float, metavar='QUALITY', help='write an .sf3: every sample Ogg Vorbis at this libvorbis quality (-1 to 10; 4 is a good start). Needs ffmpeg with libvorbis. Name the output .sf3')
     a = ap.parse_args()
-    ARGS.cap_quality = a.cap_quality
+    ARGS.cap_quality = a.cap_quality; ARGS.cap_quality_drums = a.cap_quality_drums
     sf = SF2(a.name, a.comment, a.copyright)
     presets = []
     kit_samples = {}

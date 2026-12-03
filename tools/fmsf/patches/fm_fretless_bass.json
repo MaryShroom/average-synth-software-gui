@@ -87,5 +87,6 @@
  "loop": {
   "min_loop": 0.3,
   "floor_db": 90
- }
+ },
+ "vel_fc": 0
 }

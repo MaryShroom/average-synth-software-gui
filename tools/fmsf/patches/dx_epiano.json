@@ -82,5 +82,6 @@
    "car_decay": 1.8,
    "mod_decay": 0.08
   }
- ]
+ ],
+ "vel_fc": 0
 }

@@ -276,5 +276,6 @@
    "detune_cents": 5.0,
    "formant": true
   }
- ]
+ ],
+ "vel_fc": -4800
 }

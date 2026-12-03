@@ -94,5 +94,6 @@
    "mod_decay": 1,
    "detune_cents": -6.0
   }
- ]
+ ],
+ "vel_fc": 0
 }

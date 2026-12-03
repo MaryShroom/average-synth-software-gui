@@ -69,5 +69,6 @@
    "mod_decay": 0.03
   }
  ],
- "lowpass_hz": 10000
+ "lowpass_hz": 10000,
+ "vel_fc": 0
 }

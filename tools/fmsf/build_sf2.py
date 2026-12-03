@@ -193,7 +193,10 @@ def main():
         if p.get('one_shot'): rel = max(rel, drumkit.release_seconds(longest))      # a one-shot sound plays to its end, the key being let go does not cut it
         gl = [(GEN_RELEASE_VOL, timecents(rel))]
         if p.get('filter_fc', DEFAULT_FILTER_FC) is not False: gl.append((GEN_FILTER_FC, int(p.get('filter_fc', DEFAULT_FILTER_FC))))
-        ii = sf.add_instrument(p['name'], zones, gl)
+        gm = []                                                     # the touch of the patch: the standard says a soft note is quieter by up to 96 dB (the velocity curve) and darker by up to 2400 cents; a patch sets its own amounts (the engine reads them)
+        if p.get('vel_att') is not None: gm.append((0x0502, 48, int(p['vel_att']), 0, 0))     # centibels at velocity 1 (the standard: 960)
+        if p.get('vel_fc') is not None: gm.append((0x0102, 8, int(p['vel_fc']), 0, 0))        # cents at velocity 1 (the standard: -2400)
+        ii = sf.add_instrument(p['name'], zones, gl, gm)
         presets.append((p.get('bank', 0), p['program'], p['name'], ii))
         print('%-14s %d samples' % (p['name'], len(zones)))
     for bank, program, name, ii in sorted(presets):                 # presets in bank / program order, as the format asks

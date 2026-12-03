@@ -61,5 +61,6 @@
  ],
  "fade_out": 0.1,
  "one_shot": true,
- "drive": 2.5
+ "drive": 2.5,
+ "vel_fc": 0
 }

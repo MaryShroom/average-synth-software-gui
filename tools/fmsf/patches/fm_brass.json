@@ -28,7 +28,7 @@
  },
  "attack_ms": 25,
  "release": 0.35,
- "target_rms_db": -11.8,
+ "target_rms_db": -10.75,
  "rms_span": [
   0.3,
   0.7
@@ -89,5 +89,7 @@
    "mod_decay": 30,
    "mod_attack": 0.1
   }
- ]
+ ],
+ "vel_fc": -4800,
+ "vel_att": 1248
 }

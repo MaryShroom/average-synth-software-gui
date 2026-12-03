@@ -28,7 +28,7 @@
  },
  "attack_ms": 400,
  "release": 1.2,
- "target_rms_db": -14.5,
+ "target_rms_db": -15.5,
  "rms_span": [
   3.0,
   3.8
@@ -91,5 +91,6 @@
    "car_decay": 60,
    "mod_decay": 60
   }
- ]
+ ],
+ "vel_att": 682
 }

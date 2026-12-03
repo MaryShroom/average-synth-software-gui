@@ -51,9 +51,10 @@ class SF2:
         self.samples.append((name, data, rate, root_key, correction, loop, vorbis_quality))
         return len(self.samples) - 1
 
-    def add_instrument(self, name, zones, global_gens=()):
-        """zones: a list of dicts {'key': (lo, hi), 'vel': (lo, hi), 'sample': id, 'gens': [(gen, value), ...]}"""
-        self.instruments.append((name, list(global_gens), zones))
+    def add_instrument(self, name, zones, global_gens=(), global_mods=()):
+        """zones: a list of dicts {'key': (lo, hi), 'vel': (lo, hi), 'sample': id, 'gens': [(gen, value), ...]}
+        global_mods: modulators of the whole instrument, (source, destination, amount, amount source, transform) each; one with the identity of a default modulator replaces its amount"""
+        self.instruments.append((name, list(global_gens), zones, list(global_mods)))
         return len(self.instruments) - 1
 
     def add_preset(self, name, program, bank, instrument):
@@ -86,9 +87,10 @@ class SF2:
             shdr += _name(name) + struct.pack('<IIIIIBbHH', start, end, ls, le, int(rate), root, corr, 0, 1)
         shdr += _name('EOS') + struct.pack('<IIIIIBbHH', 0, 0, 0, 0, 0, 0, 0, 0, 0)
         # ---- instruments
-        inst, ibag, igen = bytearray(), bytearray(), bytearray()
+        inst, ibag, igen, imod = bytearray(), bytearray(), bytearray(), bytearray()
         gen_count = 0
         bag_count = 0
+        mod_count = 0
 
         def put_gens(gens):
             nonlocal gen_count
@@ -100,11 +102,14 @@ class SF2:
                     out += struct.pack('<Hh', g, v)
                 gen_count += 1
             return out
-        for (name, gglobal, zones) in self.instruments:
+        for (name, gglobal, zones, gmods) in self.instruments:
             inst += _name(name) + struct.pack('<H', bag_count)
-            if gglobal:
-                ibag += struct.pack('<HH', gen_count, 0)
+            if gglobal or gmods:
+                ibag += struct.pack('<HH', gen_count, mod_count)
                 igen += put_gens(gglobal)
+                for (ms, md, ma, mas, mt) in gmods:
+                    imod += struct.pack('<HHhHH', ms, md, ma, mas, mt)
+                    mod_count += 1
                 bag_count += 1
             for z in zones:
                 gens = []
@@ -112,13 +117,13 @@ class SF2:
                 if 'vel' in z: gens.append((GEN_VEL_RANGE, z['vel']))
                 gens += list(z.get('gens', []))
                 gens.append((GEN_SAMPLE_ID, z['sample']))          # the sample id is always the last generator
-                ibag += struct.pack('<HH', gen_count, 0)
+                ibag += struct.pack('<HH', gen_count, mod_count)
                 igen += put_gens(gens)
                 bag_count += 1
         inst += _name('EOI') + struct.pack('<H', bag_count)
-        ibag += struct.pack('<HH', gen_count, 0)
+        ibag += struct.pack('<HH', gen_count, mod_count)
         igen += struct.pack('<Hh', 0, 0)
-        imod = b'\0' * 10
+        imod += b'\0' * 10
         # ---- presets: one zone each, pointing at an instrument
         phdr, pbag, pgen = bytearray(), bytearray(), bytearray()
         for i, (name, program, bank, ii) in enumerate(self.presets):

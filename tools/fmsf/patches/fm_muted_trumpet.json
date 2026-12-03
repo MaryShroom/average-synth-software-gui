@@ -223,5 +223,6 @@
    "mod_decay": 1,
    "formant": true
   }
- ]
+ ],
+ "vel_fc": -4800
 }

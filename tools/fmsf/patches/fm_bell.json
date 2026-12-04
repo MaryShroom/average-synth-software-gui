@@ -27,7 +27,7 @@
   "max": 4.0
  },
  "fade_out": 0.4,
- "release": 0.9,
+ "release": 6.0,
  "target_rms_db": -13,
  "bright_db": -38,
  "stacks": [

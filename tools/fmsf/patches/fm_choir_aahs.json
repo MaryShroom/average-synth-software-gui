@@ -22,7 +22,7 @@
   "max": 1.2
  },
  "attack_ms": 250,
- "release": 0.6,
+ "release": 2.27,
  "target_rms_db": -10.5,
  "rms_span": [
   0.6,

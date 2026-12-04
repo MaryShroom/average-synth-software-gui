@@ -49,6 +49,13 @@ def tail_decay_seconds(patch, note):
     return d
 
 
+def key_level(table, note):
+    """'key_level_db': [[key, dB], ...], the level of a sample by its pitch (straight lines between the points, flat beyond the ends): FluidR3's winds get louder up the keyboard, its plucked notes quieter"""
+    if not table: return 0.0
+    ks = [float(k) for k, _ in table]; vs = [float(v) for _, v in table]
+    return float(np.interp(note, ks, vs))
+
+
 def render_note(patch, note, velocity, sample_rate=None, oversample=4):
     """Returns (samples, loop): loop is None, or (start, end) in samples (the sound is steady and periodic between them)."""
     sr = sample_rate or patch['sample_rate']
@@ -202,7 +209,7 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
     r0, r1 = patch.get('rms_span', [0.0, 0.25])                     # the part measured (a pad: after its slow attack)
     head = out[int(r0 * sr): int(r1 * sr)]
     rms = math.sqrt(float(np.mean(head * head))) + 1e-12
-    target = 10.0 ** (patch.get('target_rms_db', -20.0) / 20.0)
+    target = 10.0 ** ((patch.get('target_rms_db', -20.0) + key_level(patch.get('key_level_db'), note)) / 20.0)
     out = out * (target / rms)
     peak = float(np.max(np.abs(out)))
     if peak > 0.89:

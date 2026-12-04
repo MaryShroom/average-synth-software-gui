@@ -16,12 +16,12 @@
   }
  ],
  "length": {
-  "at_60": 1.8,
+  "at_60": 2.8,
   "halve_per_semitones": 30,
-  "min": 0.9,
-  "max": 2.0
+  "min": 1.4,
+  "max": 3.0
  },
- "release": 0.3,
+ "release": 1.75,
  "target_rms_db": -14,
  "vorbis_quality": 7,
  "attack_ms": 2,

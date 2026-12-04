@@ -21,13 +21,13 @@
   }
  ],
  "length": {
-  "at_60": 2.0,
+  "at_60": 3.2,
   "halve_per_semitones": 30,
-  "min": 1.0,
-  "max": 2.2
+  "min": 1.6,
+  "max": 3.4
  },
- "release": 0.5,
- "target_rms_db": -14,
+ "release": 4.5,
+ "target_rms_db": -12,
  "vorbis_quality": 7,
  "attack_ms": 1,
  "rms_span": [

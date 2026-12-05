@@ -182,6 +182,7 @@ void prefs_load() {
         else if (key == "seeker_size") g_prefs.seeker_size = (int)std::clamp(v, 0.0, 2.0);
         else if (key == "seeker_snap") g_prefs.seeker_snap = (int)std::clamp(v, 0.0, 3.0);
         else if (key == "reopen_last") g_prefs.reopen_last = v != 0;
+        else if (key == "midi_follow_ch") g_prefs.midi_follow_ch = v != 0.0;
         else if (key == "midi_hold_max_s") g_prefs.midi_hold_max_s = (int)std::clamp(v, 0.0, 3600.0);
         else if (key == "octave_start") g_prefs.octave_start = (int)std::clamp(v, -5.0, 5.0);
         else if (key == "autosave_secs") g_prefs.autosave_secs = (int)std::clamp(v, 0.0, 3600.0);
@@ -256,6 +257,7 @@ void prefs_save(const Synth& s) {
         f << "metro_vol "  << g_metro_vol.load() << "\n";
         f << "metro_sound " << g_prefs.metro_sound << "\n";
         f << "octave_start " << g_prefs.octave_start << "\n";
+        f << "midi_follow_ch " << (g_prefs.midi_follow_ch ? 1 : 0) << "\n";
         f << "midi_hold_max_s " << g_prefs.midi_hold_max_s << "\n";
         f << "export_speed " << g_prefs.export_speed << "\n";
         f << "knob_image " << (g_prefs.knob_image ? 1 : 0) << "\n";

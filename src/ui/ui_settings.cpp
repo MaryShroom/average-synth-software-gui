@@ -813,6 +813,8 @@ static void draw_settings_sections(Synth& s, const int grp) {
             ImGui::TextDisabled("Connected. Last message: %s", midi_last_message().empty() ? "none yet" : midi_last_message().c_str());
             int twice = 0, stray = 0;  midi_counts_odd(twice, stray);
             ImGui::TextDisabled("Keys pressed: %d, released: %d (pressed again without a release: %d, release without a press: %d)", n_on, n_off, twice, stray);
+            CheckBox("Follow the MIDI channel", &g_prefs.midi_follow_ch);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off: every note you play sounds on the channel selected in the synth.\nOn: a note on MIDI channel 1 plays channel 1, MIDI channel 10 plays channel 10 (the drums), and so on. Use it when the keyboard changes channel with its own buttons.");
             {
                 static const int   HS[] = { 0, 10, 20, 30, 60, 120 };
                 static const char* HN[] = { "Never", "10 seconds", "20 seconds", "30 seconds", "1 minute", "2 minutes" };

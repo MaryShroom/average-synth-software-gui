@@ -272,31 +272,54 @@ static bool bound_to(int src) { for (int tg = 0; tg < MT_COUNT; ++tg) if (g_bind
 static struct WideState { int msb[AUDIO_CHANNELS * NUM_CUSTOM], lsb[AUDIO_CHANNELS * NUM_CUSTOM]; WideState() { for (int& v : msb) v = -1;  for (int& v : lsb) v = -1; } } g_wide;
 #define wide_msb g_wide.msb
 #define wide_lsb g_wide.lsb
+// The "system on" messages: GM (F0 7E <dev> 09 01|03 F7, 03 = GM level 2), Roland GS reset (F0 41 <dev> 42 12 40 00 7F 00 41 F7), Yamaha XG (F0 43 1n 4C 00 00 7E 00 F7). nullptr = not one of them.
+static const char* sysex_reset_name(const uint8_t* m, int n) {
+    if (n >= 6 && m[0] == 0xF0 && m[1] == 0x7E && m[3] == 0x09 && (m[4] == 0x01 || m[4] == 0x03) && m[5] == 0xF7) return m[4] == 0x01 ? "GM System On" : "GM2 System On";
+    static const uint8_t GS[] = { 0xF0, 0x41, 0x00, 0x42, 0x12, 0x40, 0x00, 0x7F, 0x00, 0x41, 0xF7 };
+    if (n >= 11 && m[0] == 0xF0 && m[1] == 0x41 && std::memcmp(m + 3, GS + 3, 8) == 0) return "GS Reset";
+    static const uint8_t XG[] = { 0xF0, 0x43, 0x10, 0x4C, 0x00, 0x00, 0x7E, 0x00, 0xF7 };
+    if (n >= 9 && m[0] == 0xF0 && m[1] == 0x43 && (m[2] & 0xF0) == 0x10 && std::memcmp(m + 3, XG + 3, 6) == 0) return "XG System On";
+    return nullptr;
+}
+
 void midi_handle(Synth& s, const uint8_t* m, int n) {
     if (n < 1 || !(m[0] & 0x80)) return;
     const int cmd = m[0] & 0xF0;
     const int a = n > 1 ? m[1] & 0x7F : 0, b = n > 2 ? m[2] & 0x7F : 0;
     char t[112];
     int src = -1;  float val = 0.0f;                       // a control message: which source, value 0..1
+    const int mch = m[0] & 0x0F;                                                      // the MIDI channel of the message
+    const int target = (g_prefs.midi_follow_ch && mch < Synth::NUM_CHANNELS) ? mch : -1;   // Settings > MIDI "follow the MIDI channel": the same channel number of the synth (-1 = the selected one)
+    const int nid = MIDI_NOTE_ID + (target >= 0 ? target * 128 : 0) + a;                // each channel keeps its own held keys
     if (m[0] == 0xF0) {
         // Universal real-time SysEx "master volume": F0 7F <device> 04 01 <lsb> <msb> F7 (14 bit). Some keyboards' volume slider sends this, not CC 7.
         if (n >= 8 && m[1] == 0x7F && m[3] == 0x04 && m[4] == 0x01) {
             val = std::clamp(((m[5] & 0x7F) | ((m[6] & 0x7F) << 7)) / 16383.0f, 0.0f, 1.0f);
             src = SRC_SYSEX_MASTER;
             std::snprintf(t, sizeof t, "SysEx master volume %.0f%%", val * 100.0f);
+        } else if (const char* sys = sysex_reset_name(m, n)) {
+            // GM / GS / XG "system on": what the keyboard's GM ON, GS ON and XG ON keys send. Every key held through MIDI is let go and the controllers of every channel go back to rest
+            // (bend centre, modulation 0, expression full, pedal up, pressure 0). Programs, volumes and effects stay as they are, so a project is not lost.
+            std::vector<int> ids;
+            for (const auto& kv : s.held) if (kv.first >= MIDI_NOTE_ID) ids.push_back(kv.first);
+            s.set_sostenuto(false);  for (int id : ids) { s.note_off(id);  g_down_at.erase(id); }
+            for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
+                s.set_bend(c, 0.0f);  s.set_mod(c, 0.0f);  s.set_expression(c, 1.0f);  s.set_sustain(c, false);  s.set_snd(c, SND_PRESSURE, 0.0f);
+            }
+            std::snprintf(t, sizeof t, "SysEx %s (all keys let go, controllers reset on all channels)", sys);
         } else {
             std::snprintf(t, sizeof t, "SysEx, %d bytes (not used)", n);
         }
     } else if (cmd == 0x90 && b > 0 && n >= 3) {
-        if (s.held.count(MIDI_NOTE_ID + a)) ++g_dup_on;                        // pressed again without a release in between
-        s.start_note(MIDI_NOTE_ID + a, a, b);                                   // a key pressed: recorded like a computer-keyboard note
-        g_down_at[MIDI_NOTE_ID + a] = SDL_GetTicks();
+        if (s.held.count(nid)) ++g_dup_on;                        // pressed again without a release in between
+        s.start_note(nid, a, b, target);                                   // a key pressed: recorded like a computer-keyboard note
+        g_down_at[nid] = SDL_GetTicks();
         ++g_on_count;
         std::snprintf(t, sizeof t, "Note on %s, velocity %d", notenames::name(a), b);
     } else if ((cmd == 0x80 && n >= 3) || (cmd == 0x90 && n >= 3)) {            // note off, or a note on with velocity 0
-        if (!s.held.count(MIDI_NOTE_ID + a)) ++g_stray_off;                    // a release for a key that was not down
-        s.note_off(MIDI_NOTE_ID + a);
-        g_down_at.erase(MIDI_NOTE_ID + a);
+        if (!s.held.count(nid)) ++g_stray_off;                    // a release for a key that was not down
+        s.note_off(nid);
+        g_down_at.erase(nid);
         ++g_off_count;
         std::snprintf(t, sizeof t, "Note off %s", notenames::name(a));
     } else if (cmd == 0xE0 && n >= 3) {                                         // pitch bend, 14 bit, 8192 = centre

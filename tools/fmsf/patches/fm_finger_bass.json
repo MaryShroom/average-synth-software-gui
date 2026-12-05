@@ -41,7 +41,7 @@
     0.2,
     1.0
    ],
-   "car_decay": 2.4,
+   "car_decay": 3.5,
    "mod_decay": 0.25,
    "mod_feedback": 0.1,
    "key_scale": {
@@ -51,25 +51,25 @@
    }
   },
   {
-   "gain": 0.28,
+   "gain": 0.5,
    "car_ratio": 2,
    "mod_ratio": 1,
    "index": [
     0.1,
     0.6
    ],
-   "car_decay": 1.0,
+   "car_decay": 1.8,
    "mod_decay": 0.2
   },
   {
-   "gain": 0.12,
+   "gain": 0.2,
    "car_ratio": 3,
    "mod_ratio": 1,
    "index": [
     0,
     0
    ],
-   "car_decay": 0.5,
+   "car_decay": 0.9,
    "mod_decay": 1
   },
   {
@@ -87,5 +87,31 @@
  "loop": {
   "min_loop": 0.3,
   "floor_db": 90
- }
+ },
+ "key_gain_db": [
+  [
+   36,
+   2.8
+  ],
+  [
+   48,
+   -0.0
+  ],
+  [
+   60,
+   -0.1
+  ],
+  [
+   72,
+   1.0
+  ],
+  [
+   84,
+   1.2
+  ],
+  [
+   96,
+   1.2
+  ]
+ ]
 }

@@ -214,6 +214,12 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
     peak = float(np.max(np.abs(out)))
     if peak > 0.89:
         out *= 0.89 / peak
+    kg = key_level(patch.get('key_gain_db'), note)                   # 'key_gain_db': the same table, applied after the peak limit, so it also works on sounds the limit holds (a plucked note); a boost still stops at the limit
+    if kg:
+        out *= 10.0 ** (kg / 20.0)
+        peak = float(np.max(np.abs(out)))
+        if peak > 0.89:
+            out *= 0.89 / peak
     return out, loop
 
 

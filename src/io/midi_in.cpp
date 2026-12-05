@@ -15,6 +15,7 @@
 #include <cstring>
 #include <deque>
 #include <memory>
+#include <map>
 #include <mutex>
 
 #ifdef ASS_HAVE_MIDI
@@ -35,6 +36,8 @@ std::string         g_last;                   // text of the last message
 // 14-bit controllers: CC 0..31 are the coarse (MSB) halves, CC 32..63 the fine (LSB) halves of the same controllers. The last coarse value of each is kept so a fine one can refine it.
 uint8_t             g_msb[32] = {};
 bool                g_msb_seen[32] = {};
+std::map<int, uint32_t> g_down_at;         // MIDI note id -> SDL ticks when the key went down (for the stuck-note timeout)
+int                 g_timed_out = 0;
 int                 g_on_count = 0, g_off_count = 0, g_dup_on = 0, g_stray_off = 0;
 std::deque<std::string> g_log;            // the last messages, as text (message monitor in Settings)
 uint32_t            g_last_try = 0;           // SDL ticks of the last reconnect attempt
@@ -166,7 +169,8 @@ void midi_counts(int& notes_on, int& notes_off) { notes_on = g_on_count;  notes_
 int  midi_dropped() { return g_dropped.load(); }
 void midi_counts_odd(int& pressed_twice, int& released_unpressed) { pressed_twice = g_dup_on;  released_unpressed = g_stray_off; }
 std::vector<std::string> midi_log() { return std::vector<std::string>(g_log.begin(), g_log.end()); }
-void midi_log_clear() { g_log.clear();  g_on_count = g_off_count = g_dup_on = g_stray_off = 0;  g_dropped = 0; }
+int midi_timed_out() { return g_timed_out; }
+void midi_log_clear() { g_timed_out = 0;  g_log.clear();  g_on_count = g_off_count = g_dup_on = g_stray_off = 0;  g_dropped = 0; }
 
 // ---- tap tempo requests (the F8 key and MIDI) ----
 namespace { std::vector<double> g_taps; }
@@ -286,11 +290,13 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
     } else if (cmd == 0x90 && b > 0 && n >= 3) {
         if (s.held.count(MIDI_NOTE_ID + a)) ++g_dup_on;                        // pressed again without a release in between
         s.start_note(MIDI_NOTE_ID + a, a, b);                                   // a key pressed: recorded like a computer-keyboard note
+        g_down_at[MIDI_NOTE_ID + a] = SDL_GetTicks();
         ++g_on_count;
         std::snprintf(t, sizeof t, "Note on %s, velocity %d", notenames::name(a), b);
     } else if ((cmd == 0x80 && n >= 3) || (cmd == 0x90 && n >= 3)) {            // note off, or a note on with velocity 0
         if (!s.held.count(MIDI_NOTE_ID + a)) ++g_stray_off;                    // a release for a key that was not down
         s.note_off(MIDI_NOTE_ID + a);
+        g_down_at.erase(MIDI_NOTE_ID + a);
         ++g_off_count;
         std::snprintf(t, sizeof t, "Note off %s", notenames::name(a));
     } else if (cmd == 0xE0 && n >= 3) {                                         // pitch bend, 14 bit, 8192 = centre
@@ -311,7 +317,7 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
         } else if (a == 120 || a == 123) {                                             // all sound / all notes off: let go of every key held through MIDI
             std::vector<int> ids;
             for (const auto& kv : s.held) if (kv.first >= MIDI_NOTE_ID) ids.push_back(kv.first);
-            s.set_sostenuto(false);  for (int id : ids) s.note_off(id);
+            s.set_sostenuto(false);  for (int id : ids) { s.note_off(id);  g_down_at.erase(id); }
             std::snprintf(t, sizeof t, "CC %d = %d (all notes off)", a, b);
         } else if (a == 121) {                                                  // reset all controllers (the selected channel): bend centre, mod 0, expression full, pedal up, pressure 0
             s.set_bend(s.channel, 0.0f);  s.set_mod(s.channel, 0.0f);  s.set_expression(s.channel, 1.0f);  s.set_sustain(s.channel, false);  s.set_snd(s.channel, SND_PRESSURE, 0.0f);
@@ -398,6 +404,16 @@ void midi_pump(Synth& s) {
         got.swap(g_queue);
     }
     for (const Msg& m : got) midi_handle(s, m.b, m.n);
+
+    // Stuck-note timeout (Settings > MIDI, off by default): a keyboard that loses a note-off when many keys come up together leaves that note sounding until the key is pressed again.
+    if (g_prefs.midi_hold_max_s > 0 && !g_down_at.empty()) {
+        const uint32_t t = SDL_GetTicks(), lim = (uint32_t)g_prefs.midi_hold_max_s * 1000u;
+        for (auto it = g_down_at.begin(); it != g_down_at.end(); ) {
+            if (t - it->second < lim) { ++it; continue; }
+            if (s.held.count(it->first)) { s.note_off(it->first);  ++g_timed_out; }
+            it = g_down_at.erase(it);
+        }
+    } else if (g_prefs.midi_hold_max_s <= 0) g_down_at.clear();
 
 #ifdef ASS_HAVE_MIDI
     // The saved device is not open (it was unplugged, or plugged in after the start): look again every 2 seconds.

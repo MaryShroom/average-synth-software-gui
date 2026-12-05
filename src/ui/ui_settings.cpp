@@ -813,6 +813,19 @@ static void draw_settings_sections(Synth& s, const int grp) {
             ImGui::TextDisabled("Connected. Last message: %s", midi_last_message().empty() ? "none yet" : midi_last_message().c_str());
             int twice = 0, stray = 0;  midi_counts_odd(twice, stray);
             ImGui::TextDisabled("Keys pressed: %d, released: %d (pressed again without a release: %d, release without a press: %d)", n_on, n_off, twice, stray);
+            {
+                static const int   HS[] = { 0, 10, 20, 30, 60, 120 };
+                static const char* HN[] = { "Never", "10 seconds", "20 seconds", "30 seconds", "1 minute", "2 minutes" };
+                int cur = 0;  for (int i = 0; i < 6; ++i) if (HS[i] == g_prefs.midi_hold_max_s) cur = i;
+                row_label("Let go of a held key after:");
+                ImGui::SetNextItemWidth(130.0f);
+                if (ImGui::BeginCombo("##midihold", HN[cur])) {
+                    for (int i = 0; i < 6; ++i) if (ImGui::Selectable(HN[i], i == cur)) g_prefs.midi_hold_max_s = HS[i];
+                    ImGui::EndCombo();
+                }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("For a keyboard that loses a key release when many keys come up at once: the note would keep sounding. With this on, a key held for longer than this is let go by itself.\nLeave it on Never if you hold notes for a long time (a drone on a pad or an organ).");
+                if (midi_timed_out() > 0) ImGui::TextDisabled("Keys let go by this timeout since the last clear: %d", midi_timed_out());
+            }
             if (midi_dropped() > 0) ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%d messages were lost (the message queue was full: the window stopped for a while)", midi_dropped());
             static bool show_log = false;
             CheckBox("Message log", &show_log);

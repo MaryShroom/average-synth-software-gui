@@ -21,7 +21,7 @@
   "min": 2.0,
   "max": 4.2
  },
- "release": 4.12,
+ "release": 6.0,
  "target_rms_db": -14,
  "vorbis_quality": 7,
  "attack_ms": 2,

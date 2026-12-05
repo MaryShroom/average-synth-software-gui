@@ -21,7 +21,7 @@
   "min": 1.0,
   "max": 2.2
  },
- "release": 0.12,
+ "release": 0.3,
  "target_rms_db": -14,
  "attack_ms": 1,
  "lowpass_hz": 9000,

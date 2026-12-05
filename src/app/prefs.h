@@ -67,6 +67,7 @@ struct Prefs {
     float arec_gain_db[2] = { 0.0f, 0.0f };   // the input gain of Rec 1 / Rec 2 in dB (for a quiet microphone; a bounce ignores it)
     int   arec_format    = 1;    // the file format of audio takes: 0 = 16-bit, 1 = 24-bit, 2 = 32-bit float (as in the .wav export)
     int   arec_offset_ms = 0;    // Settings > Audio recording: an extra shift (-250..250 ms) of recorded takes, for a sound system whose latency is not what it says
+    int   midi_hold_max_s = 0;   // Settings > MIDI: let go of a key held through MIDI after this many seconds (0 = never): a lost note-off would leave a note sounding
     std::string midi_device;     // the MIDI keyboard to open at start and when it is plugged in ("" = none), see midi_in.h
     int   metro_sound = 0;       // metronome sound: 0 beep, 1 wood block, 2 click, 3 hi-hat
     int   octave_start = 0;      // the keyboard octave at start (-5..5)

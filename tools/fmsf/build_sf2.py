@@ -124,20 +124,25 @@ def main():
     kit_samples = {}
     built = {}                                                     # name -> (patch, raw zones, longest): the presets that others are made of (alias)
     plist = [(pf, json.load(open(pf))) for pf in a.patches]
-    plist.sort(key=lambda t: bool(t[1].get('alias')))                # a preset made of another one is built after it
+    plist.sort(key=lambda t: (bool(t[1].get('alias')), t[1].get('kit') is not True))   # the 80s kit first: the other kits share its samples                # a preset made of another one is built after it
     for pf, p in plist:
         if p.get('kit'):                                           # the drum kit: one sample per key, the key never changes the pitch
             zones = []
             power = p.get('kit') in drumkit.PREFIX              # the Power / Room Kit: its own kicks, snares and toms; every other key shares the sample of the 80s kit
             ktab = drumkit.TABLES.get(p.get('kit'))
             k808 = p.get('kit') == '808'                           # the TR-808 kit: all its own sounds, only the keys of K808
-            table = drumkit.K808 if k808 else (ktab if p.get('kit') == 'sfx' else drumkit.KIT)   # the SFX kit has only its own keys
+            table = {**drumkit.KIT, **drumkit.K808} if k808 else (ktab if p.get('kit') == 'sfx' else drumkit.KIT)   # the 808 kit: its own sounds, every other key is the 80s kit's sample (the 808 has no bongos, whistles ...)   # the SFX kit has only its own keys
             for note in sorted(table):
                 layers = [(False, (1, 127))] if table[note][4] is None else [(True, (1, 84)), (False, (85, 127))]   # soft and hard hit where the key has both
                 for soft, vel in layers:
-                    own = k808 or (power and note in ktab)
-                    if power and not own:                          # same sample as the 80s kit (it must be built first: its file name sorts first)
-                        sid, nm, cls, rel = kit_samples[(note, soft)]
+                    own = (k808 and note in drumkit.K808) or (power and note in ktab)
+                    if (power or k808) and not own:                   # same sample as the 80s kit (it must be built first: its file name sorts first)
+                        satt = drumkit.TRIM.get('_shared_atten', {}).get(p['kit'], {}).get(str(note))       # a shared key that is too loud in this kit: its own, quieter copy of the sample (drumtrim.json _shared_atten); a zone attenuation would cut by different amounts in different players
+                        if satt:
+                            x, nm, cls, rel = drumkit.render(note, soft, None, -satt)
+                            sid = sf.add_sample('%s %d%s' % ((drumkit.PREFIX.get(p['kit'], '8 ') + nm)[:20], note, ' s' if soft else ''), to_int16(x), drumkit.SR, note, vorbis_quality=vq(p))
+                        else:
+                            sid, nm, cls, rel = kit_samples[(note, soft)]
                     else:
                         x, nm, cls, rel = drumkit.render(note, soft, '808' if k808 else (p['kit'] if own else None))
                         sid = sf.add_sample('%s %d%s' % ((drumkit.PREFIX[p['kit']] if power and own else '') + nm[:10], note, ' s' if soft else ''), to_int16(x), drumkit.SR, note, vorbis_quality=vq(p))
@@ -146,7 +151,7 @@ def main():
                     if not a.mono and p.get('kit') != 'sfx' and drum_pan(note): zg.append((GEN_PAN, drum_pan(note)))
                     if cls: zg.append((GEN_EXCLUSIVE_CLASS, cls))
                     zones.append({'key': (note, note), 'vel': vel, 'sample': sid, 'gens': zg})
-                    if a.wav_dir and not (power and not own):
+                    if a.wav_dir and not ((power or k808) and not own):
                         import wave
                         os.makedirs(a.wav_dir, exist_ok=True)
                         with wave.open(os.path.join(a.wav_dir, 'drum_%s%03d_%s%s.wav' % (p['kit'] + '_' if power else ('808_' if k808 else ''), note, nm.replace(' ', '_'), '_soft' if soft else '')), 'wb') as w:

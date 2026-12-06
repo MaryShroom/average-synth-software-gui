@@ -420,8 +420,8 @@ def _808():
     add(40, '808 Snare 2', lambda r: sat(snare(r, 200, 0.07, 0.2, 1500, 0.5, 0.9, 0.4, 1.0, 9000), 1.8), -9.5, lambda r: snare(r, 195, 0.06, 0.12, 1500, 0.5, 0.5, 0.35, 1.0, 7000))
     for n, f, d in ((41, 70, 0.7), (43, 88, 0.62), (45, 110, 0.55), (47, 135, 0.5), (48, 165, 0.45), (50, 200, 0.4)):
         add(n, '808 Tom %d Hz' % f, (lambda r, f=f, d=d: sat(tom(r, f, d, 0.9, True), 1.6)), -8.5)
-    add(42, '808 Closed Hat', lambda r: hat(r, 0.04, 0.13, 1.0, 7000, 0.3), -19, cls=1)
-    add(44, '808 Pedal Hat',  lambda r: hat(r, 0.03, 0.1, 0.9, 6500, 0.25), -21, cls=1)
+    add(42, '808 Closed Hat', lambda r: hat(r, 0.07, 0.2, 1.0, 7000, 0.3), -19, cls=1)
+    add(44, '808 Pedal Hat',  lambda r: hat(r, 0.3, 0.6, 0.9, 6500, 0.25), -21, cls=1)
     add(46, '808 Open Hat',   lambda r: hat(r, 1.5, 4.0, 1.0, 7000, 0.3), -19, cls=1)
     add(49, '808 Crash',      lambda r: cymbal(r, 1.2, 2.0, 2.1, 4000, 14000, 0.9), -17)
     add(51, '808 Ride',       lambda r: ride(r, 1.05, 0.8), -20)
@@ -556,10 +556,10 @@ def release_seconds(length_s):
     return min(100.0, max(2.0, 12.0 * length_s))
 
 
-def render(note, soft=False, kit=None):
+def render(note, soft=False, kit=None, extra_db=0.0):
     """One hit of the kit: (samples as float, name, class, release seconds). soft=True: the soft-hit sample (only some keys have one). kit='power': the Power Kit table (only its own keys)."""
     name, fn, cls, level, softfn = TABLES[kit][note]
-    level += TRIM.get(kit or 'std', {}).get(str(note), 0.0)       # drumtrim.json: the per-key level of each kit matched to FluidR3 (audio266)
+    level += TRIM.get(kit or 'std', {}).get(str(note), 0.0) + extra_db       # drumtrim.json: the per-key level of each kit matched to FluidR3 (audio266)
     if soft: fn, level = softfn, level - 3.0
     x = fn(np.random.default_rng(1000 + note))
     x = x - x.mean()

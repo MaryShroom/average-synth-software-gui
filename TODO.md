@@ -1,0 +1,62 @@
+# TODO
+
+Replaces `todo-list.txt`. `[x]` done, `[ ]` open. Newest decisions are at the top of each section.
+Soundfont and app work done so far is listed in [CHANGELOG.md](CHANGELOG.md).
+
+## Open
+
+- [ ] MIDI: lost note-offs on the Worlde KS49C-A (about 1-3% on dense chords). Cleared: the program and the Linux MIDI path (`tools/midi_stress.py`: 4000 messages/s, a 20000 message burst, nothing lost inside the program), a rear and a front USB port, and a phone through a USB-C OTG hub; the Worlde editor under Wine failed and was dropped. Next: compare with the M-Vave SMK-25 when it arrives (dense 7-8 key chords, count note-ons against note-offs in `aseqdump`, Arp and SC-CH off, pads untouched). Still untried: a powered USB hub, another cable
+- [ ] Licence: copy upstream's LICENSE of imgui-filebrowser (https://github.com/AirGuanZ/imgui-filebrowser) into `licenses/imgui-filebrowser-LICENSE.txt` and fix its line in `THIRD_PARTY.md`; put `THIRD_PARTY.md`, `licenses/` and `soundfonts/TimGM6mb-LICENSE.txt` into every release package (the About window may already cover the in-program part: check)
+- [ ] Performance and the knob: draw the knob arcs as cached images, or without anti-aliasing, and redraw only the changed parts (future version)
+- [ ] Vulkan render driver: 91 fps against about 450 for OpenGL on PC A (1080p, Mixer tab, after the audio173 batching); find why (a texture upload or sync per frame?) and decide whether the software-renderer glitches (anti-aliasing) are worth fixing. OpenGL / OpenGL ES stay the default
+- [ ] PC B: 1-2 late blocks per run in the second half of Megalovania (schedutil, buffer 256, no audible glitch): test Keep CPU awake and see whether they go to 0
+- [ ] DSP idle spike (audio110 / 111): the peak jumps to 20-30% with nothing armed, mostly while another program plays sound, or 50% with a game running (CS2); read the DSP bar's tooltip at a spike, then try Keep CPU awake, a bigger buffer or a real-time priority request
+- [ ] `icons/knob.svg`: you may still change it; wait for the finished file before the next knob change so both copies match
+- [ ] Save the pad layout in the project whenever it differs from the default (today it is written only when the song has recorded pad hits; otherwise the layout lives in the program settings)
+- [ ] MIDI import / export gaps: re-check aftertouch, filter and other synth controls now that WASTE renders pressure, brightness, resonance, attack and release. Not done yet: CC 126 / 127 (mono / poly), CC 64 half-pedal (the engines only know pedal on / off, down from 64), the sostenuto is not recorded, CC 92-95 are not read from files (91 / 93 are)
+- [ ] Program capture: the PulseAudio path (`parec`) is tested only against fake tools; PipeWire (`pw-record`) is tested on Ubuntu 24.04 on both PCs
+- [ ] Commit `tools/fmsf/sfxkit.py` and `tools/fmsf/patches/drum_kit_sfx.json` (`vorbis_quality` 6): `build_sf2.py` needs both and they were missing from the repository archive
+- [ ] Minor bugs and issues, one by one (you list them); listen to more MIDI and project files and report instruments that sound off (render channel by channel against FluidR3_GM)
+- [ ] App preferences: add options together with the feature that needs them (ongoing)
+
+## Later
+
+- [ ] Move pads fully into projects: the samples folder next to the project (`<project folder>/samples/`)
+- [ ] More aux effect types (no candidates left; you pick if more are wanted): formant-preserving shifting would be the next step of the pitch shifter
+- [ ] Sampler: everything planned is done (see CHANGELOG.md); add ideas here
+- [ ] MIDI import of format 2 files (not planned)
+- [ ] Goblin (GM 101): a slow-swell sample like FluidR3's (closed for now)
+- [ ] Seashore (GM 122): FluidR3's random wave pattern (closed for now)
+- [ ] 808 kit keys 70 (maracas, at the clip limit), 73 and 76 (2-3 dB loud) (closed for now)
+- [ ] Very short pad and string notes are louder than FluidR3's because pads are fitted on held notes (closed for now)
+
+## Done: app
+
+- [x] Own soundfont player WASTE (velocity curve, controllers, modulators, reverb and chorus sends), TinySoundFont kept as the second engine
+- [x] Aux sends and returns: four aux buses (reverb, chorus, delay and more), per-channel sends, return EQ, tempo sync, fold-out panels with on / off and Mute per aux, Vocoder unit
+- [x] Adjustable metronome: time signature menu (2/4 to 12/8 and custom, up to 32 beats per bar, denominators 1 to 32), changes from a chosen bar, several signatures in one song, metronome sounds
+- [x] Tempo changes inside a song, tap tempo, playhead follow (Page, Smooth, Off) with an adjustable playhead position
+- [x] Rec 1 and Rec 2 audio channels: takes with waveform lanes, cutting, Mixer strips with M and S, Audio arm button, latency compensation, program-output bounce, "Sound of one application" capture
+- [x] Performance pads (Numpad, three banks): notes, actions, samples (one-shot, hold, loop, beat / bar sync), pad hits recorded in the Pads channel, saved in the project together with the layout when hits exist, carried by package export with their samples
+- [x] Rack (step grid for all 16 channels), piano roll and drum grid, Control tab with lanes and custom CC lanes, Mixer with linked faders
+- [x] MIDI import (format 0 and 1) and export (14-bit pairs, tempo map, reverb / chorus sends), live MIDI input with MIDI learn, stuck-note timeout, GM / GS / XG system-on reset
+- [x] Sampler tab, projects and packages, WAV / FLAC / MP3 / OGG export, autosave and crash recovery
+- [x] Visual tab: spectrum, scope, spectrogram, loudness (true peak in dBTP), phase meter, Source box for one channel
+- [x] Themes, own title bar as the default, SVG icons including the up and down arrows, UI scale
+
+## Done: soundfont (tools/fmsf)
+
+- [x] FM 80s soundfont `fm80s.sf3` (full) and `fm80s-lite.sf3`, built with `build_sf2.py`
+- [x] Levels, release tails, pans and drum kits matched to FluidR3_GM through audio288c (winds, strings, pads, Rain FX, Goblin, Synth Drum, 808 kit)
+- [x] Sample shape work (audio287): Schroeder phases for the Alto Sax, soft clip for the Taiko
+
+## Decided against
+
+- [x] Patching TinySoundFont for modulators or a better filter (WASTE reads the modulators now)
+- [x] Switching the Effects tab to one-panel-at-a-time Aux 1-4 buttons (the fold-out panels with on / off and Mute cover it)
+- [x] A compressor as a per-channel insert (a COMP knob on the strip): not needed, the aux Compressor (send, with MIX for parallel compression) is enough
+- [x] MIDI: CC 122 (local control), CC 124 / 125 (omni on / off), NRPN, and importing CC 92-95 (the aux slots are user-chosen effects, so a file cannot say which one it means)
+
+## Ideas (you decide later)
+
+- [ ] Custom soundfont as a soundboard (one-shot sounds on keys, no loops): by hand in Polyphone (WAV per key, loop mode off, a long release, exclusive classes), or a Python script that builds the SF2 from a folder of WAV files with a small mapping file (a standalone tool, not part of the app)

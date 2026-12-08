@@ -44,11 +44,16 @@ STEREO = [((0, 2), (2.2, 0.65, 0.30)), ((3, 3), (3.5, 0.7, 0.30)), ((4, 5), (2.5
           ((120, 120), (0, 0, 0.30)), ((123, 123), (6.0, 0.8, 0)), ((124, 124), (0, 0, 0)), ((121, 127), (0, 1.0, 0, True))]
 
 # The drum kits: the pan of every key in percent (- left, + right), the kit as the drummer plays it seen from the audience; other keys (percussion) by the key.
-DRUM_PAN = {27: 0, 28: 6, 29: -15, 30: 15, 31: -8, 32: 0, 33: 0, 34: 10, 35: 0, 36: 0, 37: 8, 38: -6, 39: 10, 40: -6, 41: 40, 43: 28, 45: 14, 47: 2, 48: -12, 50: -28, 42: -32, 44: -32, 46: -32, 49: -38, 52: 22, 53: 38, 51: 36, 59: 36, 54: 30, 55: -26, 56: -10, 57: 30}
+DRUM_PAN = {27: -14, 28: 0, 29: 0, 30: -1, 31: -5, 32: 2, 33: 0, 34: -1, 35: 0, 36: 0, 37: 2, 38: 0, 39: 1, 40: 1, 41: 0, 42: 92, 43: 0, 44: 97, 45: 0, 46: 92, 47: 0, 48: 0, 49: -1, 50: 0, 51: -6, 52: 1, 53: -15, 54: 4, 55: 3, 56: 22, 57: 7, 58: 0, 59: 3, 60: 0, 61: 1, 62: 0, 63: 0, 64: 0, 65: -31, 66: 3, 67: 3, 68: 2, 69: 6, 70: 5, 71: 0, 72: 0, 73: 99, 74: 99, 75: 2, 76: 1, 77: 1, 78: -100, 79: -100, 80: 0, 81: 0, 82: 9, 83: 0, 84: 0, 85: 0, 86: -96, 87: -99}   # audio285: FluidR3 pan of every key (measured from its standard kit): everything centred, the hi-hats hard right (the 808 kit has them centred, see drum_pan)
 
 
-def drum_pan(note):
-    return int(round(5 * DRUM_PAN.get(note, 35.0 * max(-1.0, min(1.0, (note - 68) / 14.0)))))
+KIT_PAN = {'808': {42: 0, 44: 0, 46: 0, 56: 0, 62: -95, 63: -95, 64: -95}, 'orchestra': {42: 0, 44: 12, 46: 12}, 'brush': {58: -98}}   # FluidR3's kits that differ from its standard kit: the 808 has its hats centred and its congas hard left, the orchestra kit has its hats in the centre
+
+
+def drum_pan(note, kit=None):
+    ko = KIT_PAN.get(kit)
+    if ko and note in ko: return int(round(5 * ko[note]))
+    return int(round(5 * DRUM_PAN.get(note, 0)))
 
 
 def stereo_of(p):
@@ -148,7 +153,7 @@ def main():
                         sid = sf.add_sample('%s %d%s' % ((drumkit.PREFIX[p['kit']] if power and own else '') + nm[:10], note, ' s' if soft else ''), to_int16(x), drumkit.SR, note, vorbis_quality=vq(p))
                         if not power and not k808: kit_samples[(note, soft)] = (sid, nm, cls, rel)
                     zg = [(GEN_ROOT_KEY, note), (GEN_SCALE_TUNING, 0), (GEN_RELEASE_VOL, timecents(rel))]
-                    if not a.mono and p.get('kit') != 'sfx' and drum_pan(note): zg.append((GEN_PAN, drum_pan(note)))
+                    if not a.mono and p.get('kit') != 'sfx' and drum_pan(note, p.get('kit')): zg.append((GEN_PAN, drum_pan(note, p.get('kit'))))
                     if cls: zg.append((GEN_EXCLUSIVE_CLASS, cls))
                     zones.append({'key': (note, note), 'vel': vel, 'sample': sid, 'gens': zg})
                     if a.wav_dir and not ((power or k808) and not own):

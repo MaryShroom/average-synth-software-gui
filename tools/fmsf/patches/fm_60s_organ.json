@@ -1,0 +1,131 @@
+{
+ "name": "FM 60's Organ",
+ "bank": 16,
+ "program": 16,
+ "sample_rate": 24000,
+ "keys": {
+  "first": 36,
+  "last": 96,
+  "step": 8
+ },
+ "velocity_layers": [
+  {
+   "velocity": 100,
+   "lo": 1,
+   "hi": 127
+  }
+ ],
+ "length": {
+  "at_60": 0.6,
+  "halve_per_semitones": 1000,
+  "min": 0.6,
+  "max": 0.6
+ },
+ "attack_ms": 3,
+ "release": 0.06,
+ "target_rms_db": -12.0,
+ "rms_span": [
+  0.2,
+  0.5
+ ],
+ "loop": {
+  "min_loop": 0.3,
+  "floor_db": 0
+ },
+ "bright_db": -26,
+ "stacks": [
+  {
+   "gain": 0.26,
+   "car_ratio": 1,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.06,
+   "car_ratio": 2,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.2,
+   "car_ratio": 3,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.04,
+   "car_ratio": 4,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.14,
+   "car_ratio": 5,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.1,
+   "car_ratio": 7,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.05,
+   "car_ratio": 9,
+   "mod_ratio": 1,
+   "index": [
+    0,
+    0
+   ],
+   "car_decay": 60,
+   "mod_decay": 1
+  },
+  {
+   "gain": 0.06,
+   "car_ratio": 4,
+   "mod_ratio": 7,
+   "index": [
+    1.4,
+    0
+   ],
+   "car_decay": 0.05,
+   "mod_decay": 0.03
+  }
+ ],
+ "stereo": {
+  "detune": 7,
+  "spread": 1.0,
+  "key_pan": 0
+ }
+}

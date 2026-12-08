@@ -16,13 +16,13 @@
   }
  ],
  "length": {
-  "at_60": 1.2,
+  "at_60": 3.2,
   "halve_per_semitones": 30,
-  "min": 0.6,
-  "max": 1.4
+  "min": 1.6,
+  "max": 3.6
  },
  "release": 1.06,
- "target_rms_db": -14,
+ "target_rms_db": -19.1,
  "vorbis_quality": 7,
  "attack_ms": 2,
  "rms_span": [
@@ -43,8 +43,8 @@
     0.2,
     1.2
    ],
-   "car_decay": 0.9,
-   "mod_decay": 0.1,
+   "car_decay": 2.52,
+   "mod_decay": 0.28,
    "key_scale": {
     "slope": 0.012,
     "min": 0.3,
@@ -59,8 +59,8 @@
     0,
     0
    ],
-   "car_decay": 0.5,
-   "mod_decay": 1
+   "car_decay": 1.4,
+   "mod_decay": 2.8
   },
   {
    "gain": 0.3,
@@ -70,8 +70,8 @@
     0,
     0
    ],
-   "car_decay": 0.3,
-   "mod_decay": 1
+   "car_decay": 0.84,
+   "mod_decay": 2.8
   },
   {
    "gain": 0.2,
@@ -81,8 +81,8 @@
     0,
     0
    ],
-   "car_decay": 0.6,
-   "mod_decay": 1
+   "car_decay": 1.68,
+   "mod_decay": 2.8
   },
   {
    "gain": 0.15,

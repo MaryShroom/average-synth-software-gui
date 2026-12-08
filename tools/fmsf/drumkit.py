@@ -248,8 +248,8 @@ def _kit():
     add(38, 'Acoustic Snare',     lambda r: snare(r), level=-15, soft=lambda r: snare(r, 185, 0.1, 0.13, 1400, 0.6, 0.45, 0.4, 1.15, 6000))
     add(39, 'Hand Clap',          clap, level=-17)
     add(40, 'Electric Snare',     lambda r: snare(r, 225, 0.1, 0.13, 1500, 0.6, 0.4, 0.35, 1.15), level=-15, soft=lambda r: snare(r, 215, 0.09, 0.1, 1800, 0.6, 0.5, 0.3, 1.1, 6000))
-    for n, f, d in ((41, 78, 0.8), (43, 92, 0.7), (45, 100, 0.75), (47, 108, 0.7), (48, 116, 0.7), (50, 150, 0.7)):
-        add(n, 'Tom %d Hz' % f, (lambda r, f=f, d=d: tom(r, f, d)), level=-15, soft=(lambda r, f=f, d=d: tom(r, f, d, 0.7, True)))
+    for n, f, d in ((41, 78, 1.05), (43, 92, 0.9), (45, 100, 1.0), (47, 108, 0.9), (48, 116, 0.9), (50, 150, 0.9)):     # audio286: decays x1.3 (FluidR3's toms ring about 1 s)
+        add(n, 'Tom %d Hz' % f, (lambda r, f=f, d=d: tom(r, f, d, 1.1)), level=-15, soft=(lambda r, f=f, d=d: tom(r, f, d, 0.9, True)))
     add(42, 'Closed Hi-Hat',  lambda r: hat(r, 0.25, 0.4), 1, -21, 0.05)
     add(44, 'Pedal Hi-Hat',   lambda r: hat(r, 0.22, 0.36, 0.9, 6000, 0.35), 1, -23, 0.05)
     add(46, 'Open Hi-Hat',    lambda r: hat(r, 2.2, 4.5), 1, -21, 0.08)
@@ -379,8 +379,8 @@ def _room():
     add(38, 'Room Snare 1', rm(lambda r: snare(r, dur=0.8), 0.4, 0.7, 6500), -14, rm(lambda r: snare(r, 185, 0.1, 0.13, 1400, 0.6, 0.45, 0.8, 1.15, 6000), 0.4, 0.7, 6500))
     add(40, 'Room Snare 2', rm(lambda r: snare(r, 225, 0.1, 0.13, 2200, 0.55, 0.85, 0.8, 1.15), 0.4, 0.7, 6500), -14, rm(lambda r: snare(r, 215, 0.09, 0.1, 1800, 0.6, 0.5, 0.8, 1.1, 6000), 0.4, 0.7, 6500))
     add(39, 'Room Clap', rm(clap, 0.45, 0.8, 6000), -16)
-    for n, f, d in ((41, 78, 0.8), (43, 92, 0.7), (45, 100, 0.75), (47, 108, 0.7), (48, 116, 0.7), (50, 150, 0.7)):
-        add(n, 'Room Tom %d Hz' % f, (lambda r, f=f, d=d: room(tom(r, f, d, 1.1), r, 0.45, 0.6, 3500)), -14, (lambda r, f=f, d=d: room(tom(r, f, d, 1.1, True), r, 0.45, 0.6, 3500)))
+    for n, f, d in ((41, 78, 1.08), (43, 92, 0.95), (45, 100, 1.0), (47, 108, 0.95), (48, 116, 0.95), (50, 150, 0.95)):     # audio286: decays x1.35
+        add(n, 'Room Tom %d Hz' % f, (lambda r, f=f, d=d: room(tom(r, f, d, 1.4), r, 0.45, 0.6, 3500)), -14, (lambda r, f=f, d=d: room(tom(r, f, d, 1.1, True), r, 0.45, 0.6, 3500)))
     return R
 
 
@@ -486,8 +486,8 @@ def _jazz():
           (37, 'Jazz Side Stick', rm(side_stick, 0.2, 0.3, 5000), None, -19, 0),
           (38, 'Jazz Snare 1', rm(lambda r: snare(r, 215, 0.08, 0.2, 2200, 0.35, 0.9, 0.4, 1.12, 10000)), rm(lambda r: snare(r, 205, 0.07, 0.15, 2000, 0.4, 0.5, 0.35, 1.1, 8000)), -15, 0),
           (40, 'Jazz Snare 2', rm(lambda r: snare(r, 240, 0.07, 0.17, 2600, 0.35, 0.9, 0.35, 1.12, 10000)), rm(lambda r: snare(r, 230, 0.06, 0.13, 2200, 0.4, 0.5, 0.3, 1.1, 8000)), -15, 0)]
-    for n, f, d in ((41, 100, 0.34), (43, 120, 0.3), (45, 143, 0.28), (47, 170, 0.25), (48, 200, 0.23), (50, 238, 0.2)):
-        S.append((n, 'Jazz Tom %d Hz' % f, rm(lambda r, f=f, d=d: tom(r, f, d, 0.6)), rm(lambda r, f=f, d=d: tom(r, f, d, 0.55, True)), -15, 0))
+    for n, f, d in ((41, 100, 1.05), (43, 120, 0.9), (45, 143, 0.88), (47, 170, 0.78), (48, 200, 0.72), (50, 238, 0.62)):     # audio286: FluidR3's jazz toms ring as long as its standard toms
+        S.append((n, 'Jazz Tom %d Hz' % f, rm(lambda r, f=f, d=d: tom(r, f, d, 1.2)), rm(lambda r, f=f, d=d: tom(r, f, d, 1.0, True)), -15, 0))
     S += [(42, 'Jazz Closed Hat', lambda r: hat(r, 0.07, 0.2, 0.95, 5500, 0.3), None, -22, 1), (44, 'Jazz Pedal Hat', lambda r: hat(r, 0.04, 0.12, 0.9, 5000, 0.25), None, -23, 1),
           (46, 'Jazz Open Hat', lambda r: hat(r, 1.1, 3.0, 0.95, 5500, 0.3), None, -22, 1),
           (49, 'Jazz Crash', lambda r: cymbal(r, 1.1, 1.8, 1.4, 3000, 11000, 0.8), None, -20, 0),
@@ -504,8 +504,8 @@ def _brush():
           (38, 'Brush Slap', lambda r: brush_swish(r, 0.12, 2200, 9000, 0.008, 1.0, 0.4, 0.5), None, -17, 0),
           (39, 'Brush Tap 2', lambda r: brush_swish(r, 0.08, 3000, 9000, 0.003, 1.0, 0.25, 0.3), None, -20, 0),
           (40, 'Brush Swirl', lambda r: brush_swish(r, 0.55, 2500, 9500, 0.12, 1.0, 1.2, 0.2), None, -18, 0)]
-    for n, f, d in ((41, 78, 0.8), (43, 92, 0.7), (45, 100, 0.75), (47, 108, 0.7), (48, 116, 0.7), (50, 150, 0.7)):
-        S.append((n, 'Brush Tom %d Hz' % f, (lambda r, f=f, d=d: tom(r, f, d, 0.7, True) + 0.2 * brush_swish(r, 0.15, 2500, 8000, 0.01, 1.0, 0.7)), None, -16, 0))
+    for n, f, d in ((41, 78, 1.08), (43, 92, 0.95), (45, 100, 1.0), (47, 108, 0.95), (48, 116, 0.95), (50, 150, 0.95)):     # audio286: decays x1.35
+        S.append((n, 'Brush Tom %d Hz' % f, (lambda r, f=f, d=d: tom(r, f, d, 1.1, True) + 0.2 * brush_swish(r, 0.15, 2500, 8000, 0.01, 1.0, 1.1)), None, -16, 0))
     S += [(42, 'Brush Hat', lambda r: brush_swish(r, 0.07, 6000, 12000, 0.004, 1.0, 0.2), None, -24, 1), (44, 'Brush Pedal Hat', lambda r: brush_swish(r, 0.04, 5000, 11000, 0.003, 1.0, 0.15), None, -25, 1),
           (46, 'Brush Open Hat', lambda r: brush_swish(r, 0.6, 5500, 12000, 0.03, 1.0, 1.4), None, -24, 1),
           (49, 'Brush Crash', lambda r: brush_swish(r, 1.2, 3500, 12500, 0.05, 1.0, 2.4), None, -23, 0), (57, 'Brush Crash 2', lambda r: brush_swish(r, 1.0, 3500, 12500, 0.04, 1.0, 2.0), None, -23, 0),
@@ -523,8 +523,8 @@ def _electronic():
           (38, 'Elec Snare 1', gs, lambda r: gs(r, True), -14, 0),
           (40, 'Elec Snare 2', lambda r: gate(snare(r, 260, 0.06, 0.16, 2000, 0.6, 1.0, 0.35, 1.5, 10000), 0.11, 0.03), lambda r: gate(snare(r, 250, 0.05, 0.12, 1800, 0.6, 0.6, 0.3, 1.4, 8000), 0.08, 0.03), -14, 0),
           (39, 'Elec Clap', lambda r: clap(r) + 0.5 * gate(clap(r), 0.12, 0.02), None, -16, 0)]
-    for n, f, d in ((41, 80, 0.45), (43, 100, 0.4), (45, 125, 0.36), (47, 150, 0.33), (48, 180, 0.3), (50, 215, 0.27)):
-        S.append((n, 'Elec Tom %d Hz' % f, (lambda r, f=f, d=d: synth_tom(r, f, d)), (lambda r, f=f, d=d: synth_tom(r, f * 0.95, d * 0.8, 0.6)), -14, 0))
+    for n, f, d in ((41, 80, 0.85), (43, 100, 0.76), (45, 125, 0.68), (47, 150, 0.63), (48, 180, 0.57), (50, 215, 0.51)):     # audio286: FluidR3's electronic toms ring about twice as long
+        S.append((n, 'Elec Tom %d Hz' % f, (lambda r, f=f, d=d: synth_tom(r, f, d, 1.3)), (lambda r, f=f, d=d: synth_tom(r, f * 0.95, d * 0.8, 1.0)), -14, 0))
     return _partial(S)
 
 

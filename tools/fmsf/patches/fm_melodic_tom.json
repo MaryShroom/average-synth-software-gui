@@ -16,13 +16,13 @@
   }
  ],
  "length": {
-  "at_60": 0.8,
+  "at_60": 1.2,
   "halve_per_semitones": 30,
-  "min": 0.5,
-  "max": 0.9
+  "min": 0.8,
+  "max": 1.4
  },
  "release": 0.9,
- "target_rms_db": -14,
+ "target_rms_db": -12.7,
  "vorbis_quality": 7,
  "attack_ms": 2,
  "rms_span": [
@@ -43,7 +43,7 @@
     0.2,
     0.8
    ],
-   "car_decay": 0.45,
+   "car_decay": 0.675,
    "mod_decay": 0.05
   },
   {
@@ -54,8 +54,8 @@
     0,
     0
    ],
-   "car_decay": 0.25,
-   "mod_decay": 1
+   "car_decay": 0.375,
+   "mod_decay": 1.5
   },
   {
    "gain": 0.1,

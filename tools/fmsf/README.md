@@ -56,6 +56,8 @@ Every instrument now also carries a low-pass of its own (the instrument's `initi
 
 Vowels and ensembles (the string machine and the choirs): a patch can have `"formants": [[centre Hz, width Hz, gain], ...]` (and `"formant_floor"`); a stack with `"formant": true` then gets its gain multiplied by the vowel's response at the frequency of its harmonic, in Hz, so the vowel stays where it is when the key changes. With `loop.snap_detune`, a `detune_cents` is turned into Hz at each key and rounded to a whole number of beats per loop; when it would be less than one beat per loop it is left out (a detune that slow only moves the pitch of the low notes). Keep the levels of detuned copies unequal and their sum balanced (gain x cents about equal on both sides) so the mean pitch does not move.
 
+`"phase_spread": true` (patch key; optionally a partial count, and `"phase_spread_below": key` to limit it to samples under a key, or a stack key `"phase": radians`): a Schroeder phase per harmonic stack, which lowers the crest factor (peak to RMS) without changing the spectrum, so a sound held down by the 0.89 peak limit can be louder (the alto sax).
+
 `"drive": 3.0` (patch key): distortion, a tanh waveshaper on the mix at the oversampled rate, before the low-pass (a guitar lead: the charang). Higher is heavier; the loudness rule still sets the level afterwards.
 
 `loop.cycle_multiple` (2): the loop holds an even number of cycles, so partials at a ratio like 1.5 (a fifth) or 0.5 (an octave below) are periodic too and the loop has no seam step (the fifths lead and the bass-and-lead).

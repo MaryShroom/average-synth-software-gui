@@ -116,7 +116,10 @@ def render_note(patch, note, velocity, sample_rate=None, oversample=4):
             gain *= fl + sum(g * math.exp(-0.5 * ((fh - fc0) / bw) ** 2) for fc0, bw, g in fmts)
         pm = st.get('pm_idx')                                       # a vibrato / trill (a bird): phase modulation by a slow sine, pm_idx radians = deviation in Hz / pm_hz
         pmx = pm * np.sin(TWO_PI * st['pm_hz'] * t) if pm else 0.0
-        mix += gain * car_env * np.sin(TWO_PI * fc * tg + idx * y + pmx)
+        ph0 = st.get('phase', 0.0)                                  # a constant phase of the carrier (radians)
+        if patch.get('phase_spread') and 'phase' not in st and note < patch.get('phase_spread_below', 128):        # the same partials with Schroeder phases (pi r^2 / N): the same spectrum, a flatter wave, so more level fits under the peak limit
+            ph0 = math.pi * float(st['car_ratio']) ** 2 / float(patch['phase_spread'] if patch['phase_spread'] is not True else len(patch['stacks']))
+        mix += gain * car_env * np.sin(TWO_PI * fc * tg + ph0 + idx * y + pmx)
     nzs = patch.get('noise')                                        # band noise (breath, sea, reverse cymbal): [{lo, hi, gain, slope, swell: {t, p}, lfo_hz, lfo_depth}]
     if nzs:
         npd = (L if lp else total + pad) * os_                      # the noise repeats every loop length, so the loop has no seam

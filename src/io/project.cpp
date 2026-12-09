@@ -59,7 +59,7 @@ struct ProjectData {
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS]; // only notes that are long enough to be saved
     std::vector<CtlEvent>  ctl[Synth::NUM_CHANNELS][CTL_COUNT];   // bend, modulation, sustain
     std::string samptxt;                               // the channels' sample instruments: "sampler" lines (only channels that have a sound)
-    std::string padtxt;                                // the Pads channel: "padhit" lines and the pad layout (empty without hits)
+    std::string padtxt;                                // the Pads channel: "padhit" lines and the pad layout (the layout only with hits or when it is not the default)
     std::string arec;                                  // the audio recording channels: "arec" / "atake" lines (see audiorec.h)
     std::string origin;                                // autosave only: the project file this work belongs to
 };
@@ -101,10 +101,8 @@ static ProjectData take_snapshot(const Synth& s) {
         std::ostringstream os;
         os << std::setprecision(9);
         if (g_pad_level.load() != 1.0f || g_pad_mute.load()) os << "padch " << g_pad_level.load() << ' ' << (g_pad_mute.load() ? 1 : 0) << "\n";   // the Pads strip
-        if (!s.pad_hits.empty()) {                                 // the recorded pad performance, with the layout it was played on
-        for (const Synth::PadHit& h : s.pad_hits) os << "padhit " << h.tick << ' ' << h.slot << ' ' << (h.on ? 1 : 0) << ' ' << h.mode << ' ' << h.gain << "\n";
-        padsio::write(os, s.pads);
-        }
+        for (const Synth::PadHit& h : s.pad_hits) os << "padhit " << h.tick << ' ' << h.slot << ' ' << (h.on ? 1 : 0) << ' ' << h.mode << ' ' << h.gain << "\n";   // the recorded pad performance ...
+        if (!s.pad_hits.empty() || padsio::differs_from_default(s.pads)) padsio::write(os, s.pads);   // ... with the layout it was played on, and the layout alone when it is not the default (pads set up but not played yet)
         d.padtxt = os.str();
     }
     return d;
@@ -279,6 +277,15 @@ uint64_t project_fingerprint(const Synth& s) {
     mix(0x600000000ull);  mix(bits(g_export_delay_start.load()));  mix(bits(g_export_delay_end.load()));
     mix(arec::fingerprint());
     mix(bits(g_pad_level.load()) + (g_pad_mute.load() ? 77 : 0));
+    if (!s.pad_hits.empty() || padsio::differs_from_default(s.pads)) {   // the pad layout is part of the project when it is saved with it
+        mix(0xA00000000ull);
+        for (int b = 0; b < PAD_BANKS; ++b)
+            for (int i = 0; i < PAD_COUNT; ++i) {
+                const Pad& p = s.pads.pad[b][i];
+                mix((uint64_t)(p.type * 1000 + p.value) + 1);
+                if (p.type == PAD_SAMPLE) { for (unsigned char ch : p.path) mix(ch);  mix((uint64_t)p.mode * 10 + (uint64_t)p.sync);  mix(bits(p.gain));  mix(bits(p.send_rev));  mix(bits(p.send_cho));  mix(bits(p.send_x[0]));  mix(bits(p.send_x[1])); }
+            }
+    }
     for (const Synth::PadHit& h : s.pad_hits) { mix(0x900000000ull + (uint64_t)h.tick);  mix((uint64_t)h.slot * 4 + (h.on ? 1 : 0) + (uint64_t)h.mode * 100);  mix(bits(h.gain)); }
     for (const auto& kv : notenames::g_proj) { mix(0x800000000ull + (uint64_t)kv.first);  for (unsigned char ch : kv.second) mix(ch); }
     {
@@ -813,11 +820,11 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     if (!pad_hits.empty()) {
         std::stable_sort(pad_hits.begin(), pad_hits.end(), [](const Synth::PadHit& a, const Synth::PadHit& b) { return a.tick != b.tick ? a.tick < b.tick : a.on < b.on; });
         s.pad_hits = std::move(pad_hits);
-        if (pad_layout_read) {
-            pad_layout.bank = s.pads.bank;  pad_layout.channel = s.pads.channel;  pad_layout.enabled = s.pads.enabled;
-            s.pads = pad_layout;
-            for (int i = 0; i < PAD_COUNT; ++i) s.pad_sample_slot[i] = -1;
-        }
+    }
+    if (pad_layout_read) {                                          // the project's pad layout (with hits, or a layout alone); a file without one leaves the pads as they are
+        pad_layout.bank = s.pads.bank;  pad_layout.channel = s.pads.channel;  pad_layout.enabled = s.pads.enabled;
+        s.pads = pad_layout;
+        for (int i = 0; i < PAD_COUNT; ++i) s.pad_sample_slot[i] = -1;
     }
     s.clear_history();                                              // a new project starts with a clean undo history
     s.play_from = 0;

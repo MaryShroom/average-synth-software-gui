@@ -273,18 +273,18 @@ private:
                 if (it != path_of.end()) p.path = it->second;
             }
         res_.pads = ps;
-        if (res_.has_pads) {   // a project with recorded pad hits carries its own copy of the layout: give it the pads with their paths here (the ones it was saved with are on the other PC)
+        if (res_.has_pads) {   // a project with recorded pad hits (or a non-default pad layout) carries its own copy of the layout: give it the pads with their paths here (the ones it was saved with are on the other PC)
             std::ifstream in(res_.project, std::ios::binary);
             std::stringstream all;  all << in.rdbuf();
             in.close();
             std::istringstream is(all.str());
-            std::string line, out;  bool hits = false;
+            std::string line, out;  bool hits = false, layout = false;
             while (std::getline(is, line)) {
                 if (line.rfind("padhit ", 0) == 0) hits = true;
-                if (line.rfind("pad ", 0) == 0 || line.rfind("padsample ", 0) == 0 || line.rfind("padfx ", 0) == 0) continue;
+                if (line.rfind("pad ", 0) == 0 || line.rfind("padsample ", 0) == 0 || line.rfind("padfx ", 0) == 0) { layout = true;  continue; }
                 out += line + "\n";
             }
-            if (hits) {
+            if (hits || layout) {                                   // hits, or a pad layout saved without hits
                 std::ostringstream os;
                 padsio::write(os, ps);
                 std::ofstream o(res_.project, std::ios::binary | std::ios::trunc);

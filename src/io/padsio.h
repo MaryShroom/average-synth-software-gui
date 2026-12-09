@@ -27,6 +27,19 @@ inline void write(std::ostream& f, const PadSet& ps, const std::function<std::st
         }
 }
 
+// True when the layout is not the General MIDI template (a pad's type, value, sample file, mode, sync, gain or sends differ). The bank, channel and enabled
+// switches belong to the program settings and are not compared. A project saves its pad layout only when this is true or when it has pad hits.
+inline bool differs_from_default(const PadSet& ps) {
+    const PadSet def;
+    for (int b = 0; b < PAD_BANKS; ++b)
+        for (int i = 0; i < PAD_COUNT; ++i) {
+            const Pad& a = ps.pad[b][i];  const Pad& d = def.pad[b][i];
+            if (a.type != d.type || a.value != d.value) return true;
+            if (a.type == PAD_SAMPLE && (a.path != d.path || a.mode != d.mode || a.sync != d.sync || a.gain != d.gain || a.send_rev != d.send_rev || a.send_cho != d.send_cho || a.send_x[0] != d.send_x[0] || a.send_x[1] != d.send_x[1])) return true;
+        }
+    return false;
+}
+
 // One line whose first word `key` has been read already. True when the key was one of the three (the rest of the line is consumed).
 inline bool read_line(const std::string& key, std::istream& in, PadSet& ps) {
     if (key == "pad") {

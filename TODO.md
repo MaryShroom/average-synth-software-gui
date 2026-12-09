@@ -11,7 +11,6 @@ Soundfont and app work done so far is listed in [CHANGELOG.md](CHANGELOG.md).
 - [ ] PC B: 1-2 late blocks per run in the second half of Megalovania (schedutil, buffer 256, no audible glitch): test Keep CPU awake and see whether they go to 0
 - [ ] DSP idle spike (audio110 / 111): the peak jumps to 20-30% with nothing armed, mostly while another program plays sound, or 50% with a game running (CS2); read the DSP bar's tooltip at a spike, then try Keep CPU awake, a bigger buffer or a real-time priority request
 - [ ] `icons/knob.svg`: you may still change it; wait for the finished file before the next knob change so both copies match
-- [ ] Save the pad layout in the project whenever it differs from the default (today it is written only when the song has recorded pad hits; otherwise the layout lives in the program settings)
 - [ ] MIDI import / export gaps: re-check aftertouch, filter and other synth controls now that WASTE renders pressure, brightness, resonance, attack and release. Not done yet: CC 126 / 127 (mono / poly), CC 64 half-pedal (the engines only know pedal on / off, down from 64), the sostenuto is not recorded, CC 92-95 are not read from files (91 / 93 are)
 - [ ] Program capture: the PulseAudio path (`parec`) is tested only against fake tools; PipeWire (`pw-record`) is tested on Ubuntu 24.04 on both PCs
 - [ ] Minor bugs and issues, one by one (you list them); listen to more MIDI and project files and report instruments that sound off (render channel by channel against FluidR3_GM)
@@ -37,6 +36,7 @@ Soundfont and app work done so far is listed in [CHANGELOG.md](CHANGELOG.md).
 - [x] Tempo changes inside a song, tap tempo, playhead follow (Page, Smooth, Off) with an adjustable playhead position
 - [x] Rec 1 and Rec 2 audio channels: takes with waveform lanes, cutting, Mixer strips with M and S, Audio arm button, latency compensation, program-output bounce, "Sound of one application" capture
 - [x] Performance pads (Numpad, three banks): notes, actions, samples (one-shot, hold, loop, beat / bar sync), pad hits recorded in the Pads channel, saved in the project together with the layout when hits exist, carried by package export with their samples
+- [x] The pad layout is saved in the project whenever it is not the default, with or without pad hits (audio289)
 - [x] Rack (step grid for all 16 channels), piano roll and drum grid, Control tab with lanes and custom CC lanes, Mixer with linked faders
 - [x] MIDI import (format 0 and 1) and export (14-bit pairs, tempo map, reverb / chorus sends), live MIDI input with MIDI learn, stuck-note timeout, GM / GS / XG system-on reset
 - [x] Sampler tab, projects and packages, WAV / FLAC / MP3 / OGG export, autosave and crash recovery

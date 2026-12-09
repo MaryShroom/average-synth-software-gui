@@ -11,7 +11,7 @@ A checklist for one release (the example is 0.10.0). `RELEASING.md` is kept out 
 6. If the MIDI input changed: the SMK-25 and KS49C-A checks (Settings > MIDI > Message log; `tools/midi_stress.py`).
 
 ## The soundfonts
-`soundfonts/fm80s.sf3` (about 30.8 MB) and `fm80s-lite.sf3` (about 23.6 MB) are built with `tools/fmsf` and are not in the source zip. Build them from the current patches:
+`soundfonts/fm80s.sf3` (about 30.8 MB) and `fm80s-lite.sf3` (about 23.6 MB) are built with `tools/fmsf` and are not in the source zip. Needs Python 3 with numpy and scipy, and `ffmpeg` built with libvorbis (it makes the Ogg Vorbis samples; check with `ffmpeg -encoders | grep libvorbis`). Build them from the current patches, then copy both files into `soundfonts/`:
 
     cd tools/fmsf
     python3 build_sf2.py patches/*.json -o fm80s.sf3 --sf3 2.5 --cap-quality 2.5 --cap-quality-drums 5

@@ -10,6 +10,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -60,7 +61,7 @@ struct Reader {
     bool skip(size_t k) { if (k > n - i) { i = n; ok = false; return false; } i += k; return true; }
 };
 
-enum Kind { K_NOTE_OFF = 0, K_META = 1, K_CC = 2, K_PROG = 3, K_BEND = 4, K_NOTE_ON = 5, K_PRESS = 6 };   // also the order of events at the same tick
+enum Kind { K_NOTE_OFF = 0, K_META = 1, K_CC = 2, K_PROG = 3, K_BEND = 4, K_NOTE_ON = 5, K_PRESS = 6, K_KEYPRESS = 7 };   // also the order of events at the same tick
 
 struct Ev { int64_t tick; int kind; size_t seq; int ch, a, b; };     // meta: ch = 0 tempo (a = microseconds per quarter), 1 time signature (a = numerator, b = power of two), 2 / 3 loopStart / loopEnd marker
 
@@ -154,7 +155,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                 else {
                     const int a = tr.u8(), b = tr.u8();
                     if (!tr.ok) break;
-                    if (hi == 0xA0)      ++aftertouch;
+                    if (hi == 0xA0)      evs.push_back({ scale(tick), K_KEYPRESS, seq++, c, 0, b & 127 });     // key pressure: read as channel pressure where the channel has none (decided below)
                     else if (hi == 0x80) evs.push_back({ scale(tick), K_NOTE_OFF, seq++, c, a & 127, 0 });
                     else if (hi == 0x90) { evs.push_back({ scale(tick), b > 0 ? K_NOTE_ON : K_NOTE_OFF, seq++, c, a & 127, b & 127 });  if (b > 0) trk_chans |= 1u << c; }
                     else if (hi == 0xB0) evs.push_back({ scale(tick), K_CC, seq++, c, a & 127, b & 127 });
@@ -188,6 +189,13 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
     std::vector<CtlEvent> lane[16][CTL_COUNT];
     struct Pending { int our; size_t index; };
     std::map<int, std::deque<Pending>> open;
+    // The soft pedal (CC 67) and the sostenuto pedal (CC 66) are applied to the notes, like the live keyboard does: new notes under the soft pedal are 0.75 x as loud;
+    // the keys that were down when the sostenuto went down last until it goes up.
+    bool soft_down[16] = {}, sost_down[16] = {};
+    std::set<std::pair<int, size_t>> sost_set[16];                               // (our channel, note index) of the keys held by the sostenuto
+    std::vector<Pending> sost_def[16];                                           // ... of those, the ones whose key came up while the pedal was down
+    int soft_notes = 0, sost_notes = 0, keypress_used = 0;
+    std::vector<std::pair<int64_t, int>> brlog[16];                              // bend range changes (tick, semitones) per MIDI channel, in file order; the range before the first one is 2
     int ignored_progs = 0, no_kit = 0, clamped_tempo = 0, odd_ts = 0, ts_changes = 0;
     int cc91[16], cc93[16], rev_first[16], cho_first[16], rev_at[16], cho_at[16], fine_at[16], coarse_at[16];   // reverb / chorus send and tuning: now, first ever, at the first note
     bool noted[16] = {};
@@ -211,10 +219,21 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
         else if (e.kind == K_CC && e.a == 121 && cc11_first[e.ch] >= 0 && cc11_first[e.ch] != 127) cc11_lane[e.ch] = true;     // a reset after a fixed CC 11 puts the expression back to full: that needs the lane
     int64_t last_tick = 0;
     bool full = false;
+    bool has_chanpress[16] = {};                                                 // key pressure (0xA0) only counts on a channel that has no channel pressure (0xD0)
+    for (const Ev& e : evs) if (e.kind == K_PRESS) has_chanpress[e.ch] = true;
 
     std::vector<std::pair<int64_t, double>> tempos;
     bool have_ts = false;
 
+    auto sost_release = [&](int mc, int64_t tick) {
+        for (const Pending& p : sost_def[mc]) {
+            NoteEvent& n = out.ch[p.our].notes[p.index];
+            n.length = std::max<int64_t>(1, tick - n.start);
+            if (out.ch[p.our].drum) n.length = std::min<int64_t>(n.length, PPQ / 4);
+            ++sost_notes;
+        }
+        sost_def[mc].clear();  sost_set[mc].clear();  sost_down[mc] = false;
+    };
     auto add_lane = [&](int mc, int type, int64_t tick, int value) {
         auto& l = lane[mc][type];
         if (!l.empty() && l.back().tick == tick) { l.back().value = value;  return; }
@@ -247,6 +266,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
             case K_PROG:  st[mc].program = e.a;  break;
             case K_BEND:  add_lane(mc, CTL_BEND, e.tick, std::clamp(e.b, 0, BEND_MAX));  break;
             case K_PRESS: add_lane(mc, CTL_PRESSURE, e.tick, e.b);  break;
+            case K_KEYPRESS: if (!has_chanpress[mc]) { add_lane(mc, CTL_PRESSURE, e.tick, e.b);  keypress_used = 1; } else ++aftertouch;  break;
             case K_CC: {
                 State& s = st[mc];
                 switch (e.a) {
@@ -264,6 +284,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                     case 121: {                                                                       // reset all controllers: the lanes that exist go back to neutral at that tick
                         static const int NEUTRAL[][2] = { { CTL_BEND, BEND_CENTER }, { CTL_MOD, 0 }, { CTL_SUSTAIN, 0 }, { CTL_EXPRESSION, 127 }, { CTL_PRESSURE, 0 } };
                         for (const auto& n : NEUTRAL) if (!lane[mc][n[0]].empty()) add_lane(mc, n[0], e.tick, n[1]);
+                        soft_down[mc] = false;  if (sost_down[mc]) sost_release(mc, e.tick);
                         break; }
                     case 2:   add_lane(mc, CTL_BREATH, e.tick, e.b);  break;                           // breath, portamento (on / off, time): lanes (the channel's own settings hold what they have before their first point)
                     case 65:  add_lane(mc, CTL_PORTA, e.tick, e.b >= 64 ? 127 : 0);  break;
@@ -272,7 +293,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                     case 101: s.rpn_m = e.b;  break;
                     case 100: s.rpn_l = e.b;  break;
                     case 6:
-                        if (s.rpn_m == 0 && s.rpn_l == 0) { out.ch[mc].bend_range = std::clamp(e.b, 1, 12);  s.bend_range_set = true; }
+                        if (s.rpn_m == 0 && s.rpn_l == 0) { out.ch[mc].bend_range = std::clamp(e.b, 1, 12);  s.bend_range_set = true;  brlog[mc].push_back({ e.tick, std::clamp(e.b, 1, 12) }); }
                         else if (s.rpn_m == 0 && s.rpn_l == 1) { s.fine_m = e.b;  s.fine_l = 0; }       // fine tune: MSB (64 = in tune), then the LSB in CC38
                         else if (s.rpn_m == 0 && s.rpn_l == 2) s.coarse = e.b;                          // coarse tune in semitones (64 = in tune)
                         if (noted[mc] && s.rpn_m == 0 && (s.rpn_l == 1 || s.rpn_l == 2) && (((s.fine_m << 7) | s.fine_l) != fine_at[mc] || s.coarse != coarse_at[mc])) ++tune_changes;
@@ -284,7 +305,14 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                     case 93:  cc93[mc] = e.b;  if (cho_first[mc] < 0) cho_first[mc] = e.b;
                               if (noted[mc] && e.b != (cho_at[mc] >= 0 ? cho_at[mc] : cho_first[mc])) ++send_changes;
                               break;
-                    case 66: case 67: case 76: case 77: case 78: ++ignored_cc[e.a];  break;
+                    case 66:
+                        if (e.b >= 64 && !sost_down[mc]) {                                              // down: the keys that are held now
+                            sost_down[mc] = true;
+                            for (int k = 0; k < 128; ++k) { auto it = open.find(mc * 128 + k); if (it != open.end()) for (const Pending& p : it->second) sost_set[mc].insert({ p.our, p.index }); }
+                        } else if (e.b < 64 && sost_down[mc]) sost_release(mc, e.tick);
+                        break;
+                    case 67:  soft_down[mc] = e.b >= 64;  break;
+                    case 76: case 77: case 78: ++ignored_cc[e.a];  break;
                     case 98: case 99: ++ignored_cc[99];  break;                                        // NRPN (manufacturer-specific sound edits)
                     default:                                                                           // any other controller: a custom lane of the channel (the first four different ones)
                         if (e.a >= 33 && e.a <= 63) {                                                   // the fine half of a 14 bit controller: it refines the custom lane of its coarse half, else it is not used
@@ -338,7 +366,9 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                     } else segs[mc].push_back({ key, our });
                 }
                 MidiImport::Chan& oc = out.ch[our];
-                oc.notes.push_back(NoteEvent{ e.tick, -1, e.a, std::max(1, e.b) });
+                int vel = std::max(1, e.b);
+                if (soft_down[mc]) { vel = std::max(1, (int)std::lround(vel * 0.75));  ++soft_notes; }
+                oc.notes.push_back(NoteEvent{ e.tick, -1, e.a, vel });
                 open[mc * 128 + e.a].push_back({ our, oc.notes.size() - 1 });
                 ++out.notes;
                 break;
@@ -348,6 +378,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
                 if (it == open.end() || it->second.empty()) break;
                 const Pending p = it->second.front();
                 it->second.pop_front();
+                if (sost_down[mc] && sost_set[mc].count({ p.our, p.index })) { sost_def[mc].push_back(p);  break; }   // held by the sostenuto: ends when the pedal comes up
                 NoteEvent& n = out.ch[p.our].notes[p.index];
                 n.length = std::max<int64_t>(1, e.tick - n.start);
                 if (out.ch[p.our].drum) n.length = std::min<int64_t>(n.length, PPQ / 4);   // a drum hit is one short step, like a recorded one
@@ -355,6 +386,7 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
             }
         }
     }
+    for (int m = 0; m < 16; ++m) if (!sost_def[m].empty()) { sost_release(m, last_tick);  }   // the pedal is still down at the end
     for (auto& kv : open)                                                        // notes still sounding at the end of the file
         for (const Pending& p : kv.second) {
             NoteEvent& n = out.ch[p.our].notes[p.index];
@@ -362,6 +394,51 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
             if (out.ch[p.our].drum) n.length = std::min<int64_t>(n.length, PPQ / 4);
         }
     if (out.notes == 0) { err = "The MIDI file has no notes"; return false; }
+
+    // A channel's bend range is one knob, but a file can change it inside the song. The channel takes the widest range it uses and the bend lane is rescaled
+    // to it (a bend of +1 semitone under range 2 is +1/12 of the wheel under range 12), with a point where the range changes under a held bend.
+    int bend_rescaled = 0;
+    for (int m = 0; m < 16; ++m) {
+        int widest = 2;
+        for (const auto& b : brlog[m]) widest = std::max(widest, b.second);
+        bool varies = false;
+        for (size_t i = 1; i < brlog[m].size(); ++i) if (brlog[m][i].second != brlog[m][i - 1].second) varies = true;
+        if (!brlog[m].empty() && brlog[m][0].second != 2 && brlog[m][0].first > 0) varies = true;     // (the default 2 holds until the first change)
+        if (!varies) continue;
+        std::vector<CtlEvent>& lb = lane[m][CTL_BEND];
+        if (lb.empty()) { out.ch[m].bend_range = widest;  continue; }
+        auto range_at = [&](int64_t tick) { int r = 2;  for (const auto& b : brlog[m]) { if (b.first <= tick) r = b.second;  else break; }  return r; };
+        auto scaled = [&](int v, int r) { return std::clamp(BEND_CENTER + (int)std::lround((double)(v - BEND_CENTER) * r / widest), 0, BEND_MAX); };
+        std::vector<CtlEvent> nb;
+        size_t li = 0;  int held = BEND_CENTER;
+        std::vector<int64_t> change_ticks;  for (const auto& b : brlog[m]) change_ticks.push_back(b.first);
+        std::sort(change_ticks.begin(), change_ticks.end());
+        change_ticks.erase(std::unique(change_ticks.begin(), change_ticks.end()), change_ticks.end());
+        size_t ci = 0;
+        auto flush_changes = [&](int64_t until) {                                // range changes before 'until': the held bend is read again under the new range
+            while (ci < change_ticks.size() && change_ticks[ci] < until) {
+                const int64_t t = change_ticks[ci++];
+                if (held != BEND_CENTER) nb.push_back({ t, scaled(held, range_at(t)) });
+            }
+        };
+        for (; li < lb.size(); ++li) {
+            flush_changes(lb[li].tick);
+            held = lb[li].value;
+            nb.push_back({ lb[li].tick, scaled(lb[li].value, range_at(lb[li].tick)) });
+        }
+        flush_changes(INT64_MAX);
+        std::stable_sort(nb.begin(), nb.end(), [](const CtlEvent& a, const CtlEvent& b) { return a.tick < b.tick; });
+        std::vector<CtlEvent> clean;
+        for (const CtlEvent& e : nb) {
+            if (!clean.empty() && clean.back().tick == e.tick) { clean.back().value = e.value;  continue; }
+            if (!clean.empty() && clean.back().value == e.value) continue;
+            clean.push_back(e);
+        }
+        const bool changed = clean.size() != lb.size() || !std::equal(clean.begin(), clean.end(), lb.begin(), [](const CtlEvent& x, const CtlEvent& y) { return x.tick == y.tick && x.value == y.value; });
+        lb = std::move(clean);
+        out.ch[m].bend_range = widest;
+        if (changed) ++bend_rescaled;
+    }
 
     // controllers go to every channel that carries a MIDI channel's notes; the knobs start where the file starts
     for (int c = 0; c < Synth::NUM_CHANNELS; ++c) {
@@ -438,16 +515,15 @@ inline bool midi_import_build(const std::vector<uint8_t>& data, const MidiPreset
         std::string ign;
         auto add = [&](const char* what) { if (!ign.empty()) ign += ", ";  ign += what; };
         auto has = [&](int cc) { return ignored_cc.count(cc) != 0; };
-        if (has(74)) add("filter cutoff");
-        if (has(71)) add("resonance");
-        if (has(73) || has(72)) add("attack / release");
         if (has(76) || has(77) || has(78)) add("vibrato settings");
-        if (has(66)) add("sostenuto");
-        if (has(67)) add("soft pedal");
         if (has(99)) add("NRPN");
         if (aftertouch) add("aftertouch");
         if (sysex_other) add("SysEx");
         if (!ign.empty()) out.warnings += ", not used by this synth: " + ign;
+        if (keypress_used) out.warnings += ", key pressure read as channel pressure (one value for all keys)";
+        if (soft_notes) out.warnings += ", soft pedal: " + std::to_string(soft_notes) + " note" + (soft_notes > 1 ? "s" : "") + " made softer";
+        if (sost_notes) out.warnings += ", sostenuto pedal: " + std::to_string(sost_notes) + " note" + (sost_notes > 1 ? "s" : "") + " held longer";
+        if (bend_rescaled) out.warnings += ", the pitch bend range changes inside the song: the widest range is used and the bends are scaled to it";
     }
     return true;
 }

@@ -11,7 +11,7 @@ Soundfont and app work done so far is listed in [CHANGELOG.md](CHANGELOG.md).
 - [ ] PC B: 1-2 late blocks per run in the second half of Megalovania (schedutil, buffer 256, no audible glitch): test Keep CPU awake and see whether they go to 0
 - [ ] DSP idle spike (audio110 / 111): the peak jumps to 20-30% with nothing armed, mostly while another program plays sound, or 50% with a game running (CS2); read the DSP bar's tooltip at a spike, then try Keep CPU awake, a bigger buffer or a real-time priority request
 - [ ] `icons/knob.svg`: you may still change it; wait for the finished file before the next knob change so both copies match
-- [ ] MIDI import / export gaps: re-check aftertouch, filter and other synth controls now that WASTE renders pressure, brightness, resonance, attack and release. Not done yet: CC 126 / 127 (mono / poly), CC 64 half-pedal (the engines only know pedal on / off, down from 64), the sostenuto is not recorded, CC 92-95 are not read from files (91 / 93 are)
+- [ ] MIDI import / export gaps, what is left: CC 126 / 127 (mono / poly), CC 64 half-pedal (the engines only know pedal on / off, down from 64), CC 76-78 vibrato settings, CC 92-95 are not read from files (91 / 93 are); the export side (sostenuto is not recorded, so it is never written) not re-checked since audio290
 - [ ] Program capture: the PulseAudio path (`parec`) is tested only against fake tools; PipeWire (`pw-record`) is tested on Ubuntu 24.04 on both PCs
 - [ ] Minor bugs and issues, one by one (you list them); listen to more MIDI and project files and report instruments that sound off (render channel by channel against FluidR3_GM)
 - [ ] App preferences: add options together with the feature that needs them (ongoing)
@@ -29,6 +29,7 @@ Soundfont and app work done so far is listed in [CHANGELOG.md](CHANGELOG.md).
 - [ ] Very short pad and string notes are louder than FluidR3's because pads are fitted on held notes (closed for now)
 
 ## Done: app
+- [x] MIDI import: soft pedal and sostenuto applied to the notes, key pressure as channel pressure, bend range changes inside a song (audio290)
 
 - [x] Own soundfont player WASTE (velocity curve, controllers, modulators, reverb and chorus sends), TinySoundFont kept as the second engine
 - [x] Aux sends and returns: four aux buses (reverb, chorus, delay and more), per-channel sends, return EQ, tempo sync, fold-out panels with on / off and Mute per aux, Vocoder unit

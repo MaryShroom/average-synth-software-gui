@@ -35,7 +35,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont and ou
 - Master volume in dB with a safety limiter, level meters, and a GM or linear velocity response.
 
 **Files**
-- Projects (`.asproj`, optionally with the soundfont copied beside it; older files still open), packages (project, soundfont and samples in one zip), MIDI import / export (14-bit controller pairs included), and `.wav` / `.flac` / `.mp3` / `.ogg` export (16 / 24-bit, or 32-bit float for .wav, optional normalize, 44.1 / 48 / 88.2 / 96 kHz, silence before and after the song).
+- Projects (`.asproj`, optionally with the soundfont copied beside it; older files still open), packages (project, soundfont and samples in one zip), MIDI import / export (14-bit controller pairs included; the soft and sostenuto pedals, key pressure and bend range changes of a file are applied on import), and `.wav` / `.flac` / `.mp3` / `.ogg` export (16 / 24-bit, or 32-bit float for .wav, optional normalize, 44.1 / 48 / 88.2 / 96 kHz, silence before and after the song).
 - Unsaved-changes warnings and crash recovery from a hidden autosave.
 
 **Interface**

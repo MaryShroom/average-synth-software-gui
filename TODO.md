@@ -6,7 +6,6 @@ Soundfont and app work done so far is listed in [CHANGELOG.md](CHANGELOG.md).
 ## Open
 
 - [ ] MIDI: lost note-offs on the Worlde KS49C-A (about 1-3% on dense chords). Cleared: the program and the Linux MIDI path (`tools/midi_stress.py`: 4000 messages/s, a 20000 message burst, nothing lost inside the program), a rear and a front USB port, and a phone through a USB-C OTG hub; the Worlde editor under Wine failed and was dropped. Next: compare with the M-Vave SMK-25 when it arrives (dense 7-8 key chords, count note-ons against note-offs in `aseqdump`, Arp and SC-CH off, pads untouched). Still untried: a powered USB hub, another cable
-- [ ] Licence: copy upstream's LICENSE of imgui-filebrowser (https://github.com/AirGuanZ/imgui-filebrowser) into `licenses/imgui-filebrowser-LICENSE.txt` and fix its line in `THIRD_PARTY.md`; put `THIRD_PARTY.md`, `licenses/` and `soundfonts/TimGM6mb-LICENSE.txt` into every release package (the About window may already cover the in-program part: check)
 - [ ] Performance and the knob: draw the knob arcs as cached images, or without anti-aliasing, and redraw only the changed parts (future version)
 - [ ] Vulkan render driver: 91 fps against about 450 for OpenGL on PC A (1080p, Mixer tab, after the audio173 batching); find why (a texture upload or sync per frame?) and decide whether the software-renderer glitches (anti-aliasing) are worth fixing. OpenGL / OpenGL ES stay the default
 - [ ] PC B: 1-2 late blocks per run in the second half of Megalovania (schedutil, buffer 256, no audible glitch): test Keep CPU awake and see whether they go to 0
@@ -15,7 +14,6 @@ Soundfont and app work done so far is listed in [CHANGELOG.md](CHANGELOG.md).
 - [ ] Save the pad layout in the project whenever it differs from the default (today it is written only when the song has recorded pad hits; otherwise the layout lives in the program settings)
 - [ ] MIDI import / export gaps: re-check aftertouch, filter and other synth controls now that WASTE renders pressure, brightness, resonance, attack and release. Not done yet: CC 126 / 127 (mono / poly), CC 64 half-pedal (the engines only know pedal on / off, down from 64), the sostenuto is not recorded, CC 92-95 are not read from files (91 / 93 are)
 - [ ] Program capture: the PulseAudio path (`parec`) is tested only against fake tools; PipeWire (`pw-record`) is tested on Ubuntu 24.04 on both PCs
-- [ ] Commit `tools/fmsf/sfxkit.py` and `tools/fmsf/patches/drum_kit_sfx.json` (`vorbis_quality` 6): `build_sf2.py` needs both and they were missing from the repository archive
 - [ ] Minor bugs and issues, one by one (you list them); listen to more MIDI and project files and report instruments that sound off (render channel by channel against FluidR3_GM)
 - [ ] App preferences: add options together with the feature that needs them (ongoing)
 
@@ -24,7 +22,8 @@ Soundfont and app work done so far is listed in [CHANGELOG.md](CHANGELOG.md).
 - [ ] Move pads fully into projects: the samples folder next to the project (`<project folder>/samples/`)
 - [ ] More aux effect types (no candidates left; you pick if more are wanted): formant-preserving shifting would be the next step of the pitch shifter
 - [ ] Sampler: everything planned is done (see CHANGELOG.md); add ideas here
-- [ ] MIDI import of format 2 files (not planned)
+- [ ] Use the `up.svg` arrow somewhere (it is drawn by `draw_arrow(ARROW_UP)` but no panel uses it)
+- [ ] MIDI import of format 2 files (not planned; the importer says "MIDI format 2 ... is not supported")
 - [ ] Goblin (GM 101): a slow-swell sample like FluidR3's (closed for now)
 - [ ] Seashore (GM 122): FluidR3's random wave pattern (closed for now)
 - [ ] 808 kit keys 70 (maracas, at the clip limit), 73 and 76 (2-3 dB loud) (closed for now)
@@ -42,12 +41,14 @@ Soundfont and app work done so far is listed in [CHANGELOG.md](CHANGELOG.md).
 - [x] MIDI import (format 0 and 1) and export (14-bit pairs, tempo map, reverb / chorus sends), live MIDI input with MIDI learn, stuck-note timeout, GM / GS / XG system-on reset
 - [x] Sampler tab, projects and packages, WAV / FLAC / MP3 / OGG export, autosave and crash recovery
 - [x] Visual tab: spectrum, scope, spectrogram, loudness (true peak in dBTP), phase meter, Source box for one channel
-- [x] Themes, own title bar as the default, SVG icons including the up and down arrows, UI scale
+- [x] Licence work: `licenses/` holds the text of every library (imgui-filebrowser added in audio243), `THIRD_PARTY.md` lists them with the real copyright lines, `soundfonts/TimGM6mb-LICENSE.txt`, and an About window with the licence line (audio242); source archives (`git archive`) carry all of them. Binary release builds, if you make them: check they include `THIRD_PARTY.md`, `licenses/` and the TimGM6mb licence
+- [x] Themes, own title bar as the default, SVG icons (the down and next arrows are used; the up arrow is supported by `draw_arrow` but used nowhere yet), UI scale
 
 ## Done: soundfont (tools/fmsf)
 
 - [x] FM 80s soundfont `fm80s.sf3` (full) and `fm80s-lite.sf3`, built with `build_sf2.py`
 - [x] Levels, release tails, pans and drum kits matched to FluidR3_GM through audio288c (winds, strings, pads, Rain FX, Goblin, Synth Drum, 808 kit)
+- [x] `tools/fmsf/sfxkit.py` and `tools/fmsf/patches/drum_kit_sfx.json` (`vorbis_quality` 6) are in the repository, so `build_sf2.py` builds the whole soundfont from a clean checkout
 - [x] Sample shape work (audio287): Schroeder phases for the Alto Sax, soft clip for the Taiko
 
 ## Decided against

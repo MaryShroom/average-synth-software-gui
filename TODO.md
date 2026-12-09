@@ -8,10 +8,9 @@ Soundfont and app work done so far is listed in [CHANGELOG.md](CHANGELOG.md).
 - [ ] Performance and the knob: draw the knob arcs as cached images, or without anti-aliasing, and redraw only the changed parts (future version)
 - [ ] MIDI second port (audio291, log only): use the SMK-25's SINCO port (Mackie Control): Play / Stop / Record as transport (notes 94 / 93 / 95), Rewind to the start (91), knob bank B as the volume of channels 1-8 (pitch bend on MIDI channels 1-8; a knob that starts elsewhere makes the first move jump). Decide after you have used the port in the log
 - [ ] Vulkan render driver: 91 fps against about 450 for OpenGL on PC A (1080p, Mixer tab, after the audio173 batching); find why (a texture upload or sync per frame?) and decide whether the software-renderer glitches (anti-aliasing) are worth fixing. OpenGL / OpenGL ES stay the default
-- [ ] PC B: 1-2 late blocks per run in the second half of Megalovania (schedutil, buffer 256, no audible glitch): test Keep CPU awake and see whether they go to 0
 - [ ] DSP idle spike (audio110 / 111): the peak jumps to 20-30% with nothing armed, mostly while another program plays sound, or 50% with a game running (CS2); read the DSP bar's tooltip at a spike, then try Keep CPU awake, a bigger buffer or a real-time priority request
 - [ ] `icons/knob.svg`: you may still change it; wait for the finished file before the next knob change so both copies match
-- [ ] MIDI import / export gaps, what is left: CC 126 / 127 (mono / poly), CC 64 half-pedal (the engines only know pedal on / off, down from 64), CC 76-78 vibrato settings, CC 92-95 are not read from files (91 / 93 are); the export side (sostenuto is not recorded, so it is never written) not re-checked since audio290
+- [ ] MIDI import / export gaps, what is left: CC 126 / 127 (mono / poly), CC 64 half-pedal (the engines only know pedal on / off, down from 64), CC 76-78 vibrato settings, CC 92-95 are not read from files (91 / 93 are); export checked in audio292 (round trip is clean; sostenuto and soft pedal are written as note lengths and velocities, no CC 66 / 67)
 - [ ] Program capture: the PulseAudio path (`parec`) is tested only against fake tools; PipeWire (`pw-record`) is tested on Ubuntu 24.04 on both PCs
 - [ ] Minor bugs and issues, one by one (you list them); listen to more MIDI and project files and report instruments that sound off (render channel by channel against FluidR3_GM)
 - [ ] App preferences: add options together with the feature that needs them (ongoing)
@@ -29,6 +28,7 @@ Soundfont and app work done so far is listed in [CHANGELOG.md](CHANGELOG.md).
 - [ ] Very short pad and string notes are louder than FluidR3's because pads are fitted on held notes (closed for now)
 
 ## Done: app
+- [x] PC B late blocks (schedutil): Keep CPU awake was tested on PC B (see the CHANGELOG, Cores choice): one song gave 988 stalls on schedutil, 191 with Keep CPU awake at 100 % on all cores, 20 with the governor on performance. It helps only part of the way; the governor on performance is the fix (Settings > Refresh rate has the copy-command button). Closed 2026-12-09
 - [x] MIDI: lost note-offs (about 1-3% on dense chords) on the Worlde KS49C-A: closed 2026-12-09 as the keyboard itself, not the program. The program and the Linux MIDI path lost nothing (`tools/midi_stress.py`: 4000 messages/s, a 20000 message burst), the loss stayed on two USB ports and through a phone with an OTG hub, and an M-Vave SMK-25 on the front USB port lost none (Smart Chord, aftertouch, normal playing)
 - [x] MIDI import: soft pedal and sostenuto applied to the notes, key pressure as channel pressure, bend range changes inside a song (audio290)
 

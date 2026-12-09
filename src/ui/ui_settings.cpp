@@ -860,7 +860,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
         // MIDI learn: which control of the keyboard moves which function
         ImGui::Spacing();
         ImGui::TextUnformatted("Controls (MIDI learn)");
-        if (ImGui::BeginTable("##midimap", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+        if (ImGui::BeginTable("##midimap", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg, ImVec2(card_inner_w(), 0.0f))) {      // (the width of the card: the table would take the whole window and its row stripes run out of the card)
             ImGui::TableSetupColumn("fn", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Channel volume").x + 12.0f);
             ImGui::TableSetupColumn("src", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("SysEx master volume").x + 12.0f);
             ImGui::TableSetupColumn("learn", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Waiting...").x + 20.0f);

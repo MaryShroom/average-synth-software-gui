@@ -15,6 +15,11 @@ void midi_shutdown();
 std::vector<std::string> midi_ports();                // the input ports there are right now (full names)
 bool midi_open(const std::string& name);              // opens the port with that name (a replug may change its numbers, the rest must match)
 void midi_close();
+bool midi_open2(const std::string& name);              // the second port: a control surface's own port (SMK-25: the one named like the maker, Mackie Control); its messages are only listed in the message log
+void midi_close2();
+bool midi_connected2();
+const std::string& midi_device2_name();
+void midi_handle_second(const uint8_t* m, int n);     // one raw message of the second port, into the message log
 bool midi_connected();
 const std::string& midi_device_name();                // the open device ("" = none)
 const std::string& midi_error();                      // why the last open failed ("" = no error)

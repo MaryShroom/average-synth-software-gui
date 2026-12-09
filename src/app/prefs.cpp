@@ -71,6 +71,14 @@ void prefs_load() {
             if (name.size() <= 1000) g_prefs.last_project = name;
             continue;
         }
+        if (key == "midi_device2") {
+            std::string name;
+            std::getline(in, name);
+            while (!name.empty() && (name.front() == ' ' || name.front() == '\t')) name.erase(name.begin());
+            while (!name.empty() && (name.back() == '\r' || name.back() == ' ')) name.pop_back();
+            if (name.size() <= 200) g_prefs.midi_device2 = name;
+            continue;
+        }
         if (key == "midi_device") {                                  // the rest of the line (a device name has spaces)
             std::string name;
             std::getline(in, name);
@@ -293,6 +301,7 @@ void prefs_save(const Synth& s) {
         for (int i = 0; i < 2; ++i) if (g_prefs.arec_gain_db[i] != 0.0f) f << "arec_gain" << i << " " << g_prefs.arec_gain_db[i] << "\n";
         f << "arec_offset " << g_prefs.arec_offset_ms << "\n";
         if (!g_prefs.midi_device.empty()) f << "midi_device " << g_prefs.midi_device << "\n";
+        if (!g_prefs.midi_device2.empty()) f << "midi_device2 " << g_prefs.midi_device2 << "\n";
         for (size_t i = 0; i < g_prefs.midi_bind.size(); ++i) if (g_prefs.midi_bind[i] != -2) f << "midi_map " << i << " " << g_prefs.midi_bind[i] << "\n";
         f << "ui_scale "   << g_prefs.ui_scale << "\n";
         f << "win_w "      << g_prefs.win_w << "\n";

@@ -5,8 +5,8 @@ Soundfont and app work done so far is listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Open
 
-- [ ] MIDI: lost note-offs on the Worlde KS49C-A (about 1-3% on dense chords). Cleared: the program and the Linux MIDI path (`tools/midi_stress.py`: 4000 messages/s, a 20000 message burst, nothing lost inside the program), a rear and a front USB port, and a phone through a USB-C OTG hub; the Worlde editor under Wine failed and was dropped. Next: compare with the M-Vave SMK-25 when it arrives (dense 7-8 key chords, count note-ons against note-offs in `aseqdump`, Arp and SC-CH off, pads untouched). Still untried: a powered USB hub, another cable
 - [ ] Performance and the knob: draw the knob arcs as cached images, or without anti-aliasing, and redraw only the changed parts (future version)
+- [ ] MIDI second port (audio291, log only): use the SMK-25's SINCO port (Mackie Control): Play / Stop / Record as transport (notes 94 / 93 / 95), Rewind to the start (91), knob bank B as the volume of channels 1-8 (pitch bend on MIDI channels 1-8; a knob that starts elsewhere makes the first move jump). Decide after you have used the port in the log
 - [ ] Vulkan render driver: 91 fps against about 450 for OpenGL on PC A (1080p, Mixer tab, after the audio173 batching); find why (a texture upload or sync per frame?) and decide whether the software-renderer glitches (anti-aliasing) are worth fixing. OpenGL / OpenGL ES stay the default
 - [ ] PC B: 1-2 late blocks per run in the second half of Megalovania (schedutil, buffer 256, no audible glitch): test Keep CPU awake and see whether they go to 0
 - [ ] DSP idle spike (audio110 / 111): the peak jumps to 20-30% with nothing armed, mostly while another program plays sound, or 50% with a game running (CS2); read the DSP bar's tooltip at a spike, then try Keep CPU awake, a bigger buffer or a real-time priority request
@@ -29,6 +29,7 @@ Soundfont and app work done so far is listed in [CHANGELOG.md](CHANGELOG.md).
 - [ ] Very short pad and string notes are louder than FluidR3's because pads are fitted on held notes (closed for now)
 
 ## Done: app
+- [x] MIDI: lost note-offs (about 1-3% on dense chords) on the Worlde KS49C-A: closed 2026-12-09 as the keyboard itself, not the program. The program and the Linux MIDI path lost nothing (`tools/midi_stress.py`: 4000 messages/s, a 20000 message burst), the loss stayed on two USB ports and through a phone with an OTG hub, and an M-Vave SMK-25 on the front USB port lost none (Smart Chord, aftertouch, normal playing)
 - [x] MIDI import: soft pedal and sostenuto applied to the notes, key pressure as channel pressure, bend range changes inside a song (audio290)
 
 - [x] Own soundfont player WASTE (velocity curve, controllers, modulators, reverb and chorus sends), TinySoundFont kept as the second engine

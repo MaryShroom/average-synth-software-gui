@@ -24,13 +24,15 @@
 
 namespace {
 
-struct Msg { uint8_t b[32]; uint8_t n; };            // up to 32 bytes: a short SysEx (the master volume message) fits
+struct Msg { uint8_t b[32]; uint8_t n; uint8_t port; };   // port: 0 = the keyboard, 1 = the second (control) port, which is only shown in the message log            // up to 32 bytes: a short SysEx (the master volume message) fits
 
 std::mutex          g_q_mutex;
 std::atomic<int>    g_dropped{0};             // messages thrown away because the queue was full (the GUI thread did not empty it)
 std::deque<Msg>     g_queue;                  // filled by RtMidi's thread, emptied by midi_pump
 uint32_t            g_wake_event = 0;
 std::string         g_device;                 // the open device
+std::string         g_device2;                // the open second port
+uint32_t            g_last_try2 = 0;
 std::string         g_error;
 std::string         g_last;                   // text of the last message
 // 14-bit controllers: CC 0..31 are the coarse (MSB) halves, CC 32..63 the fine (LSB) halves of the same controllers. The last coarse value of each is kept so a fine one can refine it.
@@ -43,7 +45,7 @@ std::deque<std::string> g_log;            // the last messages, as text (message
 uint32_t            g_last_try = 0;           // SDL ticks of the last reconnect attempt
 
 #ifdef ASS_HAVE_MIDI
-std::unique_ptr<RtMidiIn> g_in;
+std::unique_ptr<RtMidiIn> g_in, g_in2;           // the keyboard, and the second port (a control surface's own port: Mackie Control transport and faders)
 
 // A full queue (the window did not run for a while) throws away only the continuous moves (wheels, bend, pressure): a lost note-off would leave a note stuck,
 // so notes, program changes, the pedal and the "all notes off" family may fill the queue up to 65536 messages (about 2 MB).
@@ -54,10 +56,11 @@ bool queue_takes(const uint8_t* b, size_t queued) {
     return keep && queued < 65536;
 }
 
-void on_message(double, std::vector<unsigned char>* msg, void*) {
+void on_message(double, std::vector<unsigned char>* msg, void* user) {
     if (!msg || msg->empty() || msg->size() > sizeof(Msg::b)) return;       // a long SysEx (a dump) is ignored
     Msg m{};
     m.n = (uint8_t)msg->size();
+    m.port = user ? 1 : 0;
     for (size_t i = 0; i < msg->size(); ++i) m.b[i] = (*msg)[i];
     {
         std::lock_guard<std::mutex> lock(g_q_mutex);
@@ -99,7 +102,9 @@ void midi_init() {
     try {
         g_in = std::make_unique<RtMidiIn>(RtMidi::UNSPECIFIED, "Average Synth Software");
         g_in->ignoreTypes(false, true, true);                                  // SysEx yes (the master volume), clock and active sensing no
-    } catch (RtMidiError& e) { g_error = e.getMessage();  g_in.reset(); }
+        g_in2 = std::make_unique<RtMidiIn>(RtMidi::UNSPECIFIED, "Average Synth Software 2");
+        g_in2->ignoreTypes(false, true, true);
+    } catch (RtMidiError& e) { g_error = e.getMessage();  g_in.reset();  g_in2.reset(); }
 #endif
 }
 
@@ -112,10 +117,17 @@ void midi_close() {
     g_queue.clear();
 }
 
-void midi_shutdown() {
-    midi_close();
+void midi_close2() {
 #ifdef ASS_HAVE_MIDI
-    g_in.reset();
+    if (g_in2 && g_in2->isPortOpen()) { g_in2->cancelCallback();  g_in2->closePort(); }
+#endif
+    g_device2.clear();
+}
+
+void midi_shutdown() {
+    midi_close();  midi_close2();
+#ifdef ASS_HAVE_MIDI
+    g_in.reset();  g_in2.reset();
 #endif
 }
 
@@ -161,6 +173,33 @@ bool midi_open(const std::string& name) {
     return false;
 }
 
+bool midi_open2(const std::string& name) {
+    g_error.clear();
+#ifdef ASS_HAVE_MIDI
+    midi_close2();
+    if (name.empty() || !g_in2) return false;
+    if (g_in && g_in->isPortOpen() && (name == g_device || base_name(name) == base_name(g_device))) { g_error = "That is the keyboard's own port.";  return false; }
+    try {
+        const unsigned n = g_in2->getPortCount();
+        for (unsigned i = 0; i < n; ++i) {
+            const std::string full = g_in2->getPortName(i);
+            if (full == name || base_name(full) == base_name(name)) {
+                g_in2->openPort(i, "Input");
+                g_in2->setCallback(&on_message, (void*)1);
+                g_device2 = full;
+                return true;
+            }
+        }
+        g_error = "That port is not connected.";
+    } catch (RtMidiError& e) { g_error = e.getMessage(); }
+#else
+    (void)name;
+#endif
+    return false;
+}
+
+bool midi_connected2() { return !g_device2.empty(); }
+const std::string& midi_device2_name() { return g_device2; }
 bool midi_connected() { return !g_device.empty(); }
 const std::string& midi_device_name() { return g_device; }
 const std::string& midi_error() { return g_error; }
@@ -420,13 +459,48 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
     while (g_log.size() > 80) g_log.pop_front();
 }
 
+// What the second port sends, as text in the message log (nothing else happens with it yet). The notes and pitch bends of a Mackie Control surface get their names.
+static const char* mackie_note(int n) {
+    static char b[32];
+    if (n >= 0 && n < 8)    { std::snprintf(b, sizeof b, "Rec / Rdy track %d", n + 1);  return b; }
+    if (n >= 104 && n < 112) { std::snprintf(b, sizeof b, "fader %d touch", n - 103);  return b; }
+    switch (n) {
+        case 91: return "Rewind";   case 92: return "Fast forward";  case 93: return "Stop";  case 94: return "Play";  case 95: return "Record";
+        case 96: return "Cursor up";  case 97: return "Cursor down";  case 98: return "Cursor left";  case 99: return "Cursor right";
+    }
+    return nullptr;
+}
+
+void midi_handle_second(const uint8_t* m, int n) {
+    if (n < 1 || !(m[0] & 0x80)) return;
+    const int cmd = m[0] & 0xF0, ch = m[0] & 0x0F, a = n > 1 ? m[1] & 0x7F : 0, b = n > 2 ? m[2] & 0x7F : 0;
+    char t[96];
+    if (cmd == 0x80 || cmd == 0x90) {
+        const bool on = cmd == 0x90 && b > 0;
+        const char* mk = mackie_note(a);
+        std::snprintf(t, sizeof t, "Port 2: note %s %d%s%s%s", on ? "on" : "off", a, mk ? " (Mackie Control: " : "", mk ? mk : "", mk ? ")" : "");
+    } else if (cmd == 0xE0) {
+        const int v = (a | (b << 7)) - 8192;
+        std::snprintf(t, sizeof t, "Port 2: pitch bend channel %d = %d (Mackie Control: fader %d)", ch + 1, v, ch + 1);
+    } else if (cmd == 0xB0) std::snprintf(t, sizeof t, "Port 2: CC %d = %d (channel %d)", a, b, ch + 1);
+    else if (cmd == 0xD0) std::snprintf(t, sizeof t, "Port 2: pressure %d (channel %d)", a, ch + 1);
+    else if (cmd == 0xC0) std::snprintf(t, sizeof t, "Port 2: program %d (channel %d)", a, ch + 1);
+    else std::snprintf(t, sizeof t, "Port 2: status %02X", m[0]);
+    char line[200];
+    std::string hex;
+    for (int i = 0; i < n && i < 12; ++i) hex += (i ? " " : "") + hex2(m[i]);
+    std::snprintf(line, sizeof line, "%8.3f  %s  [%s]", SDL_GetTicks() / 1000.0, t, hex.c_str());
+    g_log.push_back(line);
+    while (g_log.size() > 80) g_log.pop_front();
+}
+
 void midi_pump(Synth& s) {
     std::deque<Msg> got;
     {
         std::lock_guard<std::mutex> lock(g_q_mutex);
         got.swap(g_queue);
     }
-    for (const Msg& m : got) midi_handle(s, m.b, m.n);
+    for (const Msg& m : got) { if (m.port) midi_handle_second(m.b, m.n);  else midi_handle(s, m.b, m.n); }
 
     // Stuck-note timeout (Settings > MIDI, off by default): a keyboard that loses a note-off when many keys come up together leaves that note sounding until the key is pressed again.
     if (g_prefs.midi_hold_max_s > 0 && !g_down_at.empty()) {
@@ -439,12 +513,18 @@ void midi_pump(Synth& s) {
     } else if (g_prefs.midi_hold_max_s <= 0) g_down_at.clear();
 
 #ifdef ASS_HAVE_MIDI
-    // The saved device is not open (it was unplugged, or plugged in after the start): look again every 2 seconds.
-    if (!g_device.empty() || g_prefs.midi_device.empty() || !g_in) return;
     const uint32_t now = SDL_GetTicks();
-    if (now - g_last_try < 2000) return;
-    g_last_try = now;
-    for (const std::string& p : midi_ports())
-        if (base_name(p) == base_name(g_prefs.midi_device)) { midi_open(p);  break; }
+    // The saved device is not open (it was unplugged, or plugged in after the start): look again every 2 seconds.
+    if (g_device.empty() && !g_prefs.midi_device.empty() && g_in && now - g_last_try >= 2000) {
+        g_last_try = now;
+        for (const std::string& p : midi_ports())
+            if (base_name(p) == base_name(g_prefs.midi_device)) { midi_open(p);  break; }
+    }
+    // The same for the second port, once the keyboard itself is open (the two names must differ).
+    if (g_device2.empty() && !g_prefs.midi_device2.empty() && g_in2 && now - g_last_try2 >= 2000) {
+        g_last_try2 = now;
+        for (const std::string& p : midi_ports())
+            if (base_name(p) == base_name(g_prefs.midi_device2)) { midi_open2(p);  break; }
+    }
 #endif
 }

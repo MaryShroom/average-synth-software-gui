@@ -69,6 +69,7 @@ struct Prefs {
     int   arec_offset_ms = 0;    // Settings > Audio recording: an extra shift (-250..250 ms) of recorded takes, for a sound system whose latency is not what it says
     bool  midi_follow_ch  = false; // Settings > MIDI: a note on MIDI channel n plays on channel n of the synth (false: every note plays on the selected channel)
     int   midi_hold_max_s = 0;   // Settings > MIDI: let go of a key held through MIDI after this many seconds (0 = never): a lost note-off would leave a note sounding
+    std::string midi_device2;    // the second MIDI port (a control surface) to open the same way, "" = none
     std::string midi_device;     // the MIDI keyboard to open at start and when it is plugged in ("" = none), see midi_in.h
     int   metro_sound = 0;       // metronome sound: 0 beep, 1 wood block, 2 click, 3 hi-hat
     int   octave_start = 0;      // the keyboard octave at start (-5..5)

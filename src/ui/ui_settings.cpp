@@ -808,6 +808,15 @@ static void draw_settings_sections(Synth& s, const int grp) {
         }
         ImGui::SameLine();
         if (ImGui::Button("Refresh")) { ports = midi_ports();  last_scan = now; }
+        row_label("Second port:");
+        ImGui::SetNextItemWidth(std::min(360.0f, std::max(120.0f, ImGui::GetContentRegionAvail().x - 100.0f)));
+        if (ImGui::BeginCombo("##mididev2", midi_connected2() ? midi_device2_name().c_str() : "(none)")) {
+            if (ImGui::Selectable("(none)", !midi_connected2())) { midi_close2();  g_prefs.midi_device2.clear(); }
+            for (const std::string& p : ports)
+                if (ImGui::Selectable(p.c_str(), p == midi_device2_name())) { if (midi_open2(p)) g_prefs.midi_device2 = p; }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Some controllers send their transport buttons and knob banks on a port of their own (the SMK-25: the port named SINCO, in Mackie Control language).\nThe messages of this port are only listed in the message log as \"Port 2\" for now; they play nothing.");
         if (midi_connected()) {
             int n_on = 0, n_off = 0;  midi_counts(n_on, n_off);
             ImGui::TextDisabled("Connected. Last message: %s", midi_last_message().empty() ? "none yet" : midi_last_message().c_str());

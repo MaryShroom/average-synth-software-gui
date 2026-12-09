@@ -13,7 +13,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont and ou
 **Playing and recording**
 - Play with the computer keyboard (press and release), the mouse, the on-screen piano, a MIDI keyboard (with MIDI learn) or the Numpad performance pads (drum notes, actions, or your own WAV / FLAC / MP3 samples with one-shot, hold and loop modes).
 - 16 channels, each with its own instrument, volume, pan, velocity, transpose, tune, expression, breath, mute, solo, sustain, mono, and portamento / legato glide (both sound engines). Channel presets and mixer presets (with factory presets) save and load a whole channel or the whole mixer.
-- MIDI keyboards and controllers: notes, pitch bend, mod wheel, sustain and sostenuto pedals, 14-bit controllers (coarse + fine CC), balance, breath, portamento (CC 5 / 37 / 65 / 84), legato (CC 68), reset all controllers (CC 121), and MIDI learn for the program's own controls.
+- MIDI keyboards and controllers: notes, pitch bend, mod wheel, sustain and sostenuto pedals, 14-bit controllers (coarse + fine CC), balance, breath, portamento (CC 5 / 37 / 65 / 84), legato (CC 68), reset all controllers (CC 121), and MIDI learn for the program's own controls. Settings > MIDI also has: Follow the MIDI channel (a note on MIDI channel n plays channel n), a timeout that lets go of a key held for too long (for a keyboard that loses a note-off), GM / GS / XG system-on messages that reset the synth, a message log that shows what the keyboard sends, and a second port for controllers that send their transport buttons and knob banks on a port of their own (listed in the log only for now).
 - Record the sound of one other program (browser, player ...) into a Rec channel: pick it in the Rec input list (PipeWire: needs `pw-dump`, `pw-record`, `pw-link` plus `pactl`; PulseAudio: `pactl` and `parec`; packages `pipewire-bin` and `pulseaudio-utils` on Debian / Ubuntu).
 - Record notes and controllers (pitch bend, modulation, sustain, volume, pan, breath, portamento and more) with a metronome, tempo changes, several time signatures in one song, a loop region with overdub, tap tempo with a live tempo suggestion, and latency compensation.
 - **Audio channels Rec 1 / Rec 2** record a microphone, a line-in or one program's sound together with the notes; the takes play with the song and are saved with the project.
@@ -22,9 +22,10 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont and ou
 - **Piano roll** and **drum grid**: snap, select, copy / cut / paste, repeat, quantize, ghost notes, undo / redo, and a control strip with a tempo lane under the roll.
 - **Rack**: an FL Studio style step grid for all 16 channels, with a fold-out row per drum.
 - **Control tab**: draw controller lanes (bend, mod, sustain, volume, expression, pan, the sound controllers, breath, portamento and glide time, legato) and the song's tempo as graphs, with Line, Sine, Triangle, Saw, Ramp, Square and Random shapes. Eight **custom CC lanes** per channel can be given any free CC number (optionally 14 bit) and a target: an aux send or level, a sound knob (Bright, Resonance, Release, Attack), SF send, Gain or Tune.
-- **Channels** previews, a **Mixer** with 16 strips and a master strip (in a small window: one strip at a time, picked in a row of buttons on top), and a **view bar** to scroll and zoom the whole song. Playhead follow: Page, Smooth or Off.
+- **Channels** previews, a **Mixer** with 16 strips and a master strip (in a small window: one strip at a time, picked in a row of buttons on top; the faders of strips in the same link group A to D move together by the same number of dB), and a **view bar** to scroll and zoom the whole song. Playhead follow: Page, Smooth or Off.
 
 **Sound**
+- **`fm80s.sf3`**: an 80s synthesizer General MIDI soundfont made from scratch by FM synthesis (a full and a lite size), with its own drum kits (80s, Power, Room, TR-808, SFX), built by the Python tools in `tools/fmsf`. It is not needed to run the program: the bundled `TimGM6mb.sf2` is the fallback.
 - A per-channel **1-SHOT** switch (Mixer > Sound): letting go of a key does not cut a sound that does not loop, for sound effects and a soundboard.
 - SoundFont (`.sf2`, `.sf3`) playback with a searchable instrument list; each channel remembers its instrument across soundfonts. A Sound panel per channel (Bright, Resonance, Release, Attack, BR TONE: breath darkens the sound) and a choice of two engines (WASTE or TinySoundFont).
 - **Sampler tab**: a channel can play sounds of your own instead of a soundfont: up to 128 sounds per channel with key ranges, velocity layers, root key, fine tune, key scale, loop points, envelope, filter and pitch envelope, Pitch / Shift (smooth) modes with formant keeping, recording a sound from Rec 1 / Rec 2, and import of a SoundFont instrument (or export as `.sf2`).
@@ -62,7 +63,7 @@ These come from the machines the program was tested on (the playing test was Meg
 - **Graphics:** any OpenGL-capable GPU with the Mesa or a vendor driver; the old Radeon HD 5450 is enough. A frame-rate limit (V-Sync 60) keeps the CPU use of the window low.
 - **Sound:** ALSA, PulseAudio or PipeWire (through its PulseAudio support). Recording the sound of one program needs `pactl` plus `parec` (PulseAudio), or `pw-dump`, `pw-record` and `pw-link` (PipeWire).
 - **Recording while playing** (a program captured and a song with four sends at 100) used less DSP than the song alone on the PC B and had no late blocks at buffer 128.
-- **Late blocks:** on the PC B 1 - 2 late blocks were counted in the second half of the heaviest test, where almost every channel plays at once. They happened at random moments (not at the start of playback), and no glitch was heard. On a CPU like this one use buffer 256, and the Keep CPU awake setting if the governor is `schedutil` or `powersave`.
+- **Late blocks:** on the PC B 1 - 2 late blocks were counted in the second half of the heaviest test, where almost every channel plays at once. They happened at random moments (not at the start of playback), and no glitch was heard. On a CPU like this one use buffer 256. If the governor is `schedutil` or `powersave`, the best fix is the `performance` governor (Settings > Refresh rate has a button that copies the command): one song gave 988 stalls on schedutil, 191 with Keep CPU awake on all cores and 20 with `performance`.
 
 ## Dependencies & Prerequisites
 
@@ -192,6 +193,7 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | `src/app/prefs.h` / `src/app/prefs.cpp` | Saved settings (`~/.config/average-synth-software/settings.conf`) |
 | `src/app/instance.h` / `src/app/instance.cpp` | Single-instance guard |
 | `src/app/version.h` | The name and version shown on the splash screen (the version comes from CMakeLists.txt) |
+| `src/app/mixlink.h` | The mixer's fader link groups (A to D): which strips move together |
 | `src/app/stats.h` | CPU, memory and FPS readout |
 | `src/ui/knob.h` / `src/ui/toggle.h` / `src/ui/xypad.h` / `src/audio/bendmod.h` | Custom ImGui widgets: knob, glowing on/off switch, bend/mod pad, and the four bend/mod control looks |
 | `src/ui/imfilebrowser.h` | File dialog for Dear ImGui |
@@ -207,6 +209,17 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | `src/ui/draw_data.h` | Draws ImGui's draw data with the SDL renderer using far fewer SDL calls (faster with Vulkan / sdl2-compat) |
 
 </details>
+
+## Tools
+
+Helpers that are not part of the program (`tools/`):
+
+| Folder / file | Purpose |
+| :--- | :--- |
+| `tools/fmsf/` | Makes the `fm80s.sf3` soundfont from FM patches (Python, numpy, scipy). See `tools/fmsf/README.md`. |
+| `tools/headless/` | `headless_shot.sh` takes a picture of a tab with no screen, to check a layout change on a machine with no display. |
+| `tools/midi_stress.py` | Sends a known number of MIDI messages to the program through a virtual port, to compare with what it counted (finds out whether a missing note-off happens before or after the computer). |
+| `tools/capture_test.cpp` | A small program that tries the audio input on its own (no synth, no window). |
 
 ## Credits & Links
 

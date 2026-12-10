@@ -134,6 +134,7 @@ inline bool g_strip_drag  = false;         // a controller lane of the strip is 
 // The Effects tab's equalizer edits the master (-1) or one channel's own equalizer (0..15). The EQ bar on a Mixer strip picks the channel and asks for the tab.
 inline int  g_eq_target = -1;
 inline bool g_goto_effects = false;
+inline bool g_goto_eq = false;                // open the Equalizer tab (an EQ button on a mixer strip or an aux panel)
 inline ImGui::FileBrowser fb_eq_import(ImGuiFileBrowserFlags_CloseOnEsc);                         // an equalizer preset file to import
 inline ImGui::FileBrowser fb_eq_export(ImGuiFileBrowserFlags_EnterNewFilename | ImGuiFileBrowserFlags_CreateNewDir | ImGuiFileBrowserFlags_CloseOnEsc);
 inline ImGui::FileBrowser fb_preset_import(ImGuiFileBrowserFlags_CloseOnEsc);                     // a channel or mixer preset file to import (the kind is detected)
@@ -290,6 +291,7 @@ void draw_pads_tab(Synth& s);
 void draw_sampler_tab(Synth& s);                       // Sampler tab: the channel plays one sound on its keys (ui_sampler.cpp)
 void sampler_browser_poll(Synth& s);                   // top level, every frame: its file browser
 void draw_effects_tab(Synth& s);
+void draw_eq_tab(Synth& s);
 bool slider_int_steps(const char* id, int* v, int lo, int hi, const char* fmt, float slider_w);
 int voices_recent_peak();
 void draw_settings_tab(Synth& s);

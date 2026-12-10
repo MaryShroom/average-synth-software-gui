@@ -1,8 +1,9 @@
 #include "ui_internal.h"
 #include "audiorec.h"
 #include "clap_host.h"
+#include "imgui_internal.h"                 // ImGui::ClearActiveID
 
-// ---- Effects tab: the equalizer (graph + live spectrum) ----
+// ---- Effects tab (the aux buses) and Equalizer tab (graph + live spectrum) ----
 static ImU32 eq_band_color(int i, int alpha = 255) {
     ImU32 v = theme::col((theme::Id)(theme::FXEQ_B0 + std::clamp(i, 0, (int)fx::EQ_MAX_BANDS - 1)));
     return (v & 0x00FFFFFFu) | ((ImU32)alpha << 24);
@@ -358,23 +359,26 @@ static void draw_plugin_panel(int k) {
     const float lw = std::min(160.0f, ImGui::GetContentRegionAvail().x * 0.38f);
     for (size_t i = 0; i < ps->size(); ++i) {
         const ClapParamInfo& p = (*ps)[i];
-        if (p.hidden) continue;
+        if (p.hidden || p.name.find_first_not_of("- ") == std::string::npos) continue;           // (hidden, or one of the unused slots a plugin names "-")
         ImGui::PushID((int)i);
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(p.module.empty() ? p.name.c_str() : (p.module + "/" + p.name).c_str());
         ImGui::SameLine(lw);
         ImGui::SetNextItemWidth(-1.0f);
         float v = (float)clap_slot_param_get(k, i);
+        ImGui::BeginDisabled(p.readonly);
         std::string tx = clap_slot_param_text(k, i);
         for (size_t q = tx.find('%'); q != std::string::npos; q = tx.find('%', q + 2)) tx.insert(q, "%");     // (a "%" in the text is not a format)
-        ImGui::BeginDisabled(p.readonly);
         if (p.stepped && p.max - p.min >= 1.0 && p.max - p.min <= 1000.0) {
             int iv = (int)std::lround(v);
             if (ImGui::SliderInt("##v", &iv, (int)std::lround(p.min), (int)std::lround(p.max), tx.c_str())) clap_slot_param_set(k, i, (double)iv);
         } else if (ImGui::SliderFloat("##v", &v, (float)p.min, (float)p.max, tx.c_str(), ImGuiSliderFlags_AlwaysClamp)) clap_slot_param_set(k, i, (double)v);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && ImGui::IsMouseDoubleClicked(0) && !p.readonly) {
+            clap_slot_param_set(k, i, p.def);
+            ImGui::ClearActiveID();                                     // (the second click of the double-click must not drag the slider to the mouse)
+        }
         ImGui::EndDisabled();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && ImGui::IsMouseDoubleClicked(0) && !p.readonly) clap_slot_param_set(k, i, p.def);
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s\nDouble-click: back to the default.", p.name.c_str());
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s\nDouble-click: back to the default (%s).", p.name.c_str(), clap_slot_param_default_text(k, i).c_str());
         ImGui::PopID();
     }
     ImGui::EndChild();
@@ -465,7 +469,7 @@ static std::string eq_aux_text(int k) { return "Aux " + std::to_string(k + 1) + 
 static std::string eq_slot_item(const Synth& s, int c) { return c < AUDIO_CHANNELS ? ch_item(s, c, "") : c < AUDIO_CHANNELS + 2 ? "Rec " + std::to_string(c - AUDIO_CHANNELS + 1) + "  (audio channel)" : eq_aux_text(c - AUDIO_CHANNELS - 2); }
 static std::string eq_slot_text(const Synth& s, int c) { return c < AUDIO_CHANNELS ? ch_text(s, c) : c < AUDIO_CHANNELS + 2 ? "Rec " + std::to_string(c - AUDIO_CHANNELS + 1) : eq_aux_text(c - AUDIO_CHANNELS - 2); }
 
-void draw_effects_tab(Synth& s) {
+static void effects_body(Synth& s, bool eq_part) {           // the Effects tab (the aux buses) or the Equalizer tab: one function, they share the settings copy
     static bool show_spectrum = true;
     static int sel = 0;
     static int last_target = -1;
@@ -478,7 +482,7 @@ void draw_effects_tab(Synth& s) {
     sel = std::clamp(sel, 0, eq.bands - 1);
 
     // ---- Aux 1..4: send effects. Each channel decides how much it sends to each one (the send bars on its Mixer strip; right-click = pre / post fader). ----
-    {
+    if (!eq_part) {
         const ImGuiStyle& gs = ImGui::GetStyle();
         const float W = ImGui::GetContentRegionAvail().x, gapx = gs.ItemSpacing.x;
         const float kd = std::floor(40.0f * g_prefs.knob_scale / 100.0f);
@@ -498,7 +502,7 @@ void draw_effects_tab(Synth& s) {
         for (int k = 0; k < NUM_AUX; ++k) { const int ty = f.aux[k].type;  if (ty >= 0 && ty < AUXT_COUNT) need_max = std::max(need_max, need_t[ty]); }
         bool any_plugin = false;
         for (int k = 0; k < NUM_AUX; ++k) any_plugin = any_plugin || f.aux[k].type == AUXT_PLUGIN;
-        const float panel_h = std::max({ gs.WindowPadding.y * 2.0f + ImGui::GetFrameHeight() * 2.0f + gs.ItemSpacing.y * 2.0f + kd + ImGui::GetTextLineHeight() + 3.0f + 2.0f, need_max, any_plugin ? ImGui::GetFrameHeight() * 9.0f : 0.0f });     // (a plugin's list of parameters needs room)
+        const float panel_h = std::max({ gs.WindowPadding.y * 2.0f + ImGui::GetFrameHeight() * 2.0f + gs.ItemSpacing.y * 2.0f + kd + ImGui::GetTextLineHeight() + 3.0f + 2.0f, need_max, any_plugin ? ImGui::GetFrameHeight() * 11.0f : 0.0f });     // (a plugin's list of parameters needs room)
         ImGui::PushStyleColor(ImGuiCol_ChildBg, TC(FX_PANEL));
         for (int k = 0; k < NUM_AUX; ++k) {
             AuxCfg& a = f.aux[k];
@@ -534,12 +538,12 @@ void draw_effects_tab(Synth& s) {
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Balance of the return: L = left only, C = centre, R = right only.\nDouble-click to centre. The return's level is the effect's MIX knob.");
                 ImGui::EndDisabled();
                 ImGui::SameLine();
-                {   // the return's own equalizer: this button opens it in the Equalizer section below
+                {   // the return's own equalizer: this button opens it in the Equalizer tab
                     const bool eq_on = f.ch_eq[AUDIO_CHANNELS + 2 + k].on;
                     if (eq_on) ImGui::PushStyleColor(ImGuiCol_Button, TC(FX_EQ_ON));
-                    if (ImGui::SmallButton("EQ")) g_eq_target = AUDIO_CHANNELS + 2 + k;
+                    if (ImGui::SmallButton("EQ")) { g_eq_target = AUDIO_CHANNELS + 2 + k;  g_goto_eq = true; }
                     if (eq_on) ImGui::PopStyleColor();
-                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Equalizer of this return (lit = on): opens it in the Equalizer section below.\nIt works on the effect's sound only, before the return's mute and balance.");
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Equalizer of this return (lit = on): opens it in the Equalizer tab.\nIt works on the effect's sound only, before the return's mute and balance.");
                 }
                 if (min_button("##min", amin, ImGui::GetWindowContentRegionMax().x)) g_prefs.fx_min ^= 1 << k;
                 if (amin) { ImGui::EndChild();  ImGui::PopID();  continue; }
@@ -663,7 +667,8 @@ void draw_effects_tab(Synth& s) {
         ImGui::PopStyleColor();
     }
 
-    ImGui::SeparatorText("Equalizer");
+    if (!eq_part) { if (!(f == before)) { f.eq.clamp();  for (auto& e : f.ch_eq) e.clamp();  fx_set(f); }  return; }
+
     {   // which equalizer: the master (the whole output) or one channel's own
         std::string cur = g_eq_target < 0 ? std::string("Master (whole output)") : eq_slot_item(s, g_eq_target);
         if (g_eq_target >= 0 && f.ch_eq[g_eq_target].on) cur += "  [on]";
@@ -828,6 +833,9 @@ void draw_effects_tab(Synth& s) {
 
     if (!(f == before)) { f.eq.clamp();  for (auto& e : f.ch_eq) e.clamp();  fx_set(f); }
 }
+
+void draw_effects_tab(Synth& s) { effects_body(s, false); }
+void draw_eq_tab(Synth& s) { effects_body(s, true); }
 
 // A slider with a - and a + button after it (one step each; held down they repeat), so a value can be set exactly.
 // Ctrl+click on the slider types a number. True when the value changed.

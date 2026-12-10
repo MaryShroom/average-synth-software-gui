@@ -184,7 +184,7 @@ void prefs_load() {
         else if (key == "knob_scale")  g_prefs.knob_scale = (int)std::clamp(v, 75.0, 150.0);
         else if (key == "fx_min")      g_prefs.fx_min = (int)std::clamp(v, 0.0, 31.0);
         else if (key == "tab_style")   g_prefs.tab_style = (int)std::clamp(v, 0.0, 3.0);
-        else if (key == "start_tab")   g_prefs.start_tab = (int)std::clamp(v, 0.0, 10.0);
+        else if (key == "start_tab")   g_prefs.start_tab = (int)std::clamp(v, 0.0, 12.0);
         else if (key == "show_seeker") g_prefs.show_seeker = v != 0;
         else if (key == "scale_shade") g_prefs.scale_shade = v != 0;
         else if (key == "seeker_size") g_prefs.seeker_size = (int)std::clamp(v, 0.0, 2.0);

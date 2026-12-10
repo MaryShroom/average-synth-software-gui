@@ -421,14 +421,14 @@ void draw_mixer_tab(Synth& s) {
             {
                 FxSettings fxs;  fx_get(fxs);
                 aux_send_bars("c", c, false, g_ch_send[c], g_ch_send_pre[c], fxs, ix, y, iw, send_h);
-                {   // the channel's own equalizer: lit while it is on; click = edit it in the Effects tab, right-click = on / off
+                {   // the channel's own equalizer: lit while it is on; click = edit it in the Equalizer tab, right-click = on / off
                     const bool on = fxs.ch_eq[c].on;
                     ImGui::SetCursorScreenPos(ImVec2(ix, y));
                     ImGui::PushID("cheq");
                     ImGui::InvisibleButton("##eqbar", ImVec2(iw, send_h));
                     ImGui::PopID();
                     const bool hov = ImGui::IsItemHovered();
-                    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) { g_eq_target = c; g_goto_effects = true; }
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) { g_eq_target = c; g_goto_eq = true; }
                     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { fxs.ch_eq[c].on = !on; fx_set(fxs); }
                     ImDrawList* edl = ImGui::GetWindowDrawList();
                     const ImVec2 p0(ix, y), p1(ix + iw, y + send_h);
@@ -436,7 +436,7 @@ void draw_mixer_tab(Synth& s) {
                     edl->AddRect(p0, p1, hov ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE));
                     const ImVec2 ts = ImGui::CalcTextSize("EQ");
                     edl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), on ? TC(MIX_BTN_ON) : TC(MIX_BTN_OFF), "EQ");
-                    if (hov) ImGui::SetTooltip("Equalizer of channel %d (%s).\nClick: edit it in the Effects tab. Right-click: switch it on / off.\nIt works on this channel alone, before its sends.", c + 1, on ? "on" : "off");
+                    if (hov) ImGui::SetTooltip("Equalizer of channel %d (%s).\nClick: edit it in the Equalizer tab. Right-click: switch it on / off.\nIt works on this channel alone, before its sends.", c + 1, on ? "on" : "off");
                     y += send_h;
                 }
             }
@@ -453,7 +453,7 @@ void draw_mixer_tab(Synth& s) {
                     ImGui::SetCursorScreenPos(ImVec2(ix, y));
                     ImGui::InvisibleButton("##aeq", ImVec2(iw, send_h));
                     const bool hov = ImGui::IsItemHovered();
-                    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) { g_eq_target = slot;  g_goto_effects = true; }
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) { g_eq_target = slot;  g_goto_eq = true; }
                     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) { fxs.ch_eq[slot].on = !on;  fx_set(fxs); }
                     ImDrawList* edl = ImGui::GetWindowDrawList();
                     const ImVec2 p0(ix, y), p1(ix + iw, y + send_h);
@@ -461,7 +461,7 @@ void draw_mixer_tab(Synth& s) {
                     edl->AddRect(p0, p1, hov ? TC(MIX_BTN_EDGE_HOVER) : TC(MIX_BTN_EDGE));
                     const ImVec2 ts = ImGui::CalcTextSize("EQ");
                     edl->AddText(ImVec2(std::floor(p0.x + (iw - ts.x) * 0.5f), std::floor(p0.y + (send_h - ts.y) * 0.5f)), on ? TC(MIX_BTN_ON) : TC(MIX_BTN_OFF), "EQ");
-                    if (hov) ImGui::SetTooltip("Equalizer of Rec %d (%s).\nClick: edit it in the Effects tab. Right-click: switch it on / off.\nIt works on the takes of this channel, before their sends.", a + 1, on ? "on" : "off");
+                    if (hov) ImGui::SetTooltip("Equalizer of Rec %d (%s).\nClick: edit it in the Equalizer tab. Right-click: switch it on / off.\nIt works on the takes of this channel, before their sends.", a + 1, on ? "on" : "off");
                     y += send_h + 2.0f;
                 }
                 {   // Monitor: the live input plays through the GAIN, the EQ and the sends (use headphones: with speakers the microphone howls)

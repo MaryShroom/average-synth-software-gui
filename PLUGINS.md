@@ -16,7 +16,8 @@ Only plugins that are audio effects (not instruments) are listed.
 ## What works
 
 - Stereo effects (mono ports are handled: the input is mixed to mono, the output is copied to both sides).
-- The plugin's parameters, as sliders in the aux panel (double-click: back to the default). Hidden parameters are not shown.
+- The plugin's parameters as sliders in the aux panel (double-click: back to the default, the tooltip says which). Hidden parameters and unused slots named "-" are not shown. A parameter that picks an effect or a mode (Surge XT's FX Type) is a slider too; dragging it runs every effect on the way, so click the slider where you want it.
+- Plugins that change their effect (Surge XT Effects: FX Type) may take a moment, or a short rise in the DSP load, when the choice changes: the plugin builds the new effect.
 - The plugin's saved state and its parameter values are stored in the project (`.asproj`) and loaded again with it.
   A project whose plugin is missing still keeps the plugin's name and state, so saving it again does not lose them.
   That aux is silent until the plugin is installed again.
@@ -48,6 +49,7 @@ brings it back with the same settings, and the export has it.
 
 | Plugin | Version | Result | Notes |
 |---|---|---|---|
+| Surge XT Effects (Surge Synth Team) | | works | loads, processes, saves and loads its state in the project; changing FX Type raises the DSP load for a moment |
 | ASS Test Effect (`tools/clap_test/test_effect.c`) | 1.0 | works | gain and low-pass; build it with the command at the top of the file |
 
 ## Trying the host with the test plugin

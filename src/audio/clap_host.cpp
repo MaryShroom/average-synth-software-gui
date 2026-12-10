@@ -4,6 +4,7 @@
 #include <clap/clap.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -244,7 +245,12 @@ bool ClapFx::activate(double r, std::string& err) {
 
 void ClapFx::deactivate() {
     if (!plug || !active) return;
-    if (processing) { plug->stop_processing(plug);  processing = false; }
+    if (processing) {                                   // stop_processing() belongs to the audio thread. Nothing is processing now (the slot is locked, or the instance is not in use), so the calling thread stands in for it
+        t_in_audio = true;
+        plug->stop_processing(plug);
+        t_in_audio = false;
+        processing = false;
+    }
     plug->deactivate(plug);
     active = false;
 }
@@ -491,6 +497,13 @@ void clap_slot_param_set(int k, size_t i, double v) {
     f->val[i] = std::clamp(v, std::min(f->params[i].min, f->params[i].max), std::max(f->params[i].min, f->params[i].max));
     f->dirty[i] = true;
 }
+std::string clap_slot_param_default_text(int k, size_t i) {
+    ClapFx* f = ok_slot(k) ? g_slot[k].fx : nullptr;
+    if (!f || i >= f->nparams || !f->pext) return std::string();
+    char buf[96] = {};
+    if (!f->pext->value_to_text(f->plug, f->raw[i].id, f->params[i].def, buf, sizeof buf)) std::snprintf(buf, sizeof buf, "%.3g", f->params[i].def);
+    return buf;
+}
 std::string clap_slot_param_text(int k, size_t i) {
     ClapFx* f = ok_slot(k) ? g_slot[k].fx : nullptr;
     if (!f || i >= f->nparams || !f->pext) return std::string();
@@ -504,8 +517,10 @@ std::string clap_slot_param_text(int k, size_t i) {
     return f->text_cache[i];
 }
 
+static void empty_grave();
 void clap_poll(double rate) {
     note_main_thread();
+    empty_grave();
     for (int k = 0; k < CLAP_MAX_SLOTS; ++k) {
         ClapFx* f = g_slot[k].fx;
         if (!f) continue;
@@ -550,4 +565,18 @@ ClapFxPtr clap_make(const ClapSlotSave& s, double rate, std::string& err) {
 }
 bool clap_run(ClapFx& fx, const float* in, float* out, int frames, double bpm, bool playing, double beats) { return fx.process(in, out, frames, bpm, playing, beats); }
 int  clap_tail_frames(ClapFx& fx) { return tail_of(&fx); }
-void ClapFxDeleter::operator()(ClapFx* f) const { delete f; }
+// A plugin is destroyed on the GUI thread (deactivate / destroy are main-thread calls): an instance that is let go on another thread (the export's) waits here for clap_poll.
+static std::mutex g_grave_mutex;
+static std::vector<ClapFx*> g_grave;
+void ClapFxDeleter::operator()(ClapFx* f) const {
+    if (!f) return;
+    if (std::this_thread::get_id() == g_main_tid) { delete f;  return; }
+    std::lock_guard<std::mutex> l(g_grave_mutex);
+    g_grave.push_back(f);
+}
+
+static void empty_grave() {
+    std::vector<ClapFx*> g;
+    { std::lock_guard<std::mutex> l(g_grave_mutex);  g.swap(g_grave); }
+    for (ClapFx* f : g) delete f;
+}

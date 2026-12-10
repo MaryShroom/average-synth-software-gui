@@ -405,10 +405,10 @@ static void draw_settings_sections(Synth& s, const int grp) {
     if (grp == 0) {
     card_begin("Interface");
     {
-        static const char* TABS[] = { "Channels", "Mixer", "Effects", "Rack", "Piano Roll", "Control", "Notes", "Pads", "Project", "Settings", "Audio" };
+        static const char* TABS[] = { "Channels", "Mixer", "Effects", "Rack", "Piano Roll", "Control", "Notes", "Pads", "Project", "Settings", "Audio", "Sampler", "Equalizer" };
         row_label("Start with tab:");
         ImGui::SetNextItemWidth(140.0f);
-        ImGui::Combo("##starttab", &g_prefs.start_tab, TABS, 11);
+        ImGui::Combo("##starttab", &g_prefs.start_tab, TABS, 13);
         ImGui::SameLine(0.0f, 20.0f);
         CheckBox("Reopen the last project", &g_prefs.reopen_last);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("At start, open the project that was open when the program was closed (if its file is still there).");

@@ -14,7 +14,11 @@ static void p_destroy(const clap_plugin_t* p) { free(p->plugin_data); }
 static bool p_activate(const clap_plugin_t* p, double sr, uint32_t mn, uint32_t mx) { (void)mn; (void)mx; Fx* f = p->plugin_data; f->rate = sr; f->z[0] = f->z[1] = 0; return true; }
 static void p_deactivate(const clap_plugin_t* p) { (void)p; }
 static bool p_start(const clap_plugin_t* p) { (void)p; return true; }
-static void p_stop(const clap_plugin_t* p) { (void)p; }
+static void p_stop(const clap_plugin_t* p) {            // the host must call this on the audio thread (a real plugin may complain, as Surge XT does)
+    Fx* f = p->plugin_data;
+    const clap_host_thread_check_t* tc = f->host->get_extension(f->host, CLAP_EXT_THREAD_CHECK);
+    if (tc && !tc->is_audio_thread(f->host)) fprintf(stderr, "[ASS Test Effect] stop_processing() was not called on the audio thread!\n");
+}
 static void p_reset(const clap_plugin_t* p) { Fx* f = p->plugin_data; f->z[0] = f->z[1] = 0; }
 static void apply(Fx* f, const clap_input_events_t* ev) {
     for (uint32_t i = 0; ev && i < ev->size(ev); ++i) {
@@ -51,7 +55,8 @@ static bool pa_info(const clap_plugin_t* p, uint32_t i, clap_param_info_t* r) {
     return true;
 }
 static bool pa_get(const clap_plugin_t* p, clap_id id, double* v) { Fx* f = p->plugin_data; if (id == 0) *v = f->gain_db; else if (id == 1) *v = f->cutoff; else return false; return true; }
-static bool pa_text(const clap_plugin_t* p, clap_id id, double v, char* out, uint32_t n) { (void)p; snprintf(out, n, id == 0 ? "%.1f dB" : "%.0f Hz", v); return true; }
+static bool pa_text(const clap_plugin_t* p, clap_id id, double v, char* out, uint32_t n) { (void)p;
+    snprintf(out, n, id == 0 ? "%.1f dB" : "%.0f Hz", v);  return true; }
 static bool pa_from(const clap_plugin_t* p, clap_id id, const char* t, double* v) { (void)p; (void)id; *v = atof(t); return true; }
 static void pa_flush(const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t* out) { (void)out; apply(p->plugin_data, in); }
 static const clap_plugin_params_t k_params = { pa_count, pa_info, pa_get, pa_text, pa_from, pa_flush };

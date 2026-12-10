@@ -52,7 +52,8 @@ double clap_slot_latency_ms(int k);
 const std::vector<ClapParamInfo>* clap_slot_params(int k);     // GUI thread (valid until the slot changes)
 double clap_slot_param_get(int k, size_t index);   // the value the GUI last set / the plugin reported at load
 void   clap_slot_param_set(int k, size_t index, double value); // any thread
-std::string clap_slot_param_text(int k, size_t index);         // "-6.0 dB" through the plugin's own formatting
+std::string clap_slot_param_text(int k, size_t index);
+std::string clap_slot_param_default_text(int k, size_t index);  // the plugin's own text for the default value         // "-6.0 dB" through the plugin's own formatting
 void clap_poll(double rate);                       // GUI thread, every frame: plugins' callbacks, re-activation when the sample rate changed
 
 // Audio thread. `in` and `out` are interleaved stereo; returns false (and leaves `out` alone) when the slot is empty, busy or not ready.

@@ -859,6 +859,7 @@ void draw_ui(Synth& s, const Stats& st) {
             if (tab_item("Channels", IC_TAB_CHANNELS, start_flag(0))) { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_channel_list(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (tab_item("Mixer", IC_TAB_MIXER, start_flag(1)))    { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_mixer_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (tab_item("Effects", IC_TAB_EFFECTS, (g_goto_effects ? ImGuiTabItemFlags_SetSelected : 0) | start_flag(2)))  { g_goto_effects = false; if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_effects_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
+            if (tab_item("Equalizer", IC_TAB_EQ, (g_goto_eq ? ImGuiTabItemFlags_SetSelected : 0) | start_flag(12)))  { g_goto_eq = false; if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_eq_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (tab_item("Rack", IC_TAB_RACK, start_flag(3)))     { if (begin_fixed_child("##body", ImVec2(0, 0))) { draw_rack_tab(s); } ImGui::EndChild(); ImGui::EndTabItem(); }
             if (tab_item("Piano Roll", IC_TAB_PIANOROLL, start_flag(4))) { draw_piano_roll(s); ImGui::EndTabItem(); }
             if (tab_item("Control", IC_TAB_CONTROL, start_flag(5)))  { draw_control_tab(s); ImGui::EndTabItem(); }

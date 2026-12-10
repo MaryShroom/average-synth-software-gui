@@ -671,6 +671,10 @@ int main(int argc, char* argv[]) {
             if (!m.empty()) { synth.status = m;  active_until = SDL_GetTicks() + ACTIVE_MS; }
         }
         midi_pump(synth);                     // MIDI keyboard messages that arrived (and the saved device, when it appears)
+        {   // a controller that went away or came back by itself
+            bool err = false;  const std::string n = midi_take_notice(err);
+            if (!n.empty()) { ui_toast(n, err);  active_until = SDL_GetTicks() + ACTIVE_MS; }
+        }
         if (synth.quit_now) running = false;  // the UI's "Save" / "Don't save"
         if (!running) break;
         if (minimized) continue;              // nothing to see, just keep waiting for events

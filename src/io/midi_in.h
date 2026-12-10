@@ -18,6 +18,7 @@ void midi_close();
 bool midi_open2(const std::string& name);              // the second port: a control surface's own port (SMK-25: the one named like the maker, Mackie Control); its messages are only listed in the message log
 void midi_close2();
 bool midi_connected2();
+std::string midi_take_notice(bool& error);             // a note about a device that went away or came back by itself ("MIDI controller disconnected: ..."), once; "" = none
 const std::string& midi_device2_name();
 void midi_handle_second(const uint8_t* m, int n);     // one raw message of the second port, into the message log
 bool midi_connected();

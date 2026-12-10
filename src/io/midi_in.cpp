@@ -32,6 +32,7 @@ std::deque<Msg>     g_queue;                  // filled by RtMidi's thread, empt
 uint32_t            g_wake_event = 0;
 std::string         g_device;                 // the open device
 std::string         g_device2;                // the open second port
+std::string         g_notice;  bool g_notice_err = false;     // what the user should be told (taken by midi_take_notice)
 uint32_t            g_last_try2 = 0;
 std::string         g_error;
 std::string         g_last;                   // text of the last message
@@ -494,6 +495,12 @@ void midi_handle_second(const uint8_t* m, int n) {
     while (g_log.size() > 80) g_log.pop_front();
 }
 
+std::string midi_take_notice(bool& error) {
+    std::string n;  n.swap(g_notice);
+    error = g_notice_err;  g_notice_err = false;
+    return n;
+}
+
 void midi_pump(Synth& s) {
     std::deque<Msg> got;
     {
@@ -510,21 +517,36 @@ void midi_pump(Synth& s) {
             if (s.held.count(it->first)) { s.note_off(it->first);  ++g_timed_out; }
             it = g_down_at.erase(it);
         }
-    } else if (g_prefs.midi_hold_max_s <= 0) g_down_at.clear();
+    }       // (the keys that are down stay listed with the timeout off too: a controller that disappears lets go of them, see below)
 
 #ifdef ASS_HAVE_MIDI
     const uint32_t now = SDL_GetTicks();
+    // An open device that is gone (unplugged, or a battery controller switched off) leaves a dead connection: nothing arrives, and nothing reopens it, because the program
+    // thinks it is still open. Every 2 seconds look for its name in the port list; when it is missing, close it (and let go of its keys), so the lookup below opens it again when it returns.
+    static uint32_t last_alive = 0;
+    if ((!g_device.empty() || !g_device2.empty()) && now - last_alive >= 2000) {
+        last_alive = now;
+        const std::vector<std::string> ports = midi_ports();
+        auto present = [&](const std::string& dev) { for (const std::string& p : ports) if (p == dev || base_name(p) == base_name(dev)) return true;  return false; };
+        if (!g_device.empty() && !present(g_device)) {
+            for (const auto& kv : g_down_at) if (s.held.count(kv.first)) s.note_off(kv.first);
+            g_down_at.clear();
+            g_notice = "MIDI controller disconnected: " + base_name(g_device);  g_notice_err = true;
+            midi_close();
+        }
+        if (!g_device2.empty() && !present(g_device2)) { g_notice = "MIDI second port disconnected: " + base_name(g_device2);  g_notice_err = true;  midi_close2(); }
+    }
     // The saved device is not open (it was unplugged, or plugged in after the start): look again every 2 seconds.
     if (g_device.empty() && !g_prefs.midi_device.empty() && g_in && now - g_last_try >= 2000) {
         g_last_try = now;
         for (const std::string& p : midi_ports())
-            if (base_name(p) == base_name(g_prefs.midi_device)) { midi_open(p);  break; }
+            if (base_name(p) == base_name(g_prefs.midi_device)) { if (midi_open(p) && now > 5000) { g_notice = "MIDI controller connected: " + base_name(p);  g_notice_err = false; }  break; }
     }
     // The same for the second port, once the keyboard itself is open (the two names must differ).
     if (g_device2.empty() && !g_prefs.midi_device2.empty() && g_in2 && now - g_last_try2 >= 2000) {
         g_last_try2 = now;
         for (const std::string& p : midi_ports())
-            if (base_name(p) == base_name(g_prefs.midi_device2)) { midi_open2(p);  break; }
+            if (base_name(p) == base_name(g_prefs.midi_device2)) { if (midi_open2(p) && now > 5000) { g_notice = "MIDI second port connected: " + base_name(p);  g_notice_err = false; }  break; }
     }
 #endif
 }

@@ -1,0 +1,553 @@
+// CLAP effect hosting, see clap_host.h.
+#include "clap_host.h"
+
+#include <clap/clap.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <dirent.h>
+#include <dlfcn.h>
+#include <map>
+#include <mutex>
+#include <sys/stat.h>
+#include <thread>
+
+namespace {
+
+std::thread::id g_main_tid;                         // the GUI thread: set by the first call of a GUI-side function
+thread_local bool t_in_audio = false;
+void note_main_thread() { static std::once_flag f;  std::call_once(f, [] { g_main_tid = std::this_thread::get_id(); }); }
+
+// ---- the shared libraries (one per file, shared by its instances) ----
+struct Lib { void* h = nullptr;  const clap_plugin_entry_t* entry = nullptr;  int refs = 0; };
+std::mutex g_lib_mutex;
+std::map<std::string, Lib> g_libs;
+
+const clap_plugin_entry_t* lib_open(const std::string& path, std::string& err) {
+    std::lock_guard<std::mutex> l(g_lib_mutex);
+    auto it = g_libs.find(path);
+    if (it != g_libs.end()) { ++it->second.refs;  return it->second.entry; }
+    void* h = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!h) { const char* e = dlerror();  err = std::string("cannot load: ") + (e ? e : "?");  return nullptr; }
+    const clap_plugin_entry_t* e = (const clap_plugin_entry_t*)dlsym(h, "clap_entry");
+    if (!e) { dlclose(h);  err = "not a CLAP plugin (no clap_entry)";  return nullptr; }
+    if (!clap_version_is_compatible(e->clap_version)) { dlclose(h);  err = "a CLAP version this program does not support";  return nullptr; }
+    if (!e->init(path.c_str())) { dlclose(h);  err = "the plugin's init failed";  return nullptr; }
+    Lib lb;  lb.h = h;  lb.entry = e;  lb.refs = 1;
+    g_libs[path] = lb;
+    return e;
+}
+void lib_close(const std::string& path) {
+    std::lock_guard<std::mutex> l(g_lib_mutex);
+    auto it = g_libs.find(path);
+    if (it == g_libs.end()) return;
+    if (--it->second.refs > 0) return;
+    it->second.entry->deinit();
+    dlclose(it->second.h);
+    g_libs.erase(it);
+}
+
+bool has_feature(const clap_plugin_descriptor_t* d, const char* f) {
+    if (!d->features) return false;
+    for (const char* const* p = d->features; *p; ++p) if (std::strcmp(*p, f) == 0) return true;
+    return false;
+}
+
+// ---- the events handed to a plugin in one block ----
+struct EvIn { std::vector<clap_event_param_value_t> pv; };
+uint32_t ev_size(const clap_input_events_t* l) { return (uint32_t)((EvIn*)l->ctx)->pv.size(); }
+const clap_event_header_t* ev_get(const clap_input_events_t* l, uint32_t i) { EvIn* e = (EvIn*)l->ctx;  return i < e->pv.size() ? &e->pv[i].header : nullptr; }
+bool ev_push(const clap_output_events_t*, const clap_event_header_t*) { return true; }          // what the plugin reports back is not used
+
+// ---- state streams ----
+int64_t os_write(const clap_ostream_t* s, const void* buf, uint64_t size) {
+    std::vector<uint8_t>* v = (std::vector<uint8_t>*)s->ctx;
+    const uint8_t* b = (const uint8_t*)buf;
+    v->insert(v->end(), b, b + size);
+    return (int64_t)size;
+}
+struct InCtx { const uint8_t* p;  size_t n, pos; };
+int64_t is_read(const clap_istream_t* s, void* buf, uint64_t size) {
+    InCtx* c = (InCtx*)s->ctx;
+    const size_t n = std::min<size_t>((size_t)size, c->n - c->pos);
+    if (n) std::memcpy(buf, c->p + c->pos, n);
+    c->pos += n;
+    return (int64_t)n;
+}
+
+}  // namespace
+
+// ============================================================================
+class ClapFx {
+public:
+    ClapFx() = default;
+    ~ClapFx();
+    ClapFx(const ClapFx&) = delete;
+    ClapFx& operator=(const ClapFx&) = delete;
+
+    bool create(const std::string& path_, const std::string& id_, std::string& err);
+    bool activate(double rate, std::string& err);
+    void deactivate();
+    bool process(const float* in, float* out, int frames, double bpm, bool playing, double beats);
+    std::vector<uint8_t> save_state();
+    bool load_state(const std::vector<uint8_t>& v);
+    void read_params();
+    void poll();
+
+    clap_host_t host{};
+    const clap_plugin_t* plug = nullptr;
+    std::string path, id, name, vendor;
+    const clap_plugin_params_t* pext = nullptr;
+    const clap_plugin_state_t* sext = nullptr;
+    const clap_plugin_latency_t* lext = nullptr;
+    const clap_plugin_tail_t* text = nullptr;
+    std::vector<ClapParamInfo> params;
+    std::vector<clap_param_info_t> raw;
+    std::unique_ptr<std::atomic<double>[]> val;        // the parameter values (what the GUI shows and the audio thread sends)
+    std::unique_ptr<std::atomic<bool>[]> dirty;        // changed by the GUI, to be sent to the plugin with the next block
+    size_t nparams = 0;
+    std::vector<std::string> text_cache;               // the formatted value of each parameter, with the value it was made for
+    std::vector<double> text_for;
+    double rate = 0.0;
+    uint32_t max_frames = 4096;
+    bool active = false, processing = false;
+    std::atomic<bool> reset_req{false}, cb_req{false}, rescan_req{false}, lat_req{false};
+    uint32_t latency = 0;
+    int64_t steady = 0;
+    int fails = 0;
+    // audio ports
+    struct Port { int ch = 0;  std::vector<std::vector<float>> data;  std::vector<float*> ptr; };
+    std::vector<Port> ins, outs;
+    std::vector<clap_audio_buffer_t> in_bufs, out_bufs;
+    EvIn evin;
+};
+
+namespace {
+// the host extensions
+void h_log(const clap_host_t* h, clap_log_severity sev, const char* msg) {
+    const ClapFx* f = h ? (const ClapFx*)h->host_data : nullptr;
+    if (sev >= CLAP_LOG_WARNING) std::fprintf(stderr, "[clap %s] %s\n", f ? f->name.c_str() : "?", msg ? msg : "");
+}
+bool h_is_main(const clap_host_t*) { return std::this_thread::get_id() == g_main_tid; }
+bool h_is_audio(const clap_host_t*) { return t_in_audio; }
+void h_p_rescan(const clap_host_t* h, clap_param_rescan_flags) { if (h) ((ClapFx*)h->host_data)->rescan_req = true; }
+void h_p_clear(const clap_host_t*, clap_id, clap_param_clear_flags) {}
+void h_p_flush(const clap_host_t*) {}
+void h_lat_changed(const clap_host_t* h) { if (h) ((ClapFx*)h->host_data)->lat_req = true; }
+void h_state_dirty(const clap_host_t*) {}
+void h_tail_changed(const clap_host_t*) {}
+const clap_host_log_t k_log = { h_log };
+const clap_host_thread_check_t k_thr = { h_is_main, h_is_audio };
+const clap_host_params_t k_par = { h_p_rescan, h_p_clear, h_p_flush };
+const clap_host_latency_t k_lat = { h_lat_changed };
+const clap_host_state_t k_st = { h_state_dirty };
+const clap_host_tail_t k_tail = { h_tail_changed };
+const void* h_get_ext(const clap_host_t*, const char* id) {
+    if (!id) return nullptr;
+    if (!std::strcmp(id, CLAP_EXT_LOG)) return &k_log;
+    if (!std::strcmp(id, CLAP_EXT_THREAD_CHECK)) return &k_thr;
+    if (!std::strcmp(id, CLAP_EXT_PARAMS)) return &k_par;
+    if (!std::strcmp(id, CLAP_EXT_LATENCY)) return &k_lat;
+    if (!std::strcmp(id, CLAP_EXT_STATE)) return &k_st;
+    if (!std::strcmp(id, CLAP_EXT_TAIL)) return &k_tail;
+    return nullptr;
+}
+void h_req_restart(const clap_host_t*) {}
+void h_req_process(const clap_host_t*) {}
+void h_req_callback(const clap_host_t* h) { if (h) ((ClapFx*)h->host_data)->cb_req = true; }
+}  // namespace
+
+bool ClapFx::create(const std::string& path_, const std::string& id_, std::string& err) {
+    note_main_thread();
+    path = path_;  id = id_;
+    const clap_plugin_entry_t* e = lib_open(path, err);
+    if (!e) return false;
+    const clap_plugin_factory_t* fac = (const clap_plugin_factory_t*)e->get_factory(CLAP_PLUGIN_FACTORY_ID);
+    if (!fac) { err = "the file has no plugin factory";  lib_close(path);  return false; }
+    host.clap_version = CLAP_VERSION;  host.host_data = this;
+    host.name = "Average Synth Software";  host.vendor = "Average Synth Software";  host.url = "";  host.version = "1";
+    host.get_extension = h_get_ext;  host.request_restart = h_req_restart;  host.request_process = h_req_process;  host.request_callback = h_req_callback;
+    plug = fac->create_plugin(fac, &host, id.c_str());
+    if (!plug) { err = "the plugin \"" + id + "\" is not in the file";  lib_close(path);  return false; }
+    if (!plug->init(plug)) { err = "the plugin's init failed";  plug->destroy(plug);  plug = nullptr;  lib_close(path);  return false; }
+    if (plug->desc) { name = plug->desc->name ? plug->desc->name : id;  vendor = plug->desc->vendor ? plug->desc->vendor : ""; }
+    pext = (const clap_plugin_params_t*)plug->get_extension(plug, CLAP_EXT_PARAMS);
+    sext = (const clap_plugin_state_t*)plug->get_extension(plug, CLAP_EXT_STATE);
+    lext = (const clap_plugin_latency_t*)plug->get_extension(plug, CLAP_EXT_LATENCY);
+    text = (const clap_plugin_tail_t*)plug->get_extension(plug, CLAP_EXT_TAIL);
+    // the audio ports: an effect needs an input and an output
+    const clap_plugin_audio_ports_t* ap = (const clap_plugin_audio_ports_t*)plug->get_extension(plug, CLAP_EXT_AUDIO_PORTS);
+    if (!ap || ap->count(plug, true) == 0 || ap->count(plug, false) == 0) {
+        err = "this plugin has no audio input and output (it is not an effect)";
+        plug->destroy(plug);  plug = nullptr;  lib_close(path);  return false;
+    }
+    for (int in = 1; in >= 0; --in) {
+        const uint32_t n = std::min<uint32_t>(ap->count(plug, in != 0), 8);
+        for (uint32_t i = 0; i < n; ++i) {
+            clap_audio_port_info_t pi;  std::memset(&pi, 0, sizeof pi);
+            Port p;
+            if (ap->get(plug, i, in != 0, &pi)) p.ch = (int)std::clamp<uint32_t>(pi.channel_count, 1, 8); else p.ch = 2;
+            (in ? ins : outs).push_back(std::move(p));
+        }
+    }
+    read_params();
+    return true;
+}
+
+void ClapFx::read_params() {
+    if (!pext) return;
+    const uint32_t n = pext->count(plug);
+    if (nparams == 0) {
+        nparams = n;
+        val.reset(new std::atomic<double>[n ? n : 1]);  dirty.reset(new std::atomic<bool>[n ? n : 1]);
+        for (size_t i = 0; i < n; ++i) { val[i] = 0.0;  dirty[i] = false; }
+        raw.assign(n, clap_param_info_t{});  params.assign(n, ClapParamInfo{});
+        text_cache.assign(n, std::string());  text_for.assign(n, 1e300);
+    }
+    if (n != nparams) return;                           // a changed number of parameters is not followed (rare)
+    for (size_t i = 0; i < n; ++i) {
+        clap_param_info_t& r = raw[i];  std::memset(&r, 0, sizeof r);
+        if (!pext->get_info(plug, (uint32_t)i, &r)) continue;
+        ClapParamInfo& p = params[i];
+        p.id = r.id;  p.name = r.name;  p.module = r.module;  p.min = r.min_value;  p.max = r.max_value;  p.def = r.default_value;
+        p.stepped = (r.flags & CLAP_PARAM_IS_STEPPED) != 0;  p.hidden = (r.flags & CLAP_PARAM_IS_HIDDEN) != 0;
+        p.readonly = (r.flags & CLAP_PARAM_IS_READONLY) != 0;  p.enumerated = (r.flags & CLAP_PARAM_IS_ENUM) != 0;
+        double v = r.default_value;
+        if (pext->get_value(plug, r.id, &v)) { if (!dirty[i].load()) val[i] = v; } else if (!dirty[i].load()) val[i] = v;
+        text_for[i] = 1e300;
+    }
+}
+
+bool ClapFx::activate(double r, std::string& err) {
+    if (active) deactivate();
+    max_frames = 4096;
+    if (!plug->activate(plug, r, 1, max_frames)) { err = "the plugin refused to start at this sample rate";  return false; }
+    active = true;  rate = r;  steady = 0;  fails = 0;
+    latency = lext ? lext->get(plug) : 0;
+    auto fill = [&](std::vector<Port>& ps, std::vector<clap_audio_buffer_t>& bufs) {
+        bufs.assign(ps.size(), clap_audio_buffer_t{});
+        for (size_t i = 0; i < ps.size(); ++i) {
+            Port& p = ps[i];
+            p.data.assign(p.ch, std::vector<float>(max_frames, 0.0f));
+            p.ptr.resize(p.ch);
+            for (int c = 0; c < p.ch; ++c) p.ptr[c] = p.data[c].data();
+            bufs[i].data32 = p.ptr.data();  bufs[i].data64 = nullptr;  bufs[i].channel_count = (uint32_t)p.ch;  bufs[i].latency = 0;  bufs[i].constant_mask = 0;
+        }
+    };
+    fill(ins, in_bufs);  fill(outs, out_bufs);
+    evin.pv.reserve(256);
+    return true;
+}
+
+void ClapFx::deactivate() {
+    if (!plug || !active) return;
+    if (processing) { plug->stop_processing(plug);  processing = false; }
+    plug->deactivate(plug);
+    active = false;
+}
+
+ClapFx::~ClapFx() {
+    if (plug) {
+        deactivate();
+        plug->destroy(plug);
+        plug = nullptr;
+        lib_close(path);
+    }
+}
+
+void ClapFx::poll() {                                    // GUI thread
+    if (cb_req.exchange(false) && plug) plug->on_main_thread(plug);
+    if (rescan_req.exchange(false)) read_params();
+    if (lat_req.exchange(false) && lext) latency = lext->get(plug);
+}
+
+bool ClapFx::process(const float* in, float* out, int frames, double bpm, bool playing, double beats) {
+    if (!plug || !active || fails > 50) return false;
+    t_in_audio = true;
+    if (!processing) { if (!plug->start_processing(plug)) { t_in_audio = false;  ++fails;  return false; }  processing = true; }
+    if (reset_req.exchange(false)) plug->reset(plug);
+    Port& pi = ins[0];  Port& po = outs[0];
+    clap_input_events_t ie = { &evin, ev_size, ev_get };
+    clap_output_events_t oe = { nullptr, ev_push };
+    clap_event_transport_t tr;  std::memset(&tr, 0, sizeof tr);
+    tr.header.size = sizeof tr;  tr.header.space_id = CLAP_CORE_EVENT_SPACE_ID;  tr.header.type = CLAP_EVENT_TRANSPORT;
+    tr.tsig_num = 4;  tr.tsig_denom = 4;
+    tr.flags = CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
+    if (bpm > 0.0) {
+        tr.flags |= CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_BEATS_TIMELINE;
+        tr.tempo = bpm;
+        if (playing) tr.flags |= CLAP_TRANSPORT_IS_PLAYING;
+    }
+    bool ok = true;
+    int done = 0;
+    while (done < frames) {
+        const int n = std::min<int>(frames - done, (int)max_frames);
+        const float* src = in + 2 * (size_t)done;
+        if (pi.ch == 1) { float* a = pi.data[0].data();  for (int i = 0; i < n; ++i) a[i] = 0.5f * (src[2 * i] + src[2 * i + 1]); }
+        else {
+            float* a = pi.data[0].data();  float* b = pi.data[1].data();
+            for (int i = 0; i < n; ++i) { a[i] = src[2 * i];  b[i] = src[2 * i + 1]; }
+        }
+        for (int c = 0; c < po.ch; ++c) std::fill(po.data[c].begin(), po.data[c].begin() + n, 0.0f);
+        evin.pv.clear();
+        if (done == 0) {
+            for (size_t i = 0; i < nparams; ++i) {
+                if (!dirty[i].exchange(false)) continue;
+                clap_event_param_value_t e;  std::memset(&e, 0, sizeof e);
+                e.header.size = sizeof e;  e.header.time = 0;  e.header.space_id = CLAP_CORE_EVENT_SPACE_ID;  e.header.type = CLAP_EVENT_PARAM_VALUE;  e.header.flags = 0;
+                e.param_id = raw[i].id;  e.cookie = raw[i].cookie;  e.note_id = -1;  e.port_index = -1;  e.channel = -1;  e.key = -1;  e.value = val[i].load();
+                evin.pv.push_back(e);
+            }
+        }
+        tr.song_pos_beats = (clap_beattime)std::llround((beats + (bpm > 0.0 ? done / rate * bpm / 60.0 : 0.0)) * (double)CLAP_BEATTIME_FACTOR);
+        clap_process_t pr;  std::memset(&pr, 0, sizeof pr);
+        pr.steady_time = steady;  pr.frames_count = (uint32_t)n;  pr.transport = &tr;
+        pr.audio_inputs = in_bufs.data();  pr.audio_inputs_count = (uint32_t)in_bufs.size();
+        pr.audio_outputs = out_bufs.data();  pr.audio_outputs_count = (uint32_t)out_bufs.size();
+        pr.in_events = &ie;  pr.out_events = &oe;
+        steady += n;
+        const clap_process_status st = plug->process(plug, &pr);
+        if (st == CLAP_PROCESS_ERROR) { ok = false;  ++fails;  break; }
+        float* dst = out + 2 * (size_t)done;
+        if (po.ch == 1) { const float* a = po.data[0].data();  for (int i = 0; i < n; ++i) { dst[2 * i] = a[i];  dst[2 * i + 1] = a[i]; } }
+        else {
+            const float* a = po.data[0].data();  const float* b = po.data[1].data();
+            for (int i = 0; i < n; ++i) { dst[2 * i] = a[i];  dst[2 * i + 1] = b[i]; }
+        }
+        done += n;
+    }
+    t_in_audio = false;
+    if (ok) fails = 0;
+    return ok;
+}
+
+std::vector<uint8_t> ClapFx::save_state() {
+    std::vector<uint8_t> v;
+    if (!sext || !plug) return v;
+    clap_ostream_t os = { &v, os_write };
+    if (!sext->save(plug, &os)) v.clear();
+    return v;
+}
+bool ClapFx::load_state(const std::vector<uint8_t>& v) {
+    if (!sext || !plug || v.empty()) return false;
+    InCtx c = { v.data(), v.size(), 0 };
+    clap_istream_t is = { &c, is_read };
+    const bool ok = sext->load(plug, &is);
+    if (ok && pext) {                                    // the values the plugin now has
+        for (size_t i = 0; i < nparams; ++i) { double x; if (pext->get_value(plug, raw[i].id, &x)) val[i] = x;  text_for[i] = 1e300; }
+    }
+    return ok;
+}
+
+// ============================================================================
+// scanning
+std::vector<std::string> clap_search_paths() {
+    std::vector<std::string> v;
+    auto add = [&](const std::string& p) { if (!p.empty() && std::find(v.begin(), v.end(), p) == v.end()) v.push_back(p); };
+    if (const char* cp = std::getenv("CLAP_PATH")) {
+        std::string s = cp;  size_t a = 0;
+        while (a <= s.size()) { size_t b = s.find(':', a);  if (b == std::string::npos) b = s.size();  add(s.substr(a, b - a));  a = b + 1; }
+    }
+    if (const char* h = std::getenv("HOME")) add(std::string(h) + "/.clap");
+    add("/usr/lib/clap");  add("/usr/local/lib/clap");
+    return v;
+}
+
+static void find_claps(const std::string& dir, int depth, std::vector<std::string>& out) {
+    DIR* d = opendir(dir.c_str());
+    if (!d) return;
+    while (dirent* e = readdir(d)) {
+        const std::string n = e->d_name;
+        if (n == "." || n == "..") continue;
+        const std::string p = dir + "/" + n;
+        struct stat st;
+        if (stat(p.c_str(), &st) != 0) continue;
+        if (S_ISREG(st.st_mode) && n.size() > 5 && n.compare(n.size() - 5, 5, ".clap") == 0) out.push_back(p);
+        else if (S_ISDIR(st.st_mode) && depth < 2) find_claps(p, depth + 1, out);
+    }
+    closedir(d);
+}
+
+std::vector<ClapPluginInfo> clap_scan(std::string& note) {
+    note_main_thread();
+    std::vector<ClapPluginInfo> res;
+    std::vector<std::string> files;
+    for (const std::string& d : clap_search_paths()) find_claps(d, 0, files);
+    std::sort(files.begin(), files.end());
+    files.erase(std::unique(files.begin(), files.end()), files.end());
+    int bad = 0;  std::string first_bad;
+    for (const std::string& f : files) {
+        std::string err;
+        const clap_plugin_entry_t* e = lib_open(f, err);
+        if (!e) { ++bad;  if (first_bad.empty()) first_bad = f.substr(f.find_last_of('/') + 1) + ": " + err;  continue; }
+        const clap_plugin_factory_t* fac = (const clap_plugin_factory_t*)e->get_factory(CLAP_PLUGIN_FACTORY_ID);
+        if (fac) {
+            const uint32_t n = fac->get_plugin_count(fac);
+            for (uint32_t i = 0; i < n; ++i) {
+                const clap_plugin_descriptor_t* d = fac->get_plugin_descriptor(fac, i);
+                if (!d || !d->id) continue;
+                if (has_feature(d, CLAP_PLUGIN_FEATURE_INSTRUMENT) && !has_feature(d, CLAP_PLUGIN_FEATURE_AUDIO_EFFECT)) continue;
+                if (!has_feature(d, CLAP_PLUGIN_FEATURE_AUDIO_EFFECT) && has_feature(d, CLAP_PLUGIN_FEATURE_NOTE_EFFECT)) continue;
+                ClapPluginInfo pi;  pi.path = f;  pi.id = d->id;  pi.name = d->name ? d->name : d->id;
+                pi.vendor = d->vendor ? d->vendor : "";  pi.description = d->description ? d->description : "";
+                res.push_back(pi);
+            }
+        }
+        lib_close(f);
+    }
+    std::sort(res.begin(), res.end(), [](const ClapPluginInfo& a, const ClapPluginInfo& b) { return a.name < b.name; });
+    char b[256];
+    std::snprintf(b, sizeof b, "%d effect%s in %d file%s", (int)res.size(), res.size() == 1 ? "" : "s", (int)files.size(), files.size() == 1 ? "" : "s");
+    note = b;
+    if (bad) note += "; " + std::to_string(bad) + " could not be read (" + first_bad + ")";
+    return res;
+}
+
+// ============================================================================
+// the slots
+namespace {
+struct Slot {
+    std::atomic<bool> busy{false};
+    ClapFx* fx = nullptr;                              // changed by the GUI thread only, while it holds `busy`
+    ClapSlotSave rec;                                  // what the slot should hold (also when the plugin is not loaded)
+    std::string error;
+};
+Slot g_slot[CLAP_MAX_SLOTS];
+
+struct Lock {
+    std::atomic<bool>& b;
+    explicit Lock(std::atomic<bool>& x) : b(x) { while (b.exchange(true, std::memory_order_acquire)) std::this_thread::yield(); }
+    ~Lock() { b.store(false, std::memory_order_release); }
+};
+bool ok_slot(int k) { return k >= 0 && k < CLAP_MAX_SLOTS; }
+
+void swap_in(int k, ClapFx* fx) {                      // GUI thread: publish the new instance, then destroy the old one outside the lock
+    ClapFx* old;
+    { Lock l(g_slot[k].busy);  old = g_slot[k].fx;  g_slot[k].fx = fx; }
+    delete old;
+}
+}  // namespace
+
+bool clap_slot_load(int k, const std::string& path, const std::string& id, double rate, std::string& err) {
+    if (!ok_slot(k)) { err = "no such slot";  return false; }
+    note_main_thread();
+    std::unique_ptr<ClapFx> f(new ClapFx);
+    if (!f->create(path, id, err) || !f->activate(rate, err)) { g_slot[k].error = err;  return false; }
+    ClapSlotSave r;  r.path = path;  r.id = id;  r.name = f->vendor.empty() ? f->name : f->vendor + " " + f->name;
+    g_slot[k].rec = r;  g_slot[k].error.clear();
+    swap_in(k, f.release());
+    return true;
+}
+
+void clap_slot_load_saved(int k, const ClapSlotSave& s, double rate, std::string& err) {
+    if (!ok_slot(k)) return;
+    note_main_thread();
+    if (s.empty()) { clap_slot_unload(k);  return; }
+    std::unique_ptr<ClapFx> f(new ClapFx);
+    if (f->create(s.path, s.id, err) && f->activate(rate, err)) {
+        if (!f->load_state(s.state)) {
+            for (const auto& pv : s.params)                                    // no state (or it did not load): the parameter values
+                for (size_t i = 0; i < f->nparams; ++i) if (f->raw[i].id == pv.first) { f->val[i] = pv.second;  f->dirty[i] = true; }
+        }
+        ClapSlotSave r = s;  r.name = f->vendor.empty() ? f->name : f->vendor + " " + f->name;
+        g_slot[k].rec = r;  g_slot[k].error.clear();
+        swap_in(k, f.release());
+        return;
+    }
+    g_slot[k].rec = s;  g_slot[k].error = err;         // keep the record: saving the project again does not lose the plugin
+    swap_in(k, nullptr);
+}
+
+void clap_slot_unload(int k) {
+    if (!ok_slot(k)) return;
+    g_slot[k].rec = ClapSlotSave();  g_slot[k].error.clear();
+    swap_in(k, nullptr);
+}
+
+ClapSlotSave clap_slot_save(int k) {
+    if (!ok_slot(k)) return ClapSlotSave();
+    ClapSlotSave r = g_slot[k].rec;
+    ClapFx* f = g_slot[k].fx;
+    if (f) {
+        r.state = f->save_state();
+        r.params.clear();
+        for (size_t i = 0; i < f->nparams; ++i) r.params.push_back({ f->raw[i].id, f->val[i].load() });
+    }
+    return r;
+}
+
+bool clap_slot_loaded(int k) { return ok_slot(k) && g_slot[k].fx != nullptr; }
+std::string clap_slot_name(int k) { return ok_slot(k) ? g_slot[k].rec.name : std::string(); }
+std::string clap_slot_error(int k) { return ok_slot(k) ? g_slot[k].error : std::string(); }
+double clap_slot_latency_ms(int k) { ClapFx* f = ok_slot(k) ? g_slot[k].fx : nullptr;  return f && f->rate > 0 ? 1000.0 * f->latency / f->rate : 0.0; }
+const std::vector<ClapParamInfo>* clap_slot_params(int k) { ClapFx* f = ok_slot(k) ? g_slot[k].fx : nullptr;  return f ? &f->params : nullptr; }
+double clap_slot_param_get(int k, size_t i) { ClapFx* f = ok_slot(k) ? g_slot[k].fx : nullptr;  return f && i < f->nparams ? f->val[i].load() : 0.0; }
+void clap_slot_param_set(int k, size_t i, double v) {
+    ClapFx* f = ok_slot(k) ? g_slot[k].fx : nullptr;
+    if (!f || i >= f->nparams) return;
+    f->val[i] = std::clamp(v, std::min(f->params[i].min, f->params[i].max), std::max(f->params[i].min, f->params[i].max));
+    f->dirty[i] = true;
+}
+std::string clap_slot_param_text(int k, size_t i) {
+    ClapFx* f = ok_slot(k) ? g_slot[k].fx : nullptr;
+    if (!f || i >= f->nparams || !f->pext) return std::string();
+    const double v = f->val[i].load();
+    if (f->text_for[i] != v) {
+        char buf[64] = {};
+        if (f->pext->value_to_text(f->plug, f->raw[i].id, v, buf, sizeof buf)) f->text_cache[i] = buf;
+        else { std::snprintf(buf, sizeof buf, "%.3g", v);  f->text_cache[i] = buf; }
+        f->text_for[i] = v;
+    }
+    return f->text_cache[i];
+}
+
+void clap_poll(double rate) {
+    note_main_thread();
+    for (int k = 0; k < CLAP_MAX_SLOTS; ++k) {
+        ClapFx* f = g_slot[k].fx;
+        if (!f) continue;
+        f->poll();
+        if (rate > 0.0 && std::fabs(f->rate - rate) > 0.5) {          // the output device changed its rate: the plugin starts again at the new one
+            Lock l(g_slot[k].busy);
+            std::string err;
+            if (!f->activate(rate, err)) g_slot[k].error = err;
+        }
+    }
+}
+
+bool clap_slot_process(int k, const float* in, float* out, int frames, double bpm, bool playing, double beats) {
+    if (!ok_slot(k)) return false;
+    Slot& s = g_slot[k];
+    if (s.busy.exchange(true, std::memory_order_acquire)) return false;
+    bool ok = false;
+    if (s.fx && s.fx->active) ok = s.fx->process(in, out, frames, bpm, playing, beats);
+    s.busy.store(false, std::memory_order_release);
+    return ok;
+}
+
+void clap_slot_reset(int k) { if (ok_slot(k) && g_slot[k].fx) g_slot[k].fx->reset_req = true; }
+
+static int tail_of(ClapFx* f) {
+    if (!f) return 0;
+    const double r = f->rate > 0 ? f->rate : 48000.0;
+    uint32_t t = f->text ? f->text->get(f->plug) : (uint32_t)(3.0 * r);      // no tail extension: three seconds
+    if (t == UINT32_MAX) t = (uint32_t)(10.0 * r);                           // an endless tail: ten seconds after the last input
+    return (int)std::min<uint32_t>(t + f->latency, (uint32_t)(20.0 * r));
+}
+int clap_slot_tail_frames(int k) { return ok_slot(k) ? tail_of(g_slot[k].fx) : 0; }
+
+// ---- the export's own instance ----
+ClapFxPtr clap_make(const ClapSlotSave& s, double rate, std::string& err) {
+    ClapFxPtr f(new ClapFx);
+    if (!f->create(s.path, s.id, err) || !f->activate(rate, err)) return nullptr;
+    if (!f->load_state(s.state))
+        for (const auto& pv : s.params)
+            for (size_t i = 0; i < f->nparams; ++i) if (f->raw[i].id == pv.first) { f->val[i] = pv.second;  f->dirty[i] = true; }
+    return f;
+}
+bool clap_run(ClapFx& fx, const float* in, float* out, int frames, double bpm, bool playing, double beats) { return fx.process(in, out, frames, bpm, playing, beats); }
+int  clap_tail_frames(ClapFx& fx) { return tail_of(&fx); }
+void ClapFxDeleter::operator()(ClapFx* f) const { delete f; }

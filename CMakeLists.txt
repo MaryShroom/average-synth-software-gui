@@ -52,7 +52,17 @@ FetchContent_Declare(
     USES_TERMINAL_DOWNLOAD  TRUE
 )
 
-FetchContent_MakeAvailable(miniaudio imgui nanosvg stb)
+# CLAP headers (MIT, headers only: no library is linked). They let the program host CLAP effects as an aux effect type.
+FetchContent_Declare(
+    clap
+    GIT_REPOSITORY  https://github.com/free-audio/clap.git
+    GIT_TAG         1.2.9
+    GIT_SHALLOW     TRUE
+    SOURCE_SUBDIR   include
+    USES_TERMINAL_DOWNLOAD  TRUE
+)
+
+FetchContent_MakeAvailable(miniaudio imgui nanosvg stb clap)
 
 # RtMidi (MIDI keyboard input through ALSA). Optional: it needs the ALSA development files (sudo apt install libasound2-dev);
 # without them the program still builds, just without MIDI input (Settings says so).
@@ -123,6 +133,7 @@ execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ICON_DATA_CPP}.t
 add_executable(AverageSynthSoftwareGUI
     src/app/synth_gui.cpp
     src/audio/audio.cpp
+    src/audio/clap_host.cpp
     src/audio/waste.cpp
     src/audio/capture.cpp
     src/io/audiorec.cpp
@@ -164,7 +175,7 @@ target_compile_definitions(AverageSynthSoftwareGUI PRIVATE APP_VERSION_STRING="$
 target_include_directories(AverageSynthSoftwareGUI PRIVATE
     ${miniaudio_SOURCE_DIR}
 )
-target_include_directories(AverageSynthSoftwareGUI SYSTEM PRIVATE ${nanosvg_SOURCE_DIR}/src)
+target_include_directories(AverageSynthSoftwareGUI SYSTEM PRIVATE ${nanosvg_SOURCE_DIR}/src ${clap_SOURCE_DIR}/include)
 # The sources live in src/<module>/ and include each other by file name only, so the four folders go on the include path.
 target_include_directories(AverageSynthSoftwareGUI PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}

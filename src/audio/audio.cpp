@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "clap_host.h"
 #include "samplefolder.h"
 #include "limiter.h"
 #include "underrun.h"
@@ -1102,11 +1103,15 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 dly_s = ac.dly.sync ? (float)(fx::delay_div_quarters(ac.dly.div) * quarter_seconds_at(cur_pos)) : std::clamp(ac.dly.time_ms, 10.0f, 2000.0f) * 0.001f;
                 g_aux_dly[k].set_time(dly_s * (float)g_sample_rate);
             }
-            if (aux_fed[k]) aux_tail[k] = ac.type == AUXT_REVERB ? 10 * g_sample_rate : ac.type == AUXT_CHORUS ? g_sample_rate / 4 : aux_gen(ac.type) >= 0 ? ((aux_gen(ac.type) == fx::GEN_PING || aux_gen(ac.type) == fx::GEN_REVSH) ? 8 * g_sample_rate : aux_gen(ac.type) == fx::GEN_GRAIN ? 4 * g_sample_rate : g_sample_rate) : (int)(fx::delay_tail_seconds(ac.dly, dly_s) * (float)g_sample_rate);
+            if (aux_fed[k]) aux_tail[k] = ac.type == AUXT_PLUGIN ? clap_slot_tail_frames(k) : ac.type == AUXT_REVERB ? 10 * g_sample_rate : ac.type == AUXT_CHORUS ? g_sample_rate / 4 : aux_gen(ac.type) >= 0 ? ((aux_gen(ac.type) == fx::GEN_PING || aux_gen(ac.type) == fx::GEN_REVSH) ? 8 * g_sample_rate : aux_gen(ac.type) == fx::GEN_GRAIN ? 4 * g_sample_rate : g_sample_rate) : (int)(fx::delay_tail_seconds(ac.dly, dly_s) * (float)g_sample_rate);
             if (aux_tail[k] <= 0) continue;
             float* ret = aux_ret.data();                                          // the effect's sound on its own, so the return can be muted / balanced
             std::fill(ret, ret + 2 * (size_t)frameCount, 0.0f);
-            if (ac.type == AUXT_REVERB) g_aux_rev[k].process(aux_bus[k].data(), ret, (int)frameCount);
+            if (ac.type == AUXT_PLUGIN) {                                         // a CLAP plugin: its output is the return (a slot that is empty or busy returns silence)
+                const double qs = quarter_seconds_at(base);
+                clap_slot_process(k, aux_bus[k].data(), ret, (int)frameCount, qs > 0.0 ? 60.0 / qs : 0.0, running, running ? tempo_ticks_d((double)base) / (double)PPQ : 0.0);
+            }
+            else if (ac.type == AUXT_REVERB) g_aux_rev[k].process(aux_bus[k].data(), ret, (int)frameCount);
             else if (ac.type == AUXT_CHORUS) g_aux_cho[k].process(aux_bus[k].data(), ret, (int)frameCount);
             else if (aux_gen(ac.type) >= 0) {
                 g_aux_gen[k].set_beat(running ? tempo_ticks_d((double)base) / (double)PPQ : -1.0, quarter_seconds_at(base));
@@ -1121,7 +1126,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 for (ma_uint32 i = 0; i < frameCount; ++i) { const float rg = r0 + (rt - r0) * (float)(i + 1) / (float)frameCount;  out[2 * i] += ret[2 * i] * gl * rg;  out[2 * i + 1] += ret[2 * i + 1] * gr * rg; }
             }
             aux_tail[k] -= (int)frameCount;
-            if (aux_tail[k] <= 0) { g_aux_rev[k].clear();  g_aux_cho[k].clear();  g_aux_dly[k].clear();  g_aux_gen[k].clear();  g_aux_eq[k].clear(); }
+            if (aux_tail[k] <= 0) { g_aux_rev[k].clear();  g_aux_cho[k].clear();  g_aux_dly[k].clear();  g_aux_gen[k].clear();  g_aux_eq[k].clear();  if (ac.type == AUXT_PLUGIN) clap_slot_reset(k); }
         }
         {   // The vocoder: its own unit, not an aux bus. Voice = a Rec channel (taken before or after its fader), carrier = the real sound of channels, a built-in synth or noise.
             if (!voc_run) { if (voc_tail > 0) { g_voc_gen.clear();  voc_tail = 0; } }

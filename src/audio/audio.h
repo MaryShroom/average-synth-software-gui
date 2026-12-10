@@ -133,13 +133,16 @@ constexpr int FX_REVERB = 0, FX_CHORUS = 1;                  // the first two au
 enum AuxType { AUXT_OFF = 0, AUXT_REVERB, AUXT_CHORUS, AUXT_DELAY,
                AUXT_GEN0,                                    // from here: the effects of fx_more.h, in the order of fx::GenFxId (AUXT_GEN0 + id)
                AUXT_COUNT = AUXT_GEN0 + fx::GEN_COUNT };       // new types only go at the end
+constexpr int AUXT_PLUGIN = 100;                             // a CLAP plugin (clap_host.h); a fixed number, so it does not move when effects are added above
 inline int aux_gen(int t) { return t >= AUXT_GEN0 && t < AUXT_COUNT ? t - AUXT_GEN0 : -1; }     // the fx::GenFxId of a type, or -1
 inline const char* aux_type_name(int t) {
+    if (t == AUXT_PLUGIN) return "Plugin";
     static const char* n[4] = { "Off", "Reverb", "Chorus", "Delay" };
     if (aux_gen(t) >= 0) return fx::gen_desc(aux_gen(t)).name;
     return n[t < 0 || t >= 4 ? 0 : t];
 }
 inline const char* aux_type_short(int t) {                  // for the narrow mixer strips
+    if (t == AUXT_PLUGIN) return "Plg";
     static const char* n[4] = { "---", "Rev", "Cho", "Dly" };
     if (aux_gen(t) >= 0) return fx::gen_desc(aux_gen(t)).shortn;
     return n[t < 0 || t >= 4 ? 0 : t];
@@ -154,7 +157,7 @@ struct AuxCfg {
     bool  mute = false;                                      // the return is not heard (the effect keeps running)
     float bal = 0.0f;                                        // the return's balance: -1 = left only, 0 = centre, +1 = right only
     bool active() const { return on && type != AUXT_OFF; }
-    float level() const { return type == AUXT_REVERB ? rev.mix : type == AUXT_CHORUS ? cho.mix : type == AUXT_DELAY ? dly.mix : aux_gen(type) >= 0 ? gen.mix(aux_gen(type)) : 0.0f; }   // the return level: each effect's own MIX
+    float level() const { return type == AUXT_PLUGIN ? 1.0f : type == AUXT_REVERB ? rev.mix : type == AUXT_CHORUS ? cho.mix : type == AUXT_DELAY ? dly.mix : aux_gen(type) >= 0 ? gen.mix(aux_gen(type)) : 0.0f; }   // the return level: each effect's own MIX
     bool operator==(const AuxCfg& o) const { return type == o.type && on == o.on && rev == o.rev && cho == o.cho && dly == o.dly && gen == o.gen && mute == o.mute && bal == o.bal; }
 };
 extern std::atomic<float> g_ch_send[AUDIO_CHANNELS][NUM_AUX];

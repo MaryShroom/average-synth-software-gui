@@ -5,6 +5,9 @@ The format follows https://keepachangelog.com and the version numbers follow htt
 
 ## [Unreleased]
 
+### Added
+- **CLAP effect plugins on the aux buses.** An aux bus can now be set to the type **Plugin** (Effects tab): pick a CLAP effect from the list of plugins found in `~/.clap`, `/usr/lib/clap`, `/usr/local/lib/clap` and the folders of `CLAP_PATH` (the list is made the first time the picker opens, and again with Scan). The plugin's output is the aux return, so the channels send to it like to the reverb, and the return's mute, balance, level and equalizer work as for every effect. The plugin's parameters are sliders in the aux panel (double-click: default); the plugin's state is saved in the project and loaded with it (a project whose plugin is missing keeps its name and state and the aux stays silent), the song tempo and position are passed to plugins that use them, and the audio export runs the plugin on its own copy. Not yet: the plugin's own window, automation of its parameters, latency compensation, side-chain inputs. No plugin is bundled; the new `PLUGINS.md` says where plugins are found, what works and which were tested, and `tools/clap_test/test_effect.c` is a tiny effect for trying the host. The CLAP headers (MIT) are fetched by CMake.
+
 ## [0.10.0] - 2026-12-10
 
 ### Added

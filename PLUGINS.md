@@ -1,0 +1,57 @@
+# Plugins (CLAP effects)
+
+Average Synth Software can run **CLAP effects** on its aux buses. Open the Effects tab, set an aux bus to the type **Plugin**,
+click the plugin picker and choose one. The plugin's output is the aux return, like the built-in reverb, chorus and delay:
+the channels send some of themselves to it with the send bars on the Mixer strips.
+
+No plugin is bundled and the program never downloads one. Plugins are not part of this project; each one keeps its own licence.
+Only the code that hosts them is ours.
+
+## Where plugins are found
+
+`~/.clap`, `/usr/lib/clap`, `/usr/local/lib/clap`, and the folders in the environment variable `CLAP_PATH` (separated by `:`).
+Subfolders are searched two levels deep. The list is made the first time the picker opens, and again with **Scan**.
+Only plugins that are audio effects (not instruments) are listed.
+
+## What works
+
+- Stereo effects (mono ports are handled: the input is mixed to mono, the output is copied to both sides).
+- The plugin's parameters, as sliders in the aux panel (double-click: back to the default). Hidden parameters are not shown.
+- The plugin's saved state and its parameter values are stored in the project (`.asproj`) and loaded again with it.
+  A project whose plugin is missing still keeps the plugin's name and state, so saving it again does not lose them.
+  That aux is silent until the plugin is installed again.
+- The song tempo and position are passed to plugins that follow the tempo.
+- The `.wav` / `.flac` / `.mp3` / `.ogg` export runs the plugin too, on its own copy with the same state.
+- The plugin's tail is waited for at the end of an export, and when the aux goes quiet while playing.
+
+## What does not work yet
+
+- **The plugin's own window.** Plugins with a graphical interface can only be set through the sliders here.
+- Parameter automation from the song (the Control tab) and MIDI learn for plugin parameters.
+- Latency compensation: a plugin that delays the sound (a look-ahead limiter) is heard late; its latency is shown in the panel.
+- Plugins that need more than one stereo input (side-chain) get silence on the extra inputs.
+- Presets of a plugin: only the state that goes into the project.
+- LV2 and VST3 plugins (planned).
+
+A plugin runs inside this program. One that crashes takes the program with it; save before trying a new plugin. Plugins are
+only loaded when you pick one, or when a project that uses one is opened (and Scan loads every file briefly to read its name).
+
+## Tips
+
+A send effect should return only the effect: set the plugin's own **dry / wet** (or mix) to 100 % wet, otherwise the dry sound
+is added a second time. The aux bus has its own return mute, balance and equalizer.
+
+## Tested plugins
+
+Please add a line when you try one. "Works" means: it loads, the sound is processed, the parameters move it, a saved project
+brings it back with the same settings, and the export has it.
+
+| Plugin | Version | Result | Notes |
+|---|---|---|---|
+| ASS Test Effect (`tools/clap_test/test_effect.c`) | 1.0 | works | gain and low-pass; build it with the command at the top of the file |
+
+## Trying the host with the test plugin
+
+    gcc -shared -fPIC -O2 -I<clap>/include tools/clap_test/test_effect.c -o ~/.clap/ASSTestEffect.clap -lm
+
+(`<clap>` is a checkout of https://github.com/free-audio/clap; CMake fetches the same headers into the build folder.)

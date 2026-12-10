@@ -95,6 +95,7 @@
 #include "export_audio.h"
 #include "instance.h"
 #include "midi_in.h"
+#include "clap_host.h"
 #include "audiorec.h"
 #include "version.h"
 #include "frame.h"
@@ -670,6 +671,7 @@ int main(int argc, char* argv[]) {
             const std::string m = arec::poll(took);
             if (!m.empty()) { synth.status = m;  active_until = SDL_GetTicks() + ACTIVE_MS; }
         }
+        clap_poll((double)g_sample_rate);      // CLAP plugins: their callbacks, and a new start when the device's rate changed
         midi_pump(synth);                     // MIDI keyboard messages that arrived (and the saved device, when it appears)
         {   // a controller that went away or came back by itself
             bool err = false;  const std::string n = midi_take_notice(err);

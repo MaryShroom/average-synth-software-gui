@@ -15,10 +15,12 @@ the `licenses` folder with it (most of these licences ask for their notice to tr
 | [stb_vorbis](https://github.com/nothings/stb) | reads compressed SoundFont 3 (`.sf3`) files | MIT or public domain (your choice) | Sean Barrett | downloaded at build time, compiled in |
 | [nanosvg](https://github.com/memononen/nanosvg) | draws the SVG icons | zlib | Mikko Mononen | downloaded at build time, compiled in |
 | [RtMidi](https://github.com/thestk/rtmidi) 6.0.0 | MIDI keyboard input (optional, needs ALSA) | MIT-style (with a non-binding request to send modifications upstream) | Gary P. Scavone | downloaded at build time, compiled in; left out when the ALSA development files are missing |
+| [CLAP headers](https://github.com/free-audio/clap) 1.2.9 | hosting CLAP effect plugins (headers only, nothing is linked) | MIT | Alexandre BIQUE and the CLAP contributors | downloaded at build time, compiled in; licence text in `licenses/CLAP-LICENSE.txt` |
 | [imgui-filebrowser](https://github.com/AirGuanZ/imgui-filebrowser) | file dialogs | MIT | Zhuang Guan (AirGuanZ), 2019-2025 | copied into `src/ui/imfilebrowser.h`; licence text in `licenses/imgui-filebrowser-LICENSE.txt` |
 
 Not distributed, used from the computer where the program runs:
 
+- CLAP plugins (`.clap` files in `~/.clap`, `/usr/lib/clap`, ...): the program loads them when asked to; none is bundled and each keeps its own licence. See [PLUGINS.md](PLUGINS.md).
 - ALSA (`libasound2`, LGPL-2.1): linked dynamically by RtMidi and SDL2 when present.
 - The interface fonts: the program loads TrueType fonts that are already installed on the computer (DejaVu, Noto, Liberation, Ubuntu, ...); none is bundled.
 - `parec`, `pw-record` and `pw-link` (PulseAudio / PipeWire): started as separate programs for the "sound of one application" recording input.

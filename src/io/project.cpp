@@ -1,4 +1,5 @@
 #include "project.h"
+#include "clap_host.h"
 #include "notenames.h"
 
 #include "audio.h"
@@ -55,6 +56,7 @@ struct ProjectData {
     float snd[Synth::NUM_CHANNELS][4] = {};            // WASTE sound controllers: brightness, resonance, release, attack (-1..+1)
     std::string name[Synth::NUM_CHANNELS];             // channel names ("" = the default label)
     FxSettings fx;                                     // reverb, chorus, equalizer
+    ClapSlotSave clap[NUM_AUX];                        // the CLAP plugin of each aux whose type is Plugin
     float delay_start = 0.0f, delay_end = 0.0f;        // seconds of silence the .wav export adds before and after the song
     std::vector<NoteEvent> notes[Synth::NUM_CHANNELS]; // only notes that are long enough to be saved
     std::vector<CtlEvent>  ctl[Synth::NUM_CHANNELS][CTL_COUNT];   // bend, modulation, sustain
@@ -94,6 +96,7 @@ static ProjectData take_snapshot(const Synth& s) {
         for (int i = 0; i < NUM_CUSTOM; ++i) { d.custom_cc[c][i] = s.ch[c].custom_cc[i];  d.custom_target[c][i] = s.ch[c].custom_target[i];  d.custom_wide[c][i] = s.ch[c].custom_wide[i]; }
     }
     fx_get(d.fx);
+    for (int k = 0; k < NUM_AUX; ++k) if (d.fx.aux[k].type == AUXT_PLUGIN) d.clap[k] = clap_slot_save(k);
     d.delay_start = g_export_delay_start.load();  d.delay_end = g_export_delay_end.load();
     d.notenames = notenames::g_proj;
     d.arec = arec::to_text();
@@ -193,6 +196,15 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
             f << "auxdly " << k << " sync=" << (a.dly.sync ? 1 : 0) << " div=" << a.dly.div << " ms=" << a.dly.time_ms << " feedback=" << a.dly.feedback << " damp=" << a.dly.damp
               << " pingpong=" << (a.dly.pingpong ? 1 : 0) << " mix=" << a.dly.mix << "\n";
             fx::gen_write(f, k, a.gen);
+            if (a.type == AUXT_PLUGIN && !d.clap[k].empty()) {          // "auxclap <k> <path> <id> <name> <state> <params>": text in hex, "-" = none (older versions skip the line)
+                const ClapSlotSave& c = d.clap[k];
+                auto hx = [](const std::string& t) { static const char* H = "0123456789abcdef";  std::string o;  for (unsigned char ch : t) { o += H[ch >> 4];  o += H[ch & 15]; }  return o.empty() ? std::string("-") : o; };
+                std::string st = "-";
+                if (!c.state.empty()) { static const char* H = "0123456789abcdef";  st.clear();  for (uint8_t b : c.state) { st += H[b >> 4];  st += H[b & 15]; } }
+                std::ostringstream ps;  ps << std::setprecision(17);
+                for (size_t i = 0; i < c.params.size(); ++i) ps << (i ? "," : "") << c.params[i].first << ":" << c.params[i].second;
+                f << "auxclap " << k << " " << hx(c.path) << " " << hx(c.id) << " " << hx(c.name) << " " << st << " " << (c.params.empty() ? std::string("-") : ps.str()) << "\n";
+            }
         }
         f << "vocoder on=" << (d.fx.voc.on ? 1 : 0) << " mute=" << (d.fx.voc.mute ? 1 : 0) << " bal=" << d.fx.voc.bal << "\n";
         fx::gen_write(f, NUM_AUX, d.fx.voc.gen);                                   // (the vocoder's numbers: "auxgen" with the index after the last aux)
@@ -295,6 +307,10 @@ uint64_t project_fingerprint(const Synth& s) {
             const AuxCfg& a = f.aux[k];
             mix(0x510000000ull + (uint64_t)k * 16 + (uint64_t)a.type + (a.on ? 4096 : 0) + (a.mute ? 8192 : 0) + (a.dly.sync ? 16384 : 0) + (a.dly.pingpong ? 32768 : 0) + ((uint64_t)a.dly.div << 20));
             for (float v : { a.rev.size, a.rev.damp, a.rev.width, a.rev.predelay_ms, a.rev.mix, a.cho.rate, a.cho.depth, a.cho.mix, a.bal, a.dly.time_ms, a.dly.feedback, a.dly.damp, a.dly.mix }) mix(bits(v));
+        }
+        for (int k = 0; k < NUM_AUX; ++k) if (f.aux[k].type == AUXT_PLUGIN) {       // the plugin and its parameter values
+            for (char ch : clap_slot_name(k)) mix((unsigned char)ch);
+            if (const std::vector<ClapParamInfo>* ps = clap_slot_params(k)) for (size_t i = 0; i < ps->size(); ++i) mix(bitsd(clap_slot_param_get(k, i)));
         }
         for (const fx::EqBand& b : f.eq.b) { mix((uint64_t)b.type);  mix(bits(b.freq));  mix(bits(b.gain));  mix(bits(b.q)); }
         {   // the vocoder unit
@@ -449,6 +465,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     Cfg cfg[Synth::NUM_CHANNELS];
     std::string names[Synth::NUM_CHANNELS];                         // "chname" lines (older files have none)
     Synth::SampleCfg samples[Synth::NUM_CHANNELS];                  // "sampler" lines (older files have none)
+    ClapSlotSave claps[NUM_AUX];                                     // "auxclap" lines
     FxSettings fxs;                                                  // "fx", "aux...", "eq", "eqband" lines (older files have none: all defaults)
     bool saw_aux = false;                                            // an "aux" line was read: the file is from a version that has aux buses
     float delay_start = 0.0f, delay_end = 0.0f;                      // "delay" line (older files have none)
@@ -579,6 +596,16 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
             int k = -1;  std::string gk;
             if (!(in >> k >> gk) || k < 0 || k > NUM_AUX) continue;
             fx::gen_read(k == NUM_AUX ? fxs.voc.gen : fxs.aux[k].gen, gk, read_pairs(in));      // (the index after the last aux = the vocoder unit)
+        } else if (key == "auxclap") {                                                 // "auxclap <aux> <path> <id> <name> <state> <params>" (see write_project)
+            int k = -1;  std::string hp, hi, hn, hs, pp;
+            if (!(in >> k >> hp >> hi >> hn >> hs >> pp) || k < 0 || k >= NUM_AUX) continue;
+            auto unhex = [](const std::string& h) { std::vector<uint8_t> o;  if (h == "-") return o;  auto v = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
+                                                    for (size_t i = 0; i + 1 < h.size(); i += 2) { const int a = v(h[i]), b = v(h[i + 1]);  if (a < 0 || b < 0) break;  o.push_back((uint8_t)(a * 16 + b)); }  return o; };
+            const std::vector<uint8_t> a = unhex(hp), b = unhex(hi), c = unhex(hn);
+            ClapSlotSave& cs = claps[k];
+            cs.path.assign(a.begin(), a.end());  cs.id.assign(b.begin(), b.end());  cs.name.assign(c.begin(), c.end());
+            cs.state = unhex(hs);
+            if (pp != "-") { std::istringstream ps(pp);  std::string tok;  while (std::getline(ps, tok, ',')) { const size_t col = tok.find(':');  if (col == std::string::npos) continue;  cs.params.push_back({ (uint32_t)std::strtoul(tok.c_str(), nullptr, 10), std::strtod(tok.c_str() + col + 1, nullptr) }); } }
         } else if (key == "vocoder") {
             const std::map<std::string, double> kv = read_pairs(in);
             auto num = [&kv](const char* n, double def, double lo, double hi) { auto it = kv.find(n); return it == kv.end() ? def : std::clamp(it->second, lo, hi); };
@@ -590,7 +617,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
             auto num = [&kv](const char* n, double def, double lo, double hi) { auto it = kv.find(n); return it == kv.end() ? def : std::clamp(it->second, lo, hi); };
             AuxCfg& a = fxs.aux[k];
             if (key == "aux") {
-                a.type = (int)num("type", a.type, 0, AUXT_COUNT - 1);  a.on = num("on", a.on, 0, 1) != 0;
+                a.type = (int)num("type", a.type, 0, AUXT_PLUGIN);  if (a.type >= AUXT_COUNT && a.type != AUXT_PLUGIN) a.type = AUXT_OFF;  a.on = num("on", a.on, 0, 1) != 0;
                 a.mute = num("mute", a.mute, 0, 1) != 0;  a.bal = (float)num("bal", a.bal, -1, 1);
             } else if (key == "auxrev") {
                 a.rev.size = (float)num("size", a.rev.size, 0, 1);  a.rev.damp = (float)num("damp", a.rev.damp, 0, 1);  a.rev.width = (float)num("width", a.rev.width, 0, 1);
@@ -787,6 +814,13 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     }
     fx_move_vocoder(fxs);                                            // (a file from before the vocoder had its own unit)
     fx_set(fxs);
+    std::string clap_note;                                           // the CLAP plugins of the aux buses: loaded after the settings are in place (a missing one is kept as a record, silent)
+    for (int k = 0; k < NUM_AUX; ++k) {
+        if (fxs.aux[k].type != AUXT_PLUGIN || claps[k].empty()) { clap_slot_unload(k);  continue; }
+        std::string perr;
+        clap_slot_load_saved(k, claps[k], (double)g_sample_rate, perr);
+        if (!perr.empty() && !clap_slot_loaded(k)) clap_note += (clap_note.empty() ? "" : "; ") + std::string("Aux ") + std::to_string(k + 1) + ": " + (claps[k].name.empty() ? claps[k].id : claps[k].name) + " - " + perr;
+    }
     g_export_delay_start = delay_start;  g_export_delay_end = delay_end;
     for (int i = 0; i < MIX_LINK_SLOTS; ++i) g_mix_link[i] = link[i];
     notenames::g_proj = note_names;  notenames::touch();
@@ -832,6 +866,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
     if (!s.missing_font.empty()) { s.saved_fp = 0;  s.dirty = true; }   // ... unless the soundfont had to be replaced
     project_autosave_discard();
     msg = "Loaded " + path.filename().string() + " (" + std::to_string(total) + " notes)" + extra;
+    if (!clap_note.empty()) msg += ". Plugin not loaded (that aux is silent): " + clap_note;
     return true;
 }
 
@@ -967,6 +1002,7 @@ bool new_project(Synth& s, std::string& msg) {
     s.loop_start = s.loop_end = 0;  s.loop_on = false;  s.loop_follow = false;  s.sync_loop();
     s.markers.clear();  s.key_root = -1;  s.key_minor = false;
     fx_reset();                                                  // effects: defaults, no sends
+    for (int k = 0; k < NUM_AUX; ++k) clap_slot_unload(k);
     g_export_delay_start = 0.0f;  g_export_delay_end = 0.0f;
     for (int i = 0; i < MIX_LINK_SLOTS; ++i) g_mix_link[i] = 0;
     notenames::g_proj.clear();  notenames::touch();

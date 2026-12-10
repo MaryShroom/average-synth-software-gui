@@ -1,5 +1,6 @@
 #include "ui_internal.h"
 #include "audiorec.h"
+#include "clap_host.h"
 
 // ---- Effects tab: the equalizer (graph + live spectrum) ----
 static ImU32 eq_band_color(int i, int alpha = 255) {
@@ -306,6 +307,79 @@ static bool min_button(const char* id, bool minimized, float right_edge_x) {
     return clicked;
 }
 
+// The "Plugin" aux type: a CLAP effect (clap_host.h). The list of plugins is made by Scan (the first time the picker opens); a plugin is only loaded when picked.
+static std::vector<ClapPluginInfo> g_plug_list;
+static std::string g_plug_note;
+static bool g_plug_scanned = false;
+static void plug_scan() { g_plug_list = clap_scan(g_plug_note);  g_plug_scanned = true; }
+
+static void draw_plugin_panel(int k) {
+    const ImGuiStyle& gs = ImGui::GetStyle();
+    const bool loaded = clap_slot_loaded(k);
+    const std::string nm = clap_slot_name(k), er = clap_slot_error(k);
+    ImGui::AlignTextToFramePadding();
+    if (loaded) ImGui::TextUnformatted(nm.c_str());
+    else if (!nm.empty()) ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.35f, 1.0f), "%s (not loaded)", nm.c_str());
+    else ImGui::TextDisabled("No plugin");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize("Scan").x - ImGui::CalcTextSize("Remove").x - gs.FramePadding.x * 4.0f - gs.ItemSpacing.x * 3.0f - 8.0f));
+    if (ImGui::BeginCombo("##plugpick", "Pick a plugin...", ImGuiComboFlags_HeightLarge)) {
+        if (!g_plug_scanned) plug_scan();
+        if (g_plug_list.empty()) ImGui::TextDisabled("No CLAP effects found");
+        for (size_t i = 0; i < g_plug_list.size(); ++i) {
+            const ClapPluginInfo& p = g_plug_list[i];
+            ImGui::PushID((int)i);
+            const std::string label = p.vendor.empty() ? p.name : p.name + "  -  " + p.vendor;
+            if (ImGui::Selectable(label.c_str())) {
+                std::string err;
+                if (clap_slot_load(k, p.path, p.id, (double)g_sample_rate, err)) ui_toast("Loaded " + p.name, false);
+                else ui_toast("Could not load " + p.name + ": " + err, true);
+            }
+            if (ImGui::IsItemHovered() && !p.description.empty()) ImGui::SetTooltip("%s\n%s", p.description.c_str(), p.path.c_str());
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("The CLAP effects found in ~/.clap, /usr/lib/clap, /usr/local/lib/clap and the folders of CLAP_PATH.\nPicking one loads it here (the old one is replaced).");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Scan")) { plug_scan();  ui_toast("Plugins: " + g_plug_note, false); }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Look for plugins again. A plugin runs inside this program: one that crashes takes the program with it.");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(nm.empty());
+    if (ImGui::SmallButton("Remove")) clap_slot_unload(k);
+    ImGui::EndDisabled();
+    if (!er.empty()) ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", er.c_str());
+    if (!loaded) { ImGui::TextDisabled("Pick a plugin. Set its own dry / wet to 100 %% wet: the aux return adds it to the mix."); return; }
+    const double lat = clap_slot_latency_ms(k);
+    if (lat > 0.05) ImGui::TextDisabled("Latency %.1f ms (not compensated)", lat);
+    const std::vector<ClapParamInfo>* ps = clap_slot_params(k);
+    if (!ps || ps->empty()) { ImGui::TextDisabled("This plugin has no parameters to show (it has its own window, which this program cannot open)."); return; }
+    ImGui::BeginChild("##plugparams", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
+    const float lw = std::min(160.0f, ImGui::GetContentRegionAvail().x * 0.38f);
+    for (size_t i = 0; i < ps->size(); ++i) {
+        const ClapParamInfo& p = (*ps)[i];
+        if (p.hidden) continue;
+        ImGui::PushID((int)i);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(p.module.empty() ? p.name.c_str() : (p.module + "/" + p.name).c_str());
+        ImGui::SameLine(lw);
+        ImGui::SetNextItemWidth(-1.0f);
+        float v = (float)clap_slot_param_get(k, i);
+        std::string tx = clap_slot_param_text(k, i);
+        for (size_t q = tx.find('%'); q != std::string::npos; q = tx.find('%', q + 2)) tx.insert(q, "%");     // (a "%" in the text is not a format)
+        ImGui::BeginDisabled(p.readonly);
+        if (p.stepped && p.max - p.min >= 1.0 && p.max - p.min <= 1000.0) {
+            int iv = (int)std::lround(v);
+            if (ImGui::SliderInt("##v", &iv, (int)std::lround(p.min), (int)std::lround(p.max), tx.c_str())) clap_slot_param_set(k, i, (double)iv);
+        } else if (ImGui::SliderFloat("##v", &v, (float)p.min, (float)p.max, tx.c_str(), ImGuiSliderFlags_AlwaysClamp)) clap_slot_param_set(k, i, (double)v);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && ImGui::IsMouseDoubleClicked(0) && !p.readonly) clap_slot_param_set(k, i, p.def);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s\nDouble-click: back to the default.", p.name.c_str());
+        ImGui::PopID();
+    }
+    ImGui::EndChild();
+}
+
 static void draw_gen_params(int g, float* v, float kd) {
     const fx::GenDesc& d = fx::gen_desc(g);
     bool any_choice = false;
@@ -422,7 +496,9 @@ void draw_effects_tab(Synth& s) {
         static float need_t[AUXT_COUNT + 1] = {};
         float need_max = 0.0f;
         for (int k = 0; k < NUM_AUX; ++k) { const int ty = f.aux[k].type;  if (ty >= 0 && ty < AUXT_COUNT) need_max = std::max(need_max, need_t[ty]); }
-        const float panel_h = std::max(gs.WindowPadding.y * 2.0f + ImGui::GetFrameHeight() * 2.0f + gs.ItemSpacing.y * 2.0f + kd + ImGui::GetTextLineHeight() + 3.0f + 2.0f, need_max);
+        bool any_plugin = false;
+        for (int k = 0; k < NUM_AUX; ++k) any_plugin = any_plugin || f.aux[k].type == AUXT_PLUGIN;
+        const float panel_h = std::max({ gs.WindowPadding.y * 2.0f + ImGui::GetFrameHeight() * 2.0f + gs.ItemSpacing.y * 2.0f + kd + ImGui::GetTextLineHeight() + 3.0f + 2.0f, need_max, any_plugin ? ImGui::GetFrameHeight() * 9.0f : 0.0f });     // (a plugin's list of parameters needs room)
         ImGui::PushStyleColor(ImGuiCol_ChildBg, TC(FX_PANEL));
         for (int k = 0; k < NUM_AUX; ++k) {
             AuxCfg& a = f.aux[k];
@@ -440,6 +516,7 @@ void draw_effects_tab(Synth& s) {
                 ImGui::SetNextItemWidth(112.0f);
                 if (ImGui::BeginCombo("##auxtype", aux_type_name(a.type))) {
                     for (int t = 0; t < AUXT_COUNT; ++t) { if (t == AUXT_GEN0 + fx::GEN_VOCODER) continue;  if (ImGui::Selectable(aux_type_name(t), a.type == t)) a.type = t; }       // (the vocoder is its own panel below)
+                    if (ImGui::Selectable(aux_type_name(AUXT_PLUGIN), a.type == AUXT_PLUGIN)) a.type = AUXT_PLUGIN;
                     ImGui::EndCombo();
                 }
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("Which effect this aux bus runs. The settings of the other effects are kept,\nso you can switch back without losing them.%s%s", aux_gen(a.type) >= 0 ? "\n\n" : "", aux_gen(a.type) >= 0 ? fx::gen_desc(aux_gen(a.type)).tip : "");
@@ -539,6 +616,8 @@ void draw_effects_tab(Synth& s) {
                     std::snprintf(tx, sizeof tx, "%.0f", dl.mix * 100.0f);
                     Knob("##dmix", "MIX", &dl.mix, 0.0f, 1.0f, d.mix, tx, kd);
                     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How loud the echoes are in the output (on top of each channel's send).\nDouble-click to reset.");
+                } else if (a.type == AUXT_PLUGIN) {
+                    draw_plugin_panel(k);
                 } else if (aux_gen(a.type) >= 0) {
                     draw_gen_params(aux_gen(a.type), a.gen.v[aux_gen(a.type)], kd);
                 } else {

@@ -25,6 +25,7 @@ Built with SDL2 (window and input), Dear ImGui (interface), TinySoundFont and ou
 - **Channels** previews, a **Mixer** with 16 strips and a master strip (in a small window: one strip at a time, picked in a row of buttons on top; the faders of strips in the same link group A to D move together by the same number of dB), and a **view bar** to scroll and zoom the whole song. Playhead follow: Page, Smooth or Off.
 
 **Sound**
+- **CLAP effect plugins**: an aux bus can run a CLAP effect (Effects tab, type "Plugin"). Plugins are not bundled; see [PLUGINS.md](PLUGINS.md) for where they are found, what works and what was tested.
 - **`fm80s.sf3`**: an 80s synthesizer General MIDI soundfont made from scratch by FM synthesis (a full and a lite size), with its own drum kits (80s, Power, Room, TR-808, SFX), built by the Python tools in `tools/fmsf`. It is not needed to run the program: the bundled `TimGM6mb.sf2` is the fallback.
 - A per-channel **1-SHOT** switch (Mixer > Sound): letting go of a key does not cut a sound that does not loop, for sound effects and a soundboard.
 - SoundFont (`.sf2`, `.sf3`) playback with a searchable instrument list; each channel remembers its instrument across soundfonts. A Sound panel per channel (Bright, Resonance, Release, Attack, BR TONE: breath darkens the sound) and a choice of two engines (WASTE or TinySoundFont).
@@ -67,7 +68,7 @@ These come from the machines the program was tested on (the playing test was Meg
 
 ## Dependencies & Prerequisites
 
-You need a C++17 compiler, CMake and the SDL2 development library. For MIDI keyboard input also the ALSA development files (`libasound2-dev` on Debian / Ubuntu, `alsa-lib-devel` on Fedora, `alsa-lib` on Arch; optional: without them the program builds, just without MIDI input). Optional at run time: `libmp3lame` and `libvorbisenc` for `.mp3` / `.ogg` export. `miniaudio`, `stb_vorbis`, `Dear ImGui`, `nanosvg` and `RtMidi` are fetched by CMake during configuration, so the first build needs internet access. TinySoundFont is part of the sources (`src/audio/tsf.h`, a patched copy).
+You need a C++17 compiler, CMake and the SDL2 development library. For MIDI keyboard input also the ALSA development files (`libasound2-dev` on Debian / Ubuntu, `alsa-lib-devel` on Fedora, `alsa-lib` on Arch; optional: without them the program builds, just without MIDI input). Optional at run time: `libmp3lame` and `libvorbisenc` for `.mp3` / `.ogg` export. `miniaudio`, `stb_vorbis`, `Dear ImGui`, `nanosvg`, the CLAP headers and `RtMidi` are fetched by CMake during configuration, so the first build needs internet access. TinySoundFont is part of the sources (`src/audio/tsf.h`, a patched copy).
 
 ### Ubuntu / Debian
 ```bash
@@ -187,6 +188,7 @@ In the piano roll and the Control tab: `Ctrl+Z` undo, `Ctrl+Shift+Z` / `Ctrl+Y` 
 | `src/ui/piano.h` / `src/ui/piano.cpp` | On-screen piano |
 | `src/ui/theme.h` / `src/ui/theme.cpp` | Colour themes: the table of every themable colour, the theme files (`themes/*.theme`), the built in themes, the channel colours and the ImGui style |
 | `src/io/project.h` / `src/io/project.cpp` | `.asproj` save/load (named, versioned format), MIDI export, dirty tracking, autosave |
+| `src/audio/clap_host.h` / `src/audio/clap_host.cpp` | Hosting of CLAP effect plugins (the "Plugin" aux effect type): scanning, loading, processing, parameters, state |
 | `src/io/midi_in.h` / `src/io/midi_in.cpp` | MIDI keyboard input (RtMidi): the device list, a queue between RtMidi's thread and the GUI, and what each message does |
 | `src/ui/icons.h` / `src/ui/icons.cpp` | The button icons: the `icons/*.svg` files (compiled in by CMake) drawn with nanosvg into one texture at the UI scale |
 | `src/ui/uifont.h` / `src/ui/uifont.cpp` | The interface font: finds a system font for Smooth text (built-in font as fallback) and builds the font atlas |
@@ -219,6 +221,7 @@ Helpers that are not part of the program (`tools/`):
 | `tools/fmsf/` | Makes the `fm80s.sf3` soundfont from FM patches (Python, numpy, scipy). See `tools/fmsf/README.md`. |
 | `tools/headless/` | `headless_shot.sh` takes a picture of a tab with no screen, to check a layout change on a machine with no display. |
 | `tools/midi_stress.py` | Sends a known number of MIDI messages to the program through a virtual port, to compare with what it counted (finds out whether a missing note-off happens before or after the computer). |
+| `tools/clap_test/` | `test_effect.c`, a tiny CLAP effect (gain and low-pass) for trying the plugin host. |
 | `tools/capture_test.cpp` | A small program that tries the audio input on its own (no synth, no window). |
 
 ## Credits & Links
@@ -235,6 +238,7 @@ This project is built on these open-source libraries and resources:
 | imgui-filebrowser (`imfilebrowser.h`) | File open/save dialog | https://github.com/AirGuanZ/imgui-filebrowser |
 | nanosvg | Drawing the SVG icons | https://github.com/memononen/nanosvg |
 | RtMidi | MIDI keyboard input | https://github.com/thestk/rtmidi |
+| CLAP headers | hosting CLAP effect plugins | https://github.com/free-audio/clap |
 | TimGM6mb.sf2 | Bundled fallback SoundFont | https://packages.debian.org/timgm6mb-soundfont |
 
 Drop any `.sf2` or `.sf3` file into the `soundfonts` folder (or a system soundfont folder) and it shows up in the dropdown. On Debian/Ubuntu, `sudo apt install fluid-soundfont-gm` installs a full General MIDI soundfont into `/usr/share/sounds/sf2`.
@@ -244,7 +248,7 @@ Drop any `.sf2` or `.sf3` file into the `soundfonts` folder (or a system soundfo
 MIT License, see [LICENSE](LICENSE). Copyright (c) 2026 Average Synth Software contributors.
 
 This licence covers only the code in this repository (and the SoundFont `fm80s.sf3` and the icons, which are our own work).
-Third-party components keep their own licences: SDL2, Dear ImGui, miniaudio, TinySoundFont, stb_vorbis, nanosvg, RtMidi and
+Third-party components keep their own licences: SDL2, Dear ImGui, miniaudio, TinySoundFont, stb_vorbis, nanosvg, RtMidi, the CLAP headers and
 imgui-filebrowser, see [THIRD_PARTY.md](THIRD_PARTY.md) and the texts in [licenses/](licenses/).
 
 The bundled fallback SoundFont `soundfonts/TimGM6mb.sf2` is **GPL-2** (Tim Brechbill, David Bolton), see

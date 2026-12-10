@@ -1,6 +1,7 @@
 #include "export_audio.h"
 
 #include "audio.h"
+#include "clap_host.h"
 #include "audiorec.h"
 #include "flacenc.h"
 #include "lossy.h"
@@ -55,6 +56,7 @@ struct Snapshot {
     float master_gain = 1.0f;
     int64_t lead_frames = 0, tail_frames = 0;               // silence added before the song and after its end (the project's delay start / end)
     FxSettings fx;                                          // the aux buses, equalizer (see audio.h)
+    mutable ClapFxPtr clap_fx[NUM_AUX];                     // the CLAP plugin of each aux (own instances, made on the GUI thread, with the plugin's saved state)
     float send[AUDIO_CHANNELS][NUM_AUX] = {};               // each channel's amount for each aux bus
     bool  send_pre[AUDIO_CHANNELS][NUM_AUX] = {};           // ... and whether it is taken before the channel's fader
     float rec_send[2][NUM_AUX] = {};                        // the same for Rec 1 / Rec 2
@@ -499,7 +501,10 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
             const AuxCfg& ac = S.fx.aux[k];
             if (aux_gen(ac.type) == fx::GEN_VOCODER) continue;                       // (the vocoder is its own unit, below)
             std::fill(aux_ret, aux_ret + 2 * BLOCK, 0.0f);
-            if (ac.type == AUXT_REVERB) aux_rev[k].process(aux_bus[k], aux_ret, BLOCK);
+            if (ac.type == AUXT_PLUGIN) {
+                if (S.clap_fx[k]) clap_run(*S.clap_fx[k], aux_bus[k], aux_ret, BLOCK, quarter_s_at(pos0) > 0.0 ? 60.0 / quarter_s_at(pos0) : 0.0, true, quarters_at(pos0));
+            }
+            else if (ac.type == AUXT_REVERB) aux_rev[k].process(aux_bus[k], aux_ret, BLOCK);
             else if (ac.type == AUXT_CHORUS) aux_cho[k].process(aux_bus[k], aux_ret, BLOCK);
             else if (aux_gen(ac.type) >= 0) {
                 aux_gen_fx[k].set_beat(quarters_at(pos0), quarter_s_at(pos0));
@@ -563,7 +568,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
             if (pad_on) for (int sl = 0; sl < smp::SLOTS; ++sl) if (pad_sampler.state(sl) != smp::IDLE) ++voices;   // a sample pad still playing (a once pad at the very end, a loop nobody stopped)
             bool tails = false;                              // a reverb rings on after the last note, a delay repeats: wait until it is quiet (the chorus' tail is shorter than the silence below)
             int64_t silent_need = EXPORT_ENGINE_RATE / 4;    // (a delay is silent between its repeats: wait longer than one of them)
-            for (int k = 0; k < NUM_AUX; ++k) if (aux_used[k] && S.fx.aux[k].type != AUXT_CHORUS) { tails = true;  if (S.fx.aux[k].type == AUXT_DELAY) silent_need = std::max<int64_t>(silent_need, (int64_t)(1.5f * dly_frames[k])); }
+            for (int k = 0; k < NUM_AUX; ++k) if (aux_used[k] && S.fx.aux[k].type != AUXT_CHORUS) { tails = true;  if (S.fx.aux[k].type == AUXT_PLUGIN && S.clap_fx[k]) silent_need = std::max<int64_t>(silent_need, std::min<int64_t>(clap_tail_frames(*S.clap_fx[k]), 3 * (int64_t)EXPORT_ENGINE_RATE));  if (S.fx.aux[k].type == AUXT_DELAY) silent_need = std::max<int64_t>(silent_need, (int64_t)(1.5f * dly_frames[k])); }
             if ((voices == 0 && !tails) || silent_run >= silent_need) break;
             if (end >= cap_end) {                           // still ringing (a latched pedal): end every sound with a short fade
                 for (int c = 0; c < AUDIO_CHANNELS; ++c) sf_channel_sounds_off_all(sf[c], c);
@@ -755,6 +760,11 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
     snap->lead_frames = (int64_t)std::lround(std::clamp(g_export_delay_start.load(), 0.0f, EXPORT_DELAY_MAX) * (float)EXPORT_ENGINE_RATE);
     snap->tail_frames = (int64_t)std::lround(std::clamp(g_export_delay_end.load(), 0.0f, EXPORT_DELAY_MAX) * (float)EXPORT_ENGINE_RATE);
     fx_get(snap->fx);
+    for (int k = 0; k < NUM_AUX; ++k) if (snap->fx.aux[k].type == AUXT_PLUGIN && snap->fx.aux[k].active()) {     // a plugin works offline on a copy of its own: same state, the export's rate
+        std::string perr;
+        snap->clap_fx[k] = clap_make(clap_slot_save(k), (double)EXPORT_ENGINE_RATE, perr);
+        if (!snap->clap_fx[k]) snap->note += " (the plugin of Aux " + std::to_string(k + 1) + " could not start: " + perr + ")";
+    }
     for (int a = 0; a < 2; ++a) for (int k = 0; k < NUM_AUX; ++k) { snap->rec_send[a][k] = g_rec_send[a][k].load();  snap->rec_send_pre[a][k] = g_rec_send_pre[a][k].load(); }
     for (int c = 0; c < AUDIO_CHANNELS; ++c) for (int k = 0; k < NUM_AUX; ++k) { snap->send[c][k] = g_ch_send[c][k].load();  snap->send_pre[c][k] = g_ch_send_pre[c][k].load(); }
     for (const TempoPoint& tp : g_tempo) {                                          // the delay's tempo sync (the scopes above make these frames of the export)

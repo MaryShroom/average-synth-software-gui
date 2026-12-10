@@ -57,7 +57,7 @@ void prefs_load() {
         }
         if (key == "midi_map") {                                     // midi_map <function> <control>
             int tg = -1, src = -2;
-            if (in >> tg >> src && tg >= 0 && tg < 32 && src >= -1 && src < 256) {
+            if (in >> tg >> src && tg >= 0 && tg < 32 && src >= -1 && src < 2000) {
                 if ((int)g_prefs.midi_bind.size() <= tg) g_prefs.midi_bind.resize(tg + 1, -2);
                 g_prefs.midi_bind[tg] = src;
             }

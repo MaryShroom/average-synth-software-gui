@@ -221,8 +221,11 @@ std::vector<double> tap_take() { std::vector<double> v;  v.swap(g_taps);  return
 // ---- controls: which message moves which function (MIDI learn) ----
 // A "source" is a number: 0..127 = control change (CC) n, SRC_PITCHBEND, SRC_SYSEX_MASTER. g_bind[target] = the source bound to that target (-1 = none).
 // A source moves at most one target. The bindings are kept in g_prefs.midi_bind (index = target, value = source, -2 = the default) and saved with the prefs.
+static const char* mackie_note(int n);
 namespace {
 constexpr int SRC_PITCHBEND = 200, SRC_SYSEX_MASTER = 201;
+constexpr int SRC_P2_BEND = 202;                          // the second port's pitch bends: a Mackie Control's faders / knobs, MIDI channel n = channel n of the synth
+constexpr int SRC_P2_NOTE = 1000, SRC_P2_CC = 1200;       // + the note / controller number, on the second port
 int g_bind[MT_COUNT];
 int g_learn = -1;                                         // the target waiting for the next control message (-1 = not learning)
 
@@ -235,6 +238,10 @@ int default_source(int t) {
         case MT_PITCH_BEND:     return SRC_PITCHBEND;
         case MT_SUSTAIN:        return 64;
         case MT_TAP_TEMPO:      return -1;                       // none until learned
+        case MT_PLAY:           return SRC_P2_NOTE + 94;         // the Mackie Control transport (SMK-25: the Play / Stop / Rec buttons)
+        case MT_STOP:           return SRC_P2_NOTE + 93;
+        case MT_RECORD:         return SRC_P2_NOTE + 95;
+        case MT_FADERS:         return SRC_P2_BEND;
     }
     return -1;
 }
@@ -242,6 +249,10 @@ int default_source(int t) {
 void store_bindings() {
     g_prefs.midi_bind.assign(MT_COUNT, -2);
     for (int t = 0; t < MT_COUNT; ++t) if (g_bind[t] != default_source(t)) g_prefs.midi_bind[t] = g_bind[t];   // only the changes are saved
+}
+
+bool compatible(int t, int src) {                        // the faders take the second port's pitch bends and nothing else takes them
+    return t == MT_FADERS ? src == SRC_P2_BEND : src != SRC_P2_BEND;
 }
 
 void bind(int t, int src) {                              // a source moves one target only
@@ -257,7 +268,7 @@ void load_bindings() {
     }
 }
 
-void apply_target(Synth& s, int t, float v) {            // v is 0..1
+void apply_target(Synth& s, int t, float v, int ch = 0) {            // v is 0..1; ch = the MIDI channel of the message (the faders)
     switch (t) {
         case MT_MASTER_VOLUME:
             s.master_db = v < 0.004f ? Synth::MASTER_DB_MIN : std::round(Synth::MASTER_DB_MIN + v * (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN));   // the master fader's scale
@@ -273,6 +284,18 @@ void apply_target(Synth& s, int t, float v) {            // v is 0..1
             break;
         }
         case MT_SUSTAIN:        s.pedal(v >= 0.5f); break;
+        case MT_PLAY: case MT_STOP: case MT_RECORD: {                              // a press does it once; the release (and a held button's repeats) do not
+            static bool down[3] = { false, false, false };
+            bool& d = down[t - MT_PLAY];
+            const bool now = v >= 0.5f;
+            if (now && !d) {
+                if (t == MT_PLAY) { if (!s.recording) s.run_action(PA_PLAY); }
+                else s.run_action(t == MT_STOP ? PA_STOP : PA_RECORD);
+            }
+            d = now;
+            break;
+        }
+        case MT_FADERS:         if (ch >= 0 && ch < Synth::NUM_CHANNELS) s.set_volume(ch, v);  break;
         case MT_TAP_TEMPO: {                                                       // a press taps once; the release, and a held button's repeats, do not
             static bool down = false;
             const bool now = v >= 0.5f;
@@ -285,15 +308,22 @@ void apply_target(Synth& s, int t, float v) {            // v is 0..1
 }  // namespace
 
 const char* midi_target_name(int t) {
-    static const char* N[MT_COUNT] = { "Master volume", "Channel volume", "Channel pan", "Modulation", "Pitch bend", "Sustain pedal", "Tap tempo" };
+    static const char* N[MT_COUNT] = { "Master volume", "Channel volume", "Channel pan", "Modulation", "Pitch bend", "Sustain pedal", "Tap tempo", "Play", "Stop", "Record", "Faders 1-8 (volumes)" };
     return t >= 0 && t < MT_COUNT ? N[t] : "?";
 }
 int midi_target_source(int t) { return t >= 0 && t < MT_COUNT ? g_bind[t] : -1; }
 std::string midi_source_name(int src) {
-    char b[48];
+    char b[64];
     if (src < 0) return "(none)";
     if (src == SRC_PITCHBEND) return "Pitch bend";
     if (src == SRC_SYSEX_MASTER) return "SysEx master volume";
+    if (src == SRC_P2_BEND) return "Port 2 knobs 1-8";
+    if (src >= SRC_P2_NOTE && src < SRC_P2_NOTE + 128) {
+        const char* mk = mackie_note(src - SRC_P2_NOTE);
+        std::snprintf(b, sizeof b, "Port 2 note %d%s%s%s", src - SRC_P2_NOTE, mk ? " (" : "", mk ? mk : "", mk ? ")" : "");
+        return b;
+    }
+    if (src >= SRC_P2_CC && src < SRC_P2_CC + 128) { std::snprintf(b, sizeof b, "Port 2 CC %d", src - SRC_P2_CC);  return b; }
     std::snprintf(b, sizeof b, "CC %d", src);
     return b;
 }
@@ -438,7 +468,9 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
 
     if (src >= 0) {
         std::string what;
-        if (g_learn >= 0) {                                                     // MIDI learn: this message becomes the control of the waiting function
+        if (g_learn >= 0 && !compatible(g_learn, src)) {
+            what = "  (not for " + std::string(midi_target_name(g_learn)) + ")";
+        } else if (g_learn >= 0) {                                                     // MIDI learn: this message becomes the control of the waiting function
             bind(g_learn, src);
             what = std::string("  learned: ") + midi_target_name(g_learn) + " = " + midi_source_name(src);
             g_learn = -1;
@@ -472,22 +504,42 @@ static const char* mackie_note(int n) {
     return nullptr;
 }
 
-void midi_handle_second(const uint8_t* m, int n) {
+void midi_handle_second(Synth& s, const uint8_t* m, int n) {
     if (n < 1 || !(m[0] & 0x80)) return;
     const int cmd = m[0] & 0xF0, ch = m[0] & 0x0F, a = n > 1 ? m[1] & 0x7F : 0, b = n > 2 ? m[2] & 0x7F : 0;
-    char t[96];
+    char t[160];
+    int src = -1;  float val = 0.0f;                       // a control message: which source, value 0..1
     if (cmd == 0x80 || cmd == 0x90) {
         const bool on = cmd == 0x90 && b > 0;
+        src = SRC_P2_NOTE + a;  val = on ? 1.0f : 0.0f;
         const char* mk = mackie_note(a);
         std::snprintf(t, sizeof t, "Port 2: note %s %d%s%s%s", on ? "on" : "off", a, mk ? " (Mackie Control: " : "", mk ? mk : "", mk ? ")" : "");
     } else if (cmd == 0xE0) {
         const int v = (a | (b << 7)) - 8192;
+        src = SRC_P2_BEND;  val = (a | (b << 7)) / 16383.0f;
         std::snprintf(t, sizeof t, "Port 2: pitch bend channel %d = %d (Mackie Control: fader %d)", ch + 1, v, ch + 1);
-    } else if (cmd == 0xB0) std::snprintf(t, sizeof t, "Port 2: CC %d = %d (channel %d)", a, b, ch + 1);
+    } else if (cmd == 0xB0) { src = SRC_P2_CC + a;  val = b / 127.0f;  std::snprintf(t, sizeof t, "Port 2: CC %d = %d (channel %d)", a, b, ch + 1); }
     else if (cmd == 0xD0) std::snprintf(t, sizeof t, "Port 2: pressure %d (channel %d)", a, ch + 1);
     else if (cmd == 0xC0) std::snprintf(t, sizeof t, "Port 2: program %d (channel %d)", a, ch + 1);
     else std::snprintf(t, sizeof t, "Port 2: status %02X", m[0]);
-    char line[200];
+    if (src >= 0) {
+        std::string what;
+        if (g_learn >= 0 && !compatible(g_learn, src)) {
+            what = "  (not for " + std::string(midi_target_name(g_learn)) + ")";
+        } else if (g_learn >= 0) {                                                   // MIDI learn: a button or knob of the second port
+            if (!(cmd == 0x90 || cmd == 0x80) || val > 0.0f) {                       // (a button's release does not count)
+                bind(g_learn, src);
+                what = std::string("  learned: ") + midi_target_name(g_learn) + " = " + midi_source_name(src);
+                g_learn = -1;
+            }
+        } else {
+            for (int tg = 0; tg < MT_COUNT; ++tg)
+                if (g_bind[tg] == src) { apply_target(s, tg, val, ch);  what += (what.empty() ? "  -> " : ", ") + std::string(midi_target_name(tg)); }
+        }
+        size_t k = std::strlen(t);
+        std::snprintf(t + k, sizeof t - k, "%s", what.c_str());
+    }
+    char line[220];
     std::string hex;
     for (int i = 0; i < n && i < 12; ++i) hex += (i ? " " : "") + hex2(m[i]);
     std::snprintf(line, sizeof line, "%8.3f  %s  [%s]", SDL_GetTicks() / 1000.0, t, hex.c_str());
@@ -507,7 +559,7 @@ void midi_pump(Synth& s) {
         std::lock_guard<std::mutex> lock(g_q_mutex);
         got.swap(g_queue);
     }
-    for (const Msg& m : got) { if (m.port) midi_handle_second(m.b, m.n);  else midi_handle(s, m.b, m.n); }
+    for (const Msg& m : got) { if (m.port) midi_handle_second(s, m.b, m.n);  else midi_handle(s, m.b, m.n); }
 
     // Stuck-note timeout (Settings > MIDI, off by default): a keyboard that loses a note-off when many keys come up together leaves that note sounding until the key is pressed again.
     if (g_prefs.midi_hold_max_s > 0 && !g_down_at.empty()) {

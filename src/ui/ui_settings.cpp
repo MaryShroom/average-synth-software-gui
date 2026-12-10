@@ -861,8 +861,8 @@ static void draw_settings_sections(Synth& s, const int grp) {
         ImGui::Spacing();
         ImGui::TextUnformatted("Controls (MIDI learn)");
         if (ImGui::BeginTable("##midimap", 4, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg, ImVec2(card_inner_w(), 0.0f))) {      // (the width of the card: the table would take the whole window and its row stripes run out of the card)
-            ImGui::TableSetupColumn("fn", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Channel volume").x + 12.0f);
-            ImGui::TableSetupColumn("src", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("SysEx master volume").x + 12.0f);
+            ImGui::TableSetupColumn("fn", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Faders 1-8 (volumes)").x + 12.0f);
+            ImGui::TableSetupColumn("src", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Port 2 note 94 (Fast forward)").x + 12.0f);
             ImGui::TableSetupColumn("learn", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Waiting...").x + 20.0f);
             ImGui::TableSetupColumn("reset", ImGuiTableColumnFlags_WidthStretch);
             for (int t = 0; t < MT_COUNT; ++t) {
@@ -872,6 +872,7 @@ static void draw_settings_sections(Synth& s, const int grp) {
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextUnformatted(midi_target_name(t));
                 if (ImGui::IsItemHovered() && (t == MT_CHANNEL_VOLUME || t == MT_CHANNEL_PAN || t == MT_MODULATION || t == MT_PITCH_BEND || t == MT_SUSTAIN)) ImGui::SetTooltip("Moves the selected channel.");
+                if (ImGui::IsItemHovered() && t >= MT_PLAY && t <= MT_FADERS) ImGui::SetTooltip(t == MT_FADERS ? "The knobs of a control surface's second port (SMK-25: knob bank B), one for each of the channels 1-8: its volume.\nLearn: turn any of the knobs." : "A button of the control surface's second port (SMK-25: Play, Stop, Rec). Needs the second port to be open (Second port above).");
                 ImGui::TableNextColumn();
                 const bool waiting = midi_learning() == t;
                 ImGui::TextDisabled("%s", midi_source_name(midi_target_source(t)).c_str());

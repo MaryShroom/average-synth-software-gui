@@ -20,7 +20,7 @@ void midi_close2();
 bool midi_connected2();
 std::string midi_take_notice(bool& error);             // a note about a device that went away or came back by itself ("MIDI controller disconnected: ..."), once; "" = none
 const std::string& midi_device2_name();
-void midi_handle_second(const uint8_t* m, int n);     // one raw message of the second port, into the message log
+void midi_handle_second(Synth& s, const uint8_t* m, int n);   // one raw message of the second port: into the message log, and the transport buttons / faders of a control surface
 bool midi_connected();
 const std::string& midi_device_name();                // the open device ("" = none)
 const std::string& midi_error();                      // why the last open failed ("" = no error)
@@ -35,7 +35,8 @@ std::string midi_last_message();                      // a text for the last mes
 uint32_t midi_sdl_event();                            // the SDL user event the callback pushes to wake the loop (0 = none)
 
 // ---- MIDI learn: which control moves which function ----
-enum MidiTarget { MT_MASTER_VOLUME, MT_CHANNEL_VOLUME, MT_CHANNEL_PAN, MT_MODULATION, MT_PITCH_BEND, MT_SUSTAIN, MT_TAP_TEMPO, MT_COUNT };
+enum MidiTarget { MT_MASTER_VOLUME, MT_CHANNEL_VOLUME, MT_CHANNEL_PAN, MT_MODULATION, MT_PITCH_BEND, MT_SUSTAIN, MT_TAP_TEMPO,
+                  MT_PLAY, MT_STOP, MT_RECORD, MT_FADERS, MT_COUNT };      // (new ones go last: the saved bindings are kept by number)
 const char* midi_target_name(int target);
 int         midi_target_source(int target);            // the control (a number, see midi_source_name) that moves it; -1 = none
 std::string midi_source_name(int source);              // "CC 7", "Pitch bend", "SysEx master volume", "(none)"

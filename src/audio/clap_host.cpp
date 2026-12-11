@@ -123,8 +123,9 @@ public:
     double rate = 0.0;
     uint32_t max_frames = 4096;
     bool active = false, processing = false;
-    std::atomic<bool> reset_req{false}, cb_req{false}, rescan_req{false}, lat_req{false}, resize_req{false};
+    std::atomic<bool> restart_req{false}, reset_req{false}, cb_req{false}, rescan_req{false}, lat_req{false}, resize_req{false};
     uint32_t latency = 0;
+    int64_t lat_next = 0, restart_at = 0;
     int64_t steady = 0;
     int fails = 0;
     // audio ports
@@ -167,7 +168,7 @@ const void* h_get_ext(const clap_host_t*, const char* id) {
     if (!std::strcmp(id, CLAP_EXT_TAIL)) return &k_tail;
     return nullptr;
 }
-void h_req_restart(const clap_host_t*) {}
+void h_req_restart(const clap_host_t* h) { if (dbg()) std::fprintf(stderr, "[clap-debug] plugin asks restart\n");  if (h) ((ClapFx*)h->host_data)->restart_req = true; }
 void h_req_process(const clap_host_t*) {}
 void h_req_callback(const clap_host_t* h) { if (dbg()) std::fprintf(stderr, "[clap-debug] plugin asks on_main_thread\n");  if (h) ((ClapFx*)h->host_data)->cb_req = true; }
 }  // namespace
@@ -203,6 +204,7 @@ bool ClapFx::create(const std::string& path_, const std::string& id_, std::strin
     sext = (const clap_plugin_state_t*)plug->get_extension(plug, CLAP_EXT_STATE);
     lext = (const clap_plugin_latency_t*)plug->get_extension(plug, CLAP_EXT_LATENCY);
     text = (const clap_plugin_tail_t*)plug->get_extension(plug, CLAP_EXT_TAIL);
+    if (dbg()) std::fprintf(stderr, "[clap-debug] \"%s\": params=%d state=%d latency=%d tail=%d\n", name.c_str(), pext != nullptr, sext != nullptr, lext != nullptr, text != nullptr);
     // the audio ports: an effect needs an input and an output
     const clap_plugin_audio_ports_t* ap = (const clap_plugin_audio_ports_t*)plug->get_extension(plug, CLAP_EXT_AUDIO_PORTS);
     if (!ap || ap->count(plug, true) == 0 || ap->count(plug, false) == 0) {
@@ -258,6 +260,7 @@ bool ClapFx::activate(double r, std::string& err) {
     sil.assign(4 * (size_t)max_frames, 0.0f);
     active = true;  rate = r;  steady = 0;  fails = 0;
     latency = lext ? lext->get(plug) : 0;
+    if (dbg()) std::fprintf(stderr, "[clap-debug] latency at start: %u frames\n", (unsigned)latency);
     auto fill = [&](std::vector<Port>& ps, std::vector<clap_audio_buffer_t>& bufs) {
         bufs.assign(ps.size(), clap_audio_buffer_t{});
         for (size_t i = 0; i < ps.size(); ++i) {
@@ -300,7 +303,12 @@ void ClapFx::poll() {                                    // GUI thread
         if (out_flag[i].exchange(false) && !dirty[i].load()) { val[i] = out_val[i].load();  text_for[i] = 1e300; }
     const bool resc = rescan_req.exchange(false);
     if (resc || now_ms() < refresh_until.load()) read_params();     // (names and ranges follow, e.g. when the effect type changed)
-    if (lat_req.exchange(false) && lext) latency = lext->get(plug);
+    if (lext && (lat_req.exchange(false) || now_ms() >= lat_next)) {       // (asked for, and now and then anyway: some plugins only know their latency after they have run, and never say it changed)
+        lat_next = now_ms() + 500;
+        const uint32_t l = lext->get(plug);
+        if (l != latency && dbg()) std::fprintf(stderr, "[clap-debug] latency %u -> %u frames\n", (unsigned)latency, (unsigned)l);
+        latency = l;
+    }
 }
 
 bool ClapFx::process(const float* in, float* out, int frames, double bpm, bool playing, double beats) {
@@ -573,6 +581,12 @@ void clap_poll(double rate) {
         ClapFx* f = g_slot[k].fx;
         if (!f) continue;
         f->poll();
+        if (f->restart_req.load() && f->rate > 0.0 && now_ms() >= f->refresh_until.load() && now_ms() - f->restart_at > 300 && f->restart_req.exchange(false)) {      // e.g. its latency changed: once the sliders have stopped moving it starts again, then its latency is read; a request is kept until then, never dropped
+            Lock l(g_slot[k].busy);
+            std::string err;
+            f->restart_at = now_ms();
+            if (!f->activate(f->rate, err)) g_slot[k].error = err;
+        }
         if (f->resize_req.exchange(false)) { Lock l(g_slot[k].busy);  f->nparams = 0;  f->read_params(); }
         if (rate > 0.0 && std::fabs(f->rate - rate) > 0.5) {          // the output device changed its rate: the plugin starts again at the new one
             Lock l(g_slot[k].busy);

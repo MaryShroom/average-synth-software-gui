@@ -1,3 +1,4 @@
+#include <sstream>
 #include "ui_internal.h"
 #include "audiorec.h"
 #include "clap_host.h"
@@ -326,9 +327,24 @@ static void draw_plugin_panel(int k) {
     ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize("Scan").x - ImGui::CalcTextSize("Remove").x - gs.FramePadding.x * 4.0f - gs.ItemSpacing.x * 3.0f - 8.0f));
     if (ImGui::BeginCombo("##plugpick", "Pick a plugin...", ImGuiComboFlags_HeightLarge)) {
         if (!g_plug_scanned) plug_scan();
+        static char filt[64] = "";
+        if (ImGui::IsWindowAppearing()) { filt[0] = 0;  ImGui::SetKeyboardFocusHere(); }
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::InputTextWithHint("##plugfilt", "Search (name, vendor; several words all must match)", filt, sizeof filt);
+        auto lower = [](std::string t) { for (char& c : t) c = (char)std::tolower((unsigned char)c);  return t; };
+        std::vector<std::string> words;
+        { std::istringstream is(lower(filt));  std::string w;  while (is >> w) words.push_back(w); }
         if (g_plug_list.empty()) ImGui::TextDisabled("No CLAP effects found");
+        int shown = 0;
         for (size_t i = 0; i < g_plug_list.size(); ++i) {
             const ClapPluginInfo& p = g_plug_list[i];
+            if (!words.empty()) {
+                const std::string hay = lower(p.name + " " + p.vendor + " " + p.id);
+                bool all = true;
+                for (const std::string& w : words) if (hay.find(w) == std::string::npos) { all = false;  break; }
+                if (!all) continue;
+            }
+            ++shown;
             ImGui::PushID((int)i);
             const std::string label = p.vendor.empty() ? p.name : p.name + "  -  " + p.vendor;
             if (ImGui::Selectable(label.c_str())) {
@@ -339,6 +355,7 @@ static void draw_plugin_panel(int k) {
             if (ImGui::IsItemHovered() && !p.description.empty()) ImGui::SetTooltip("%s\n%s", p.description.c_str(), p.path.c_str());
             ImGui::PopID();
         }
+        if (!g_plug_list.empty() && shown == 0) ImGui::TextDisabled("Nothing matches");
         ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("The CLAP effects found in ~/.clap, /usr/lib/clap, /usr/local/lib/clap and the folders of CLAP_PATH.\nPicking one loads it here (the old one is replaced).");
@@ -356,14 +373,21 @@ static void draw_plugin_panel(int k) {
     const std::vector<ClapParamInfo>* ps = clap_slot_params(k);
     if (!ps || ps->empty()) { ImGui::TextDisabled("This plugin has no parameters to show (it has its own window, which this program cannot open)."); return; }
     ImGui::BeginChild("##plugparams", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
-    const float lw = std::min(160.0f, ImGui::GetContentRegionAvail().x * 0.38f);
+    const float lw = std::min(230.0f, ImGui::GetContentRegionAvail().x * 0.42f);
     for (size_t i = 0; i < ps->size(); ++i) {
         const ClapParamInfo& p = (*ps)[i];
         if (p.hidden) continue;
         if (p.name.find_first_not_of("- ") == std::string::npos) { ImGui::Dummy(ImVec2(0.0f, ImGui::GetFrameHeight()));  continue; }     // an unused slot (a plugin names it "-"): an empty row, so the others stay where they are when the plugin changes it
         ImGui::PushID((int)i);
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(p.module.empty() ? p.name.c_str() : (p.module + "/" + p.name).c_str());
+        {   // the name stops at the slider (a long one is cut, and shown whole in the tooltip)
+            const std::string lbl = p.module.empty() ? p.name : p.module + "/" + p.name;
+            const ImVec2 a = ImGui::GetCursorScreenPos();
+            ImGui::PushClipRect(a, ImVec2(a.x + lw - 8.0f, a.y + ImGui::GetFrameHeight()), true);
+            ImGui::TextUnformatted(lbl.c_str());
+            ImGui::PopClipRect();
+            if (ImGui::IsItemHovered() && ImGui::CalcTextSize(lbl.c_str()).x > lw - 8.0f) ImGui::SetTooltip("%s", lbl.c_str());
+        }
         ImGui::SameLine(lw);
         ImGui::SetNextItemWidth(-1.0f);
         float v = (float)clap_slot_param_get(k, i);

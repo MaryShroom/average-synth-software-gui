@@ -16,7 +16,7 @@ Only plugins that are audio effects (not instruments) are listed.
 ## What works
 
 - Stereo effects (mono ports are handled: the input is mixed to mono, the output is copied to both sides).
-- The plugin's parameters as sliders in the aux panel (double-click: back to the default, the tooltip says which). Hidden parameters and unused slots named "-" are not shown. A parameter that picks an effect or a mode (Surge XT's FX Type) is a slider too; dragging it runs every effect on the way, so click the slider where you want it.
+- The plugin's parameters as sliders in the aux panel (double-click: back to the default, the tooltip says which). Hidden parameters are not shown; an unused slot a plugin names "-" is an empty row, so the others stay where they are. A parameter that picks an effect or a mode (Surge XT's FX Type) is a slider too; dragging it runs every effect on the way, so click the slider where you want it.
 - Plugins that change their effect (Surge XT Effects: FX Type) may take a moment, or a short rise in the DSP load, when the choice changes: the plugin builds the new effect.
 - The plugin's saved state and its parameter values are stored in the project (`.asproj`) and loaded again with it.
   A project whose plugin is missing still keeps the plugin's name and state, so saving it again does not lose them.
@@ -29,7 +29,7 @@ Only plugins that are audio effects (not instruments) are listed.
 
 - **The plugin's own window.** Plugins with a graphical interface can only be set through the sliders here.
 - Parameter automation from the song (the Control tab) and MIDI learn for plugin parameters.
-- Latency compensation: a plugin that delays the sound (a look-ahead limiter) is heard late; its latency is shown in the panel.
+- Latency compensation: a plugin that delays the sound (a look-ahead limiter) is heard late; its latency is shown in the panel and follows the plugin's own setting.
 - Plugins that need more than one stereo input (side-chain) get silence on the extra inputs.
 - Presets of a plugin: only the state that goes into the project.
 - LV2 and VST3 plugins (planned).
@@ -49,7 +49,8 @@ brings it back with the same settings, and the export has it.
 
 | Plugin | Version | Result | Notes |
 |---|---|---|---|
-| Surge XT Effects (Surge Synth Team) | | works | loads, processes, saves and loads its state in the project; changing FX Type raises the DSP load for a moment |
+| Surge XT Effects (Surge Synth Team) | 1.3.4 | works | loads, processes, saves and loads its state in the project; changing FX Type raises the DSP load for a moment; the other sliders follow the chosen effect |
+| LSP Plugins, CLAP build: Limiter Stereo, Compressor Stereo, Graphic Equalizer x32 Stereo, Latency Meter | 1.2.14 | works | loads, processes, parameters respond; the limiter's look-ahead latency is shown in the panel. Saving, reopening and export were not checked yet. Side-chain inputs get silence |
 | ASS Test Effect (`tools/clap_test/test_effect.c`) | 1.0 | works | gain and low-pass; build it with the command at the top of the file |
 
 ## Trying the host with the test plugin

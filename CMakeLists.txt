@@ -196,6 +196,14 @@ if(ALSA_FOUND)
     target_link_libraries(AverageSynthSoftwareGUI PRIVATE rtmidi)
 endif()
 
+# X11 (libx11-dev): the window a plugin that only has an embedded window is drawn into (CLAP). Without it, only plugins with a floating window get a Window button.
+find_package(X11 QUIET)
+if(X11_FOUND AND X11_X11_LIB)
+    target_compile_definitions(AverageSynthSoftwareGUI PRIVATE ASS_HAVE_X11=1)
+    target_include_directories(AverageSynthSoftwareGUI PRIVATE ${X11_INCLUDE_DIR})
+    target_link_libraries(AverageSynthSoftwareGUI PRIVATE ${X11_X11_LIB})
+endif()
+
 target_link_libraries(AverageSynthSoftwareGUI PRIVATE
     imgui
     stbvorbis

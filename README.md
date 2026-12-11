@@ -74,19 +74,21 @@ You need a C++17 compiler, CMake and the SDL2 development library. For MIDI keyb
 ### Ubuntu / Debian
 ```bash
 sudo apt update
-sudo apt install build-essential cmake libsdl2-dev libasound2-dev
+sudo apt install build-essential cmake libsdl2-dev libasound2-dev libx11-dev
 ```
 
 ### Fedora / RHEL
 ```bash
 sudo dnf groupinstall "Development Tools"
-sudo dnf install cmake SDL2-devel alsa-lib-devel
+sudo dnf install cmake SDL2-devel alsa-lib-devel libX11-devel
 ```
 
 ### Arch
 ```bash
-sudo pacman -S base-devel cmake sdl2 alsa-lib
+sudo pacman -S base-devel cmake sdl2 alsa-lib libx11
 ```
+
+`libx11` (the X11 development files) is only used for the windows of CLAP plugins; the program builds without it, but plugins that can only draw inside a host window (Surge XT) then have no Window button. It is usually installed together with SDL anyway.
 
 ## Build Instructions
 

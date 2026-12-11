@@ -85,13 +85,14 @@ static const clap_plugin_tail_t k_tail = { tl_get };
 // A tiny floating X11 window (build with -DASS_TEST_X11 -lX11): click it to set the gain. It runs on the host's posix fd support, like many real plugin windows.
 #include <X11/Xlib.h>
 typedef struct { Display* dpy;  Window win;  Atom del;  int fd; } Gui;
-static bool g_is_api(const clap_plugin_t* p, const char* api, bool fl) { (void)p; return fl && !strcmp(api, CLAP_WINDOW_API_X11); }
-static bool g_pref(const clap_plugin_t* p, const char** api, bool* fl) { (void)p; *api = CLAP_WINDOW_API_X11;  *fl = true;  return true; }
+static int emb(void) { return getenv("ASS_TEST_EMBED") != NULL; }      // ASS_TEST_EMBED=1: only an embedded window, like Surge XT
+static bool g_is_api(const clap_plugin_t* p, const char* api, bool fl) { (void)p; return (fl != (bool)emb()) && !strcmp(api, CLAP_WINDOW_API_X11); }
+static bool g_pref(const clap_plugin_t* p, const char** api, bool* fl) { (void)p; *api = CLAP_WINDOW_API_X11;  *fl = !emb();  return true; }
 static void paint(Fx* f) { Gui* g = f->gui;  if (!g || !g->win) return;  XClearWindow(g->dpy, g->win);
     const int w = (int)((f->gain_db + 24.0) / 48.0 * 300.0);  XFillRectangle(g->dpy, g->win, DefaultGC(g->dpy, DefaultScreen(g->dpy)), 0, 20, w, 40);  XFlush(g->dpy); }
 static bool g_create(const clap_plugin_t* p, const char* api, bool fl) {
-    Fx* f = p->plugin_data;  if (!fl || strcmp(api, CLAP_WINDOW_API_X11)) return false;
-    Gui* g = calloc(1, sizeof *g);  g->dpy = XOpenDisplay(NULL);  if (!g->dpy) { free(g);  return false; }
+    Fx* f = p->plugin_data;  if (fl == (bool)emb() || strcmp(api, CLAP_WINDOW_API_X11)) { fprintf(stderr, "[test plugin] create refused fl=%d emb=%d\n", (int)fl, emb()); return false; }
+    Gui* g = calloc(1, sizeof *g);  g->dpy = XOpenDisplay(NULL);  if (!g->dpy) { fprintf(stderr, "[test plugin] XOpenDisplay failed\n"); free(g);  return false; }
     const int s = DefaultScreen(g->dpy);
     g->win = XCreateSimpleWindow(g->dpy, RootWindow(g->dpy, s), 100, 100, 300, 80, 1, BlackPixel(g->dpy, s), WhitePixel(g->dpy, s));
     XSelectInput(g->dpy, g->win, ExposureMask | ButtonPressMask | ButtonMotionMask | StructureNotifyMask);
@@ -114,14 +115,14 @@ static bool g_no(const clap_plugin_t* p) { (void)p; return false; }
 static bool g_hints(const clap_plugin_t* p, clap_gui_resize_hints_t* h) { (void)p; (void)h; return false; }
 static bool g_adj(const clap_plugin_t* p, uint32_t* w, uint32_t* h) { (void)p; (void)w; (void)h; return false; }
 static bool g_setsize(const clap_plugin_t* p, uint32_t w, uint32_t h) { (void)p; (void)w; (void)h; return false; }
-static bool g_parent(const clap_plugin_t* p, const clap_window_t* w) { (void)p; (void)w; return false; }
+static bool g_parent(const clap_plugin_t* p, const clap_window_t* w) { Fx* f = p->plugin_data;  Gui* g = f->gui;  if (!g || !w || strcmp(w->api, CLAP_WINDOW_API_X11)) return false;  XReparentWindow(g->dpy, g->win, (Window)w->x11, 0, 0);  XFlush(g->dpy);  return true; }
 static bool g_transient(const clap_plugin_t* p, const clap_window_t* w) { Fx* f = p->plugin_data;  Gui* g = f->gui;  if (g && w && !strcmp(w->api, CLAP_WINDOW_API_X11)) XSetTransientForHint(g->dpy, g->win, (Window)w->x11);  fprintf(stderr, "[test plugin] transient for 0x%lx\n", (unsigned long)w->x11);  return true; }
 static void g_title(const clap_plugin_t* p, const char* t) { Fx* f = p->plugin_data;  Gui* g = f->gui;  if (g) XStoreName(g->dpy, g->win, t); }
 static bool g_show(const clap_plugin_t* p) { Fx* f = p->plugin_data;  Gui* g = f->gui;  if (!g) return false;  XMapRaised(g->dpy, g->win);  XFlush(g->dpy);  return true; }
 static bool g_hide(const clap_plugin_t* p) { Fx* f = p->plugin_data;  Gui* g = f->gui;  if (!g) return false;  XUnmapWindow(g->dpy, g->win);  XFlush(g->dpy);  return true; }
 static const clap_plugin_gui_t k_gui = { g_is_api, g_pref, g_create, g_destroy, g_scale, g_size, g_no, g_hints, g_adj, g_setsize, g_parent, g_transient, g_title, g_show, g_hide };
 static void fd_on(const clap_plugin_t* p, int fd, clap_posix_fd_flags_t fl) {
-    (void)fd; (void)fl;  Fx* f = p->plugin_data;  Gui* g = f->gui;  if (!g) return;
+    (void)fd; (void)fl;  Fx* f = p->plugin_data;  Gui* g = f->gui;  if (!g) return;  if (getenv("ASS_TEST_VERBOSE")) fprintf(stderr, "[test plugin] on_fd, pending=%d\n", XPending(g->dpy));
     while (XPending(g->dpy)) {
         XEvent e;  XNextEvent(g->dpy, &e);
         if (e.type == Expose) paint(f);

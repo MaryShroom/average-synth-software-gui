@@ -17,6 +17,10 @@
 #include <poll.h>
 #include <sys/stat.h>
 #include <thread>
+#ifdef ASS_HAVE_X11
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#endif
 
 namespace {
 
@@ -120,6 +124,13 @@ public:
     const clap_plugin_timer_support_t* tmext = nullptr;
     const clap_plugin_posix_fd_support_t* fdext = nullptr;
     bool gui_created = false, gui_shown = false;
+    std::atomic<bool> gui_embedded{false};              // the plugin only has an embedded window: it is drawn into one this program makes (X11)
+    std::atomic<uint32_t> req_w{0}, req_h{0};           // a size the plugin asks for (embedded)
+#ifdef ASS_HAVE_X11
+    Display* xdpy = nullptr;  unsigned long xwin = 0;  unsigned long xdel = 0;  uint32_t xw = 0, xh = 0;  bool xcan_resize = false;
+#endif
+    void x_close_container();
+    void x_events();
     std::atomic<bool> gui_live{false};                  // the window is open: the audio thread keeps running blocks so the plugin can report what is changed in it
     std::atomic<bool> gui_closed_req{false}, gui_closed_destroyed{false}, gui_show_req{false}, gui_hide_req{false}, flush_req{false};
     struct Timer { clap_id id;  uint32_t period;  int64_t due; };
@@ -176,7 +187,12 @@ const clap_host_state_t k_st = { h_state_dirty };
 const clap_host_tail_t k_tail = { h_tail_changed };
 // the plugin's window
 void h_g_hints(const clap_host_t*) {}
-bool h_g_resize(const clap_host_t*, uint32_t, uint32_t) { return false; }            // (floating windows size themselves)
+bool h_g_resize(const clap_host_t* h, uint32_t w, uint32_t hh) {                       // (floating windows size themselves)
+    if (!h) return false;
+    ClapFx* f = (ClapFx*)h->host_data;
+    if (!f->gui_embedded.load()) return false;
+    f->req_w = w;  f->req_h = hh;  return true;
+}
 bool h_g_show(const clap_host_t* h) { if (dbg()) std::fprintf(stderr, "[clap-debug] plugin asks to show its window\n");  if (h) ((ClapFx*)h->host_data)->gui_show_req = true;  return true; }
 bool h_g_hide(const clap_host_t* h) { if (dbg()) std::fprintf(stderr, "[clap-debug] plugin asks to hide its window\n");  if (h) ((ClapFx*)h->host_data)->gui_hide_req = true;  return true; }
 void h_g_closed(const clap_host_t* h, bool was_destroyed) {
@@ -372,29 +388,109 @@ void ClapFx::deactivate() {
 
 static unsigned long g_transient_x11 = 0;             // the program's own X11 window: the plugin's window stays above it
 
-bool ClapFx::gui_possible() { return plug && gext && gext->is_api_supported && gext->is_api_supported(plug, CLAP_WINDOW_API_X11, true); }
+bool ClapFx::gui_possible() {
+    if (!plug || !gext || !gext->is_api_supported) return false;
+    if (gext->is_api_supported(plug, CLAP_WINDOW_API_X11, true)) return true;
+#ifdef ASS_HAVE_X11
+    return gext->is_api_supported(plug, CLAP_WINDOW_API_X11, false);
+#else
+    return false;
+#endif
+}
+
+void ClapFx::x_close_container() {
+#ifdef ASS_HAVE_X11
+    if (xdpy) { if (xwin) XDestroyWindow(xdpy, xwin);  XSync(xdpy, False);  XCloseDisplay(xdpy); }
+    xdpy = nullptr;  xwin = 0;
+#endif
+}
 
 bool ClapFx::gui_open(std::string& err) {
     if (!plug || !gext) { err = "this plugin has no window of its own";  return false; }
     if (!gui_created) {
-        if (!gui_possible()) { err = "this plugin cannot open a floating X11 window";  return false; }
-        if (!gext->create(plug, CLAP_WINDOW_API_X11, true)) { err = "the plugin could not make its window";  return false; }
-        gui_created = true;
-        if (g_transient_x11 && gext->set_transient) { clap_window_t w;  std::memset(&w, 0, sizeof w);  w.api = CLAP_WINDOW_API_X11;  w.x11 = (clap_xwnd)g_transient_x11;  gext->set_transient(plug, &w); }
-        if (gext->suggest_title) gext->suggest_title(plug, name.c_str());
+        if (!gui_possible()) { err = "this plugin has no window this program can show";  return false; }
+        if (gext->is_api_supported(plug, CLAP_WINDOW_API_X11, true)) {
+            if (!gext->create(plug, CLAP_WINDOW_API_X11, true)) { err = "the plugin could not make its window";  return false; }
+            gui_created = true;  gui_embedded = false;
+            if (g_transient_x11 && gext->set_transient) { clap_window_t w;  std::memset(&w, 0, sizeof w);  w.api = CLAP_WINDOW_API_X11;  w.x11 = (clap_xwnd)g_transient_x11;  gext->set_transient(plug, &w); }
+            if (gext->suggest_title) gext->suggest_title(plug, name.c_str());
+        } else {
+#ifdef ASS_HAVE_X11
+            // embedded only: a plain top-level window of its own (not a part of this program's window) is made, and the plugin draws inside it
+            if (!gext->create(plug, CLAP_WINDOW_API_X11, false)) { err = "the plugin could not make its window";  return false; }
+            uint32_t w = 640, h = 400;
+            if (gext->get_size) gext->get_size(plug, &w, &h);
+            w = std::clamp<uint32_t>(w, 32, 8192);  h = std::clamp<uint32_t>(h, 32, 8192);
+            xdpy = XOpenDisplay(nullptr);
+            if (!xdpy) { gext->destroy(plug);  err = "no X11 display (a Wayland session needs XWayland for plugin windows)";  return false; }
+            const int scr = DefaultScreen(xdpy);
+            xwin = XCreateSimpleWindow(xdpy, RootWindow(xdpy, scr), 120, 120, w, h, 0, BlackPixel(xdpy, scr), BlackPixel(xdpy, scr));
+            XSelectInput(xdpy, xwin, StructureNotifyMask);
+            xdel = (unsigned long)XInternAtom(xdpy, "WM_DELETE_WINDOW", False);
+            Atom del = (Atom)xdel;  XSetWMProtocols(xdpy, xwin, &del, 1);
+            XStoreName(xdpy, xwin, name.c_str());
+            xcan_resize = gext->can_resize && gext->can_resize(plug);
+            if (!xcan_resize) {                                      // a fixed size: the window manager does not offer to resize it
+                XSizeHints* sh = XAllocSizeHints();
+                if (sh) { sh->flags = PMinSize | PMaxSize;  sh->min_width = sh->max_width = (int)w;  sh->min_height = sh->max_height = (int)h;  XSetWMNormalHints(xdpy, xwin, sh);  XFree(sh); }
+            }
+            if (g_transient_x11) XSetTransientForHint(xdpy, xwin, (Window)g_transient_x11);
+            xw = w;  xh = h;
+            XMapRaised(xdpy, xwin);
+            XSync(xdpy, False);                                       // the plugin (another connection) must find the window
+            clap_window_t cw;  std::memset(&cw, 0, sizeof cw);  cw.api = CLAP_WINDOW_API_X11;  cw.x11 = (clap_xwnd)xwin;
+            if (!gext->set_parent(plug, &cw)) { gext->destroy(plug);  x_close_container();  err = "the plugin could not use the window";  return false; }
+            gui_created = true;  gui_embedded = true;
+#else
+            err = "this build has no X11 support for embedded plugin windows";  return false;
+#endif
+        }
     }
-    if (!gext->show(plug)) { gext->destroy(plug);  gui_created = false;  gui_shown = false;  err = "the plugin could not show its window";  return false; }
+    if (!gext->show(plug)) { gui_close();  err = "the plugin could not show its window";  return false; }
     gui_shown = true;  gui_live = true;
     return true;
 }
 
 void ClapFx::gui_close() {
     gui_live = false;
-    if (!plug || !gext || !gui_created) return;
+    if (!plug || !gext || !gui_created) { x_close_container();  return; }
     if (dbg()) std::fprintf(stderr, "[clap-debug] closing the plugin window\n");
     if (gui_shown && gext->hide) gext->hide(plug);
     gext->destroy(plug);
     gui_created = gui_shown = false;
+    gui_embedded = false;
+    x_close_container();
+}
+
+// The events of the window this program made for an embedded plugin: its close button, and a new size.
+void ClapFx::x_events() {
+#ifdef ASS_HAVE_X11
+    if (!xdpy) return;
+    bool close_it = false;
+    uint32_t nw = 0, nh = 0;
+    while (XPending(xdpy)) {
+        XEvent e;  XNextEvent(xdpy, &e);
+        if (e.type == ClientMessage && (unsigned long)e.xclient.data.l[0] == xdel) close_it = true;
+        else if (e.type == DestroyNotify && e.xdestroywindow.window == xwin) close_it = true;
+        else if (e.type == ConfigureNotify && e.xconfigure.window == xwin) { nw = (uint32_t)e.xconfigure.width;  nh = (uint32_t)e.xconfigure.height; }
+    }
+    if (close_it) { gui_closed_req = true;  gui_closed_destroyed = false;  return; }
+    if (xcan_resize && nw && nh && (nw != xw || nh != xh) && gext && gui_created) {          // the user resized the window: the plugin follows
+        uint32_t aw = nw, ah = nh;
+        if (gext->adjust_size) gext->adjust_size(plug, &aw, &ah);
+        if (gext->set_size && gext->set_size(plug, aw, ah)) { xw = aw;  xh = ah;  if (aw != nw || ah != nh) XResizeWindow(xdpy, xwin, aw, ah); }
+    }
+    const uint32_t rw = req_w.exchange(0), rh = req_h.exchange(0);       // the plugin asks for a size (its own button, a zoom setting)
+    if (rw && rh && gui_created) {
+        uint32_t aw = rw, ah = rh;
+        if (gext->adjust_size) gext->adjust_size(plug, &aw, &ah);
+        if (gext->set_size && gext->set_size(plug, aw, ah)) {
+            xw = aw;  xh = ah;
+            if (!xcan_resize) { XSizeHints* sh = XAllocSizeHints();  if (sh) { sh->flags = PMinSize | PMaxSize;  sh->min_width = sh->max_width = (int)aw;  sh->min_height = sh->max_height = (int)ah;  XSetWMNormalHints(xdpy, xwin, sh);  XFree(sh); } }
+            XResizeWindow(xdpy, xwin, aw, ah);  XFlush(xdpy);
+        }
+    }
+#endif
 }
 
 // The plugin's timers and file descriptors (its window runs on them, when it has no thread of its own).
@@ -438,6 +534,7 @@ ClapFx::~ClapFx() {
 void ClapFx::poll() {                                    // GUI thread
     if (cb_req.exchange(false) && plug) plug->on_main_thread(plug);
     run_timers_and_fds();
+    x_events();
     {   // The window was closed (its close button) or the plugin asks to hide it: it is destroyed, and the next Window click makes a new one. (A plugin that hid
         // and showed the same window again did not always bring it back, and one that had closed it itself crashed when hidden again.)
         const bool closed = gui_closed_req.exchange(false), hide = gui_hide_req.exchange(false);
@@ -445,7 +542,8 @@ void ClapFx::poll() {                                    // GUI thread
             if (dbg()) std::fprintf(stderr, "[clap-debug] the plugin window went away: destroying it\n");
             gui_live = false;
             gext->destroy(plug);
-            gui_created = gui_shown = false;
+            gui_created = gui_shown = false;  gui_embedded = false;
+            x_close_container();
         } else if (closed || hide) { gui_shown = false;  gui_live = false; }
     }
     if (gui_show_req.exchange(false) && !gui_created) { std::string e;  gui_open(e); }

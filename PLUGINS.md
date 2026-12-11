@@ -15,7 +15,7 @@ Only plugins that are audio effects (not instruments) are listed.
 
 ## What works
 
-- The plugin's own window, as a floating X11 window: the **Window** button next to Remove (it shows only for a plugin that has one) opens it, **Close** shuts it. It stays above this program's window, and what you change in it moves the sliders here (and the other way round). On Wayland this program runs on XWayland, which has X11, so it works there too; a Wayland session without XWayland has no way to show it.
+- The plugin's own window, on X11: the **Window** button next to Remove (it shows only for a plugin that has one) opens it, **Close** shuts it. A plugin with a floating window opens it itself; one that can only draw inside a window of the program's (Surge XT) gets a plain separate window made for it, sized to what the plugin asks for, with the window manager's title bar and its close button. This needs the X11 development files when building (`libx11-dev`); without them only plugins with a floating window get the button. It stays above this program's window, and what you change in it moves the sliders here (and the other way round). On Wayland this program runs on XWayland, which has X11, so it works there too; a Wayland session without XWayland has no way to show it.
 - Stereo effects (mono ports are handled: the input is mixed to mono, the output is copied to both sides).
 - The plugin's parameters as sliders in the aux panel (double-click: back to the default, the tooltip says which). Hidden parameters are not shown; an unused slot a plugin names "-" is an empty row, so the others stay where they are. A parameter that picks an effect or a mode (Surge XT's FX Type) is a slider too; dragging it runs every effect on the way, so click the slider where you want it.
 - Plugins that change their effect (Surge XT Effects: FX Type) may take a moment, or a short rise in the DSP load, when the choice changes: the plugin builds the new effect.
@@ -28,7 +28,7 @@ Only plugins that are audio effects (not instruments) are listed.
 
 ## What does not work yet
 
-- **The plugin's own window, embedded.** The **Window** button opens it as a separate floating window (X11); it does not sit inside this program's window. Plugins that only offer an embedded window, or only Wayland, still have the sliders. Not every plugin has a window.
+- **The plugin's window inside this program's window.** The **Window** button opens the plugin's window as a separate window; it never sits inside the main window. Plugins with only a Wayland window, or none, have just the sliders.
 - Parameter automation from the song (the Control tab) and MIDI learn for plugin parameters.
 - Latency compensation: a plugin that delays the sound (a look-ahead limiter) is heard late; its latency is shown in the panel and follows the plugin's own setting.
 - Plugins that need more than one stereo input (side-chain) get silence on the extra inputs.

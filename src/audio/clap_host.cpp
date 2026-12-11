@@ -4,6 +4,7 @@
 #include <clap/clap.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -17,6 +18,9 @@
 #include <thread>
 
 namespace {
+
+// ASS_CLAP_DEBUG=1 in the environment: what the plugins tell the host and what the host sends is written to stderr (to find out why a plugin's parameters do not follow)
+static bool dbg() { static const bool d = std::getenv("ASS_CLAP_DEBUG") != nullptr;  return d; }
 
 std::thread::id g_main_tid;                         // the GUI thread: set by the first call of a GUI-side function
 thread_local bool t_in_audio = false;
@@ -61,7 +65,6 @@ bool has_feature(const clap_plugin_descriptor_t* d, const char* f) {
 struct EvIn { std::vector<clap_event_param_value_t> pv; };
 uint32_t ev_size(const clap_input_events_t* l) { return (uint32_t)((EvIn*)l->ctx)->pv.size(); }
 const clap_event_header_t* ev_get(const clap_input_events_t* l, uint32_t i) { EvIn* e = (EvIn*)l->ctx;  return i < e->pv.size() ? &e->pv[i].header : nullptr; }
-bool ev_push(const clap_output_events_t*, const clap_event_header_t*) { return true; }          // what the plugin reports back is not used
 
 // ---- state streams ----
 int64_t os_write(const clap_ostream_t* s, const void* buf, uint64_t size) {
@@ -93,6 +96,8 @@ public:
     bool activate(double rate, std::string& err);
     void deactivate();
     bool process(const float* in, float* out, int frames, double bpm, bool playing, double beats);
+    void flush(int frames);                            // audio thread: while the aux is idle, a block of silence lets the plugin act on a change
+    std::vector<float> sil;                            // silence in / scratch out for it (2 * max_frames each)
     std::vector<uint8_t> save_state();
     bool load_state(const std::vector<uint8_t>& v);
     void read_params();
@@ -109,13 +114,16 @@ public:
     std::vector<clap_param_info_t> raw;
     std::unique_ptr<std::atomic<double>[]> val;        // the parameter values (what the GUI shows and the audio thread sends)
     std::unique_ptr<std::atomic<bool>[]> dirty;        // changed by the GUI, to be sent to the plugin with the next block
+    std::unique_ptr<std::atomic<double>[]> out_val;    // a value the plugin reported by itself (an output event), for the GUI to take over
+    std::unique_ptr<std::atomic<bool>[]> out_flag;
+    std::atomic<int64_t> refresh_until{0};             // ms (steady clock): until then the parameters (names, ranges, values) are read again every frame, because a change of one parameter can change the others
     size_t nparams = 0;
     std::vector<std::string> text_cache;               // the formatted value of each parameter, with the value it was made for
     std::vector<double> text_for;
     double rate = 0.0;
     uint32_t max_frames = 4096;
     bool active = false, processing = false;
-    std::atomic<bool> reset_req{false}, cb_req{false}, rescan_req{false}, lat_req{false};
+    std::atomic<bool> reset_req{false}, cb_req{false}, rescan_req{false}, lat_req{false}, resize_req{false};
     uint32_t latency = 0;
     int64_t steady = 0;
     int fails = 0;
@@ -134,7 +142,10 @@ void h_log(const clap_host_t* h, clap_log_severity sev, const char* msg) {
 }
 bool h_is_main(const clap_host_t*) { return std::this_thread::get_id() == g_main_tid; }
 bool h_is_audio(const clap_host_t*) { return t_in_audio; }
-void h_p_rescan(const clap_host_t* h, clap_param_rescan_flags) { if (h) ((ClapFx*)h->host_data)->rescan_req = true; }
+void h_p_rescan(const clap_host_t* h, clap_param_rescan_flags fl) {
+    if (dbg()) std::fprintf(stderr, "[clap-debug] plugin asks rescan flags=0x%x (%s thread)\n", (unsigned)fl, t_in_audio ? "audio" : "other");
+    if (h) ((ClapFx*)h->host_data)->rescan_req = true;
+}
 void h_p_clear(const clap_host_t*, clap_id, clap_param_clear_flags) {}
 void h_p_flush(const clap_host_t*) {}
 void h_lat_changed(const clap_host_t* h) { if (h) ((ClapFx*)h->host_data)->lat_req = true; }
@@ -158,8 +169,21 @@ const void* h_get_ext(const clap_host_t*, const char* id) {
 }
 void h_req_restart(const clap_host_t*) {}
 void h_req_process(const clap_host_t*) {}
-void h_req_callback(const clap_host_t* h) { if (h) ((ClapFx*)h->host_data)->cb_req = true; }
+void h_req_callback(const clap_host_t* h) { if (dbg()) std::fprintf(stderr, "[clap-debug] plugin asks on_main_thread\n");  if (h) ((ClapFx*)h->host_data)->cb_req = true; }
 }  // namespace
+
+static int64_t now_ms() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
+// What the plugin reports back while it processes: the values it changed itself (Surge sets the other parameters when its effect type changes).
+static bool ev_push(const clap_output_events_t* l, const clap_event_header_t* h) {
+    ClapFx* f = l ? (ClapFx*)l->ctx : nullptr;
+    if (dbg() && h) std::fprintf(stderr, "[clap-debug] output event type=%u\n", (unsigned)h->type);
+    if (!f || !h || h->space_id != CLAP_CORE_EVENT_SPACE_ID || h->type != CLAP_EVENT_PARAM_VALUE) return true;
+    const clap_event_param_value_t* e = (const clap_event_param_value_t*)h;
+    if (dbg()) std::fprintf(stderr, "[clap-debug]   param %u = %g\n", (unsigned)e->param_id, e->value);
+    for (size_t i = 0; i < f->nparams; ++i) if (f->raw[i].id == e->param_id) { f->out_val[i] = e->value;  f->out_flag[i] = true;  f->refresh_until = now_ms() + 600;  break; }
+    return true;
+}
 
 bool ClapFx::create(const std::string& path_, const std::string& id_, std::string& err) {
     note_main_thread();
@@ -204,11 +228,16 @@ void ClapFx::read_params() {
     if (nparams == 0) {
         nparams = n;
         val.reset(new std::atomic<double>[n ? n : 1]);  dirty.reset(new std::atomic<bool>[n ? n : 1]);
-        for (size_t i = 0; i < n; ++i) { val[i] = 0.0;  dirty[i] = false; }
+        out_val.reset(new std::atomic<double>[n ? n : 1]);  out_flag.reset(new std::atomic<bool>[n ? n : 1]);
+        for (size_t i = 0; i < n; ++i) { val[i] = 0.0;  dirty[i] = false;  out_val[i] = 0.0;  out_flag[i] = false; }
         raw.assign(n, clap_param_info_t{});  params.assign(n, ClapParamInfo{});
         text_cache.assign(n, std::string());  text_for.assign(n, 1e300);
     }
-    if (n != nparams) return;                           // a changed number of parameters is not followed (rare)
+    if (n != nparams) {                                 // a different number of parameters (an effect type with more or fewer): clap_poll makes the lists again, with the audio side locked
+        if (dbg()) std::fprintf(stderr, "[clap-debug] parameter count %zu -> %u\n", nparams, n);
+        resize_req = true;
+        return;
+    }
     for (size_t i = 0; i < n; ++i) {
         clap_param_info_t& r = raw[i];  std::memset(&r, 0, sizeof r);
         if (!pext->get_info(plug, (uint32_t)i, &r)) continue;
@@ -226,6 +255,7 @@ bool ClapFx::activate(double r, std::string& err) {
     if (active) deactivate();
     max_frames = 4096;
     if (!plug->activate(plug, r, 1, max_frames)) { err = "the plugin refused to start at this sample rate";  return false; }
+    sil.assign(4 * (size_t)max_frames, 0.0f);
     active = true;  rate = r;  steady = 0;  fails = 0;
     latency = lext ? lext->get(plug) : 0;
     auto fill = [&](std::vector<Port>& ps, std::vector<clap_audio_buffer_t>& bufs) {
@@ -266,7 +296,10 @@ ClapFx::~ClapFx() {
 
 void ClapFx::poll() {                                    // GUI thread
     if (cb_req.exchange(false) && plug) plug->on_main_thread(plug);
-    if (rescan_req.exchange(false)) read_params();
+    for (size_t i = 0; i < nparams; ++i)                 // values the plugin changed by itself
+        if (out_flag[i].exchange(false) && !dirty[i].load()) { val[i] = out_val[i].load();  text_for[i] = 1e300; }
+    const bool resc = rescan_req.exchange(false);
+    if (resc || now_ms() < refresh_until.load()) read_params();     // (names and ranges follow, e.g. when the effect type changed)
     if (lat_req.exchange(false) && lext) latency = lext->get(plug);
 }
 
@@ -277,7 +310,7 @@ bool ClapFx::process(const float* in, float* out, int frames, double bpm, bool p
     if (reset_req.exchange(false)) plug->reset(plug);
     Port& pi = ins[0];  Port& po = outs[0];
     clap_input_events_t ie = { &evin, ev_size, ev_get };
-    clap_output_events_t oe = { nullptr, ev_push };
+    clap_output_events_t oe = { this, ev_push };
     clap_event_transport_t tr;  std::memset(&tr, 0, sizeof tr);
     tr.header.size = sizeof tr;  tr.header.space_id = CLAP_CORE_EVENT_SPACE_ID;  tr.header.type = CLAP_EVENT_TRANSPORT;
     tr.tsig_num = 4;  tr.tsig_denom = 4;
@@ -328,6 +361,19 @@ bool ClapFx::process(const float* in, float* out, int frames, double bpm, bool p
     t_in_audio = false;
     if (ok) fails = 0;
     return ok;
+}
+
+void ClapFx::flush(int frames) {
+    // Some plugins (Surge XT) only act on a parameter change inside process() and tell the host about the consequences afterwards
+    // (new names, ranges, values). So while the aux is idle, a short block of silence is run for a moment after each change.
+    if (!plug || !active || fails > 50) return;
+    bool any = false;
+    for (size_t i = 0; i < nparams; ++i) if (dirty[i].load()) { any = true;  break; }
+    if (!any && now_ms() >= refresh_until.load()) return;
+    const int n = std::min(std::max(frames, 16), (int)max_frames);
+    if (sil.size() < 2 * (size_t)n) return;                      // (made in activate; never allocate here)
+    if (dbg() && any) std::fprintf(stderr, "[clap-debug] idle: running %d frames of silence to deliver a change\n", n);
+    process(sil.data(), sil.data() + sil.size() / 2, n, 0.0, false, 0.0);
 }
 
 std::vector<uint8_t> ClapFx::save_state() {
@@ -496,6 +542,8 @@ void clap_slot_param_set(int k, size_t i, double v) {
     if (!f || i >= f->nparams) return;
     f->val[i] = std::clamp(v, std::min(f->params[i].min, f->params[i].max), std::max(f->params[i].min, f->params[i].max));
     f->dirty[i] = true;
+    f->refresh_until = now_ms() + 600;                  // a change can change other parameters: read them all again for a moment
+    if (dbg()) std::fprintf(stderr, "[clap-debug] GUI sets param %u (%s) = %g\n", (unsigned)f->raw[i].id, f->params[i].name.c_str(), v);
 }
 std::string clap_slot_param_default_text(int k, size_t i) {
     ClapFx* f = ok_slot(k) ? g_slot[k].fx : nullptr;
@@ -525,6 +573,7 @@ void clap_poll(double rate) {
         ClapFx* f = g_slot[k].fx;
         if (!f) continue;
         f->poll();
+        if (f->resize_req.exchange(false)) { Lock l(g_slot[k].busy);  f->nparams = 0;  f->read_params(); }
         if (rate > 0.0 && std::fabs(f->rate - rate) > 0.5) {          // the output device changed its rate: the plugin starts again at the new one
             Lock l(g_slot[k].busy);
             std::string err;
@@ -541,6 +590,14 @@ bool clap_slot_process(int k, const float* in, float* out, int frames, double bp
     if (s.fx && s.fx->active) ok = s.fx->process(in, out, frames, bpm, playing, beats);
     s.busy.store(false, std::memory_order_release);
     return ok;
+}
+
+void clap_slot_flush(int k, int frames) {
+    if (!ok_slot(k)) return;
+    Slot& s = g_slot[k];
+    if (s.busy.exchange(true, std::memory_order_acquire)) return;
+    if (s.fx) s.fx->flush(frames);
+    s.busy.store(false, std::memory_order_release);
 }
 
 void clap_slot_reset(int k) { if (ok_slot(k) && g_slot[k].fx) g_slot[k].fx->reset_req = true; }

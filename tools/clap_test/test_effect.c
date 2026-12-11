@@ -1,4 +1,5 @@
 // A tiny CLAP effect for testing the plugin host: stereo gain (dB) and a one-pole low-pass (cutoff Hz), both with a state.
+// Its "Mode" parameter changes the others by itself (an output event and a rescan), like an effect with several types, to test that the host follows.
 // Build:  gcc -shared -fPIC -O2 -I<clap>/include test_effect.c -o ASSTestEffect.clap -lm     (then put it in ~/.clap or a folder of CLAP_PATH)
 // Public domain, written for this project.
 #include <clap/clap.h>
@@ -7,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { const clap_host_t* host;  clap_plugin_t plugin;  double gain_db, cutoff;  double rate;  float z[2]; } Fx;
+typedef struct { const clap_host_t* host;  clap_plugin_t plugin;  double gain_db, cutoff, mode;  double rate;  float z[2]; } Fx;
 
 static bool p_init(const clap_plugin_t* p) { (void)p; return true; }
 static void p_destroy(const clap_plugin_t* p) { free(p->plugin_data); }
@@ -20,17 +21,24 @@ static void p_stop(const clap_plugin_t* p) {            // the host must call th
     if (tc && !tc->is_audio_thread(f->host)) fprintf(stderr, "[ASS Test Effect] stop_processing() was not called on the audio thread!\n");
 }
 static void p_reset(const clap_plugin_t* p) { Fx* f = p->plugin_data; f->z[0] = f->z[1] = 0; }
-static void apply(Fx* f, const clap_input_events_t* ev) {
+// Like an effect with several types: changing the Mode changes the other parameters by itself (reported as output events and a rescan)
+static void apply(Fx* f, const clap_input_events_t* ev, const clap_output_events_t* out) {
     for (uint32_t i = 0; ev && i < ev->size(ev); ++i) {
         const clap_event_header_t* h = ev->get(ev, i);
         if (h->space_id != CLAP_CORE_EVENT_SPACE_ID || h->type != CLAP_EVENT_PARAM_VALUE) continue;
         const clap_event_param_value_t* e = (const clap_event_param_value_t*)h;
         if (e->param_id == 0) f->gain_db = e->value; else if (e->param_id == 1) f->cutoff = e->value;
+        else if (e->param_id == 2 && e->value != f->mode) {
+            f->mode = e->value;  f->gain_db = -3.0 * e->value;
+            if (out) { clap_event_param_value_t o = *e;  o.header.size = sizeof o;  o.param_id = 0;  o.value = f->gain_db;  out->try_push(out, &o.header); }
+            const clap_host_params_t* hp = f->host->get_extension(f->host, CLAP_EXT_PARAMS);
+            if (hp) hp->rescan(f->host, CLAP_PARAM_RESCAN_ALL);
+        }
     }
 }
 static clap_process_status p_process(const clap_plugin_t* p, const clap_process_t* pr) {
     Fx* f = p->plugin_data;
-    apply(f, pr->in_events);
+    apply(f, pr->in_events, pr->out_events);
     const float g = (float)pow(10.0, f->gain_db / 20.0);
     const float a = 1.0f - (float)exp(-6.283185307 * f->cutoff / f->rate);
     for (uint32_t c = 0; c < 2; ++c) {
@@ -46,19 +54,20 @@ static bool ap_get(const clap_plugin_t* p, uint32_t i, bool in, clap_audio_port_
     return true;
 }
 static const clap_plugin_audio_ports_t k_ports = { ap_count, ap_get };
-static uint32_t pa_count(const clap_plugin_t* p) { (void)p; return 2; }
+static uint32_t pa_count(const clap_plugin_t* p) { (void)p; return 3; }
 static bool pa_info(const clap_plugin_t* p, uint32_t i, clap_param_info_t* r) {
     (void)p; memset(r, 0, sizeof *r);  r->flags = CLAP_PARAM_IS_AUTOMATABLE;  r->id = i;
+    if (i == 2) { strcpy(r->name, "Mode");  r->flags |= CLAP_PARAM_IS_STEPPED;  r->min_value = 0;  r->max_value = 2;  r->default_value = 0;  return true; }
     if (i == 0) { strcpy(r->name, "Gain");  strcpy(r->module, "");  r->min_value = -24;  r->max_value = 24;  r->default_value = 0; }
-    else if (i == 1) { strcpy(r->name, "Cutoff");  strcpy(r->module, "Filter");  r->min_value = 100;  r->max_value = 20000;  r->default_value = 20000; }
+    else if (i == 1) { strcpy(r->name, ((Fx*)p->plugin_data)->mode >= 2 ? "Rate" : "Cutoff");  strcpy(r->module, "Filter");  r->min_value = 100;  r->max_value = 20000;  r->default_value = 20000; }
     else return false;
     return true;
 }
-static bool pa_get(const clap_plugin_t* p, clap_id id, double* v) { Fx* f = p->plugin_data; if (id == 0) *v = f->gain_db; else if (id == 1) *v = f->cutoff; else return false; return true; }
+static bool pa_get(const clap_plugin_t* p, clap_id id, double* v) { Fx* f = p->plugin_data; if (id == 0) *v = f->gain_db; else if (id == 1) *v = f->cutoff; else if (id == 2) *v = f->mode; else return false; return true; }
 static bool pa_text(const clap_plugin_t* p, clap_id id, double v, char* out, uint32_t n) { (void)p;
     snprintf(out, n, id == 0 ? "%.1f dB" : "%.0f Hz", v);  return true; }
 static bool pa_from(const clap_plugin_t* p, clap_id id, const char* t, double* v) { (void)p; (void)id; *v = atof(t); return true; }
-static void pa_flush(const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t* out) { (void)out; apply(p->plugin_data, in); }
+static void pa_flush(const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t* out) { apply(p->plugin_data, in, out); }
 static const clap_plugin_params_t k_params = { pa_count, pa_info, pa_get, pa_text, pa_from, pa_flush };
 static bool st_save(const clap_plugin_t* p, const clap_ostream_t* s) { Fx* f = p->plugin_data;  double d[2] = { f->gain_db, f->cutoff };  return s->write(s, d, sizeof d) == (int64_t)sizeof d; }
 static bool st_load(const clap_plugin_t* p, const clap_istream_t* s) { Fx* f = p->plugin_data;  double d[2];  if (s->read(s, d, sizeof d) != (int64_t)sizeof d) return false;  f->gain_db = d[0];  f->cutoff = d[1];  return true; }

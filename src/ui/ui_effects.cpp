@@ -359,7 +359,8 @@ static void draw_plugin_panel(int k) {
     const float lw = std::min(160.0f, ImGui::GetContentRegionAvail().x * 0.38f);
     for (size_t i = 0; i < ps->size(); ++i) {
         const ClapParamInfo& p = (*ps)[i];
-        if (p.hidden || p.name.find_first_not_of("- ") == std::string::npos) continue;           // (hidden, or one of the unused slots a plugin names "-")
+        if (p.hidden) continue;
+        if (p.name.find_first_not_of("- ") == std::string::npos) { ImGui::Dummy(ImVec2(0.0f, ImGui::GetFrameHeight()));  continue; }     // an unused slot (a plugin names it "-"): an empty row, so the others stay where they are when the plugin changes it
         ImGui::PushID((int)i);
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(p.module.empty() ? p.name.c_str() : (p.module + "/" + p.name).c_str());

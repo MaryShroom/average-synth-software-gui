@@ -10,7 +10,7 @@ Only the code that hosts them is ours.
 ## Where plugins are found
 
 `~/.clap`, `/usr/lib/clap`, `/usr/local/lib/clap`, and the folders in the environment variable `CLAP_PATH` (separated by `:`).
-Subfolders are searched two levels deep. The list is made the first time the picker opens, and again with **Scan**.
+Subfolders are searched two levels deep. The list is made the first time the picker opens, and again with **Scan**. A search box at the top of the list filters it (name, vendor or id; several words must all match).
 Only plugins that are audio effects (not instruments) are listed.
 
 ## What works
@@ -28,7 +28,7 @@ Only plugins that are audio effects (not instruments) are listed.
 
 ## What does not work yet
 
-- **The plugin's window inside this program's window.** The **Window** button opens the plugin's window as a separate window; it never sits inside the main window. Plugins with only a Wayland window, or none, have just the sliders.
+- **The plugin's window inside the main window.** The **Window** button opens a separate window; it never sits inside the main window. Plugins with only a Wayland window, or none, have just the sliders. (A plugin's window needs X11; on Wayland this program runs through XWayland.)
 - Parameter automation from the song (the Control tab) and MIDI learn for plugin parameters.
 - Latency compensation: a plugin that delays the sound (a look-ahead limiter) is heard late; its latency is shown in the panel and follows the plugin's own setting.
 - Plugins that need more than one stereo input (side-chain) get silence on the extra inputs.
@@ -50,8 +50,8 @@ brings it back with the same settings, and the export has it.
 
 | Plugin | Version | Result | Notes |
 |---|---|---|---|
-| Surge XT Effects (Surge Synth Team) | 1.3.4 | works | loads, processes, saves and loads its state in the project; changing FX Type raises the DSP load for a moment; the other sliders follow the chosen effect |
-| LSP Plugins, CLAP build: Limiter Stereo, Compressor Stereo, Graphic Equalizer x32 Stereo, Latency Meter | 1.2.14 | works | loads, processes, parameters respond; the limiter's look-ahead latency is shown in the panel. Saving, reopening and export were not checked yet. Side-chain inputs get silence |
+| Surge XT Effects (Surge Synth Team) | 1.3.4 | works | loads, processes, saves and loads its state in the project; changing FX Type raises the DSP load for a moment; the other sliders follow the chosen effect; its own window (only an embedded one) opens in a window made by this program, and changes in it and in the sliders follow each other |
+| LSP Plugins, CLAP build: Limiter Stereo, Compressor Stereo, Graphic Equalizer x32 Stereo, Latency Meter | 1.2.14 | works | loads, processes, parameters respond; the limiter's look-ahead latency is shown in the panel. Its own window floats; changes in it and in the sliders follow each other. Saving a project and opening it again brings the values back. Export was not checked for these yet. Side-chain inputs get silence |
 | ASS Test Effect (`tools/clap_test/test_effect.c`) | 1.0 | works | gain and low-pass; build it with the command at the top of the file |
 
 ## Trying the host with the test plugin

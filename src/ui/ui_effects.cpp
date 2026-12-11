@@ -324,7 +324,11 @@ static void draw_plugin_panel(int k) {
     else if (!nm.empty()) ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.35f, 1.0f), "%s (not loaded)", nm.c_str());
     else ImGui::TextDisabled("No plugin");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize("Scan").x - ImGui::CalcTextSize("Remove").x - gs.FramePadding.x * 4.0f - gs.ItemSpacing.x * 3.0f - 8.0f));
+    const bool has_win = loaded && clap_slot_gui_possible(k);                  // the plugin has a window of its own
+    const bool win_open = has_win && clap_slot_gui_is_open(k);
+    const char* win_lbl = win_open ? "Close" : "Window";
+    const float win_w = has_win ? ImGui::CalcTextSize(win_lbl).x + gs.FramePadding.x * 2.0f + gs.ItemSpacing.x : 0.0f;
+    ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize("Scan").x - ImGui::CalcTextSize("Remove").x - gs.FramePadding.x * 4.0f - gs.ItemSpacing.x * 3.0f - 8.0f - win_w));
     if (ImGui::BeginCombo("##plugpick", "Pick a plugin...", ImGuiComboFlags_HeightLarge)) {
         if (!g_plug_scanned) plug_scan();
         static char filt[64] = "";
@@ -366,6 +370,14 @@ static void draw_plugin_panel(int k) {
     ImGui::BeginDisabled(nm.empty());
     if (ImGui::SmallButton("Remove")) clap_slot_unload(k);
     ImGui::EndDisabled();
+    if (has_win) {
+        ImGui::SameLine();
+        if (ImGui::SmallButton(win_lbl)) {
+            if (win_open) clap_slot_gui_close(k);
+            else { std::string err;  if (!clap_slot_gui_open(k, err)) ui_toast("Plugin window: " + err, true); }
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("The plugin's own window (a separate, floating one).\nIt changes the same values as the sliders here.");
+    }
     if (!er.empty()) ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", er.c_str());
     if (!loaded) { ImGui::TextDisabled("Pick a plugin. Set its own dry / wet to 100 %% wet: the aux return adds it to the mix."); return; }
     const double lat = clap_slot_latency_ms(k);

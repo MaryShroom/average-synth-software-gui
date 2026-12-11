@@ -14,6 +14,7 @@
 #include <dlfcn.h>
 #include <map>
 #include <mutex>
+#include <poll.h>
 #include <sys/stat.h>
 #include <thread>
 
@@ -102,6 +103,11 @@ public:
     bool load_state(const std::vector<uint8_t>& v);
     void read_params();
     void poll();
+    // the plugin's own window (floating, X11)
+    bool gui_open(std::string& err);
+    void gui_close();
+    bool gui_possible();
+    void run_timers_and_fds();
 
     clap_host_t host{};
     const clap_plugin_t* plug = nullptr;
@@ -110,6 +116,16 @@ public:
     const clap_plugin_state_t* sext = nullptr;
     const clap_plugin_latency_t* lext = nullptr;
     const clap_plugin_tail_t* text = nullptr;
+    const clap_plugin_gui_t* gext = nullptr;
+    const clap_plugin_timer_support_t* tmext = nullptr;
+    const clap_plugin_posix_fd_support_t* fdext = nullptr;
+    bool gui_created = false, gui_shown = false;
+    std::atomic<bool> gui_live{false};                  // the window is open: the audio thread keeps running blocks so the plugin can report what is changed in it
+    std::atomic<bool> gui_closed_req{false}, gui_closed_destroyed{false}, gui_show_req{false}, gui_hide_req{false}, flush_req{false};
+    struct Timer { clap_id id;  uint32_t period;  int64_t due; };
+    struct Fd { int fd;  uint32_t flags; };
+    std::vector<Timer> timers;  std::vector<Fd> fds;  clap_id next_timer = 1;
+    std::mutex reg_mutex;                              // timers and fds (a plugin may register from its own thread)
     std::vector<ClapParamInfo> params;
     std::vector<clap_param_info_t> raw;
     std::unique_ptr<std::atomic<double>[]> val;        // the parameter values (what the GUI shows and the audio thread sends)
@@ -148,7 +164,7 @@ void h_p_rescan(const clap_host_t* h, clap_param_rescan_flags fl) {
     if (h) ((ClapFx*)h->host_data)->rescan_req = true;
 }
 void h_p_clear(const clap_host_t*, clap_id, clap_param_clear_flags) {}
-void h_p_flush(const clap_host_t*) {}
+void h_p_flush(const clap_host_t* h) { if (dbg()) std::fprintf(stderr, "[clap-debug] plugin asks flush (%s thread)\n", t_in_audio ? "audio" : "other");  if (h) ((ClapFx*)h->host_data)->flush_req = true; }       // (the plugin's window changed something: a block runs even while idle)
 void h_lat_changed(const clap_host_t* h) { if (h) ((ClapFx*)h->host_data)->lat_req = true; }
 void h_state_dirty(const clap_host_t*) {}
 void h_tail_changed(const clap_host_t*) {}
@@ -158,6 +174,59 @@ const clap_host_params_t k_par = { h_p_rescan, h_p_clear, h_p_flush };
 const clap_host_latency_t k_lat = { h_lat_changed };
 const clap_host_state_t k_st = { h_state_dirty };
 const clap_host_tail_t k_tail = { h_tail_changed };
+// the plugin's window
+void h_g_hints(const clap_host_t*) {}
+bool h_g_resize(const clap_host_t*, uint32_t, uint32_t) { return false; }            // (floating windows size themselves)
+bool h_g_show(const clap_host_t* h) { if (dbg()) std::fprintf(stderr, "[clap-debug] plugin asks to show its window\n");  if (h) ((ClapFx*)h->host_data)->gui_show_req = true;  return true; }
+bool h_g_hide(const clap_host_t* h) { if (dbg()) std::fprintf(stderr, "[clap-debug] plugin asks to hide its window\n");  if (h) ((ClapFx*)h->host_data)->gui_hide_req = true;  return true; }
+void h_g_closed(const clap_host_t* h, bool was_destroyed) {
+    if (dbg()) std::fprintf(stderr, "[clap-debug] window closed (destroyed=%d)\n", (int)was_destroyed);
+    if (!h) return;
+    ClapFx* f = (ClapFx*)h->host_data;
+    f->gui_closed_destroyed = was_destroyed;  f->gui_closed_req = true;
+}
+const clap_host_gui_t k_gui = { h_g_hints, h_g_resize, h_g_show, h_g_hide, h_g_closed };
+bool h_t_reg(const clap_host_t* h, uint32_t period_ms, clap_id* id) {
+    if (!h || !id) return false;
+    ClapFx* f = (ClapFx*)h->host_data;
+    std::lock_guard<std::mutex> l(f->reg_mutex);
+    *id = f->next_timer++;
+    f->timers.push_back({ *id, std::max<uint32_t>(period_ms, 10), 0 });
+    if (dbg()) std::fprintf(stderr, "[clap-debug] timer %u every %u ms\n", (unsigned)*id, (unsigned)period_ms);
+    return true;
+}
+bool h_t_unreg(const clap_host_t* h, clap_id id) {
+    if (!h) return false;
+    ClapFx* f = (ClapFx*)h->host_data;
+    std::lock_guard<std::mutex> l(f->reg_mutex);
+    for (size_t i = 0; i < f->timers.size(); ++i) if (f->timers[i].id == id) { f->timers.erase(f->timers.begin() + (long)i);  return true; }
+    return false;
+}
+const clap_host_timer_support_t k_timer = { h_t_reg, h_t_unreg };
+bool h_fd_reg(const clap_host_t* h, int fd, clap_posix_fd_flags_t fl) {
+    if (!h || fd < 0) return false;
+    ClapFx* f = (ClapFx*)h->host_data;
+    std::lock_guard<std::mutex> l(f->reg_mutex);
+    for (auto& e : f->fds) if (e.fd == fd) { e.flags = fl;  return true; }
+    f->fds.push_back({ fd, (uint32_t)fl });
+    if (dbg()) std::fprintf(stderr, "[clap-debug] fd %d registered (flags %u)\n", fd, (unsigned)fl);
+    return true;
+}
+bool h_fd_mod(const clap_host_t* h, int fd, clap_posix_fd_flags_t fl) {
+    if (!h) return false;
+    ClapFx* f = (ClapFx*)h->host_data;
+    std::lock_guard<std::mutex> l(f->reg_mutex);
+    for (auto& e : f->fds) if (e.fd == fd) { e.flags = fl;  return true; }
+    return false;
+}
+bool h_fd_unreg(const clap_host_t* h, int fd) {
+    if (!h) return false;
+    ClapFx* f = (ClapFx*)h->host_data;
+    std::lock_guard<std::mutex> l(f->reg_mutex);
+    for (size_t i = 0; i < f->fds.size(); ++i) if (f->fds[i].fd == fd) { f->fds.erase(f->fds.begin() + (long)i);  return true; }
+    return false;
+}
+const clap_host_posix_fd_support_t k_fd = { h_fd_reg, h_fd_mod, h_fd_unreg };
 const void* h_get_ext(const clap_host_t*, const char* id) {
     if (!id) return nullptr;
     if (!std::strcmp(id, CLAP_EXT_LOG)) return &k_log;
@@ -166,6 +235,9 @@ const void* h_get_ext(const clap_host_t*, const char* id) {
     if (!std::strcmp(id, CLAP_EXT_LATENCY)) return &k_lat;
     if (!std::strcmp(id, CLAP_EXT_STATE)) return &k_st;
     if (!std::strcmp(id, CLAP_EXT_TAIL)) return &k_tail;
+    if (!std::strcmp(id, CLAP_EXT_GUI)) return &k_gui;
+    if (!std::strcmp(id, CLAP_EXT_TIMER_SUPPORT)) return &k_timer;
+    if (!std::strcmp(id, CLAP_EXT_POSIX_FD_SUPPORT)) return &k_fd;
     return nullptr;
 }
 void h_req_restart(const clap_host_t* h) { if (dbg()) std::fprintf(stderr, "[clap-debug] plugin asks restart\n");  if (h) ((ClapFx*)h->host_data)->restart_req = true; }
@@ -204,7 +276,17 @@ bool ClapFx::create(const std::string& path_, const std::string& id_, std::strin
     sext = (const clap_plugin_state_t*)plug->get_extension(plug, CLAP_EXT_STATE);
     lext = (const clap_plugin_latency_t*)plug->get_extension(plug, CLAP_EXT_LATENCY);
     text = (const clap_plugin_tail_t*)plug->get_extension(plug, CLAP_EXT_TAIL);
+    gext = (const clap_plugin_gui_t*)plug->get_extension(plug, CLAP_EXT_GUI);
+    tmext = (const clap_plugin_timer_support_t*)plug->get_extension(plug, CLAP_EXT_TIMER_SUPPORT);
+    fdext = (const clap_plugin_posix_fd_support_t*)plug->get_extension(plug, CLAP_EXT_POSIX_FD_SUPPORT);
     if (dbg()) std::fprintf(stderr, "[clap-debug] \"%s\": params=%d state=%d latency=%d tail=%d\n", name.c_str(), pext != nullptr, sext != nullptr, lext != nullptr, text != nullptr);
+    if (dbg()) {
+        std::fprintf(stderr, "[clap-debug] window: gui=%d timer=%d fd=%d", gext != nullptr, tmext != nullptr, fdext != nullptr);
+        if (gext && gext->is_api_supported) std::fprintf(stderr, "  x11-floating=%d x11-embedded=%d wayland-floating=%d wayland-embedded=%d",
+            (int)gext->is_api_supported(plug, CLAP_WINDOW_API_X11, true), (int)gext->is_api_supported(plug, CLAP_WINDOW_API_X11, false),
+            (int)gext->is_api_supported(plug, CLAP_WINDOW_API_WAYLAND, true), (int)gext->is_api_supported(plug, CLAP_WINDOW_API_WAYLAND, false));
+        std::fprintf(stderr, "\n");
+    }
     // the audio ports: an effect needs an input and an output
     const clap_plugin_audio_ports_t* ap = (const clap_plugin_audio_ports_t*)plug->get_extension(plug, CLAP_EXT_AUDIO_PORTS);
     if (!ap || ap->count(plug, true) == 0 || ap->count(plug, false) == 0) {
@@ -288,8 +370,64 @@ void ClapFx::deactivate() {
     active = false;
 }
 
+static unsigned long g_transient_x11 = 0;             // the program's own X11 window: the plugin's window stays above it
+
+bool ClapFx::gui_possible() { return plug && gext && gext->is_api_supported && gext->is_api_supported(plug, CLAP_WINDOW_API_X11, true); }
+
+bool ClapFx::gui_open(std::string& err) {
+    if (!plug || !gext) { err = "this plugin has no window of its own";  return false; }
+    if (!gui_created) {
+        if (!gui_possible()) { err = "this plugin cannot open a floating X11 window";  return false; }
+        if (!gext->create(plug, CLAP_WINDOW_API_X11, true)) { err = "the plugin could not make its window";  return false; }
+        gui_created = true;
+        if (g_transient_x11 && gext->set_transient) { clap_window_t w;  std::memset(&w, 0, sizeof w);  w.api = CLAP_WINDOW_API_X11;  w.x11 = (clap_xwnd)g_transient_x11;  gext->set_transient(plug, &w); }
+        if (gext->suggest_title) gext->suggest_title(plug, name.c_str());
+    }
+    if (!gext->show(plug)) { gext->destroy(plug);  gui_created = false;  gui_shown = false;  err = "the plugin could not show its window";  return false; }
+    gui_shown = true;  gui_live = true;
+    return true;
+}
+
+void ClapFx::gui_close() {
+    gui_live = false;
+    if (!plug || !gext || !gui_created) return;
+    if (dbg()) std::fprintf(stderr, "[clap-debug] closing the plugin window\n");
+    if (gui_shown && gext->hide) gext->hide(plug);
+    gext->destroy(plug);
+    gui_created = gui_shown = false;
+}
+
+// The plugin's timers and file descriptors (its window runs on them, when it has no thread of its own).
+void ClapFx::run_timers_and_fds() {
+    if (!plug) return;
+    if (tmext && tmext->on_timer) {
+        const int64_t t = now_ms();
+        std::vector<clap_id> due;
+        { std::lock_guard<std::mutex> l(reg_mutex);
+          for (auto& tm : timers) if (t >= tm.due) { due.push_back(tm.id);  tm.due = t + tm.period; } }
+        for (clap_id id : due) tmext->on_timer(plug, id);
+    }
+    if (fdext && fdext->on_fd) {
+        std::vector<Fd> list;
+        { std::lock_guard<std::mutex> l(reg_mutex);  list = fds; }
+        if (!list.empty()) {
+            std::vector<pollfd> pf;
+            for (const Fd& e : list) { pollfd p;  p.fd = e.fd;  p.events = (short)(((e.flags & CLAP_POSIX_FD_READ) ? POLLIN : 0) | ((e.flags & CLAP_POSIX_FD_WRITE) ? POLLOUT : 0));  p.revents = 0;  pf.push_back(p); }
+            if (::poll(pf.data(), (nfds_t)pf.size(), 0) > 0)
+                for (size_t i = 0; i < pf.size(); ++i) {
+                    uint32_t fl = 0;
+                    if (pf[i].revents & POLLIN) fl |= CLAP_POSIX_FD_READ;
+                    if (pf[i].revents & POLLOUT) fl |= CLAP_POSIX_FD_WRITE;
+                    if (pf[i].revents & (POLLERR | POLLHUP | POLLNVAL)) fl |= CLAP_POSIX_FD_ERROR;
+                    if (fl) fdext->on_fd(plug, pf[i].fd, (clap_posix_fd_flags_t)fl);
+                }
+        }
+    }
+}
+
 ClapFx::~ClapFx() {
     if (plug) {
+        gui_close();
         deactivate();
         plug->destroy(plug);
         plug = nullptr;
@@ -299,6 +437,18 @@ ClapFx::~ClapFx() {
 
 void ClapFx::poll() {                                    // GUI thread
     if (cb_req.exchange(false) && plug) plug->on_main_thread(plug);
+    run_timers_and_fds();
+    {   // The window was closed (its close button) or the plugin asks to hide it: it is destroyed, and the next Window click makes a new one. (A plugin that hid
+        // and showed the same window again did not always bring it back, and one that had closed it itself crashed when hidden again.)
+        const bool closed = gui_closed_req.exchange(false), hide = gui_hide_req.exchange(false);
+        if ((closed || hide) && gui_created) {
+            if (dbg()) std::fprintf(stderr, "[clap-debug] the plugin window went away: destroying it\n");
+            gui_live = false;
+            gext->destroy(plug);
+            gui_created = gui_shown = false;
+        } else if (closed || hide) { gui_shown = false;  gui_live = false; }
+    }
+    if (gui_show_req.exchange(false) && !gui_created) { std::string e;  gui_open(e); }
     for (size_t i = 0; i < nparams; ++i)                 // values the plugin changed by itself
         if (out_flag[i].exchange(false) && !dirty[i].load()) { val[i] = out_val[i].load();  text_for[i] = 1e300; }
     const bool resc = rescan_req.exchange(false);
@@ -313,6 +463,7 @@ void ClapFx::poll() {                                    // GUI thread
 
 bool ClapFx::process(const float* in, float* out, int frames, double bpm, bool playing, double beats) {
     if (!plug || !active || fails > 50) return false;
+    flush_req = false;
     t_in_audio = true;
     if (!processing) { if (!plug->start_processing(plug)) { t_in_audio = false;  ++fails;  return false; }  processing = true; }
     if (reset_req.exchange(false)) plug->reset(plug);
@@ -377,7 +528,8 @@ void ClapFx::flush(int frames) {
     if (!plug || !active || fails > 50) return;
     bool any = false;
     for (size_t i = 0; i < nparams; ++i) if (dirty[i].load()) { any = true;  break; }
-    if (!any && now_ms() >= refresh_until.load()) return;
+    const bool asked = flush_req.exchange(false);
+    if (!any && !asked && !gui_live.load() && now_ms() >= refresh_until.load()) return;
     const int n = std::min(std::max(frames, 16), (int)max_frames);
     if (sil.size() < 2 * (size_t)n) return;                      // (made in activate; never allocate here)
     if (dbg() && any) std::fprintf(stderr, "[clap-debug] idle: running %d frames of silence to deliver a change\n", n);
@@ -613,6 +765,16 @@ void clap_slot_flush(int k, int frames) {
     if (s.fx) s.fx->flush(frames);
     s.busy.store(false, std::memory_order_release);
 }
+
+bool clap_slot_gui_possible(int k) { ClapFx* f = ok_slot(k) ? g_slot[k].fx : nullptr;  return f && f->gui_possible(); }
+bool clap_slot_gui_open(int k, std::string& err) { ClapFx* f = ok_slot(k) ? g_slot[k].fx : nullptr;  if (!f) { err = "no plugin";  return false; }  note_main_thread();  return f->gui_open(err); }
+void clap_slot_gui_close(int k) { ClapFx* f = ok_slot(k) ? g_slot[k].fx : nullptr;  if (f) f->gui_close(); }
+bool clap_slot_gui_is_open(int k) { ClapFx* f = ok_slot(k) ? g_slot[k].fx : nullptr;  return f && f->gui_shown; }
+bool clap_wants_fast_poll() {                    // a plugin has a window open (or a timer / fd): the program wakes up more often than its idle redraw
+    for (int k = 0; k < CLAP_MAX_SLOTS; ++k) { ClapFx* f = g_slot[k].fx;  if (f && f->gui_shown) return true; }
+    return false;
+}
+void clap_set_transient_x11(unsigned long w) { g_transient_x11 = w; }
 
 void clap_slot_reset(int k) { if (ok_slot(k) && g_slot[k].fx) g_slot[k].fx->reset_req = true; }
 

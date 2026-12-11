@@ -1,5 +1,6 @@
 // A tiny CLAP effect for testing the plugin host: stereo gain (dB) and a one-pole low-pass (cutoff Hz), both with a state.
 // Its "Mode" parameter changes the others by itself (an output event and a rescan), like an effect with several types, to test that the host follows.
+// With -DASS_TEST_X11 (and -lX11) it also has a tiny floating window, to test the host's plugin-window support.
 // Build:  gcc -shared -fPIC -O2 -I<clap>/include test_effect.c -o ASSTestEffect.clap -lm     (then put it in ~/.clap or a folder of CLAP_PATH)
 // Public domain, written for this project.
 #include <clap/clap.h>
@@ -8,7 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { const clap_host_t* host;  clap_plugin_t plugin;  double gain_db, cutoff, mode;  double rate;  float z[2]; } Fx;
+typedef struct { const clap_host_t* host;  clap_plugin_t plugin;  double gain_db, cutoff, mode;  double rate;  float z[2];  int gui_dirty;  void* gui; } Fx;
 
 static bool p_init(const clap_plugin_t* p) { (void)p; return true; }
 static void p_destroy(const clap_plugin_t* p) { free(p->plugin_data); }
@@ -23,6 +24,11 @@ static void p_stop(const clap_plugin_t* p) {            // the host must call th
 static void p_reset(const clap_plugin_t* p) { Fx* f = p->plugin_data; f->z[0] = f->z[1] = 0; }
 // Like an effect with several types: changing the Mode changes the other parameters by itself (reported as output events and a rescan)
 static void apply(Fx* f, const clap_input_events_t* ev, const clap_output_events_t* out) {
+    if (f->gui_dirty) {                                   // the plugin's own window changed the gain: tell the host
+        f->gui_dirty = 0;
+        if (out) { clap_event_param_value_t o;  memset(&o, 0, sizeof o);  o.header.size = sizeof o;  o.header.space_id = CLAP_CORE_EVENT_SPACE_ID;  o.header.type = CLAP_EVENT_PARAM_VALUE;
+                   o.param_id = 0;  o.note_id = -1;  o.port_index = -1;  o.channel = -1;  o.key = -1;  o.value = f->gain_db;  out->try_push(out, &o.header); }
+    }
     for (uint32_t i = 0; ev && i < ev->size(ev); ++i) {
         const clap_event_header_t* h = ev->get(ev, i);
         if (h->space_id != CLAP_CORE_EVENT_SPACE_ID || h->type != CLAP_EVENT_PARAM_VALUE) continue;
@@ -74,12 +80,75 @@ static bool st_load(const clap_plugin_t* p, const clap_istream_t* s) { Fx* f = p
 static const clap_plugin_state_t k_state = { st_save, st_load };
 static uint32_t tl_get(const clap_plugin_t* p) { (void)p; return 0; }
 static const clap_plugin_tail_t k_tail = { tl_get };
+
+#ifdef ASS_TEST_X11
+// A tiny floating X11 window (build with -DASS_TEST_X11 -lX11): click it to set the gain. It runs on the host's posix fd support, like many real plugin windows.
+#include <X11/Xlib.h>
+typedef struct { Display* dpy;  Window win;  Atom del;  int fd; } Gui;
+static bool g_is_api(const clap_plugin_t* p, const char* api, bool fl) { (void)p; return fl && !strcmp(api, CLAP_WINDOW_API_X11); }
+static bool g_pref(const clap_plugin_t* p, const char** api, bool* fl) { (void)p; *api = CLAP_WINDOW_API_X11;  *fl = true;  return true; }
+static void paint(Fx* f) { Gui* g = f->gui;  if (!g || !g->win) return;  XClearWindow(g->dpy, g->win);
+    const int w = (int)((f->gain_db + 24.0) / 48.0 * 300.0);  XFillRectangle(g->dpy, g->win, DefaultGC(g->dpy, DefaultScreen(g->dpy)), 0, 20, w, 40);  XFlush(g->dpy); }
+static bool g_create(const clap_plugin_t* p, const char* api, bool fl) {
+    Fx* f = p->plugin_data;  if (!fl || strcmp(api, CLAP_WINDOW_API_X11)) return false;
+    Gui* g = calloc(1, sizeof *g);  g->dpy = XOpenDisplay(NULL);  if (!g->dpy) { free(g);  return false; }
+    const int s = DefaultScreen(g->dpy);
+    g->win = XCreateSimpleWindow(g->dpy, RootWindow(g->dpy, s), 100, 100, 300, 80, 1, BlackPixel(g->dpy, s), WhitePixel(g->dpy, s));
+    XSelectInput(g->dpy, g->win, ExposureMask | ButtonPressMask | ButtonMotionMask | StructureNotifyMask);
+    g->del = XInternAtom(g->dpy, "WM_DELETE_WINDOW", False);  XSetWMProtocols(g->dpy, g->win, &g->del, 1);
+    g->fd = ConnectionNumber(g->dpy);  f->gui = g;
+    const clap_host_posix_fd_support_t* fs = f->host->get_extension(f->host, CLAP_EXT_POSIX_FD_SUPPORT);
+    if (fs) fs->register_fd(f->host, g->fd, CLAP_POSIX_FD_READ);
+    return true;
+}
+static void g_destroy(const clap_plugin_t* p) {
+    Fx* f = p->plugin_data;  Gui* g = f->gui;  if (!g) return;
+    const clap_host_posix_fd_support_t* fs = f->host->get_extension(f->host, CLAP_EXT_POSIX_FD_SUPPORT);
+    if (fs) fs->unregister_fd(f->host, g->fd);
+    if (g->win) XDestroyWindow(g->dpy, g->win);
+    XCloseDisplay(g->dpy);  free(g);  f->gui = NULL;
+}
+static bool g_scale(const clap_plugin_t* p, double s) { (void)p; (void)s; return false; }
+static bool g_size(const clap_plugin_t* p, uint32_t* w, uint32_t* h) { (void)p; *w = 300;  *h = 80;  return true; }
+static bool g_no(const clap_plugin_t* p) { (void)p; return false; }
+static bool g_hints(const clap_plugin_t* p, clap_gui_resize_hints_t* h) { (void)p; (void)h; return false; }
+static bool g_adj(const clap_plugin_t* p, uint32_t* w, uint32_t* h) { (void)p; (void)w; (void)h; return false; }
+static bool g_setsize(const clap_plugin_t* p, uint32_t w, uint32_t h) { (void)p; (void)w; (void)h; return false; }
+static bool g_parent(const clap_plugin_t* p, const clap_window_t* w) { (void)p; (void)w; return false; }
+static bool g_transient(const clap_plugin_t* p, const clap_window_t* w) { Fx* f = p->plugin_data;  Gui* g = f->gui;  if (g && w && !strcmp(w->api, CLAP_WINDOW_API_X11)) XSetTransientForHint(g->dpy, g->win, (Window)w->x11);  fprintf(stderr, "[test plugin] transient for 0x%lx\n", (unsigned long)w->x11);  return true; }
+static void g_title(const clap_plugin_t* p, const char* t) { Fx* f = p->plugin_data;  Gui* g = f->gui;  if (g) XStoreName(g->dpy, g->win, t); }
+static bool g_show(const clap_plugin_t* p) { Fx* f = p->plugin_data;  Gui* g = f->gui;  if (!g) return false;  XMapRaised(g->dpy, g->win);  XFlush(g->dpy);  return true; }
+static bool g_hide(const clap_plugin_t* p) { Fx* f = p->plugin_data;  Gui* g = f->gui;  if (!g) return false;  XUnmapWindow(g->dpy, g->win);  XFlush(g->dpy);  return true; }
+static const clap_plugin_gui_t k_gui = { g_is_api, g_pref, g_create, g_destroy, g_scale, g_size, g_no, g_hints, g_adj, g_setsize, g_parent, g_transient, g_title, g_show, g_hide };
+static void fd_on(const clap_plugin_t* p, int fd, clap_posix_fd_flags_t fl) {
+    (void)fd; (void)fl;  Fx* f = p->plugin_data;  Gui* g = f->gui;  if (!g) return;
+    while (XPending(g->dpy)) {
+        XEvent e;  XNextEvent(g->dpy, &e);
+        if (e.type == Expose) paint(f);
+        else if (e.type == ButtonPress || e.type == MotionNotify) {
+            const int x = e.type == ButtonPress ? e.xbutton.x : e.xmotion.x;
+            f->gain_db = -24.0 + 48.0 * (x < 0 ? 0 : x > 300 ? 300 : x) / 300.0;  f->gui_dirty = 1;  paint(f);
+            const clap_host_params_t* hp = f->host->get_extension(f->host, CLAP_EXT_PARAMS);
+            if (hp) hp->request_flush(f->host);
+        } else if (e.type == ClientMessage && (Atom)e.xclient.data.l[0] == g->del) {
+            const clap_host_gui_t* hg = f->host->get_extension(f->host, CLAP_EXT_GUI);
+            XUnmapWindow(g->dpy, g->win);  XFlush(g->dpy);
+            if (hg) hg->closed(f->host, false);                 // hidden, not destroyed: the host may show it again
+        }
+    }
+}
+static const clap_plugin_posix_fd_support_t k_fdsup = { fd_on };
+#endif
 static const void* p_ext(const clap_plugin_t* p, const char* id) {
     (void)p;
     if (!strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &k_ports;
     if (!strcmp(id, CLAP_EXT_PARAMS)) return &k_params;
     if (!strcmp(id, CLAP_EXT_STATE)) return &k_state;
     if (!strcmp(id, CLAP_EXT_TAIL)) return &k_tail;
+#ifdef ASS_TEST_X11
+    if (!strcmp(id, CLAP_EXT_GUI)) return &k_gui;
+    if (!strcmp(id, CLAP_EXT_POSIX_FD_SUPPORT)) return &k_fdsup;
+#endif
     return NULL;
 }
 static void p_cb(const clap_plugin_t* p) { (void)p; }

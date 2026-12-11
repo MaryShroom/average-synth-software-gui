@@ -15,6 +15,7 @@ Only plugins that are audio effects (not instruments) are listed.
 
 ## What works
 
+- The plugin's own window, as a floating X11 window: the **Window** button next to Remove (it shows only for a plugin that has one) opens it, **Close** shuts it. It stays above this program's window, and what you change in it moves the sliders here (and the other way round). On Wayland this program runs on XWayland, which has X11, so it works there too; a Wayland session without XWayland has no way to show it.
 - Stereo effects (mono ports are handled: the input is mixed to mono, the output is copied to both sides).
 - The plugin's parameters as sliders in the aux panel (double-click: back to the default, the tooltip says which). Hidden parameters are not shown; an unused slot a plugin names "-" is an empty row, so the others stay where they are. A parameter that picks an effect or a mode (Surge XT's FX Type) is a slider too; dragging it runs every effect on the way, so click the slider where you want it.
 - Plugins that change their effect (Surge XT Effects: FX Type) may take a moment, or a short rise in the DSP load, when the choice changes: the plugin builds the new effect.
@@ -27,7 +28,7 @@ Only plugins that are audio effects (not instruments) are listed.
 
 ## What does not work yet
 
-- **The plugin's own window.** Plugins with a graphical interface can only be set through the sliders here.
+- **The plugin's own window, embedded.** The **Window** button opens it as a separate floating window (X11); it does not sit inside this program's window. Plugins that only offer an embedded window, or only Wayland, still have the sliders. Not every plugin has a window.
 - Parameter automation from the song (the Control tab) and MIDI learn for plugin parameters.
 - Latency compensation: a plugin that delays the sound (a look-ahead limiter) is heard late; its latency is shown in the panel and follows the plugin's own setting.
 - Plugins that need more than one stereo input (side-chain) get silence on the extra inputs.

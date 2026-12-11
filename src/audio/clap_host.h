@@ -54,6 +54,13 @@ double clap_slot_param_get(int k, size_t index);   // the value the GUI last set
 void   clap_slot_param_set(int k, size_t index, double value); // any thread
 std::string clap_slot_param_text(int k, size_t index);
 std::string clap_slot_param_default_text(int k, size_t index);  // the plugin's own text for the default value         // "-6.0 dB" through the plugin's own formatting
+// The plugin's own window (a floating X11 window; with SDL on Wayland the program runs on XWayland, which has X11). GUI thread.
+bool clap_slot_gui_possible(int k);                // the plugin has a window of its own that can float on X11
+bool clap_slot_gui_open(int k, std::string& err);
+void clap_slot_gui_close(int k);
+bool clap_slot_gui_is_open(int k);
+bool clap_wants_fast_poll();                       // a plugin window is open: its timers / sockets want a look every ~15 ms
+void clap_set_transient_x11(unsigned long window); // the program's own X11 window id (0 = none): plugin windows stay above it
 void clap_poll(double rate);                       // GUI thread, every frame: plugins' callbacks, re-activation when the sample rate changed
 
 // Audio thread. `in` and `out` are interleaved stereo; returns false (and leaves `out` alone) when the slot is empty, busy or not ready.

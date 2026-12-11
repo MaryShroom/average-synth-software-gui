@@ -71,6 +71,7 @@
 #include <string>
 
 #include <SDL.h>
+#include <SDL_syswm.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -254,6 +255,10 @@ int main(int argc, char* argv[]) {
         have_saved_size ? g_prefs.win_w : 640, have_saved_size ? g_prefs.win_h : 640,
         SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE | (want_custom_frame() ? SDL_WINDOW_BORDERLESS : 0));
     g_window = window;
+    if (window) {                                                          // plugin windows (CLAP) stay above this one: its X11 id (on Wayland SDL runs on XWayland, which has one)
+        SDL_SysWMinfo wm;  SDL_VERSION(&wm.version);
+        if (SDL_GetWindowWMInfo(window, &wm) && wm.subsystem == SDL_SYSWM_X11) clap_set_transient_x11((unsigned long)wm.info.x11.window);
+    }
     if (window) icons_set_window_icon(window);                            // the taskbar / title bar icon (icons/app.svg)
     g_custom_frame = window && want_custom_frame();
     if (window) SDL_SetWindowHitTest(window, titlebar_hit_test, nullptr);   // answers "normal" while the window has its own frame
@@ -589,7 +594,9 @@ int main(int argc, char* argv[]) {
 
         SDL_Event e;
         cpu_awake_update(g_prefs.keep_awake, g_prefs.keep_awake_duty, g_prefs.keep_awake_cores);
-        bool got = SDL_WaitEventTimeout(&e, busy ? 1 : IDLE_WAIT_MS) != 0;
+        const bool plug_fast = !busy && clap_wants_fast_poll();       // a plugin window is open: look at its timers / sockets every 15 ms, but do not redraw this window more often than usual
+        bool got = SDL_WaitEventTimeout(&e, busy ? 1 : plug_fast ? 15 : IDLE_WAIT_MS) != 0;
+        const bool had_event = got;
         while (got) {
             active_until = SDL_GetTicks() + ACTIVE_MS;
             // Tab belongs to the program (piano keys on/off). Keep it from ImGui, which would use it to jump to the next
@@ -680,6 +687,7 @@ int main(int argc, char* argv[]) {
         if (synth.quit_now) running = false;  // the UI's "Save" / "Don't save"
         if (!running) break;
         if (minimized) continue;              // nothing to see, just keep waiting for events
+        if (plug_fast && !had_event && SDL_GetTicks() - last_draw < IDLE_WAIT_MS) continue;     // (woken early for a plugin window only)
         {   // While the window is being resized, Present waits for the display's refresh (vsync): a new frame per refresh, no more, no busy loop.
             const bool resizing = !SDL_TICKS_PASSED(SDL_GetTicks(), resize_until);
 #if SDL_VERSION_ATLEAST(2, 0, 18)

@@ -25,6 +25,7 @@ Only plugins that are audio effects (not instruments) are listed.
 - The song tempo and position are passed to plugins that follow the tempo.
 - The `.wav` / `.flac` / `.mp3` / `.ogg` export runs the plugin too, on its own copy with the same state.
 - The plugin's tail is waited for at the end of an export, and when the aux goes quiet while playing.
+- Your own presets: the **Presets...** button in the plugin's panel saves the plugin's settings under a name and loads them again, in any project and on any aux that holds that plugin. They are plain text files in `~/.config/average-synth-software/plugin_presets/<plugin id>/` (a preset only shows for its plugin).
 - Latency compensation: a plugin that delays the sound (a look-ahead limiter) has its latency shown in the panel, and the rest of the mix (the dry sound and the other effects, also in the export) waits as long, so everything lines up (the panel's Compensate box turns it off). The price: what you play is heard that much later while such a plugin is on. The playhead and the recorded-note compensation (Settings > Recording) do not count it.
 - MIDI learn for plugin parameters works (right-click a slider); with Settings > MIDI > Soft takeover (on by default) a knob only takes over when it reaches the value.
 
@@ -33,7 +34,7 @@ Only plugins that are audio effects (not instruments) are listed.
 - **The plugin's window inside the main window.** The **Window** button opens a separate window; it never sits inside the main window. Plugins with only a Wayland window, or none, have just the sliders. (A plugin's window needs X11; on Wayland this program runs through XWayland.)
 - Parameter automation from the song (the Control tab).
 - Plugins that need more than one stereo input (side-chain) get silence on the extra inputs.
-- Presets of a plugin: only the state that goes into the project.
+- The plugin's own factory presets (the preset-load extension) are not read; your own presets are (see above).
 - LV2 and VST3 plugins (planned).
 
 A plugin runs inside this program. One that crashes takes the program with it; save before trying a new plugin. Plugins are

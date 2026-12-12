@@ -3,6 +3,7 @@
 #include "audiorec.h"
 #include "clap_host.h"
 #include "midi_in.h"
+#include "plugpreset.h"
 #include "imgui_internal.h"                 // ImGui::ClearActiveID
 
 // ---- Effects tab (the aux buses) and Equalizer tab (graph + live spectrum) ----
@@ -323,6 +324,69 @@ static void plug_refresh() {                                                    
     if (was && !g_plug_running) ui_toast("Plugins: " + g_plug_note, false);
 }
 
+// "Presets..." in a plugin's panel: your own saved settings of this plugin (plugpreset.h): click = load, x = delete, a name box to save the current ones.
+// A preset is for one plugin and works in every project and on every aux that holds it. Loading starts the plugin again with the preset's state.
+static void plug_presets_button(int k) {
+    static std::vector<std::string> names;
+    static char nm[64];
+    static std::string del_pending;
+    const std::string pid = clap_slot_plugin_id(k);
+    ImGui::PushID(k);
+    if (ImGui::SmallButton("Presets...")) { names = plp::list(pid);  del_pending.clear();  ImGui::OpenPopup("##plugpresets"); }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Save this plugin's settings as a preset, or load one you saved before.\nPresets are kept per plugin and work in every project.");
+    if (ImGui::BeginPopup("##plugpresets")) {
+        const float w = 300.0f;
+        ImGui::TextDisabled("Saved presets of this plugin");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Kept as plain text files in\n%s", plp::dir(pid).string().c_str());
+        bool began = false;
+        if (names.empty()) ImGui::TextDisabled("(none yet)");
+        else if (began = true, ImGui::BeginChild("##pplist", ImVec2(w, std::min((float)names.size(), 8.0f) * ImGui::GetFrameHeightWithSpacing() + 4.0f), ImGuiChildFlags_Borders)) {
+            for (size_t i = 0; i < names.size(); ++i) {
+                ImGui::PushID((int)i);
+                const std::string name = names[i];
+                const float bw = ImGui::CalcTextSize("Delete?").x + 12.0f;
+                if (ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_None, ImVec2(w - bw - 24.0f, 0))) {
+                    ClapSlotSave p = clap_slot_save(k);  std::string m;
+                    if (plp::load(pid, name, p, m)) {
+                        std::string err;
+                        clap_slot_load_saved(k, p, (double)g_sample_rate, err);
+                        if (err.empty()) { std::snprintf(nm, sizeof nm, "%s", name.c_str());  ui_toast("Plugin preset: " + name, false); }
+                        else ui_toast("Could not load the preset: " + err, true);
+                        ImGui::CloseCurrentPopup();
+                    } else ui_toast(m, true);
+                }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Load \"%s\" into the plugin (it starts again with these settings).", name.c_str());
+                ImGui::SameLine();
+                const bool ask = del_pending == name;
+                if (ImGui::SmallButton(ask ? "Delete?" : "x")) {
+                    if (ask) { plp::remove(pid, name);  names = plp::list(pid);  del_pending.clear(); }
+                    else del_pending = name;
+                }
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip(ask ? "Click again to delete the preset file." : "Delete this preset (asks once more).");
+                ImGui::PopID();
+                if (i < names.size() && names[i] != name) break;
+            }
+        }
+        if (began) ImGui::EndChild();
+        ImGui::Separator();
+        ImGui::TextUnformatted("Save the current settings as:");
+        ImGui::SetNextItemWidth(w - 60.0f);
+        bool save = ImGui::InputTextWithHint("##ppname", "name", nm, sizeof nm, ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::SameLine();
+        if (ImGui::Button("Save##pp")) save = true;
+        const std::string clean = plp::clean_name(nm);
+        if (!clean.empty() && plp::exists(pid, clean)) ImGui::TextDisabled("A preset with this name is replaced.");
+        if (save) {
+            std::string m;
+            if (clean.empty()) ui_toast("Type a name for the preset", true);
+            else if (plp::save(pid, clean, clap_slot_save(k), m)) { names = plp::list(pid);  ui_toast("Saved plugin preset \"" + clean + "\"", false);  std::snprintf(nm, sizeof nm, "%s", clean.c_str()); }
+            else ui_toast(m, true);
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::PopID();
+}
+
 static void draw_plugin_panel(int k) {
     if (g_plug_running) plug_refresh();                                              // (a scan that was started: the toast when it ends)
     const ImGuiStyle& gs = ImGui::GetStyle();
@@ -392,7 +456,9 @@ static void draw_plugin_panel(int k) {
     if (!er.empty()) ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", er.c_str());
     if (!loaded) { ImGui::TextDisabled("Pick a plugin. Set its own dry / wet to 100 %% wet: the aux return adds it to the mix."); return; }
     const double lat = clap_slot_latency_ms(k);
+    plug_presets_button(k);
     if (lat > 0.05) {
+        ImGui::SameLine();
         bool pdc = g_plugin_pdc.load();
         ImGui::TextDisabled("Latency %.1f ms%s", lat, pdc ? " (compensated)" : " (not compensated)");
         ImGui::SameLine();

@@ -900,7 +900,10 @@ static void draw_settings_sections(Synth& s, const int grp) {
             ImGui::Spacing();
             ImGui::TextDisabled("Plugin parameters (right-click a slider of a plugin in Effects > Aux, then MIDI learn)");
             if (pb.empty()) ImGui::TextDisabled("None yet.");
-            else if (ImGui::BeginTable("##plugmidi", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+            else if (ImGui::BeginTable("##plugmidi", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
+                ImGui::TableSetupColumn("##pl", ImGuiTableColumnFlags_WidthStretch);                        // (explicit widths: the control's name must not wrap letter by letter)
+                ImGui::TableSetupColumn("##ps", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 11.0f);
+                ImGui::TableSetupColumn("##pc", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 4.5f);
                 for (size_t i = 0; i < pb.size(); ++i) {
                     ImGui::PushID((int)i);
                     ImGui::TableNextRow();

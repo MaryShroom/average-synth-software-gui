@@ -7,7 +7,7 @@ Soundfont and app work done so far is listed in [CHANGELOG.md](CHANGELOG.md).
 
 - [ ] Plugin effects, what is left after CLAP effects (done, see `PLUGINS.md`), in this order:
   1. (done) Scanning in the background with a helper process per file.
-  2. Plugin presets: Save / Load preset buttons in the aux panel, own named presets kept per plugin id in the settings folder (the plugin's state plus its parameters), usable in any project and on any aux; the plugin's own factory presets (preset-load extension) later.
+  2. (done) Plugin presets of your own; the plugin's own factory presets (preset-load extension) later.
   3. Side-chain inputs: a Side-chain list in the aux panel (a channel, a Rec channel, the Pads, another aux's input), copied into the plugin's second input each block, live and in the export; silence when nothing is chosen.
   Then: automation of plugin parameters (lanes in the Control tab, saved in the project); test more real CLAP plugins and fill the Tested table; LV2 effects (lilv), then VST3
 - [ ] Performance and the knob: draw the knob arcs as cached images, or without anti-aliasing, and redraw only the changed parts (future version)

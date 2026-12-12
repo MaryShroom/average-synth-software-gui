@@ -200,6 +200,7 @@ void prefs_load() {
         else if (key == "seeker_snap") g_prefs.seeker_snap = (int)std::clamp(v, 0.0, 3.0);
         else if (key == "reopen_last") g_prefs.reopen_last = v != 0;
         else if (key == "midi_follow_ch") g_prefs.midi_follow_ch = v != 0.0;
+        else if (key == "plugin_pdc") g_plugin_pdc = v != 0.0;
         else if (key == "midi_takeover") g_prefs.midi_takeover = v != 0.0;
         else if (key == "midi_hold_max_s") g_prefs.midi_hold_max_s = (int)std::clamp(v, 0.0, 3600.0);
         else if (key == "octave_start") g_prefs.octave_start = (int)std::clamp(v, -5.0, 5.0);
@@ -276,6 +277,7 @@ void prefs_save(const Synth& s) {
         f << "metro_sound " << g_prefs.metro_sound << "\n";
         f << "octave_start " << g_prefs.octave_start << "\n";
         f << "midi_follow_ch " << (g_prefs.midi_follow_ch ? 1 : 0) << "\n";
+        f << "plugin_pdc " << (g_plugin_pdc.load() ? 1 : 0) << "\n";
         f << "midi_takeover " << (g_prefs.midi_takeover ? 1 : 0) << "\n";
         f << "midi_hold_max_s " << g_prefs.midi_hold_max_s << "\n";
         f << "export_speed " << g_prefs.export_speed << "\n";

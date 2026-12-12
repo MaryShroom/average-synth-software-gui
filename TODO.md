@@ -5,7 +5,7 @@ Soundfont and app work done so far is listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Open
 
-- [ ] Plugin effects, what is left after CLAP effects (done, see `PLUGINS.md`): latency compensation (the latency is shown, the sound is heard late); automation of plugin parameters; side-chain inputs; plugin presets; scanning in the background; test more real CLAP plugins and fill the Tested table; LV2 effects (lilv), then VST3
+- [ ] Plugin effects, what is left after CLAP effects (done, see `PLUGINS.md`): automation of plugin parameters; side-chain inputs; plugin presets; scanning in the background; test more real CLAP plugins and fill the Tested table; LV2 effects (lilv), then VST3
 - [ ] Performance and the knob: draw the knob arcs as cached images, or without anti-aliasing, and redraw only the changed parts (future version)
 - [ ] SMK-25 / Mackie Control, what is left: Rewind (note 91) to the start, the other Mackie buttons (cursor keys, Rec/Rdy), the pads of bank B (they send notes only on the second port), knob bank A as channel controls (CC 20-27 on the keys port). Port facts are under Done.
 - [ ] Vulkan render driver: 91 fps against about 450 for OpenGL on PC A (1080p, Mixer tab); find why (a texture upload or sync per frame?) and decide whether the software-renderer glitches (anti-aliasing) are worth fixing. OpenGL / OpenGL ES stay the default

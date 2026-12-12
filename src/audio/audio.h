@@ -383,6 +383,7 @@ extern std::atomic<float> g_pad_level;                                          
 extern std::atomic<bool>  g_pad_mute, g_pad_solo;
 float audio_pad_peak(int side);                                                         // meter of the pads' samples (0..1)
 extern std::atomic<float> g_audio_level[2][2];                                         // meter of each audio channel and side (0..1)
+extern std::atomic<bool> g_plugin_pdc;               // hold the rest of the mix back by the latency of the CLAP plugins (Settings > Audio)
 extern std::atomic<int> g_latency_ms;                  // output-latency compensation for recorded notes
 extern std::atomic<uint16_t> g_playing[128];           // per MIDI note: bit c set while playback sounds it on channel c
 void clear_play_marks();

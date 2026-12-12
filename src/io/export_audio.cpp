@@ -6,6 +6,7 @@
 #include "flacenc.h"
 #include "lossy.h"
 #include "limiter.h"
+#include "pdc.h"
 #include "resample.h"
 #include "version.h"
 
@@ -56,6 +57,7 @@ struct Snapshot {
     float master_gain = 1.0f;
     int64_t lead_frames = 0, tail_frames = 0;               // silence added before the song and after its end (the project's delay start / end)
     FxSettings fx;                                          // the aux buses, equalizer (see audio.h)
+    size_t pdc_lat[NUM_AUX] = {};  size_t pdc_max = 0;     // plugin delay compensation (see pdc.h): each plugin's latency in frames of the export, and the longest one (0 = off)
     mutable ClapFxPtr clap_fx[NUM_AUX];                     // the CLAP plugin of each aux (own instances, made on the GUI thread, with the plugin's saved state)
     float send[AUDIO_CHANNELS][NUM_AUX] = {};               // each channel's amount for each aux bus
     bool  send_pre[AUDIO_CHANNELS][NUM_AUX] = {};           // ... and whether it is taken before the channel's fader
@@ -309,7 +311,11 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
         pad_on = true;
         for (int k = 0; k < NUM_AUX; ++k) if (S.pad_send[sl][k] > 0.0f && S.fx.aux[k].active()) aux_used[k] = true;
     }
-    int skip = Limiter::LOOKAHEAD;                          // the limiter delays the sound a little: drop that much silence at the start
+    int skip = Limiter::LOOKAHEAD + (int)S.pdc_max;         // the limiter delays the sound a little, the plugin compensation too: drop that much silence at the start
+    pdc::Ring pdc_dry, pdc_ret[NUM_AUX];                    // the compensation: the dry mix is held back by the longest plugin latency, a plugin by what it lacks
+    std::vector<float> pl_ret[NUM_AUX];
+    int64_t pdc_after = 0;                                  // frames run since the song ended: the held-back end of the mix has to come out too
+    if (S.pdc_max > 0) { pdc_dry.init(S.pdc_max + 1);  for (int k = 0; k < NUM_AUX; ++k) { pdc_ret[k].init(S.pdc_max + 1);  pl_ret[k].assign(2 * BLOCK, 0.0f); } }
     int64_t silent_run = 0;
     bool wind_down = false;                                 // the cap was reached: all sounds end, then we stop
     int wind_blocks = 0;
@@ -496,6 +502,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                 else { const float dt = voc_dry_rec[a] ? 0.0f : 1.0f;  for (int i = 0; i < BLOCK; ++i) { rdry_g[a] += std::clamp(dt - rdry_g[a], -MUTE_STEP, MUTE_STEP);  block[2 * i] += rec_blk[a][2 * i] * rdry_g[a];  block[2 * i + 1] += rec_blk[a][2 * i + 1] * rdry_g[a]; } }
             }
         }
+        if (S.pdc_max > 0) for (int k = 0; k < NUM_AUX; ++k) std::fill(pl_ret[k].begin(), pl_ret[k].end(), 0.0f);
         for (int k = 0; k < NUM_AUX; ++k) {                                   // the effects' sound is added (through the return's mute and balance), then the equalizer, then the master gain
             if (!aux_used[k]) continue;
             const AuxCfg& ac = S.fx.aux[k];
@@ -520,7 +527,8 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
             if (!ac.mute) {
                 const float gl = ac.bal > 0.0f ? 1.0f - ac.bal : 1.0f, gr = ac.bal < 0.0f ? 1.0f + ac.bal : 1.0f;
                 const float rt = ret_trim[k], r0 = ret_prev[k];  ret_prev[k] = rt;                // (ramped across the block, like live)
-                for (int i = 0; i < BLOCK; ++i) { const float rg = r0 + (rt - r0) * (float)(i + 1) / (float)BLOCK;  block[2 * i] += aux_ret[2 * i] * gl * rg;  block[2 * i + 1] += aux_ret[2 * i + 1] * gr * rg; }
+                float* dst = (S.pdc_max > 0 && ac.type == AUXT_PLUGIN) ? pl_ret[k].data() : block;               // (a plugin's return waits for the compensation below)
+                for (int i = 0; i < BLOCK; ++i) { const float rg = r0 + (rt - r0) * (float)(i + 1) / (float)BLOCK;  dst[2 * i] += aux_ret[2 * i] * gl * rg;  dst[2 * i + 1] += aux_ret[2 * i + 1] * gr * rg; }
             }
         }
         if (voc_run) {                                                            // the vocoder unit: voice = a Rec channel, carrier = channels' sound, a built-in synth or noise
@@ -546,6 +554,14 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                 if (voc_tail <= 0) voc_fx.clear();
             }
         }
+        if (S.pdc_max > 0) {                                                      // plugin delay compensation (as live)
+            pdc_dry.process(block, BLOCK, S.pdc_max);
+            for (int k = 0; k < NUM_AUX; ++k) {
+                if (S.fx.aux[k].type != AUXT_PLUGIN || !S.fx.aux[k].active()) continue;
+                pdc_ret[k].process(pl_ret[k].data(), BLOCK, S.pdc_max - S.pdc_lat[k]);
+                for (int i = 0; i < 2 * BLOCK; ++i) block[i] += pl_ret[k][(size_t)i];
+            }
+        }
         eq.process(block, BLOCK);
 
         float peak = 0.0f;
@@ -569,7 +585,8 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
             bool tails = false;                              // a reverb rings on after the last note, a delay repeats: wait until it is quiet (the chorus' tail is shorter than the silence below)
             int64_t silent_need = EXPORT_ENGINE_RATE / 4;    // (a delay is silent between its repeats: wait longer than one of them)
             for (int k = 0; k < NUM_AUX; ++k) if (aux_used[k] && S.fx.aux[k].type != AUXT_CHORUS) { tails = true;  if (S.fx.aux[k].type == AUXT_PLUGIN && S.clap_fx[k]) silent_need = std::max<int64_t>(silent_need, std::min<int64_t>(clap_tail_frames(*S.clap_fx[k]), 3 * (int64_t)EXPORT_ENGINE_RATE));  if (S.fx.aux[k].type == AUXT_DELAY) silent_need = std::max<int64_t>(silent_need, (int64_t)(1.5f * dly_frames[k])); }
-            if ((voices == 0 && !tails) || silent_run >= silent_need) break;
+            pdc_after += BLOCK;
+            if (((voices == 0 && !tails) || silent_run >= silent_need) && pdc_after >= (int64_t)S.pdc_max) break;      // (the held-back end of the mix is let out first)
             if (end >= cap_end) {                           // still ringing (a latched pedal): end every sound with a short fade
                 for (int c = 0; c < AUDIO_CHANNELS; ++c) sf_channel_sounds_off_all(sf[c], c);
                 if (pad_on) pad_sampler.stop_all();
@@ -764,6 +781,12 @@ bool audio_export_start(Synth& s, const fs::path& path_in, const AudioExportOpti
         std::string perr;
         snap->clap_fx[k] = clap_make(clap_slot_save(k), (double)EXPORT_ENGINE_RATE, perr);
         if (!snap->clap_fx[k]) snap->note += " (the plugin of Aux " + std::to_string(k + 1) + " could not start: " + perr + ")";
+    }
+    if (g_plugin_pdc.load()) {                                                       // plugin delay compensation: the latency each plugin has now, in frames of the export
+        for (int k = 0; k < NUM_AUX; ++k) if (snap->clap_fx[k]) {
+            snap->pdc_lat[k] = (size_t)std::lround(std::clamp(clap_slot_latency_ms(k), 0.0, 1000.0) * 0.001 * (double)EXPORT_ENGINE_RATE);
+            snap->pdc_max = std::max(snap->pdc_max, snap->pdc_lat[k]);
+        }
     }
     for (int a = 0; a < 2; ++a) for (int k = 0; k < NUM_AUX; ++k) { snap->rec_send[a][k] = g_rec_send[a][k].load();  snap->rec_send_pre[a][k] = g_rec_send_pre[a][k].load(); }
     for (int c = 0; c < AUDIO_CHANNELS; ++c) for (int k = 0; k < NUM_AUX; ++k) { snap->send[c][k] = g_ch_send[c][k].load();  snap->send_pre[c][k] = g_ch_send_pre[c][k].load(); }

@@ -382,7 +382,13 @@ static void draw_plugin_panel(int k) {
     if (!er.empty()) ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", er.c_str());
     if (!loaded) { ImGui::TextDisabled("Pick a plugin. Set its own dry / wet to 100 %% wet: the aux return adds it to the mix."); return; }
     const double lat = clap_slot_latency_ms(k);
-    if (lat > 0.05) ImGui::TextDisabled("Latency %.1f ms (not compensated)", lat);
+    if (lat > 0.05) {
+        bool pdc = g_plugin_pdc.load();
+        ImGui::TextDisabled("Latency %.1f ms%s", lat, pdc ? " (compensated)" : " (not compensated)");
+        ImGui::SameLine();
+        if (ImGui::Checkbox("Compensate##pdc", &pdc)) g_plugin_pdc = pdc;
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: the rest of the mix (the dry sound and the other effects, also in the export) waits as long as the plugin needs, so everything lines up.\nThe sound you play is heard that much later while a plugin with latency is on.\nOff: the plugin's sound comes late.\nFor all plugins (the longest latency counts).");
+    }
     const std::vector<ClapParamInfo>* ps = clap_slot_params(k);
     if (!ps || ps->empty()) { ImGui::TextDisabled("This plugin has no parameters to show."); return; }
     const std::string plug_id = clap_slot_plugin_id(k);

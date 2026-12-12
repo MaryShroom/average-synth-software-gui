@@ -2,6 +2,7 @@
 #include "clap_host.h"
 #include "samplefolder.h"
 #include "limiter.h"
+#include "pdc.h"
 #include "underrun.h"
 #include <time.h>
 #include "loudness.h"
@@ -541,6 +542,7 @@ constexpr float    VIB_DEPTH = 0.5f;      // ... and this many semitones either 
 static int8_t      g_trans_applied[AUDIO_CHANNELS][128];   // audio thread only: the transpose a playing note started with, so its release matches
 
 std::atomic<int> g_latency_ms{20};
+std::atomic<bool> g_plugin_pdc{true};                    // Settings > Audio: hold the rest of the mix back by the latency of the plugins, so they line up
 std::atomic<uint16_t> g_playing[128];
 static std::chrono::steady_clock::time_point g_stamp = std::chrono::steady_clock::now();   // clock last advanced (g_mutex)
 static int g_stamp_period = 256;                                                           // frames in that callback
@@ -1094,6 +1096,21 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
 
         // Effects: the sends' wet sound is added, then the equalizer shapes the whole mix (the metronome is added later, so it stays dry).
         // A reverb keeps ringing after its input stops, so it keeps running for a while (its tail), then is emptied.
+        // Plugin delay compensation: a plugin with look-ahead answers late. Its return is collected apart (pl_ret) and added after the loop; the dry mix (and
+        // every other effect) is held back by the longest latency, a plugin with less latency by the difference.
+        static pdc::Ring pdc_dry, pdc_ret[NUM_AUX];
+        static std::vector<float> pl_ret[NUM_AUX];
+        size_t pdc_lat[NUM_AUX] = {}, pdc_max = 0;
+        if (pdc_dry.cap != (size_t)g_sample_rate) { pdc_dry.init((size_t)g_sample_rate);  for (int k = 0; k < NUM_AUX; ++k) pdc_ret[k].init((size_t)g_sample_rate); }
+        if (g_plugin_pdc.load(std::memory_order_relaxed))
+            for (int k = 0; k < NUM_AUX; ++k) if (fxc.aux[k].type == AUXT_PLUGIN && fxc.aux[k].active()) {
+                pdc_lat[k] = std::min((size_t)std::lround(clap_slot_latency_ms(k) * 0.001 * g_sample_rate), pdc_dry.max_delay());
+                pdc_max = std::max(pdc_max, pdc_lat[k]);
+            }
+        for (int k = 0; k < NUM_AUX; ++k) if (pdc_max > 0 && fxc.aux[k].type == AUXT_PLUGIN && fxc.aux[k].active()) {
+            if (pl_ret[k].size() < 2 * (size_t)frameCount) pl_ret[k].assign(2 * (size_t)frameCount, 0.0f);
+            std::fill(pl_ret[k].begin(), pl_ret[k].begin() + 2 * (size_t)frameCount, 0.0f);
+        }
         for (int k = 0; k < NUM_AUX; ++k) {
             const AuxCfg& ac = fxc.aux[k];
             if (ac.type == AUXT_PLUGIN && (!ac.active() || (!aux_fed[k] && aux_tail[k] <= 0))) { const double qs_i = quarter_seconds_at(cur_pos);  clap_slot_flush(k, (int)frameCount, qs_i > 0.0 ? 60.0 / qs_i : 0.0); }   // not processed this block: the plugin still gets the changes made in the window
@@ -1124,7 +1141,8 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 static float ret_prev[NUM_AUX] = { 1.0f, 1.0f, 1.0f, 1.0f };                      // the lane's Return level, ramped across the block
                 const float rt = g_ret_trim[k].load(std::memory_order_relaxed), r0 = ret_prev[k];  ret_prev[k] = rt;
                 const float gl = ac.bal > 0.0f ? 1.0f - ac.bal : 1.0f, gr = ac.bal < 0.0f ? 1.0f + ac.bal : 1.0f;
-                for (ma_uint32 i = 0; i < frameCount; ++i) { const float rg = r0 + (rt - r0) * (float)(i + 1) / (float)frameCount;  out[2 * i] += ret[2 * i] * gl * rg;  out[2 * i + 1] += ret[2 * i + 1] * gr * rg; }
+                float* dst = (pdc_max > 0 && ac.type == AUXT_PLUGIN) ? pl_ret[k].data() : out;                  // (a plugin's return waits for the compensation below)
+                for (ma_uint32 i = 0; i < frameCount; ++i) { const float rg = r0 + (rt - r0) * (float)(i + 1) / (float)frameCount;  dst[2 * i] += ret[2 * i] * gl * rg;  dst[2 * i + 1] += ret[2 * i + 1] * gr * rg; }
             }
             aux_tail[k] -= (int)frameCount;
             if (aux_tail[k] <= 0) { g_aux_rev[k].clear();  g_aux_cho[k].clear();  g_aux_dly[k].clear();  g_aux_gen[k].clear();  g_aux_eq[k].clear();  if (ac.type == AUXT_PLUGIN) clap_slot_reset(k); }
@@ -1154,6 +1172,15 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                     voc_tail -= (int)frameCount;
                     if (voc_tail <= 0) g_voc_gen.clear();
                 }
+            }
+        }
+        {   // the compensation: dry mix later by the longest latency, each plugin's return by what it lacks; with no plugin latency the rings are emptied
+            pdc_dry.process(out, (int)frameCount, pdc_max);
+            for (int k = 0; k < NUM_AUX; ++k) {
+                if (pdc_max > 0 && fxc.aux[k].type == AUXT_PLUGIN && fxc.aux[k].active()) {
+                    pdc_ret[k].process(pl_ret[k].data(), (int)frameCount, pdc_max - pdc_lat[k]);
+                    for (ma_uint32 i = 0; i < 2 * frameCount; ++i) out[i] += pl_ret[k][i];
+                } else pdc_ret[k].process(nullptr, 0, 0);
             }
         }
         g_eq.process(out, (int)frameCount);

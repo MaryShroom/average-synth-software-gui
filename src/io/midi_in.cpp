@@ -3,6 +3,7 @@
 #include "prefs.h"
 #include "synth.h"
 #include "notenames.h"
+#include "clap_host.h"
 
 #include <SDL.h>
 
@@ -227,6 +228,7 @@ constexpr int SRC_PITCHBEND = 200, SRC_SYSEX_MASTER = 201;
 constexpr int SRC_P2_BEND = 202;                          // the second port's pitch bends: a Mackie Control's faders / knobs, MIDI channel n = channel n of the synth
 constexpr int SRC_P2_NOTE = 1000, SRC_P2_CC = 1200;       // + the note / controller number, on the second port
 int g_bind[MT_COUNT];
+void plug_unbind_source_fwd(int src);
 int g_learn = -1;                                         // the target waiting for the next control message (-1 = not learning)
 
 int default_source(int t) {
@@ -257,6 +259,7 @@ bool compatible(int t, int src) {                        // the faders take the 
 
 void bind(int t, int src) {                              // a source moves one target only
     if (src >= 0) for (int u = 0; u < MT_COUNT; ++u) if (g_bind[u] == src) g_bind[u] = -1;
+    if (src >= 0) plug_unbind_source_fwd(src);
     g_bind[t] = src;
     store_bindings();
 }
@@ -265,6 +268,82 @@ void load_bindings() {
     for (int t = 0; t < MT_COUNT; ++t) {
         const int v = t < (int)g_prefs.midi_bind.size() ? g_prefs.midi_bind[t] : -2;
         g_bind[t] = v == -2 ? default_source(t) : v;
+    }
+}
+
+// ---- plugin parameters ----
+struct PlugLearn { bool on = false;  std::string plugin, label;  uint32_t param = 0; } g_plug_learn;
+bool plug_bound_to(int src) { for (const Prefs::PlugBind& b : g_prefs.plug_bind) if (b.source == src) return true;  return false; }
+void plug_unbind_source(int src) {
+    auto& v = g_prefs.plug_bind;
+    v.erase(std::remove_if(v.begin(), v.end(), [&](const Prefs::PlugBind& b) { return b.source == src; }), v.end());
+}
+void plug_unbind_source_fwd(int src) { plug_unbind_source(src); }
+bool plug_source_ok(int src) { return (src >= 0 && src < 128) || src == 200 || (src >= 1200 && src < 1328); }      // a CC, the pitch bend, or a CC of the second port
+void plug_bind_set(const std::string& plugin, uint32_t param, const std::string& label, int src) {
+    for (int u = 0; u < MT_COUNT; ++u) if (g_bind[u] == src) g_bind[u] = -1;           // a control moves one thing
+    store_bindings();
+    plug_unbind_source(src);
+    auto& v = g_prefs.plug_bind;
+    v.erase(std::remove_if(v.begin(), v.end(), [&](const Prefs::PlugBind& b) { return b.plugin == plugin && b.param == param; }), v.end());
+    Prefs::PlugBind b;  b.plugin = plugin;  b.param = param;  b.label = label;  b.source = src;
+    v.push_back(b);
+}
+// ---- soft takeover: a knob only takes over a value when it reaches it, so the value does not jump ----
+// Per control and function: engaged = the knob moves the value. Not engaged until the knob is at the value (within 2 %) or has passed it
+// since the last message. It lets go again when the value is changed some other way (the screen, another controller, a channel change).
+struct Take { bool engaged = false, has_prev = false, has_applied = false;  float prev = 0.0f, applied = 0.0f; };
+std::map<std::string, Take> g_take;
+int g_take_src = 0;                                                      // the control of the message being handled (part of the key)
+bool take_ok(const std::string& key, float knob, float cur) {
+    if (!g_prefs.midi_takeover) return true;
+    Take& t = g_take[key];
+    if (t.engaged && t.has_applied && std::fabs(cur - t.applied) > 0.02f) t.engaged = false;                 // changed elsewhere
+    if (!t.engaged && (std::fabs(knob - cur) <= 0.02f || (t.has_prev && (t.prev - cur) * (knob - cur) <= 0.0f))) t.engaged = true;
+    t.prev = knob;  t.has_prev = true;
+    return t.engaged;
+}
+void take_done(const std::string& key, float cur_after) { Take& t = g_take[key];  t.applied = cur_after;  t.has_applied = true; }
+void take_forget() { g_take.clear(); }
+
+// The value of a function as 0..1 (what a knob would have to be at), -1 = no soft takeover for it (springs, buttons).
+float target_value(Synth& s, int t, int ch) {
+    switch (t) {
+        case MT_MASTER_VOLUME:  return std::clamp((s.master_db - Synth::MASTER_DB_MIN) / (Synth::MASTER_DB_MAX - Synth::MASTER_DB_MIN), 0.0f, 1.0f);
+        case MT_CHANNEL_VOLUME: return s.cur().volume;
+        case MT_CHANNEL_PAN:    return (s.cur().pan + 1.0f) * 0.5f;
+        case MT_MODULATION:     return s.cur().mod;
+        case MT_FADERS:         return ch >= 0 && ch < Synth::NUM_CHANNELS ? s.ch[ch].volume : -1.0f;
+    }
+    return -1.0f;
+}
+
+void plug_apply(int src, float v, std::string& what) {                   // v is 0..1: the parameter takes the same part of its range
+    for (const Prefs::PlugBind& b : g_prefs.plug_bind) {
+        if (b.source != src) continue;
+        bool gate = true, seen = false;
+        const std::string key = "p|" + std::to_string(src) + "|" + b.plugin + "|" + std::to_string(b.param);
+        float cur_after = -1.0f;
+        for (int k = 0; k < NUM_AUX; ++k) {
+            if (clap_slot_plugin_id(k) != b.plugin) continue;
+            const int i = clap_slot_param_index(k, b.param);
+            const std::vector<ClapParamInfo>* ps = clap_slot_params(k);
+            if (i < 0 || !ps || (size_t)i >= ps->size() || (*ps)[(size_t)i].readonly) continue;
+            const ClapParamInfo& p = (*ps)[(size_t)i];
+            const double span = p.max - p.min;
+            if (span <= 0.0) continue;
+            if (!seen) {                                                 // the first aux with the plugin tells where the value is
+                seen = true;
+                gate = take_ok(key, v, (float)((clap_slot_param_get(k, (size_t)i) - p.min) / span));
+            }
+            if (!gate) continue;
+            double x = p.min + (double)std::clamp(v, 0.0f, 1.0f) * span;
+            if (p.stepped) x = std::round(x);
+            clap_slot_param_set(k, (size_t)i, x);
+            if (cur_after < 0.0f) cur_after = (float)((clap_slot_param_get(k, (size_t)i) - p.min) / span);
+        }
+        if (seen && gate && cur_after >= 0.0f) take_done(key, cur_after);
+        what += (what.empty() ? "  -> " : ", ") + b.label + (seen && !gate ? " (waiting for the knob to reach the value)" : "");
     }
 }
 
@@ -305,6 +384,18 @@ void apply_target(Synth& s, int t, float v, int ch = 0) {            // v is 0..
         }
     }
 }
+
+void apply_bound(Synth& s, int tg, float val, int ch, std::string& what) {   // apply_target behind the soft takeover
+    const float cur = target_value(s, tg, ch);
+    std::string key = "t|" + std::to_string(tg) + "|" + std::to_string(g_take_src) + "|" + (tg == MT_FADERS ? std::to_string(ch) : std::string());
+    bool ok = true;
+    if (cur >= 0.0f) ok = take_ok(key, val, cur);
+    if (ok) {
+        apply_target(s, tg, val, ch);
+        if (cur >= 0.0f) take_done(key, target_value(s, tg, ch));
+    }
+    what += (what.empty() ? "  -> " : ", ") + std::string(midi_target_name(tg)) + (ok ? "" : " (waiting for the knob to reach the value)");
+}
 }  // namespace
 
 const char* midi_target_name(int t) {
@@ -327,16 +418,30 @@ std::string midi_source_name(int src) {
     std::snprintf(b, sizeof b, "CC %d", src);
     return b;
 }
-void midi_learn_start(int t) { g_learn = t; }
-void midi_learn_cancel() { g_learn = -1; }
+void midi_learn_start(int t) { g_learn = t;  g_plug_learn.on = false; }
+void midi_learn_cancel() { g_learn = -1;  g_plug_learn.on = false; }
 int  midi_learning() { return g_learn; }
 void midi_bind_default(int t) { if (t >= 0 && t < MT_COUNT) bind(t, default_source(t)); }
 void midi_bind_clear(int t)   { if (t >= 0 && t < MT_COUNT) bind(t, -1); }
 
+void midi_plug_learn_start(const std::string& plugin, uint32_t param, const std::string& label) { g_learn = -1;  g_plug_learn.on = true;  g_plug_learn.plugin = plugin;  g_plug_learn.param = param;  g_plug_learn.label = label; }
+bool midi_plug_learning() { return g_plug_learn.on; }
+bool midi_plug_learning_for(const std::string& plugin, uint32_t param) { return g_plug_learn.on && g_plug_learn.plugin == plugin && g_plug_learn.param == param; }
+int  midi_plug_source(const std::string& plugin, uint32_t param) { for (const Prefs::PlugBind& b : g_prefs.plug_bind) if (b.plugin == plugin && b.param == param) return b.source;  return -1; }
+void midi_plug_clear(const std::string& plugin, uint32_t param) {
+    auto& v = g_prefs.plug_bind;
+    v.erase(std::remove_if(v.begin(), v.end(), [&](const Prefs::PlugBind& b) { return b.plugin == plugin && b.param == param; }), v.end());
+}
+std::vector<PlugMidiBind> midi_plug_list() {
+    std::vector<PlugMidiBind> r;
+    for (const Prefs::PlugBind& b : g_prefs.plug_bind) r.push_back({ b.plugin, b.label, b.param, b.source });
+    return r;
+}
+
 // MIDI notes use ids of their own in the synth's held-notes table (the computer keyboard uses scancodes, below 512)
 static constexpr int MIDI_NOTE_ID = 0x10000;
 
-static bool bound_to(int src) { for (int tg = 0; tg < MT_COUNT; ++tg) if (g_bind[tg] == src) return true; return false; }
+static bool bound_to(int src) { for (int tg = 0; tg < MT_COUNT; ++tg) if (g_bind[tg] == src) return true; return plug_bound_to(src); }
 
 // 14 bit custom lanes: the last MSB (CC n) and LSB (CC n + 32) a controller sent for each lane of each channel (-1 = none yet)
 static struct WideState { int msb[AUDIO_CHANNELS * NUM_CUSTOM], lsb[AUDIO_CHANNELS * NUM_CUSTOM]; WideState() { for (int& v : msb) v = -1;  for (int& v : lsb) v = -1; } } g_wide;
@@ -468,15 +573,23 @@ void midi_handle(Synth& s, const uint8_t* m, int n) {
 
     if (src >= 0) {
         std::string what;
-        if (g_learn >= 0 && !compatible(g_learn, src)) {
+        if (g_plug_learn.on) {                                                         // MIDI learn of a plugin parameter
+            if (plug_source_ok(src)) {
+                plug_bind_set(g_plug_learn.plugin, g_plug_learn.param, g_plug_learn.label, src);
+                what = "  learned: " + g_plug_learn.label + " = " + midi_source_name(src);
+                g_plug_learn.on = false;
+            } else what = "  (not for a plugin parameter)";
+        } else if (g_learn >= 0 && !compatible(g_learn, src)) {
             what = "  (not for " + std::string(midi_target_name(g_learn)) + ")";
         } else if (g_learn >= 0) {                                                     // MIDI learn: this message becomes the control of the waiting function
             bind(g_learn, src);
             what = std::string("  learned: ") + midi_target_name(g_learn) + " = " + midi_source_name(src);
             g_learn = -1;
         } else {
+            g_take_src = src;
             for (int tg = 0; tg < MT_COUNT; ++tg)
-                if (g_bind[tg] == src) { apply_target(s, tg, val);  what += (what.empty() ? "  -> " : ", ") + std::string(midi_target_name(tg)); }
+                if (g_bind[tg] == src) apply_bound(s, tg, val, 0, what);
+            if (plug_bound_to(src)) plug_apply(src, val, what);
             if (what.empty()) what = "  (not assigned)";
         }
         size_t k = std::strlen(t);
@@ -524,7 +637,13 @@ void midi_handle_second(Synth& s, const uint8_t* m, int n) {
     else std::snprintf(t, sizeof t, "Port 2: status %02X", m[0]);
     if (src >= 0) {
         std::string what;
-        if (g_learn >= 0 && !compatible(g_learn, src)) {
+        if (g_plug_learn.on) {                                                       // MIDI learn of a plugin parameter: a knob (CC) of the second port
+            if (plug_source_ok(src) && src >= SRC_P2_CC) {
+                plug_bind_set(g_plug_learn.plugin, g_plug_learn.param, g_plug_learn.label, src);
+                what = "  learned: " + g_plug_learn.label + " = " + midi_source_name(src);
+                g_plug_learn.on = false;
+            } else if (cmd != 0x80 && cmd != 0x90) what = "  (not for a plugin parameter)";
+        } else if (g_learn >= 0 && !compatible(g_learn, src)) {
             what = "  (not for " + std::string(midi_target_name(g_learn)) + ")";
         } else if (g_learn >= 0) {                                                   // MIDI learn: a button or knob of the second port
             if (!(cmd == 0x90 || cmd == 0x80) || val > 0.0f) {                       // (a button's release does not count)
@@ -533,8 +652,10 @@ void midi_handle_second(Synth& s, const uint8_t* m, int n) {
                 g_learn = -1;
             }
         } else {
+            g_take_src = src;
             for (int tg = 0; tg < MT_COUNT; ++tg)
-                if (g_bind[tg] == src) { apply_target(s, tg, val, ch);  what += (what.empty() ? "  -> " : ", ") + std::string(midi_target_name(tg)); }
+                if (g_bind[tg] == src) apply_bound(s, tg, val, ch, what);
+            if (plug_bound_to(src)) plug_apply(src, val, what);
         }
         size_t k = std::strlen(t);
         std::snprintf(t + k, sizeof t - k, "%s", what.c_str());

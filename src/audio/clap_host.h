@@ -49,6 +49,8 @@ bool clap_slot_loaded(int k);
 std::string clap_slot_name(int k);                 // "Vendor Name", or the saved name while the plugin is missing
 std::string clap_slot_error(int k);                // why the saved plugin is not loaded ("" = fine or empty)
 double clap_slot_latency_ms(int k);
+std::string clap_slot_plugin_id(int k);          // the id of the plugin the slot holds (also when it cannot be loaded now), "" = none
+int clap_slot_param_index(int k, uint32_t param_id);   // the place of a parameter (by its id) in clap_slot_params, -1 = none
 const std::vector<ClapParamInfo>* clap_slot_params(int k);     // GUI thread (valid until the slot changes)
 double clap_slot_param_get(int k, size_t index);   // the value the GUI last set / the plugin reported at load
 void   clap_slot_param_set(int k, size_t index, double value); // any thread

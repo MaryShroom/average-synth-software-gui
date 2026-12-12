@@ -2,6 +2,7 @@
 #include "ui_internal.h"
 #include "audiorec.h"
 #include "clap_host.h"
+#include "midi_in.h"
 #include "imgui_internal.h"                 // ImGui::ClearActiveID
 
 // ---- Effects tab (the aux buses) and Equalizer tab (graph + live spectrum) ----
@@ -383,7 +384,13 @@ static void draw_plugin_panel(int k) {
     const double lat = clap_slot_latency_ms(k);
     if (lat > 0.05) ImGui::TextDisabled("Latency %.1f ms (not compensated)", lat);
     const std::vector<ClapParamInfo>* ps = clap_slot_params(k);
-    if (!ps || ps->empty()) { ImGui::TextDisabled("This plugin has no parameters to show (it has its own window, which this program cannot open)."); return; }
+    if (!ps || ps->empty()) { ImGui::TextDisabled("This plugin has no parameters to show."); return; }
+    const std::string plug_id = clap_slot_plugin_id(k);
+    if (midi_plug_learning()) {
+        ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "MIDI learn: move a knob or slider for the parameter (Esc cancels).");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Cancel##plearn") || ImGui::IsKeyPressed(ImGuiKey_Escape)) midi_learn_cancel();
+    }
     ImGui::BeginChild("##plugparams", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
     const float lw = std::min(230.0f, ImGui::GetContentRegionAvail().x * 0.42f);
     for (size_t i = 0; i < ps->size(); ++i) {
@@ -415,7 +422,23 @@ static void draw_plugin_panel(int k) {
             ImGui::ClearActiveID();                                     // (the second click of the double-click must not drag the slider to the mouse)
         }
         ImGui::EndDisabled();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s\nDouble-click: back to the default (%s).", p.name.c_str(), clap_slot_param_default_text(k, i).c_str());
+        {
+            const int msrc = midi_plug_source(plug_id, p.id);
+            const bool learning = midi_plug_learning_for(plug_id, p.id);
+            if (learning) ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), IM_COL32(255, 215, 80, 255), 3.0f, 0, 2.0f);
+            else if (msrc >= 0) ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), IM_COL32(110, 190, 255, 200), 3.0f);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%s\nDouble-click: back to the default (%s).\nRight-click: MIDI learn.%s%s", p.name.c_str(), clap_slot_param_default_text(k, i).c_str(),
+                                  msrc >= 0 ? "\nMoved by: " : "", msrc >= 0 ? midi_source_name(msrc).c_str() : "");
+            if (!p.readonly && ImGui::BeginPopupContextItem("##plugmidi")) {
+                const std::string lbl = p.module.empty() ? p.name : p.module + "/" + p.name;
+                ImGui::TextDisabled("%s", lbl.c_str());
+                if (msrc >= 0) ImGui::TextDisabled("Moved by: %s", midi_source_name(msrc).c_str());
+                if (ImGui::MenuItem("MIDI learn")) midi_plug_learn_start(plug_id, p.id, lbl);
+                if (ImGui::MenuItem("Clear MIDI mapping", nullptr, false, msrc >= 0)) midi_plug_clear(plug_id, p.id);
+                ImGui::EndPopup();
+            }
+        }
         ImGui::PopID();
     }
     ImGui::EndChild();

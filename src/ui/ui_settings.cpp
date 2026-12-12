@@ -822,6 +822,8 @@ static void draw_settings_sections(Synth& s, const int grp) {
             ImGui::TextDisabled("Connected. Last message: %s", midi_last_message().empty() ? "none yet" : midi_last_message().c_str());
             int twice = 0, stray = 0;  midi_counts_odd(twice, stray);
             ImGui::TextDisabled("Keys pressed: %d, released: %d (pressed again without a release: %d, release without a press: %d)", n_on, n_off, twice, stray);
+            CheckBox("Soft takeover", &g_prefs.midi_takeover);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: a knob or slider only moves a value once it reaches it (or passes it), so the value does not jump when the knob is somewhere else.\nIt lets go again when the value is changed another way (on screen, another control, another channel selected).\nNot used for the pitch bend, buttons and pedals.");
             CheckBox("Follow the MIDI channel", &g_prefs.midi_follow_ch);
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off: every note you play sounds on the channel selected in the synth.\nOn: a note on MIDI channel 1 plays channel 1, MIDI channel 10 plays channel 10 (the drums), and so on. Use it when the keyboard changes channel with its own buttons.");
             {
@@ -892,6 +894,25 @@ static void draw_settings_sections(Synth& s, const int grp) {
                 ImGui::PopID();
             }
             ImGui::EndTable();
+        }
+        {   // the plugin parameters learned from a plugin's panel (kept for every project)
+            const std::vector<PlugMidiBind> pb = midi_plug_list();
+            ImGui::Spacing();
+            ImGui::TextDisabled("Plugin parameters (right-click a slider of a plugin in Effects > Aux, then MIDI learn)");
+            if (pb.empty()) ImGui::TextDisabled("None yet.");
+            else if (ImGui::BeginTable("##plugmidi", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+                for (size_t i = 0; i < pb.size(); ++i) {
+                    ImGui::PushID((int)i);
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();  ImGui::TextUnformatted(pb[i].label.c_str());
+                    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", pb[i].plugin.c_str());
+                    ImGui::TableNextColumn();  ImGui::TextUnformatted(midi_source_name(pb[i].source).c_str());
+                    ImGui::TableNextColumn();
+                    if (ImGui::SmallButton("Clear")) { midi_plug_clear(pb[i].plugin, pb[i].param);  ImGui::PopID();  break; }
+                    ImGui::PopID();
+                }
+                ImGui::EndTable();
+            }
         }
         settings_note("Keys play the selected channel, with the velocity of your keys, and are recorded like the computer keyboard. "
                       "Pitch bend and modulation move the Bend / Mod pad of the selected channel (and are recorded in the Control tab), "

@@ -793,6 +793,13 @@ bool clap_slot_loaded(int k) { return ok_slot(k) && g_slot[k].fx != nullptr; }
 std::string clap_slot_name(int k) { return ok_slot(k) ? g_slot[k].rec.name : std::string(); }
 std::string clap_slot_error(int k) { return ok_slot(k) ? g_slot[k].error : std::string(); }
 double clap_slot_latency_ms(int k) { ClapFx* f = ok_slot(k) ? g_slot[k].fx : nullptr;  return f && f->rate > 0 ? 1000.0 * f->latency / f->rate : 0.0; }
+std::string clap_slot_plugin_id(int k) { return ok_slot(k) ? g_slot[k].rec.id : std::string(); }
+int clap_slot_param_index(int k, uint32_t id) {
+    ClapFx* f = ok_slot(k) ? g_slot[k].fx : nullptr;
+    if (!f) return -1;
+    for (size_t i = 0; i < f->nparams && i < f->params.size(); ++i) if (f->params[i].id == id) return (int)i;
+    return -1;
+}
 const std::vector<ClapParamInfo>* clap_slot_params(int k) { ClapFx* f = ok_slot(k) ? g_slot[k].fx : nullptr;  return f ? &f->params : nullptr; }
 double clap_slot_param_get(int k, size_t i) { ClapFx* f = ok_slot(k) ? g_slot[k].fx : nullptr;  return f && i < f->nparams ? f->val[i].load() : 0.0; }
 void clap_slot_param_set(int k, size_t i, double v) {

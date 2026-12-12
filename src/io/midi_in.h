@@ -46,6 +46,16 @@ int  midi_learning();                                  // the target waiting for
 void midi_bind_default(int target);                    // back to the usual control (CC 7 for the channel volume ...)
 void midi_bind_clear(int target);                      // no control
 
+// ---- MIDI learn for the parameters of a CLAP plugin: kept in the preferences by the plugin's id and the parameter's id, so it works in every project ----
+// A control moves one thing: learning a control that moves something else takes it from there. The parameter is set on every aux that holds that plugin.
+struct PlugMidiBind { std::string plugin, label;  uint32_t param;  int source; };
+void midi_plug_learn_start(const std::string& plugin, uint32_t param, const std::string& label);   // the next control message (a CC, or the pitch bend) becomes the control of this parameter
+bool midi_plug_learning();                             // waiting for a message for a plugin parameter
+bool midi_plug_learning_for(const std::string& plugin, uint32_t param);
+int  midi_plug_source(const std::string& plugin, uint32_t param);       // the control that moves it, -1 = none
+void midi_plug_clear(const std::string& plugin, uint32_t param);
+std::vector<PlugMidiBind> midi_plug_list();            // all of them, for Settings > MIDI
+
 // ---- tap tempo from outside the Tap button: the F8 key and a learned MIDI control (a foot switch or a pad that sends a CC) ----
 double tap_clock();                                    // seconds on one steady clock, for the time of a tap (the button uses it too)
 void   tap_request();                                  // a tap now (GUI thread)

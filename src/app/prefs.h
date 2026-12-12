@@ -59,6 +59,8 @@ struct Prefs {
     float metro_vol  = 0.8f;
     bool  metronome  = false;
     int   latency_ms = -1;       // -1 = keep the value measured from the audio device
+    struct PlugBind { std::string plugin, label;  uint32_t param = 0;  int source = -1; };      // MIDI learn of a CLAP plugin parameter: by the plugin's id and the parameter's id (see midi_in.h)
+    std::vector<PlugBind> plug_bind;
     std::vector<int> midi_bind;  // MIDI learn: for each function the control that moves it (-1 = none, -2 or missing = the default), see midi_in.h
     std::string audio_in[2];     // the input of Rec 1 / Rec 2 ("" = the system's default input), see arec in io/audiorec.h
     bool  sf_custom      = false;  // false = search the default SoundFont folders; true = search sf_dirs (Settings > SoundFonts)
@@ -67,6 +69,7 @@ struct Prefs {
     float arec_gain_db[2] = { 0.0f, 0.0f };   // the input gain of Rec 1 / Rec 2 in dB (for a quiet microphone; a bounce ignores it)
     int   arec_format    = 1;    // the file format of audio takes: 0 = 16-bit, 1 = 24-bit, 2 = 32-bit float (as in the .wav export)
     int   arec_offset_ms = 0;    // Settings > Audio recording: an extra shift (-250..250 ms) of recorded takes, for a sound system whose latency is not what it says
+    bool  midi_takeover   = true;  // Settings > MIDI: soft takeover, a knob only takes over a value when it reaches it (no jump)
     bool  midi_follow_ch  = false; // Settings > MIDI: a note on MIDI channel n plays on channel n of the synth (false: every note plays on the selected channel)
     int   midi_hold_max_s = 0;   // Settings > MIDI: let go of a key held through MIDI after this many seconds (0 = never): a lost note-off would leave a note sounding
     std::string midi_device2;    // the second MIDI port (a control surface) to open the same way, "" = none

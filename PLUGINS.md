@@ -29,7 +29,8 @@ Only plugins that are audio effects (not instruments) are listed.
 ## What does not work yet
 
 - **The plugin's window inside the main window.** The **Window** button opens a separate window; it never sits inside the main window. Plugins with only a Wayland window, or none, have just the sliders. (A plugin's window needs X11; on Wayland this program runs through XWayland.)
-- Parameter automation from the song (the Control tab) and MIDI learn for plugin parameters.
+- Parameter automation from the song (the Control tab).
+- MIDI learn for plugin parameters works (right-click a slider); with Settings > MIDI > Soft takeover (on by default) a knob only takes over when it reaches the value.
 - Latency compensation: a plugin that delays the sound (a look-ahead limiter) is heard late; its latency is shown in the panel and follows the plugin's own setting.
 - Plugins that need more than one stereo input (side-chain) get silence on the extra inputs.
 - Presets of a plugin: only the state that goes into the project.

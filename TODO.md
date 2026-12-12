@@ -5,9 +5,9 @@ Soundfont and app work done so far is listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Open
 
-- [ ] Plugin effects, what is left after CLAP effects (done, see `PLUGINS.md`): latency compensation (the latency is shown, the sound is heard late); MIDI learn and automation of plugin parameters; side-chain inputs; plugin presets; scanning in the background; test more real CLAP plugins and fill the Tested table; LV2 effects (lilv), then VST3
+- [ ] Plugin effects, what is left after CLAP effects (done, see `PLUGINS.md`): latency compensation (the latency is shown, the sound is heard late); automation of plugin parameters; side-chain inputs; plugin presets; scanning in the background; test more real CLAP plugins and fill the Tested table; LV2 effects (lilv), then VST3
 - [ ] Performance and the knob: draw the knob arcs as cached images, or without anti-aliasing, and redraw only the changed parts (future version)
-- [ ] SMK-25 / Mackie Control, what is left: Rewind (note 91) to the start, the other Mackie buttons (cursor keys, Rec/Rdy), the pads of bank B (they send notes only on the second port), knob bank A as channel controls (CC 20-27 on the keys port), and a knob that starts elsewhere makes the first fader move jump (soft takeover). Port facts are under Done.
+- [ ] SMK-25 / Mackie Control, what is left: Rewind (note 91) to the start, the other Mackie buttons (cursor keys, Rec/Rdy), the pads of bank B (they send notes only on the second port), knob bank A as channel controls (CC 20-27 on the keys port). Port facts are under Done.
 - [ ] Vulkan render driver: 91 fps against about 450 for OpenGL on PC A (1080p, Mixer tab); find why (a texture upload or sync per frame?) and decide whether the software-renderer glitches (anti-aliasing) are worth fixing. OpenGL / OpenGL ES stay the default
 - [ ] MIDI import / export gaps, what is left: CC 126 / 127 (mono / poly), CC 64 half-pedal (the engines only know pedal on / off, down from 64), CC 76-78 vibrato settings, CC 92-95 are not read from files (91 / 93 are); export checked (round trip is clean; sostenuto and soft pedal are written as note lengths and velocities, no CC 66 / 67)
 - [ ] Program capture: the PulseAudio path (`parec`) is tested only against fake tools; PipeWire (`pw-record`) is tested on Ubuntu 24.04 on both PCs

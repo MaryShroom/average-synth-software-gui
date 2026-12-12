@@ -63,6 +63,15 @@ void prefs_load() {
             }
             continue;
         }
+        if (key == "plugmidi") {                                     // plugmidi <control> <parameter id> <hex plugin id> <hex label>   ("-" = empty)
+            int src = -1;  unsigned long pid = 0;  std::string hid, hlab;
+            if (in >> src >> pid >> hid >> hlab && src >= 0 && src < 2000 && g_prefs.plug_bind.size() < 256) {
+                auto unhex = [](const std::string& h) { std::string o;  if (h == "-") return o;  for (size_t i = 0; i + 1 < h.size(); i += 2) o += (char)std::strtol(h.substr(i, 2).c_str(), nullptr, 16);  return o; };
+                Prefs::PlugBind b;  b.source = src;  b.param = (uint32_t)pid;  b.plugin = unhex(hid);  b.label = unhex(hlab);
+                if (!b.plugin.empty()) g_prefs.plug_bind.push_back(b);
+            }
+            continue;
+        }
         if (key == "last_project") {                                 // a path: the rest of the line
             std::string name;
             std::getline(in, name);
@@ -191,6 +200,7 @@ void prefs_load() {
         else if (key == "seeker_snap") g_prefs.seeker_snap = (int)std::clamp(v, 0.0, 3.0);
         else if (key == "reopen_last") g_prefs.reopen_last = v != 0;
         else if (key == "midi_follow_ch") g_prefs.midi_follow_ch = v != 0.0;
+        else if (key == "midi_takeover") g_prefs.midi_takeover = v != 0.0;
         else if (key == "midi_hold_max_s") g_prefs.midi_hold_max_s = (int)std::clamp(v, 0.0, 3600.0);
         else if (key == "octave_start") g_prefs.octave_start = (int)std::clamp(v, -5.0, 5.0);
         else if (key == "autosave_secs") g_prefs.autosave_secs = (int)std::clamp(v, 0.0, 3600.0);
@@ -266,6 +276,7 @@ void prefs_save(const Synth& s) {
         f << "metro_sound " << g_prefs.metro_sound << "\n";
         f << "octave_start " << g_prefs.octave_start << "\n";
         f << "midi_follow_ch " << (g_prefs.midi_follow_ch ? 1 : 0) << "\n";
+        f << "midi_takeover " << (g_prefs.midi_takeover ? 1 : 0) << "\n";
         f << "midi_hold_max_s " << g_prefs.midi_hold_max_s << "\n";
         f << "export_speed " << g_prefs.export_speed << "\n";
         f << "knob_image " << (g_prefs.knob_image ? 1 : 0) << "\n";
@@ -303,6 +314,10 @@ void prefs_save(const Synth& s) {
         if (!g_prefs.midi_device.empty()) f << "midi_device " << g_prefs.midi_device << "\n";
         if (!g_prefs.midi_device2.empty()) f << "midi_device2 " << g_prefs.midi_device2 << "\n";
         for (size_t i = 0; i < g_prefs.midi_bind.size(); ++i) if (g_prefs.midi_bind[i] != -2) f << "midi_map " << i << " " << g_prefs.midi_bind[i] << "\n";
+        for (const Prefs::PlugBind& b : g_prefs.plug_bind) {
+            auto hex = [](const std::string& s) { if (s.empty()) return std::string("-");  static const char* D = "0123456789abcdef";  std::string o;  for (unsigned char ch : s) { o += D[ch >> 4];  o += D[ch & 15]; }  return o; };
+            f << "plugmidi " << b.source << " " << b.param << " " << hex(b.plugin) << " " << hex(b.label) << "\n";
+        }
         f << "ui_scale "   << g_prefs.ui_scale << "\n";
         f << "win_w "      << g_prefs.win_w << "\n";
         f << "win_h "      << g_prefs.win_h << "\n";

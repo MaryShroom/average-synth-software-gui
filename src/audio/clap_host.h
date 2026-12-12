@@ -30,6 +30,10 @@ using ClapFxPtr = std::unique_ptr<ClapFx, ClapFxDeleter>;
 
 // ---- scanning (GUI thread; it loads every .clap file briefly) ----
 std::vector<ClapPluginInfo> clap_scan(std::string& note);     // the audio effects found; note = what to tell the user ("3 plugins in 2 files", errors)
+// The scan the program uses runs in the background: each file is read by a helper process (so a plugin that crashes loading costs only its own file).
+void clap_scan_start();                                       // begins (ignored while one runs); the list is made fresh
+bool clap_scan_snapshot(std::vector<ClapPluginInfo>& out, std::string& note, int& done, int& total);   // true while running; the list so far (sorted by name), the note when done
+int  clap_scan_file_main(const char* path);                   // the helper: main() calls it for --clap-scan-file <file> (prints the effects of one file, returns the exit code)
 std::vector<std::string>    clap_search_paths();
 
 // ---- the slots ----

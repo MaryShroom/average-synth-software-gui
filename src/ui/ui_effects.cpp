@@ -314,9 +314,17 @@ static bool min_button(const char* id, bool minimized, float right_edge_x) {
 static std::vector<ClapPluginInfo> g_plug_list;
 static std::string g_plug_note;
 static bool g_plug_scanned = false;
-static void plug_scan() { g_plug_list = clap_scan(g_plug_note);  g_plug_scanned = true; }
+static void plug_scan() { clap_scan_start();  g_plug_scanned = true; }       // in the background (a helper process reads each file)
+static int g_plug_done = 0, g_plug_total = 0;
+static bool g_plug_running = false;
+static void plug_refresh() {                                                       // the list so far; a toast when a scan has just ended
+    const bool was = g_plug_running;
+    g_plug_running = clap_scan_snapshot(g_plug_list, g_plug_note, g_plug_done, g_plug_total);
+    if (was && !g_plug_running) ui_toast("Plugins: " + g_plug_note, false);
+}
 
 static void draw_plugin_panel(int k) {
+    if (g_plug_running) plug_refresh();                                              // (a scan that was started: the toast when it ends)
     const ImGuiStyle& gs = ImGui::GetStyle();
     const bool loaded = clap_slot_loaded(k);
     const std::string nm = clap_slot_name(k), er = clap_slot_error(k);
@@ -332,6 +340,7 @@ static void draw_plugin_panel(int k) {
     ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize("Scan").x - ImGui::CalcTextSize("Remove").x - gs.FramePadding.x * 4.0f - gs.ItemSpacing.x * 3.0f - 8.0f - win_w));
     if (ImGui::BeginCombo("##plugpick", "Pick a plugin...", ImGuiComboFlags_HeightLarge)) {
         if (!g_plug_scanned) plug_scan();
+        plug_refresh();
         static char filt[64] = "";
         if (ImGui::IsWindowAppearing()) { filt[0] = 0;  ImGui::SetKeyboardFocusHere(); }
         ImGui::SetNextItemWidth(-1.0f);
@@ -339,7 +348,8 @@ static void draw_plugin_panel(int k) {
         auto lower = [](std::string t) { for (char& c : t) c = (char)std::tolower((unsigned char)c);  return t; };
         std::vector<std::string> words;
         { std::istringstream is(lower(filt));  std::string w;  while (is >> w) words.push_back(w); }
-        if (g_plug_list.empty()) ImGui::TextDisabled("No CLAP effects found");
+        if (g_plug_running) ImGui::TextDisabled("Scanning... %d of %d files, %d found", g_plug_done, g_plug_total, (int)g_plug_list.size());
+        else if (g_plug_list.empty()) ImGui::TextDisabled("No CLAP effects found");
         int shown = 0;
         for (size_t i = 0; i < g_plug_list.size(); ++i) {
             const ClapPluginInfo& p = g_plug_list[i];
@@ -360,13 +370,13 @@ static void draw_plugin_panel(int k) {
             if (ImGui::IsItemHovered() && !p.description.empty()) ImGui::SetTooltip("%s\n%s", p.description.c_str(), p.path.c_str());
             ImGui::PopID();
         }
-        if (!g_plug_list.empty() && shown == 0) ImGui::TextDisabled("Nothing matches");
+        if (!g_plug_running && !g_plug_list.empty() && shown == 0) ImGui::TextDisabled("Nothing matches");
         ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("The CLAP effects found in ~/.clap, /usr/lib/clap, /usr/local/lib/clap and the folders of CLAP_PATH.\nPicking one loads it here (the old one is replaced).");
     ImGui::SameLine();
-    if (ImGui::SmallButton("Scan")) { plug_scan();  ui_toast("Plugins: " + g_plug_note, false); }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Look for plugins again. A plugin runs inside this program: one that crashes takes the program with it.");
+    if (ImGui::SmallButton("Scan")) plug_scan();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Look for plugins again (in the background; the list fills in while it runs).\nA plugin that crashes while it is read only costs its own file.");
     ImGui::SameLine();
     ImGui::BeginDisabled(nm.empty());
     if (ImGui::SmallButton("Remove")) clap_slot_unload(k);

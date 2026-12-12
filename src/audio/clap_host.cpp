@@ -11,6 +11,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <dirent.h>
+#include <cerrno>
+#include <sstream>
+#include <string>
+#include <atomic>
+#include <unistd.h>
+#include <sys/wait.h>
+#include <signal.h>
+#include <fcntl.h>
 #include <dlfcn.h>
 #include <map>
 #include <mutex>
@@ -691,39 +699,173 @@ static void find_claps(const std::string& dir, int depth, std::vector<std::strin
     closedir(d);
 }
 
-std::vector<ClapPluginInfo> clap_scan(std::string& note) {
-    note_main_thread();
-    std::vector<ClapPluginInfo> res;
+// The effects of one .clap file (the file is loaded, asked and let go again). false: it could not be read, err says why.
+static bool scan_file(const std::string& f, std::vector<ClapPluginInfo>& res, std::string& err) {
+    const clap_plugin_entry_t* e = lib_open(f, err);
+    if (!e) return false;
+    const clap_plugin_factory_t* fac = (const clap_plugin_factory_t*)e->get_factory(CLAP_PLUGIN_FACTORY_ID);
+    if (fac) {
+        const uint32_t n = fac->get_plugin_count(fac);
+        for (uint32_t i = 0; i < n; ++i) {
+            const clap_plugin_descriptor_t* d = fac->get_plugin_descriptor(fac, i);
+            if (!d || !d->id) continue;
+            if (has_feature(d, CLAP_PLUGIN_FEATURE_INSTRUMENT) && !has_feature(d, CLAP_PLUGIN_FEATURE_AUDIO_EFFECT)) continue;
+            if (!has_feature(d, CLAP_PLUGIN_FEATURE_AUDIO_EFFECT) && has_feature(d, CLAP_PLUGIN_FEATURE_NOTE_EFFECT)) continue;
+            ClapPluginInfo pi;  pi.path = f;  pi.id = d->id;  pi.name = d->name ? d->name : d->id;
+            pi.vendor = d->vendor ? d->vendor : "";  pi.description = d->description ? d->description : "";
+            res.push_back(pi);
+        }
+    }
+    lib_close(f);
+    return true;
+}
+
+static std::vector<std::string> list_claps() {
     std::vector<std::string> files;
     for (const std::string& d : clap_search_paths()) find_claps(d, 0, files);
     std::sort(files.begin(), files.end());
     files.erase(std::unique(files.begin(), files.end()), files.end());
+    return files;
+}
+
+static std::string scan_note(size_t found, size_t files, int bad, const std::string& first_bad) {
+    char b[256];
+    std::snprintf(b, sizeof b, "%d effect%s in %d file%s", (int)found, found == 1 ? "" : "s", (int)files, files == 1 ? "" : "s");
+    std::string note = b;
+    if (bad) note += "; " + std::to_string(bad) + " could not be read (" + first_bad + ")";
+    return note;
+}
+
+std::vector<ClapPluginInfo> clap_scan(std::string& note) {          // in this process (the test harness): the background scan below is what the program uses
+    note_main_thread();
+    std::vector<ClapPluginInfo> res;
+    const std::vector<std::string> files = list_claps();
     int bad = 0;  std::string first_bad;
     for (const std::string& f : files) {
         std::string err;
-        const clap_plugin_entry_t* e = lib_open(f, err);
-        if (!e) { ++bad;  if (first_bad.empty()) first_bad = f.substr(f.find_last_of('/') + 1) + ": " + err;  continue; }
-        const clap_plugin_factory_t* fac = (const clap_plugin_factory_t*)e->get_factory(CLAP_PLUGIN_FACTORY_ID);
-        if (fac) {
-            const uint32_t n = fac->get_plugin_count(fac);
-            for (uint32_t i = 0; i < n; ++i) {
-                const clap_plugin_descriptor_t* d = fac->get_plugin_descriptor(fac, i);
-                if (!d || !d->id) continue;
-                if (has_feature(d, CLAP_PLUGIN_FEATURE_INSTRUMENT) && !has_feature(d, CLAP_PLUGIN_FEATURE_AUDIO_EFFECT)) continue;
-                if (!has_feature(d, CLAP_PLUGIN_FEATURE_AUDIO_EFFECT) && has_feature(d, CLAP_PLUGIN_FEATURE_NOTE_EFFECT)) continue;
-                ClapPluginInfo pi;  pi.path = f;  pi.id = d->id;  pi.name = d->name ? d->name : d->id;
-                pi.vendor = d->vendor ? d->vendor : "";  pi.description = d->description ? d->description : "";
-                res.push_back(pi);
-            }
-        }
-        lib_close(f);
+        if (!scan_file(f, res, err)) { ++bad;  if (first_bad.empty()) first_bad = f.substr(f.find_last_of('/') + 1) + ": " + err; }
     }
     std::sort(res.begin(), res.end(), [](const ClapPluginInfo& a, const ClapPluginInfo& b) { return a.name < b.name; });
-    char b[256];
-    std::snprintf(b, sizeof b, "%d effect%s in %d file%s", (int)res.size(), res.size() == 1 ? "" : "s", (int)files.size(), files.size() == 1 ? "" : "s");
-    note = b;
-    if (bad) note += "; " + std::to_string(bad) + " could not be read (" + first_bad + ")";
+    note = scan_note(res.size(), files.size(), bad, first_bad);
     return res;
+}
+
+// ---- the scan in the background ----
+// Each file is read by a short helper process (this program started again with --clap-scan-file), so a plugin that crashes or hangs while it loads only
+// loses its own file. The helper prints one line per effect: ASSCLAP <tab> id <tab> name <tab> vendor <tab> description (other output is ignored).
+static std::string clean_field(std::string s) { for (char& ch : s) if (ch == '\t' || ch == '\n' || ch == '\r') ch = ' ';  return s; }
+
+int clap_scan_file_main(const char* path) {
+    std::vector<ClapPluginInfo> res;  std::string err;
+    if (!scan_file(path, res, err)) { std::printf("ASSCLAP\tE\t%s\n", clean_field(err).c_str());  std::fflush(stdout);  return 2; }
+    for (const ClapPluginInfo& p : res)
+        std::printf("ASSCLAP\tP\t%s\t%s\t%s\t%s\n", clean_field(p.id).c_str(), clean_field(p.name).c_str(), clean_field(p.vendor).c_str(), clean_field(p.description).c_str());
+    std::fflush(stdout);
+    return 0;
+}
+
+namespace {
+struct ScanState {
+    std::mutex m;
+    std::vector<ClapPluginInfo> res;
+    std::string note;
+    std::atomic<bool> running{false};
+    std::atomic<int> done{0}, total{0};
+};
+ScanState* g_scan = new ScanState;                     // (never freed: the thread may still run when the program ends)
+
+// Runs the helper for one file. Returns 0 = read, 1 = could not be read (err), 2 = crashed or hung (err).
+int scan_helper(const std::string& file, std::vector<ClapPluginInfo>& res, std::string& err) {
+    int fd[2];
+    if (pipe(fd) != 0) { err = "could not start the helper";  return 1; }
+    const pid_t pid = fork();
+    if (pid < 0) { close(fd[0]);  close(fd[1]);  err = "could not start the helper";  return 1; }
+    if (pid == 0) {
+        dup2(fd[1], 1);
+        const int nul = open("/dev/null", O_WRONLY);  if (nul >= 0) dup2(nul, 2);
+        close(fd[0]);  close(fd[1]);
+        if (nice(10) < 0) {}
+        char a0[] = "/proc/self/exe", a1[] = "--clap-scan-file";
+        std::string fcopy = file;
+        char* argv[] = { a0, a1, &fcopy[0], nullptr };
+        execv("/proc/self/exe", argv);
+        _exit(127);
+    }
+    close(fd[1]);
+    std::string out;
+    const auto t0 = std::chrono::steady_clock::now();
+    bool timeout = false;
+    for (;;) {
+        const long left = 10000 - (long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        if (left <= 0) { timeout = true;  break; }
+        pollfd p = { fd[0], POLLIN, 0 };
+        const int r = poll(&p, 1, (int)std::min<long>(left, 500));
+        if (r < 0 && errno != EINTR) break;
+        if (r > 0) {
+            char buf[4096];
+            const ssize_t n = read(fd[0], buf, sizeof buf);
+            if (n <= 0) break;
+            out.append(buf, (size_t)n);
+            if (out.size() > (1u << 20)) { timeout = true;  break; }
+        }
+    }
+    close(fd[0]);
+    if (timeout) kill(pid, SIGKILL);
+    int st = 0;
+    waitpid(pid, &st, 0);
+    std::istringstream is(out);
+    std::string line, helper_err;
+    while (std::getline(is, line)) {
+        if (line.compare(0, 8, "ASSCLAP\t") != 0) continue;
+        std::vector<std::string> f;  size_t a = 8;
+        for (;;) { const size_t b = line.find('\t', a);  if (b == std::string::npos) { f.push_back(line.substr(a));  break; }  f.push_back(line.substr(a, b - a));  a = b + 1; }
+        if (f.size() >= 2 && f[0] == "E") helper_err = f[1];
+        else if (f.size() >= 5 && f[0] == "P") { ClapPluginInfo pi;  pi.path = file;  pi.id = f[1];  pi.name = f[2];  pi.vendor = f[3];  pi.description = f[4];  res.push_back(pi); }
+    }
+    if (timeout) { err = "it did not answer";  return 2; }
+    if (WIFSIGNALED(st)) { err = "it crashed while loading";  return 2; }
+    if (!helper_err.empty()) { err = helper_err;  return 1; }
+    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) { err = "it could not be read";  return 1; }
+    return 0;
+}
+
+void scan_thread() {
+    ScanState& S = *g_scan;
+    const std::vector<std::string> files = list_claps();
+    S.total = (int)files.size();
+    int bad = 0;  std::string first_bad;
+    size_t found = 0;
+    for (const std::string& f : files) {
+        std::vector<ClapPluginInfo> r;  std::string err;
+        if (scan_helper(f, r, err) != 0) { ++bad;  if (first_bad.empty()) first_bad = f.substr(f.find_last_of('/') + 1) + ": " + err; }
+        {
+            std::lock_guard<std::mutex> l(S.m);
+            for (const ClapPluginInfo& p : r) {
+                auto it = std::upper_bound(S.res.begin(), S.res.end(), p, [](const ClapPluginInfo& a, const ClapPluginInfo& b) { return a.name < b.name; });
+                S.res.insert(it, p);
+            }
+            found = S.res.size();
+        }
+        ++S.done;
+    }
+    { std::lock_guard<std::mutex> l(S.m);  S.note = scan_note(found, files.size(), bad, first_bad); }
+    S.running = false;
+}
+}  // namespace
+
+void clap_scan_start() {
+    ScanState& S = *g_scan;
+    if (S.running.exchange(true)) return;
+    { std::lock_guard<std::mutex> l(S.m);  S.res.clear();  S.note.clear(); }
+    S.done = 0;  S.total = 0;
+    std::thread(scan_thread).detach();
+}
+
+bool clap_scan_snapshot(std::vector<ClapPluginInfo>& out, std::string& note, int& done, int& total) {
+    ScanState& S = *g_scan;
+    { std::lock_guard<std::mutex> l(S.m);  out = S.res;  note = S.note; }
+    done = S.done;  total = S.total;
+    return S.running.load();
 }
 
 // ============================================================================

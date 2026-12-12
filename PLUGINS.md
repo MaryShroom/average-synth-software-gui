@@ -10,7 +10,7 @@ Only the code that hosts them is ours.
 ## Where plugins are found
 
 `~/.clap`, `/usr/lib/clap`, `/usr/local/lib/clap`, and the folders in the environment variable `CLAP_PATH` (separated by `:`).
-Subfolders are searched two levels deep. The list is made the first time the picker opens, and again with **Scan**. A search box at the top of the list filters it (name, vendor or id; several words must all match).
+Subfolders are searched two levels deep. The list is made in the background the first time the picker opens, and again with **Scan**: the picker shows "Scanning... n of m files" and fills in. Each file is read by a short helper process (this program started again), so a plugin that crashes or hangs while loading (10 seconds) costs only its own file, which is named in the message at the end. A search box at the top of the list filters it (name, vendor or id; several words must all match).
 Only plugins that are audio effects (not instruments) are listed.
 
 ## What works
@@ -37,7 +37,7 @@ Only plugins that are audio effects (not instruments) are listed.
 - LV2 and VST3 plugins (planned).
 
 A plugin runs inside this program. One that crashes takes the program with it; save before trying a new plugin. Plugins are
-only loaded when you pick one, or when a project that uses one is opened (and Scan loads every file briefly to read its name).
+only loaded when you pick one, or when a project that uses one is opened (and Scan has every file read briefly by a helper process to find its plugins).
 
 ## Tips
 

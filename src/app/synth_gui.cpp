@@ -205,6 +205,7 @@ static void titlebar_edge_cursor(SDL_Window* win) {
 }
 
 int main(int argc, char* argv[]) {
+    if (argc == 3 && std::strcmp(argv[1], "--clap-scan-file") == 0) return clap_scan_file_main(argv[2]);     // the plugin scan's helper (no window, no second-copy check)
     // One copy at a time: a second start asks the first to come to the front, tells the user, and ends
     if (!instance_acquire()) {
         std::cout << "Average Synth Software is already running.\n";

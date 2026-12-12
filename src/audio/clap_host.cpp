@@ -101,7 +101,7 @@ public:
     bool activate(double rate, std::string& err);
     void deactivate();
     bool process(const float* in, float* out, int frames, double bpm, bool playing, double beats);
-    void flush(int frames);                            // audio thread: while the aux is idle, a block of silence lets the plugin act on a change
+    void flush(int frames, double bpm);                            // audio thread: while the aux is idle, a block of silence lets the plugin act on a change
     std::vector<float> sil;                            // silence in / scratch out for it (2 * max_frames each)
     std::vector<uint8_t> save_state();
     bool load_state(const std::vector<uint8_t>& v);
@@ -573,8 +573,9 @@ bool ClapFx::process(const float* in, float* out, int frames, double bpm, bool p
     tr.tsig_num = 4;  tr.tsig_denom = 4;
     tr.flags = CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
     if (bpm > 0.0) {
-        tr.flags |= CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_BEATS_TIMELINE;
+        tr.flags |= CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_BEATS_TIMELINE | CLAP_TRANSPORT_HAS_SECONDS_TIMELINE;     // (some plugins read the tempo only together with a full position)
         tr.tempo = bpm;
+        if (dbg()) { static double last = -1.0;  if (std::fabs(last - bpm) > 0.001) { last = bpm;  std::fprintf(stderr, "[clap-debug] transport: tempo %.3f bpm, %s\n", bpm, playing ? "playing" : "stopped"); } }
         if (playing) tr.flags |= CLAP_TRANSPORT_IS_PLAYING;
     }
     bool ok = true;
@@ -598,7 +599,16 @@ bool ClapFx::process(const float* in, float* out, int frames, double bpm, bool p
                 evin.pv.push_back(e);
             }
         }
-        tr.song_pos_beats = (clap_beattime)std::llround((beats + (bpm > 0.0 ? done / rate * bpm / 60.0 : 0.0)) * (double)CLAP_BEATTIME_FACTOR);
+        {
+            const double pos_beats = beats + (bpm > 0.0 ? done / rate * bpm / 60.0 : 0.0);
+            tr.song_pos_beats = (clap_beattime)std::llround(pos_beats * (double)CLAP_BEATTIME_FACTOR);
+            if (bpm > 0.0) {
+                tr.song_pos_seconds = (clap_sectime)std::llround(pos_beats * 60.0 / bpm * (double)CLAP_SECTIME_FACTOR);    // (at this tempo; good enough for a plugin that only wants a position)
+                const double bar = std::floor(pos_beats / 4.0);
+                tr.bar_number = (int32_t)bar;
+                tr.bar_start = (clap_beattime)std::llround(bar * 4.0 * (double)CLAP_BEATTIME_FACTOR);
+            }
+        }
         clap_process_t pr;  std::memset(&pr, 0, sizeof pr);
         pr.steady_time = steady;  pr.frames_count = (uint32_t)n;  pr.transport = &tr;
         pr.audio_inputs = in_bufs.data();  pr.audio_inputs_count = (uint32_t)in_bufs.size();
@@ -620,7 +630,7 @@ bool ClapFx::process(const float* in, float* out, int frames, double bpm, bool p
     return ok;
 }
 
-void ClapFx::flush(int frames) {
+void ClapFx::flush(int frames, double bpm) {
     // Some plugins (Surge XT) only act on a parameter change inside process() and tell the host about the consequences afterwards
     // (new names, ranges, values). So while the aux is idle, a short block of silence is run for a moment after each change.
     if (!plug || !active || fails > 50) return;
@@ -631,7 +641,7 @@ void ClapFx::flush(int frames) {
     const int n = std::min(std::max(frames, 16), (int)max_frames);
     if (sil.size() < 2 * (size_t)n) return;                      // (made in activate; never allocate here)
     if (dbg() && any) std::fprintf(stderr, "[clap-debug] idle: running %d frames of silence to deliver a change\n", n);
-    process(sil.data(), sil.data() + sil.size() / 2, n, 0.0, false, 0.0);
+    process(sil.data(), sil.data() + sil.size() / 2, n, bpm, false, 0.0);      // (with the song's tempo: a plugin that follows the host tempo would show its own default otherwise)
 }
 
 std::vector<uint8_t> ClapFx::save_state() {
@@ -863,11 +873,11 @@ bool clap_slot_process(int k, const float* in, float* out, int frames, double bp
     return ok;
 }
 
-void clap_slot_flush(int k, int frames) {
+void clap_slot_flush(int k, int frames, double bpm) {
     if (!ok_slot(k)) return;
     Slot& s = g_slot[k];
     if (s.busy.exchange(true, std::memory_order_acquire)) return;
-    if (s.fx) s.fx->flush(frames);
+    if (s.fx) s.fx->flush(frames, bpm);
     s.busy.store(false, std::memory_order_release);
 }
 

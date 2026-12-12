@@ -52,7 +52,7 @@ brings it back with the same settings, and the export has it.
 | Plugin | Version | Result | Notes |
 |---|---|---|---|
 | Surge XT Effects (Surge Synth Team) | 1.3.4 | works | loads, processes, saves and loads its state in the project; changing FX Type raises the DSP load for a moment; the other sliders follow the chosen effect; its own window (only an embedded one) opens in a window made by this program, and changes in it and in the sliders follow each other |
-| LSP Plugins, CLAP build: Limiter Stereo, Compressor Stereo, Graphic Equalizer x32 Stereo, Latency Meter | 1.2.14 | works | loads, processes, parameters respond; the limiter's look-ahead latency is shown in the panel. Its own window floats; changes in it and in the sliders follow each other. Saving a project and opening it again brings the values back. Export was not checked for these yet. Side-chain inputs get silence |
+| LSP Plugins, CLAP build: Limiter Stereo, Compressor Stereo, Graphic Equalizer x32 Stereo, Latency Meter | 1.2.14 | works | loads, processes, parameters respond; the limiter's look-ahead latency is shown in the panel. Its own window floats; changes in it and in the sliders follow each other. Saving a project and opening it again brings the values back. Export applies the plugins (also Slapback Delay Stereo). With Tempo sync on, LSP delays follow the song tempo (the plugin's own tempo display keeps showing its manual 120 bpm, that is the plugin's display). Side-chain inputs get silence |
 | ASS Test Effect (`tools/clap_test/test_effect.c`) | 1.0 | works | gain and low-pass; build it with the command at the top of the file |
 
 ## Trying the host with the test plugin

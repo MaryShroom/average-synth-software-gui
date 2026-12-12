@@ -1096,7 +1096,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
         // A reverb keeps ringing after its input stops, so it keeps running for a while (its tail), then is emptied.
         for (int k = 0; k < NUM_AUX; ++k) {
             const AuxCfg& ac = fxc.aux[k];
-            if (ac.type == AUXT_PLUGIN && (!ac.active() || (!aux_fed[k] && aux_tail[k] <= 0))) clap_slot_flush(k, (int)frameCount);   // not processed this block: the plugin still gets the changes made in the window
+            if (ac.type == AUXT_PLUGIN && (!ac.active() || (!aux_fed[k] && aux_tail[k] <= 0))) { const double qs_i = quarter_seconds_at(cur_pos);  clap_slot_flush(k, (int)frameCount, qs_i > 0.0 ? 60.0 / qs_i : 0.0); }   // not processed this block: the plugin still gets the changes made in the window
             if (!ac.active()) { if (aux_tail[k] > 0) { g_aux_rev[k].clear();  g_aux_cho[k].clear();  g_aux_dly[k].clear();  g_aux_gen[k].clear();  g_aux_eq[k].clear();  aux_tail[k] = 0; }  continue; }
             if (aux_gen(ac.type) == fx::GEN_VOCODER) continue;                    // (the vocoder is its own unit now, below; an old project's one is moved there when it loads)
             float dly_s = 0.0f;                                                   // a delay: the time of one repeat, at the song's tempo of the moment

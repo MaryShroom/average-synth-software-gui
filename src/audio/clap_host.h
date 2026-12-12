@@ -68,7 +68,7 @@ void clap_poll(double rate);                       // GUI thread, every frame: p
 // Audio thread. `in` and `out` are interleaved stereo; returns false (and leaves `out` alone) when the slot is empty, busy or not ready.
 // bpm <= 0: no tempo known. beats: song position in quarter notes.
 bool clap_slot_process(int k, const float* in, float* out, int frames, double bpm, bool playing, double beats);
-void clap_slot_flush(int k, int frames);                       // audio thread: send changed parameters to a plugin that is not being fed this block
+void clap_slot_flush(int k, int frames, double bpm);                       // audio thread: send changed parameters to a plugin that is not being fed this block
 void clap_slot_reset(int k);                       // the aux went quiet: the plugin clears its tail at the next block (any thread)
 int  clap_slot_tail_frames(int k);                 // how long the plugin keeps sounding after its input stops (frames at the slot's rate), capped
 

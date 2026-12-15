@@ -3,6 +3,7 @@
 #include "samplefolder.h"
 #include "limiter.h"
 #include "pdc.h"
+#include "sidechain.h"
 #include "underrun.h"
 #include <time.h>
 #include "loudness.h"
@@ -818,6 +819,17 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
     }
 
         for (int k = 0; k < NUM_AUX; ++k) std::fill(aux_bus[k].begin(), aux_bus[k].begin() + 2 * (size_t)frameCount, 0.0f);
+        // Side-chain: the sources that a plugin aux asks for are copied here while the mix is made (the others cost nothing)
+        static std::vector<float> sc_buf[sc::AUX0];
+        bool sc_want[sc::COUNT] = {};
+        for (int k = 0; k < NUM_AUX; ++k) {
+            const AuxCfg& sa = fxc.aux[k];
+            if (sa.type == AUXT_PLUGIN && sa.active() && sa.sidechain > sc::NONE && sa.sidechain < sc::COUNT && sa.sidechain != sc::AUX0 + k) sc_want[sa.sidechain] = true;
+        }
+        for (int s = sc::CH0; s < sc::AUX0; ++s) if (sc_want[s]) {
+            if (sc_buf[s].size() < 2 * (size_t)frameCount) sc_buf[s].assign(2 * (size_t)frameCount, 0.0f);
+            std::fill(sc_buf[s].begin(), sc_buf[s].begin() + 2 * (size_t)frameCount, 0.0f);
+        }
         std::fill(voc_car.begin(), voc_car.begin() + 2 * (size_t)frameCount, 0.0f);
 
         running = g_transport_running.load();
@@ -988,6 +1000,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                     if (want_r) { aux_fed[aux_rev] = true;  float* br = aux_bus[aux_rev].data() + 2 * (size_t)done;  for (ma_uint32 i = 0; i < 2 * n; ++i) br[i] += wet_r[i]; }
                     if (want_c) { aux_fed[aux_cho] = true;  float* bc = aux_bus[aux_cho].data() + 2 * (size_t)done;  for (ma_uint32 i = 0; i < 2 * n; ++i) bc[i] += wet_c[i]; }
                 }
+                if (sc_want[sc::CH0 + c]) std::copy(scratch, scratch + 2 * (size_t)n, sc_buf[sc::CH0 + c].begin() + 2 * (size_t)done);      // (for a plugin's side-chain)
                 for (int k = 0; k < NUM_AUX; ++k) {                          // the channel's own sends: after the fader, or before it (pre)
                     if (!fxc.aux[k].active()) continue;
                     const float s = send_eff(g_ch_send[c][k].load(std::memory_order_relaxed), g_ch_send_mul[c][k].load(std::memory_order_relaxed), g_ch_send_lvl[c][k].load(std::memory_order_relaxed));
@@ -1019,7 +1032,9 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             float* pad_bus[NUM_AUX];
             for (int k = 0; k < NUM_AUX; ++k) pad_bus[k] = fxc.aux[k].active() ? aux_bus[k].data() : nullptr;
             const bool pad_silent = g_pad_mute.load(std::memory_order_relaxed) || (any_solo && !g_pad_solo.load(std::memory_order_relaxed));
+            if (sc_want[sc::PADS]) std::copy(out, out + 2 * (size_t)frameCount, sc_buf[sc::PADS].begin());                     // (the pads add to the mix: what they add is the difference)
             g_sampler.render(out, (int)frameCount, base, running, pad_bus, aux_fed, pad_silent ? 0.0f : g_pad_level.load(std::memory_order_relaxed) * g_pad_trim.load(std::memory_order_relaxed));
+            if (sc_want[sc::PADS]) for (ma_uint32 i = 0; i < 2 * frameCount; ++i) sc_buf[sc::PADS][i] = out[i] - sc_buf[sc::PADS][i];
         }
 
         {   // the recorded audio takes play with the song clock (they follow a loop jump), into the same mix
@@ -1064,6 +1079,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
                 }
                 if (voc_tap == 1) std::copy(b, b + 2 * (size_t)frameCount, g_mod_buf[a].begin());     // FADER = Post: after the level
                 if (ttap && twant - TAKE_SRC0 == a) std::copy(b, b + 2 * (size_t)frameCount, tbuf);       // what Visual / the Effects spectrum shows: this channel's takes and its monitor, after the equalizer
+                if (sc_want[sc::REC0 + a]) std::copy(b, b + 2 * (size_t)frameCount, sc_buf[sc::REC0 + a].begin());
                 for (int k = 0; k < NUM_AUX; ++k) {
                     if (!fxc.aux[k].active()) continue;
                     const float s = g_rec_send[a][k].load(std::memory_order_relaxed);
@@ -1096,6 +1112,7 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
 
         // Effects: the sends' wet sound is added, then the equalizer shapes the whole mix (the metronome is added later, so it stays dry).
         // A reverb keeps ringing after its input stops, so it keeps running for a while (its tail), then is emptied.
+        if (sc_want[sc::MIX]) std::copy(out, out + 2 * (size_t)frameCount, sc_buf[sc::MIX].begin());                     // everything that plays, before any return is added
         // Plugin delay compensation: a plugin with look-ahead answers late. Its return is collected apart (pl_ret) and added after the loop; the dry mix (and
         // every other effect) is held back by the longest latency, a plugin with less latency by the difference.
         static pdc::Ring pdc_dry, pdc_ret[NUM_AUX];
@@ -1127,7 +1144,10 @@ static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 fram
             std::fill(ret, ret + 2 * (size_t)frameCount, 0.0f);
             if (ac.type == AUXT_PLUGIN) {                                         // a CLAP plugin: its output is the return (a slot that is empty or busy returns silence)
                 const double qs = quarter_seconds_at(base);
-                clap_slot_process(k, aux_bus[k].data(), ret, (int)frameCount, qs > 0.0 ? 60.0 / qs : 0.0, running, running ? tempo_ticks_d((double)base) / (double)PPQ : 0.0);
+                const float* scp = nullptr;
+                if (ac.sidechain >= sc::CH0 && ac.sidechain < sc::AUX0) scp = sc_buf[ac.sidechain].data();
+                else if (ac.sidechain >= sc::AUX0 && ac.sidechain < sc::COUNT && ac.sidechain != sc::AUX0 + k) scp = aux_bus[ac.sidechain - sc::AUX0].data();
+                clap_slot_process(k, aux_bus[k].data(), ret, (int)frameCount, qs > 0.0 ? 60.0 / qs : 0.0, running, running ? tempo_ticks_d((double)base) / (double)PPQ : 0.0, scp);
             }
             else if (ac.type == AUXT_REVERB) g_aux_rev[k].process(aux_bus[k].data(), ret, (int)frameCount);
             else if (ac.type == AUXT_CHORUS) g_aux_cho[k].process(aux_bus[k].data(), ret, (int)frameCount);

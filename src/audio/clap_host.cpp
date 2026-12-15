@@ -108,7 +108,7 @@ public:
     bool create(const std::string& path_, const std::string& id_, std::string& err);
     bool activate(double rate, std::string& err);
     void deactivate();
-    bool process(const float* in, float* out, int frames, double bpm, bool playing, double beats);
+    bool process(const float* in, float* out, int frames, double bpm, bool playing, double beats, const float* sidechain = nullptr);
     void flush(int frames, double bpm);                            // audio thread: while the aux is idle, a block of silence lets the plugin act on a change
     std::vector<float> sil;                            // silence in / scratch out for it (2 * max_frames each)
     std::vector<uint8_t> save_state();
@@ -567,7 +567,7 @@ void ClapFx::poll() {                                    // GUI thread
     }
 }
 
-bool ClapFx::process(const float* in, float* out, int frames, double bpm, bool playing, double beats) {
+bool ClapFx::process(const float* in, float* out, int frames, double bpm, bool playing, double beats, const float* sidechain) {
     if (!plug || !active || fails > 50) return false;
     flush_req = false;
     t_in_audio = true;
@@ -595,6 +595,18 @@ bool ClapFx::process(const float* in, float* out, int frames, double bpm, bool p
         else {
             float* a = pi.data[0].data();  float* b = pi.data[1].data();
             for (int i = 0; i < n; ++i) { a[i] = src[2 * i];  b[i] = src[2 * i + 1]; }
+        }
+        if (ins.size() >= 2) {                                                // the side-chain input (the second input port): the chosen source, or silence
+            Port& ps = ins[1];
+            if (sidechain) {
+                const float* s = sidechain + 2 * (size_t)done;
+                if (ps.ch == 1) { float* a = ps.data[0].data();  for (int i = 0; i < n; ++i) a[i] = 0.5f * (s[2 * i] + s[2 * i + 1]); }
+                else {
+                    float* a = ps.data[0].data();  float* b = ps.data[1].data();
+                    for (int i = 0; i < n; ++i) { a[i] = s[2 * i];  b[i] = s[2 * i + 1]; }
+                    for (int ch = 2; ch < ps.ch; ++ch) std::fill(ps.data[ch].begin(), ps.data[ch].begin() + n, 0.0f);
+                }
+            } else for (int ch = 0; ch < ps.ch; ++ch) std::fill(ps.data[ch].begin(), ps.data[ch].begin() + n, 0.0f);
         }
         for (int c = 0; c < po.ch; ++c) std::fill(po.data[c].begin(), po.data[c].begin() + n, 0.0f);
         evin.pv.clear();
@@ -1005,12 +1017,14 @@ void clap_poll(double rate) {
     }
 }
 
-bool clap_slot_process(int k, const float* in, float* out, int frames, double bpm, bool playing, double beats) {
+bool clap_slot_has_sidechain(int k) { return ok_slot(k) && g_slot[k].fx && g_slot[k].fx->ins.size() >= 2; }
+
+bool clap_slot_process(int k, const float* in, float* out, int frames, double bpm, bool playing, double beats, const float* sidechain) {
     if (!ok_slot(k)) return false;
     Slot& s = g_slot[k];
     if (s.busy.exchange(true, std::memory_order_acquire)) return false;
     bool ok = false;
-    if (s.fx && s.fx->active) ok = s.fx->process(in, out, frames, bpm, playing, beats);
+    if (s.fx && s.fx->active) ok = s.fx->process(in, out, frames, bpm, playing, beats, sidechain);
     s.busy.store(false, std::memory_order_release);
     return ok;
 }
@@ -1053,7 +1067,8 @@ ClapFxPtr clap_make(const ClapSlotSave& s, double rate, std::string& err) {
             for (size_t i = 0; i < f->nparams; ++i) if (f->raw[i].id == pv.first) { f->val[i] = pv.second;  f->dirty[i] = true; }
     return f;
 }
-bool clap_run(ClapFx& fx, const float* in, float* out, int frames, double bpm, bool playing, double beats) { return fx.process(in, out, frames, bpm, playing, beats); }
+bool clap_run(ClapFx& fx, const float* in, float* out, int frames, double bpm, bool playing, double beats, const float* sidechain) { return fx.process(in, out, frames, bpm, playing, beats, sidechain); }
+bool clap_has_sidechain(const ClapFx& fx) { return fx.ins.size() >= 2; }
 int  clap_tail_frames(ClapFx& fx) { return tail_of(&fx); }
 // A plugin is destroyed on the GUI thread (deactivate / destroy are main-thread calls): an instance that is let go on another thread (the export's) waits here for clap_poll.
 static std::mutex g_grave_mutex;

@@ -1,4 +1,5 @@
 #include "project.h"
+#include "sidechain.h"
 #include "clap_host.h"
 #include "notenames.h"
 
@@ -190,7 +191,7 @@ static void write_project(const ProjectData& d, std::ostream& f, size_t& total, 
           << " rate=" << ca.cho.rate << " depth=" << ca.cho.depth << " cmix=" << ca.cho.mix << "\n";
         for (int k = 0; k < NUM_AUX; ++k) {
             const AuxCfg& a = d.fx.aux[k];
-            f << "aux " << k << " type=" << a.type << " on=" << (a.on ? 1 : 0) << " mute=" << (a.mute ? 1 : 0) << " bal=" << a.bal << "\n";
+            f << "aux " << k << " type=" << a.type << " on=" << (a.on ? 1 : 0) << " mute=" << (a.mute ? 1 : 0) << " bal=" << a.bal << " sc=" << a.sidechain << "\n";
             f << "auxrev " << k << " size=" << a.rev.size << " damp=" << a.rev.damp << " width=" << a.rev.width << " predelay=" << a.rev.predelay_ms << " mix=" << a.rev.mix << "\n";
             f << "auxcho " << k << " rate=" << a.cho.rate << " depth=" << a.cho.depth << " mix=" << a.cho.mix << "\n";
             f << "auxdly " << k << " sync=" << (a.dly.sync ? 1 : 0) << " div=" << a.dly.div << " ms=" << a.dly.time_ms << " feedback=" << a.dly.feedback << " damp=" << a.dly.damp
@@ -315,7 +316,7 @@ uint64_t project_fingerprint(const Synth& s) {
         for (const fx::EqBand& b : f.eq.b) { mix((uint64_t)b.type);  mix(bits(b.freq));  mix(bits(b.gain));  mix(bits(b.q)); }
         {   // the vocoder unit
             const AuxCfg& a = f.voc;
-            mix(0x520000000ull + (a.on ? 4096 : 0) + (a.mute ? 8192 : 0));  mix(bits(a.bal));
+            mix(0x520000000ull + (a.on ? 4096 : 0) + (a.mute ? 8192 : 0));  mix(bits(a.bal));  mix(0x530000000ull + (uint64_t)a.sidechain);
             for (int i = 0; i < fx::GEN_MAX; ++i) mix(bits(a.gen.v[fx::GEN_VOCODER][i]));
         }
         for (int c = 0; c < EQ_SLOTS; ++c) {                                            // the channel equalizers (only those that are not the default)
@@ -618,7 +619,7 @@ bool load_project(Synth& s, const fs::path& path, std::string& msg) {
             AuxCfg& a = fxs.aux[k];
             if (key == "aux") {
                 a.type = (int)num("type", a.type, 0, AUXT_PLUGIN);  if (a.type >= AUXT_COUNT && a.type != AUXT_PLUGIN) a.type = AUXT_OFF;  a.on = num("on", a.on, 0, 1) != 0;
-                a.mute = num("mute", a.mute, 0, 1) != 0;  a.bal = (float)num("bal", a.bal, -1, 1);
+                a.mute = num("mute", a.mute, 0, 1) != 0;  a.bal = (float)num("bal", a.bal, -1, 1);  a.sidechain = (int)num("sc", 0, 0, sc::COUNT - 1);
             } else if (key == "auxrev") {
                 a.rev.size = (float)num("size", a.rev.size, 0, 1);  a.rev.damp = (float)num("damp", a.rev.damp, 0, 1);  a.rev.width = (float)num("width", a.rev.width, 0, 1);
                 a.rev.predelay_ms = (float)num("predelay", a.rev.predelay_ms, 0, 100);  a.rev.mix = (float)num("mix", a.rev.mix, 0, 1);

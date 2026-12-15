@@ -4,6 +4,7 @@
 #include "clap_host.h"
 #include "midi_in.h"
 #include "plugpreset.h"
+#include "sidechain.h"
 #include "imgui_internal.h"                 // ImGui::ClearActiveID
 
 // ---- Effects tab (the aux buses) and Equalizer tab (graph + live spectrum) ----
@@ -387,7 +388,7 @@ static void plug_presets_button(int k) {
     ImGui::PopID();
 }
 
-static void draw_plugin_panel(int k) {
+static void draw_plugin_panel(int k, AuxCfg& a) {
     if (g_plug_running) plug_refresh();                                              // (a scan that was started: the toast when it ends)
     const ImGuiStyle& gs = ImGui::GetStyle();
     const bool loaded = clap_slot_loaded(k);
@@ -456,6 +457,23 @@ static void draw_plugin_panel(int k) {
     if (!er.empty()) ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", er.c_str());
     if (!loaded) { ImGui::TextDisabled("Pick a plugin. Set its own dry / wet to 100 %% wet: the aux return adds it to the mix."); return; }
     const double lat = clap_slot_latency_ms(k);
+    if (clap_slot_has_sidechain(k)) {                                                  // a second audio input: what listens to it (a compressor ducking, a gate keyed from a kick)
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Side-chain");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 11.0f);
+        if (ImGui::BeginCombo("##sidechain", sc::name(a.sidechain).c_str())) {
+            for (int s = 0; s < sc::COUNT; ++s) {
+                if (s == sc::AUX0 + k) continue;                                          // (its own input is what it already gets)
+                ImGui::PushID(s);
+                if (ImGui::Selectable(sc::name(s).c_str(), a.sidechain == s)) a.sidechain = s;
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("What the plugin hears on its side-chain input (a compressor that ducks when this is loud, a gate keyed by it).\nThe source stays in the mix as it is: this only lets the plugin listen to it.\nNone = silence. Set the plugin's own side-chain switch on as well (many plugins have one).");
+        ImGui::SameLine();
+    }
     plug_presets_button(k);
     if (lat > 0.05) {
         ImGui::SameLine();
@@ -763,7 +781,7 @@ static void effects_body(Synth& s, bool eq_part) {           // the Effects tab 
                     Knob("##dmix", "MIX", &dl.mix, 0.0f, 1.0f, d.mix, tx, kd);
                     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("How loud the echoes are in the output (on top of each channel's send).\nDouble-click to reset.");
                 } else if (a.type == AUXT_PLUGIN) {
-                    draw_plugin_panel(k);
+                    draw_plugin_panel(k, a);
                 } else if (aux_gen(a.type) >= 0) {
                     draw_gen_params(aux_gen(a.type), a.gen.v[aux_gen(a.type)], kd);
                 } else {

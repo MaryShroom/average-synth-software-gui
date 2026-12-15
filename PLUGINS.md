@@ -26,6 +26,7 @@ Only plugins that are audio effects (not instruments) are listed.
 - The `.wav` / `.flac` / `.mp3` / `.ogg` export runs the plugin too, on its own copy with the same state.
 - The plugin's tail is waited for at the end of an export, and when the aux goes quiet while playing.
 - Your own presets: the **Presets...** button in the plugin's panel saves the plugin's settings under a name and loads them again, in any project and on any aux that holds that plugin. They are plain text files in `~/.config/average-synth-software/plugin_presets/<plugin id>/` (a preset only shows for its plugin).
+- Side-chain: a plugin with a second audio input gets a **Side-chain** list in its panel (None, a channel, Rec 1 / 2, Pads, everything, or what is sent to another aux), also in the export. The source stays in the mix; the plugin only listens to it. Turn the plugin's own side-chain switch on as well (an LSP compressor has one). Inputs after the second get silence.
 - Latency compensation: a plugin that delays the sound (a look-ahead limiter) has its latency shown in the panel, and the rest of the mix (the dry sound and the other effects, also in the export) waits as long, so everything lines up (the panel's Compensate box turns it off). The price: what you play is heard that much later while such a plugin is on. The playhead and the recorded-note compensation (Settings > Recording) do not count it.
 - MIDI learn for plugin parameters works (right-click a slider); with Settings > MIDI > Soft takeover (on by default) a knob only takes over when it reaches the value.
 
@@ -33,7 +34,6 @@ Only plugins that are audio effects (not instruments) are listed.
 
 - **The plugin's window inside the main window.** The **Window** button opens a separate window; it never sits inside the main window. Plugins with only a Wayland window, or none, have just the sliders. (A plugin's window needs X11; on Wayland this program runs through XWayland.)
 - Parameter automation from the song (the Control tab).
-- Plugins that need more than one stereo input (side-chain) get silence on the extra inputs.
 - The plugin's own factory presets (the preset-load extension) are not read; your own presets are (see above).
 - LV2 and VST3 plugins (planned).
 

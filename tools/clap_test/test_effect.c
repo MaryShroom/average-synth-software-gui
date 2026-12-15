@@ -51,11 +51,17 @@ static clap_process_status p_process(const clap_plugin_t* p, const clap_process_
         const float* in = pr->audio_inputs[0].data32[c];  float* out = pr->audio_outputs[0].data32[c];
         for (uint32_t i = 0; i < pr->frames_count; ++i) { f->z[c] += a * (in[i] - f->z[c]);  out[i] = f->z[c] * g; }
     }
+    if (pr->audio_inputs_count >= 2)                                   // a side-chain input (ASS_TEST_SC=1): its sound is added, so the test can hear it
+        for (uint32_t c = 0; c < 2; ++c) {
+            const float* sc = pr->audio_inputs[1].data32[c];  float* out = pr->audio_outputs[0].data32[c];
+            for (uint32_t i = 0; i < pr->frames_count; ++i) out[i] += 0.5f * sc[i];
+        }
     return CLAP_PROCESS_CONTINUE;
 }
-static uint32_t ap_count(const clap_plugin_t* p, bool in) { (void)p; (void)in; return 1; }
+static uint32_t ap_count(const clap_plugin_t* p, bool in) { (void)p; const char* e = getenv("ASS_TEST_SC"); return in && e && *e == '1' ? 2 : 1; }
 static bool ap_get(const clap_plugin_t* p, uint32_t i, bool in, clap_audio_port_info_t* info) {
-    (void)p; (void)in; if (i) return false;
+    (void)p; if (i && !(in && i == 1 && getenv("ASS_TEST_SC") && *getenv("ASS_TEST_SC") == '1')) return false;
+    if (i == 1) { memset(info, 0, sizeof *info);  info->id = 1;  strcpy(info->name, "sidechain");  info->flags = 0;  info->channel_count = 2;  info->port_type = CLAP_PORT_STEREO;  info->in_place_pair = CLAP_INVALID_ID;  return true; }
     memset(info, 0, sizeof *info);  info->id = 0;  strcpy(info->name, "main");  info->flags = CLAP_AUDIO_PORT_IS_MAIN;  info->channel_count = 2;  info->port_type = CLAP_PORT_STEREO;  info->in_place_pair = CLAP_INVALID_ID;
     return true;
 }

@@ -53,6 +53,7 @@ bool clap_slot_loaded(int k);
 std::string clap_slot_name(int k);                 // "Vendor Name", or the saved name while the plugin is missing
 std::string clap_slot_error(int k);                // why the saved plugin is not loaded ("" = fine or empty)
 double clap_slot_latency_ms(int k);
+bool clap_slot_has_sidechain(int k);               // GUI thread: the plugin has a second audio input (a side-chain)
 std::string clap_slot_plugin_id(int k);          // the id of the plugin the slot holds (also when it cannot be loaded now), "" = none
 int clap_slot_param_index(int k, uint32_t param_id);   // the place of a parameter (by its id) in clap_slot_params, -1 = none
 const std::vector<ClapParamInfo>* clap_slot_params(int k);     // GUI thread (valid until the slot changes)
@@ -71,12 +72,13 @@ void clap_poll(double rate);                       // GUI thread, every frame: p
 
 // Audio thread. `in` and `out` are interleaved stereo; returns false (and leaves `out` alone) when the slot is empty, busy or not ready.
 // bpm <= 0: no tempo known. beats: song position in quarter notes.
-bool clap_slot_process(int k, const float* in, float* out, int frames, double bpm, bool playing, double beats);
+bool clap_slot_process(int k, const float* in, float* out, int frames, double bpm, bool playing, double beats, const float* sidechain = nullptr);   // sidechain: interleaved stereo for the plugin's second input, nullptr = silence
 void clap_slot_flush(int k, int frames, double bpm);                       // audio thread: send changed parameters to a plugin that is not being fed this block
 void clap_slot_reset(int k);                       // the aux went quiet: the plugin clears its tail at the next block (any thread)
 int  clap_slot_tail_frames(int k);                 // how long the plugin keeps sounding after its input stops (frames at the slot's rate), capped
 
 // ---- an own instance for the offline export (another sample rate, no GUI interplay) ----
 ClapFxPtr clap_make(const ClapSlotSave& s, double rate, std::string& err);   // nullptr + err on failure
-bool clap_run(ClapFx& fx, const float* in, float* out, int frames, double bpm, bool playing, double beats);
+bool clap_run(ClapFx& fx, const float* in, float* out, int frames, double bpm, bool playing, double beats, const float* sidechain = nullptr);
+bool clap_has_sidechain(const ClapFx& fx);
 int  clap_tail_frames(ClapFx& fx);

@@ -156,9 +156,10 @@ struct AuxCfg {
     fx::GenParams    gen;                                    // the numbers of the effects of fx_more.h (one set per effect)
     bool  mute = false;                                      // the return is not heard (the effect keeps running)
     float bal = 0.0f;                                        // the return's balance: -1 = left only, 0 = centre, +1 = right only
+    int  sidechain = 0;                                      // a plugin's side-chain input: what feeds it (sidechain.h: 0 = nothing)
     bool active() const { return on && type != AUXT_OFF; }
     float level() const { return type == AUXT_PLUGIN ? 1.0f : type == AUXT_REVERB ? rev.mix : type == AUXT_CHORUS ? cho.mix : type == AUXT_DELAY ? dly.mix : aux_gen(type) >= 0 ? gen.mix(aux_gen(type)) : 0.0f; }   // the return level: each effect's own MIX
-    bool operator==(const AuxCfg& o) const { return type == o.type && on == o.on && rev == o.rev && cho == o.cho && dly == o.dly && gen == o.gen && mute == o.mute && bal == o.bal; }
+    bool operator==(const AuxCfg& o) const { return type == o.type && on == o.on && rev == o.rev && cho == o.cho && dly == o.dly && gen == o.gen && mute == o.mute && bal == o.bal && sidechain == o.sidechain; }
 };
 extern std::atomic<float> g_ch_send[AUDIO_CHANNELS][NUM_AUX];
 extern std::atomic<bool>  g_ch_send_pre[AUDIO_CHANNELS][NUM_AUX];

@@ -7,6 +7,7 @@
 #include "lossy.h"
 #include "limiter.h"
 #include "pdc.h"
+#include "sidechain.h"
 #include "resample.h"
 #include "version.h"
 
@@ -320,7 +321,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
     bool wind_down = false;                                 // the cap was reached: all sounds end, then we stop
     int wind_blocks = 0;
 
-    static thread_local float block[2 * BLOCK], scratch[2 * BLOCK], aux_bus[NUM_AUX][2 * BLOCK], aux_ret[2 * BLOCK], voc_car[2 * BLOCK], pre_blk[2 * BLOCK], rec_pre[2][2 * BLOCK], rec_blk[2][2 * BLOCK], rec_mod[2][2 * BLOCK], wet_r[2 * BLOCK], wet_c[2 * BLOCK];
+    static thread_local float sc_blk[sc::AUX0][2 * BLOCK], block[2 * BLOCK], scratch[2 * BLOCK], aux_bus[NUM_AUX][2 * BLOCK], aux_ret[2 * BLOCK], voc_car[2 * BLOCK], pre_blk[2 * BLOCK], rec_pre[2][2 * BLOCK], rec_blk[2][2 * BLOCK], rec_mod[2][2 * BLOCK], wet_r[2 * BLOCK], wet_c[2 * BLOCK];
     // delay start: silence before the song (the limiter's own delay is dropped from the first block below, so this is exact)
     std::fill(block, block + 2 * BLOCK, 0.0f);
     for (int64_t left = S.lead_frames; left > 0; ) {
@@ -348,6 +349,12 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
         std::fill(block, block + 2 * BLOCK, 0.0f);
         for (int a = 0; a < 2; ++a) std::fill(rec_mod[a], rec_mod[a] + 2 * BLOCK, 0.0f);
         for (int k = 0; k < NUM_AUX; ++k) std::fill(aux_bus[k], aux_bus[k] + 2 * BLOCK, 0.0f);
+        bool sc_want[sc::COUNT] = {};                                                // side-chain sources (as live): copied while the mix is made
+        for (int k = 0; k < NUM_AUX; ++k) {
+            const AuxCfg& sa = S.fx.aux[k];
+            if (sa.type == AUXT_PLUGIN && sa.active() && sa.sidechain > sc::NONE && sa.sidechain < sc::COUNT && sa.sidechain != sc::AUX0 + k) sc_want[sa.sidechain] = true;
+        }
+        for (int s = sc::CH0; s < sc::AUX0; ++s) std::fill(sc_blk[s], sc_blk[s] + 2 * BLOCK, 0.0f);
         std::fill(voc_car, voc_car + 2 * BLOCK, 0.0f);
         bool voc_fed = false;
         for (int done = 0; done < BLOCK; ) {
@@ -462,6 +469,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                     if (ex_rev >= 0) for (int i = 0; i < 2 * n; ++i) aux_bus[ex_rev][2 * (size_t)done + i] += wet_r[i];
                     if (ex_cho >= 0) for (int i = 0; i < 2 * n; ++i) aux_bus[ex_cho][2 * (size_t)done + i] += wet_c[i];
                 }
+                if (sc_want[sc::CH0 + c]) std::copy(scratch, scratch + 2 * (size_t)n, sc_blk[sc::CH0 + c] + 2 * (size_t)done);
                 if (vcar) { const float* src = (voc_tap == 0 && have_pre) ? pre_blk : scratch;  voc_fed = true;  for (int i = 0; i < 2 * n; ++i) voc_car[2 * (size_t)done + i] += src[i]; }
                 if (dry_g[c] == 1.0f && !voc_dry_ch[c]) { for (int i = 0; i < n; ++i) { dst[2 * i] += scratch[2 * i];  dst[2 * i + 1] += scratch[2 * i + 1]; } }
                 else { const float dt = voc_dry_ch[c] ? 0.0f : 1.0f;  for (int i = 0; i < n; ++i) { dry_g[c] += std::clamp(dt - dry_g[c], -MUTE_STEP, MUTE_STEP);  dst[2 * i] += scratch[2 * i] * dry_g[c];  dst[2 * i + 1] += scratch[2 * i + 1] * dry_g[c]; } }
@@ -476,7 +484,9 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                 float* pb[NUM_AUX];
                 for (int k = 0; k < NUM_AUX; ++k) pb[k] = S.fx.aux[k].active() ? aux_bus[k] + 2 * (size_t)done : nullptr;
                 bool fed[NUM_AUX] = {};
+                if (sc_want[sc::PADS]) std::copy(dst, dst + 2 * (size_t)n, sc_blk[sc::PADS] + 2 * (size_t)done);
                 pad_sampler.render(dst, n, pos, true, pb, fed, S.pad_level * pad_trim);
+                if (sc_want[sc::PADS]) for (int i = 0; i < 2 * n; ++i) sc_blk[sc::PADS][2 * (size_t)done + i] = dst[i] - sc_blk[sc::PADS][2 * (size_t)done + i];
             }
             done += n;
         }
@@ -492,6 +502,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                 if (voc_tap == 0) std::copy(rec_blk[a], rec_blk[a] + 2 * BLOCK, rec_mod[a]);                // the voice for the vocoder: after the equalizer, before the level (FADER = Pre)
                 if (S.take_level[a] != 1.0f) for (int i = 0; i < 2 * BLOCK; ++i) rec_blk[a][i] *= S.take_level[a];     // the level (fader), after the equalizer
                 if (voc_tap == 1) std::copy(rec_blk[a], rec_blk[a] + 2 * BLOCK, rec_mod[a]);                // FADER = Post
+                if (sc_want[sc::REC0 + a]) std::copy(rec_blk[a], rec_blk[a] + 2 * BLOCK, sc_blk[sc::REC0 + a]);
                 for (int k = 0; k < NUM_AUX; ++k) {
                     const float s = S.fx.aux[k].active() ? S.rec_send[a][k] : 0.0f;
                     if (s <= 0.0f) continue;
@@ -502,6 +513,7 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
                 else { const float dt = voc_dry_rec[a] ? 0.0f : 1.0f;  for (int i = 0; i < BLOCK; ++i) { rdry_g[a] += std::clamp(dt - rdry_g[a], -MUTE_STEP, MUTE_STEP);  block[2 * i] += rec_blk[a][2 * i] * rdry_g[a];  block[2 * i + 1] += rec_blk[a][2 * i + 1] * rdry_g[a]; } }
             }
         }
+        if (sc_want[sc::MIX]) std::copy(block, block + 2 * BLOCK, sc_blk[sc::MIX]);
         if (S.pdc_max > 0) for (int k = 0; k < NUM_AUX; ++k) std::fill(pl_ret[k].begin(), pl_ret[k].end(), 0.0f);
         for (int k = 0; k < NUM_AUX; ++k) {                                   // the effects' sound is added (through the return's mute and balance), then the equalizer, then the master gain
             if (!aux_used[k]) continue;
@@ -509,7 +521,12 @@ bool render_pass(const Snapshot& S, SfInst** sf, Sink& sink, std::atomic<bool>& 
             if (aux_gen(ac.type) == fx::GEN_VOCODER) continue;                       // (the vocoder is its own unit, below)
             std::fill(aux_ret, aux_ret + 2 * BLOCK, 0.0f);
             if (ac.type == AUXT_PLUGIN) {
-                if (S.clap_fx[k]) clap_run(*S.clap_fx[k], aux_bus[k], aux_ret, BLOCK, quarter_s_at(pos0) > 0.0 ? 60.0 / quarter_s_at(pos0) : 0.0, true, quarters_at(pos0));
+                if (S.clap_fx[k]) {
+                    const float* scp = nullptr;
+                    if (ac.sidechain >= sc::CH0 && ac.sidechain < sc::AUX0) scp = sc_blk[ac.sidechain];
+                    else if (ac.sidechain >= sc::AUX0 && ac.sidechain < sc::COUNT && ac.sidechain != sc::AUX0 + k) scp = aux_bus[ac.sidechain - sc::AUX0];
+                    clap_run(*S.clap_fx[k], aux_bus[k], aux_ret, BLOCK, quarter_s_at(pos0) > 0.0 ? 60.0 / quarter_s_at(pos0) : 0.0, true, quarters_at(pos0), scp);
+                }
             }
             else if (ac.type == AUXT_REVERB) aux_rev[k].process(aux_bus[k], aux_ret, BLOCK);
             else if (ac.type == AUXT_CHORUS) aux_cho[k].process(aux_bus[k], aux_ret, BLOCK);
